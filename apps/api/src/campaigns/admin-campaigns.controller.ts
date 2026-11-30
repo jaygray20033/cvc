@@ -1,5 +1,5 @@
 import { Role } from '@cvc/shared';
-import { Body, Controller, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { AdminGroups } from '../common/decorators/admin-groups.decorator';
@@ -8,16 +8,24 @@ import { RequireIdempotency } from '../common/decorators/require-idempotency.dec
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { CampaignClosingService } from './campaign-closing.service';
+import { CampaignGoodsService } from './campaign-goods.service';
+import { CampaignStageService } from './campaign-stage.service';
 import {
-  AddCampaignLinesInput,
+  type AddCampaignLinesInput,
   addCampaignLinesSchema,
-  CloseCampaignInput,
+  type AdvanceCampaignInput,
+  advanceCampaignSchema,
+  type CancelCampaignInput,
+  cancelCampaignSchema,
+  type CloseCampaignInput,
   closeCampaignSchema,
-  CreateCampaignInput,
+  type CreateCampaignInput,
   createCampaignSchema,
-  PreviewEconomicsInput,
+  type PreviewEconomicsInput,
   previewEconomicsSchema,
-  UpdateCampaignInput,
+  type ReceiveGoodsInput,
+  receiveGoodsSchema,
+  type UpdateCampaignInput,
   updateCampaignSchema,
 } from './campaigns.dto';
 import { CampaignsService } from './campaigns.service';
@@ -25,6 +33,7 @@ import { CampaignsService } from './campaigns.service';
 // P4.29 — admin/sales campaign management: create, edit, lines, publish and
 // the P4.30 economics preview. Sales and admins run the lot; money approvals
 // (payment proof, lot cancel/refund) stay with admin_finance.
+// P4.34 — stage advance + cancel; P4.35 — goods intake and stock reads.
 @ApiTags('admin')
 @Roles(Role.Admin, Role.Sales)
 @Controller('admin/campaigns')
@@ -32,6 +41,8 @@ export class AdminCampaignsController {
   constructor(
     private readonly campaigns: CampaignsService,
     private readonly closing: CampaignClosingService,
+    private readonly stages: CampaignStageService,
+    private readonly goods: CampaignGoodsService,
   ) {}
 
   @Post()
@@ -94,5 +105,54 @@ export class AdminCampaignsController {
     @Body(new ZodValidationPipe(closeCampaignSchema)) body: CloseCampaignInput,
   ) {
     return this.closing.close(actor, id, body);
+  }
+
+  // P4.34 — one step of the 7-stage machine. The step table decides the role,
+  // so sales / inspector / supplier can call it; the service refuses a step
+  // their role does not own.
+  @Roles(Role.Admin, Role.Sales, Role.Inspector, Role.Supplier)
+  @Post(':id/advance')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Đưa lô sang giai đoạn kế tiếp (kèm báo cáo tiến độ)' })
+  advance(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(advanceCampaignSchema)) body: AdvanceCampaignInput,
+  ) {
+    return this.stages.advance(actor, id, body);
+  }
+
+  // P4.34 — cancel from any stage before distribution; refunds are posted here.
+  @Roles(Role.Admin)
+  @AdminGroups('admin_finance', 'admin_super')
+  @RequireIdempotency()
+  @Post(':id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Hủy lô ở bất kỳ giai đoạn nào còn hiệu lực + hoàn tiền' })
+  cancel(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(cancelCampaignSchema)) body: CancelCampaignInput,
+  ) {
+    return this.stages.cancel(actor, id, body);
+  }
+
+  // P4.35 — inbound stock. A replayed submit must not double the warehouse.
+  @RequireIdempotency()
+  @Post(':id/receive-goods')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Ghi nhận hàng nhập kho cho lô (theo từng mã hàng)' })
+  receiveGoods(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(receiveGoodsSchema)) body: ReceiveGoodsInput,
+  ) {
+    return this.goods.receive(actor, id, body);
+  }
+
+  @Get(':id/inventory')
+  @ApiOperation({ summary: 'Tồn kho của lô: kế hoạch / nhập / đã chia / đã giao / CVC giữ' })
+  inventory(@Param('id') id: string) {
+    return this.goods.inventoryView(id);
   }
 }

@@ -161,6 +161,62 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       emailText: `Lô "${String(data.campaignName ?? '')}" đã hủy vì không đạt ngưỡng; hoàn ${String(data.refunded ?? '0')} VND.`,
     }),
   },
+  // P4.34 — the lot moved one step forward on the 7-step timeline.
+  'campaign.stage_advanced': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: `Lô hàng đã chuyển sang giai đoạn ${String(data.toLabel ?? '')}`,
+      body: `Lô "${String(data.campaignName ?? '')}": ${String(data.fromLabel ?? '')} → ${String(data.toLabel ?? '')}.`,
+      emailSubject: 'CVC — Cập nhật tiến độ lô hàng bạn tham gia',
+      emailHtml: `<p>Lô <strong>${String(data.campaignName ?? '')}</strong> vừa chuyển từ <strong>${String(data.fromLabel ?? '')}</strong> sang <strong>${String(data.toLabel ?? '')}</strong>${Number(data.reports ?? 0) > 0 ? ` kèm ${String(data.reports)} ảnh/báo cáo` : ''}.</p>${data.note ? `<p>Ghi chú: ${String(data.note)}</p>` : ''}`,
+      emailText:
+        `Lô "${String(data.campaignName ?? '')}" chuyển ${String(data.fromLabel ?? '')} → ${String(data.toLabel ?? '')}. ${String(data.note ?? '')}`.trim(),
+    }),
+  },
+  // P4.35 — goods arrived in the warehouse, so the split is ready to pick up.
+  'campaign.goods_received': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Hàng của lô đã nhập kho',
+      body: `Lô "${String(data.campaignName ?? '')}" đã nhận ${String(data.items ?? '')} mặt hàng. Xem phần hàng của bạn để nhận hoặc bán giùm.`,
+      emailSubject: 'CVC — Hàng lô bạn tham gia đã nhập kho',
+      emailHtml: `<p>Hàng lô <strong>${String(data.campaignName ?? '')}</strong> đã nhập kho (<strong>${String(data.items ?? '')}</strong> mặt hàng). Bạn chọn <em>tự nhận hàng</em> hoặc <em>đưa vào bán giùm</em> trong mục Hàng của tôi.</p>`,
+      emailText: `Hàng lô "${String(data.campaignName ?? '')}" đã nhập kho (${String(data.items ?? '')} mặt hàng).`,
+    }),
+  },
+  'campaign.cancelled': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Lô hàng bạn tham gia đã bị hủy',
+      body: `Lô "${String(data.campaignName ?? '')}" đã hủy. Số tiền hoàn: ${String(data.refunded ?? '0')} VND.`,
+      emailSubject: 'CVC — Hủy lô hàng đã tham gia',
+      emailHtml: `<p>Lô <strong>${String(data.campaignName ?? '')}</strong> đã bị hủy (lý do: ${String(data.reason ?? 'khác')}). Số tiền hoàn tương ứng của bạn đã được ghi vào sổ.</p>`,
+      emailText: `Lô "${String(data.campaignName ?? '')}" đã hủy vì ${String(data.reason ?? 'khác')}; hoàn ${String(data.refunded ?? '0')} VND.`,
+    }),
+  },
+  // P4.35 — buyer picked the goods up themselves.
+  'participation.goods_picked': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đã ghi nhận nhận hàng',
+      body: `Bạn nhận ${String(data.items ?? '')} đơn vị lô "${String(data.campaignName ?? '')}" tại ${String(data.storeName ?? '')}.`,
+      emailSubject: 'CVC — Xác nhận đã nhận hàng lô',
+      emailHtml: `<p>Đã ghi nhận bạn nhận <strong>${String(data.items ?? '')}</strong> đơn vị lô <strong>${String(data.campaignName ?? '')}</strong> tại <strong>${String(data.storeName ?? '')}</strong>. Phần còn lại vẫn giữ nguyên hạn mức nhận.</p>`,
+      emailText: `Đã ghi nhận nhận ${String(data.items ?? '')} đơn vị lô "${String(data.campaignName ?? '')}" tại ${String(data.storeName ?? '')}.`,
+    }),
+  },
+  // P4.35 — buyer handed the goods to CVC to resell.
+  'participation.goods_to_resale': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Hàng đã chuyển sang bán giùm',
+      body: `${String(data.items ?? '')} đơn vị lô "${String(data.campaignName ?? '')}" đang bán giùm tại ${String(data.storeName ?? '')}.`,
+      emailSubject: 'CVC — Hàng của bạn đã vào quầy bán giùm',
+      emailHtml: `<p><strong>${String(data.items ?? '')}</strong> đơn vị lô <strong>${String(data.campaignName ?? '')}</strong> đã được đưa vào bán giùm tại <strong>${String(data.storeName ?? '')}</strong>. Doanh thu sẽ đối soát theo kỳ.</p>`,
+      emailText: `${String(data.items ?? '')} đơn vị lô "${String(data.campaignName ?? '')}" đã vào bán giùm tại ${String(data.storeName ?? '')}.`,
+    }),
+  },
   // Security events are mandatory: always in-app + email regardless of prefs.
   'security.password_changed': {
     channels: ['in_app', 'email'],

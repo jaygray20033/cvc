@@ -60,3 +60,28 @@ export const listParticipationsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 export type ListParticipationsQueryInput = z.infer<typeof listParticipationsQuerySchema>;
+
+// P4.35 — collect the whole share of a participation at a pick-up point.
+export const pickupGoodsSchema = z.object({
+  storeId: z.string().cuid(),
+  scheduledAt: z.coerce.date().optional(),
+  note: z.string().trim().max(300).optional(),
+});
+export type PickupGoodsInput = z.infer<typeof pickupGoodsSchema>;
+
+// P4.35 — consign goods to a store to be sold on behalf. Omitted items = all
+// the share that has not been handed over yet.
+export const sendToResaleSchema = z.object({
+  storeId: z.string().cuid(),
+  title: z.string().trim().max(200).optional(),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().cuid(),
+        quantity: z.number().int().min(1).max(1_000_000),
+      }),
+    )
+    .max(50)
+    .optional(),
+});
+export type SendToResaleInput = z.infer<typeof sendToResaleSchema>;

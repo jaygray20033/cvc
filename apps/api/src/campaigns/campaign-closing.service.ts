@@ -223,6 +223,7 @@ export class CampaignClosingService {
     const refundedSlotIds: string[] = [];
     let refundedAmount = 0;
 
+    const cancelReason = 'Lô hàng bị hủy vì không đạt ngưỡng chốt';
     const result = await this.prisma.$transaction(async (tx) => {
       await this.lockCampaign(tx, campaign.id);
       await tx.campaign.update({ where: { id: campaign.id }, data: { stage: 'CLOSING' } });
@@ -237,29 +238,14 @@ export class CampaignClosingService {
         },
       });
 
-      const slots = await tx.participation.findMany({
-        where: {
-          campaignId: campaign.id,
-          status: { notIn: ['CANCELLED', 'EXPIRED'] },
-        },
-        select: { id: true, userId: true, amountPaid: true },
+      const released = await this.participations.releaseAllForCampaign(tx, campaign.id, {
+        actorId: actor.sub,
+        reason: cancelReason,
+        note: 'Hủy lô: hoàn tiền và nhả hạn mức.',
       });
-      let released = 0;
-      for (const slot of slots) {
-        const outcome = await this.participations.settleRelease(slot.id, {
-          to: 'CANCELLED',
-          actorId: actor.sub,
-          reason: 'Lô hàng bị hủy vì không đạt ngưỡng chốt',
-          note: 'Hủy lô: hoàn tiền và nhả hạn mức.',
-          tx,
-        });
-        if (outcome.released) released += 1;
-        if (outcome.refunded > 0) {
-          refundedAmount += outcome.refunded;
-          refunds.push({ userId: slot.userId, amount: outcome.refunded });
-          refundedSlotIds.push(slot.id);
-        }
-      }
+      refunds.push(...released.refunds);
+      refundedAmount = released.refundedAmount;
+      refundedSlotIds.push(...released.refundedSlotIds);
 
       await tx.campaign.update({
         where: { id: campaign.id },
@@ -270,7 +256,7 @@ export class CampaignClosingService {
         where: { campaignId: campaign.id },
         _sum: { amountPaid: true },
       });
-      return { released, totalPaid: this.toNumber(paidRow._sum.amountPaid) };
+      return { released: released.released, totalPaid: this.toNumber(paidRow._sum.amountPaid) };
     });
 
     // Reversal transactions are keyed by participation, so the report can list
@@ -287,7 +273,7 @@ export class CampaignClosingService {
       await this.notifications.emit('participation.cancelled', refund.userId, {
         campaignName: campaign.name,
         refunded: refund.amount,
-        reason: 'Lô hàng bị hủy vì không đạt ngưỡng chốt',
+        reason: cancelReason,
       });
     }
 

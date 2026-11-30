@@ -113,3 +113,48 @@ export const closeCampaignSchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
 export type CloseCampaignInput = z.infer<typeof closeCampaignSchema>;
+
+// P4.34 — one step of the 7-stage machine. The machine decides who may ask for
+// which step; the note / files are the progress report of that step.
+export const campaignStageSchema = z.enum([
+  'REGISTRATION',
+  'CLOSING',
+  'PRODUCTION',
+  'QC',
+  'SHIPPING',
+  'WAREHOUSE',
+  'DISTRIBUTION',
+]);
+export type CampaignStageInput = z.infer<typeof campaignStageSchema>;
+
+export const advanceCampaignSchema = z.object({
+  to: campaignStageSchema,
+  note: z.string().trim().max(400).optional(),
+  reportFileIds: z.array(z.string().cuid()).max(10).optional(),
+});
+export type AdvanceCampaignInput = z.infer<typeof advanceCampaignSchema>;
+
+// Cancellation needs a reason because money is returned.
+export const cancelCampaignSchema = z.object({
+  reason: z.string().trim().min(3).max(400),
+  note: z.string().trim().max(400).optional(),
+});
+export type CancelCampaignInput = z.infer<typeof cancelCampaignSchema>;
+
+// P4.35 — inbound stock of a lot. storeId omitted = CVC central warehouse.
+export const receiveGoodsSchema = z.object({
+  storeId: z.string().cuid().optional(),
+  note: z.string().trim().max(400).optional(),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().cuid(),
+        quantity: z.number().int().min(1).max(10_000_000),
+        lotNo: z.string().trim().max(64).optional(),
+        expiryAt: z.coerce.date().optional(),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
+export type ReceiveGoodsInput = z.infer<typeof receiveGoodsSchema>;

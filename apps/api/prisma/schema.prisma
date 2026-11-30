@@ -513,6 +513,8 @@ model FileObject {
   invoices                   Invoice[]
   // P4.22 claim evidence photos/videos.
   claimEvidence              ClaimEvidence[]
+  // P4.34 campaign progress media.
+  campaignStageFiles         CampaignStageFile[]
 
   @@index([ownerType, ownerId, createdAt])
   @@index([sha256])
@@ -1955,8 +1957,26 @@ model CampaignStageLog {
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
 
+  // P4.34 — progress photos / videos / reports attached to this step.
+  files CampaignStageFile[]
+
   @@index([campaignId, occurredAt])
   @@map("campaign_stage_logs")
+}
+
+// P4.34 — media for one stage transition (same shape as report media).
+model CampaignStageFile {
+  id           String           @id @default(cuid())
+  stageLogId   String
+  stageLog     CampaignStageLog @relation(fields: [stageLogId], references: [id], onDelete: Cascade)
+  fileObjectId String?
+  fileObject   FileObject?      @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+  // IMAGE | VIDEO | FILE
+  kind         String           @default("IMAGE") @db.VarChar(16)
+
+  @@unique([stageLogId, fileObjectId])
+  @@index([stageLogId])
+  @@map("campaign_stage_files")
 }
 
 // Purchasing-power survey for a campaign (P3.6).
@@ -2036,6 +2056,9 @@ model Participation {
 
   lines          ParticipationLine[]
   returnRequests ReturnRequest[]
+  // P4.35 — goods hand-overs created from this participation.
+  allocations    Allocation[]
+  resaleListings ResaleListing[]
 
   @@unique([campaignId, userId])
   @@index([userId])
@@ -2187,6 +2210,13 @@ enum AllocationStatus {
   CANCELLED
 }
 
+// P4.35 — how a hand-over left the central stock: the participant collects it
+// themselves (PICKUP, one-shot) or consigns it to a store to be sold (RESALE).
+enum AllocationKind {
+  PICKUP
+  RESALE
+}
+
 model Allocation {
   id             String           @id @default(cuid())
   campaignId     String
@@ -2195,6 +2225,10 @@ model Allocation {
   store          Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
   goodsRequestId String?
   goodsRequest   GoodsRequest?    @relation(fields: [goodsRequestId], references: [id], onDelete: SetNull)
+  // P4.35 — which participation this hand-over belongs to (null = CVC's own).
+  participationId String?
+  participation   Participation?  @relation(fields: [participationId], references: [id], onDelete: SetNull)
+  kind           AllocationKind   @default(RESALE)
   allocatedById  String
   allocatedBy    User             @relation(fields: [allocatedById], references: [id], onDelete: Restrict)
   status         AllocationStatus @default(ALLOCATED)
@@ -2208,6 +2242,7 @@ model Allocation {
 
   @@index([campaignId])
   @@index([storeId, status])
+  @@index([participationId])
   @@map("allocations")
 }
 
@@ -2285,6 +2320,9 @@ model ResaleListing {
   lot                 InventoryLot? @relation(fields: [lotId], references: [id], onDelete: SetNull)
   storeId             String?
   store               Store?        @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  // P4.35 — the participation whose goods are consigned (null = CVC stock).
+  participationId     String?
+  participation       Participation? @relation(fields: [participationId], references: [id], onDelete: SetNull)
   title               String?       @db.VarChar(200)
   salePrice           Decimal       @db.Decimal(18, 2)
   retailerShareAmount Decimal?      @db.Decimal(18, 2)
@@ -2296,6 +2334,7 @@ model ResaleListing {
   updatedAt           DateTime      @updatedAt
 
   @@index([productId, isActive])
+  @@index([participationId])
   @@map("resale_listings")
 }
 

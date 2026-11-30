@@ -7,6 +7,8 @@ import { RequireIdempotency } from '../common/decorators/require-idempotency.dec
 import { RequireKyc } from '../common/decorators/require-kyc.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { FilesService } from '../files/files.service';
+import { CampaignStageService } from './campaign-stage.service';
 import {
   type JoinCampaignInput,
   joinCampaignSchema,
@@ -19,10 +21,15 @@ import { CampaignsService } from './campaigns.service';
 
 // P4.29/P4.30 — public campaign reads. Draft campaigns are never exposed.
 // P4.31 — quote + join: joining needs a verified identity and a replay key.
+// P4.34 — the lot timeline is public progress information.
 @ApiTags('campaigns')
 @Controller('campaigns')
 export class PublicCampaignsController {
-  constructor(private readonly campaigns: CampaignsService) {}
+  constructor(
+    private readonly campaigns: CampaignsService,
+    private readonly stages: CampaignStageService,
+    private readonly files: FilesService,
+  ) {}
 
   @Public()
   @Get()
@@ -54,6 +61,24 @@ export class PublicCampaignsController {
   @ApiOperation({ summary: 'Breakdown kinh tế của lô (dự kiến, VND) + cảnh báo rủi ro' })
   economics(@Param('id') id: string) {
     return this.campaigns.economicsPublic(id);
+  }
+
+  @Public()
+  @Get(':id/timeline')
+  @ApiOperation({ summary: 'Tiến độ 7 giai đoạn của lô + báo cáo từng bước' })
+  timeline(@Param('id') id: string) {
+    return this.stages.timeline(id);
+  }
+
+  @Roles()
+  @Get(':id/reports/:fileId/download')
+  @ApiOperation({ summary: 'Tải ảnh/video báo cáo tiến độ của lô (người tham gia)' })
+  downloadReport(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') id: string,
+    @Param('fileId') fileId: string,
+  ) {
+    return this.files.downloadCampaignReport(user, id, fileId);
   }
 
   @Roles()

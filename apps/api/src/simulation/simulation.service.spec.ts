@@ -15,7 +15,15 @@ function buildService(config: { isProduction: boolean; enableSimulation: boolean
           ? config.enableSimulation
           : undefined,
   } as unknown as ConfigService;
-  return new SimulationService(configService, {} as never, {} as never, {} as never, {} as never);
+  return new SimulationService(
+    configService,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
 }
 
 const actor = { sub: 'u1', email: 'u1@example.com', sid: 's1', role: Role.Admin };
@@ -27,6 +35,7 @@ describe('Simulation environment gate (P4.21)', () => {
       NotFoundException,
     );
     await expect(service.pump(actor, {})).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.elapsedCampaigns(actor, {})).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('returns 404 in production even if the flag is on', async () => {

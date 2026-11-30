@@ -6,6 +6,8 @@ import { type AccessPayload, CurrentUser } from '../common/decorators/current-us
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
+  ElapsedCampaignsInput,
+  elapsedCampaignsSchema,
   PumpSimulationInput,
   pumpSimulationSchema,
   SetSimulationInput,
@@ -46,5 +48,16 @@ export class SimulationController {
     @Body(new ZodValidationPipe(pumpSimulationSchema)) body: PumpSimulationInput,
   ) {
     return this.simulation.pump(user, body);
+  }
+
+  @Roles(Role.Admin, Role.Sales)
+  @Post('campaigns/elapsed')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Chạy nhịp hết hạn thanh toán + chốt đợt (chỉ test/staging)' })
+  elapsedCampaigns(
+    @CurrentUser() user: AccessPayload,
+    @Body(new ZodValidationPipe(elapsedCampaignsSchema)) body: ElapsedCampaignsInput,
+  ) {
+    return this.simulation.elapsedCampaigns(user, body);
   }
 }

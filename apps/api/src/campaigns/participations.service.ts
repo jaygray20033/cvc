@@ -671,6 +671,47 @@ export class ParticipationsService {
     return opts.tx ? run(opts.tx) : this.prisma.$transaction(run);
   }
 
+  // P4.33/P4.34 — cancel every live slot of a lot at once (threshold miss, or
+  // an admin cancelling after registration). settleRelease keeps the guarantee
+  // that one slot releases and refunds only once.
+  async releaseAllForCampaign(
+    tx: Prisma.TransactionClient,
+    campaignId: string,
+    opts: { actorId: string | null; reason: string; note: string },
+  ): Promise<{
+    released: number;
+    refundedAmount: number;
+    refunds: Array<{ userId: string; amount: number }>;
+    refundedSlotIds: string[];
+  }> {
+    const slots = await tx.participation.findMany({
+      where: { campaignId, status: { notIn: ['CANCELLED', 'EXPIRED'] } },
+      select: { id: true, userId: true },
+      orderBy: { joinedAt: 'asc' },
+    });
+    let released = 0;
+    let refundedAmount = 0;
+    const refunds: Array<{ userId: string; amount: number }> = [];
+    const refundedSlotIds: string[] = [];
+    for (const slot of slots) {
+      const outcome = await this.settleRelease(slot.id, {
+        to: 'CANCELLED',
+        actorId: opts.actorId,
+        reason: opts.reason,
+        note: opts.note,
+        tx,
+      });
+      if (!outcome.released) continue;
+      released += 1;
+      if (outcome.refunded > 0) {
+        refundedAmount += outcome.refunded;
+        refunds.push({ userId: slot.userId, amount: outcome.refunded });
+        refundedSlotIds.push(slot.id);
+      }
+    }
+    return { released, refundedAmount, refunds, refundedSlotIds };
+  }
+
   // Reversal entries for money already in the bank. refType/refId is the
   // participation, so a retried refund cannot post a second reversal.
   private async refundPaidAmount(

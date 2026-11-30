@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import type { FileObject } from '@prisma/client';
 
 import { AuditService } from '../common/audit/audit.service';
 import { type AccessPayload } from '../common/decorators/current-user.decorator';
@@ -151,6 +152,11 @@ export class FilesService {
       throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Không tìm thấy tệp.' });
     }
     this.assertCanView(user, file.ownerId);
+    return this.presignReadable(user, file);
+  }
+
+  // READY + virus-scan gate shared by every presign route, then the audit row.
+  private async presignReadable(user: AccessPayload, file: FileObject) {
     if (file.status !== 'READY') {
       throw new BadRequestException({
         code: ErrorCode.BadRequest,
@@ -202,33 +208,31 @@ export class FilesService {
     if (!file) {
       throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Tệp không tồn tại.' });
     }
-    if (file.status !== 'READY') {
-      throw new BadRequestException({
-        code: ErrorCode.BadRequest,
-        message: 'Tệp chưa sẵn sàng để tải.',
-      });
-    }
-    if (file.scanStatus === 'PENDING' || file.scanStatus === 'NOT_SCANNED') {
-      throw new ForbiddenException({
-        code: ErrorCode.Forbidden,
-        message: 'Tệp đang được quét virus, vui lòng đợi.',
-      });
-    }
-    if (file.scanStatus !== 'CLEAN') {
-      throw new ForbiddenException({
-        code: ErrorCode.Forbidden,
-        message: 'Tệp không vượt qua kiểm tra an toàn.',
-      });
-    }
-    const url = await this.s3.presignGet(file.bucket, file.s3Key);
-    await this.audit.log({
-      actorId: user.sub,
-      actorRole: user.role,
-      action: 'file.downloaded',
-      entityType: 'file',
-      entityId: file.id,
+    return this.presignReadable(user, file);
+  }
+
+  // GET /campaigns/:id/reports/:fileId/download (P4.34) — the lot timeline shows
+  // progress media uploaded by staff, so participants need the same presign the
+  // uploader has. Visibility = joined the lot (or staff), never file ownership.
+  async downloadCampaignReport(user: AccessPayload, campaignId: string, fileId: string) {
+    const link = await this.prisma.campaignStageFile.findFirst({
+      where: { fileObjectId: fileId, stageLog: { campaignId } },
+      select: { fileObject: true },
     });
-    return { url, expiresIn: 300 };
+    const file = link?.fileObject;
+    if (!file) {
+      throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Tệp không tồn tại.' });
+    }
+    if (user.role !== 'admin') {
+      const member = await this.prisma.participation.findUnique({
+        where: { campaignId_userId: { campaignId, userId: user.sub } },
+        select: { id: true },
+      });
+      if (!member && !['sales', 'inspector', 'supplier'].includes(user.role)) {
+        throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Tệp không tồn tại.' });
+      }
+    }
+    return this.presignReadable(user, file);
   }
 
   // ---- post-processing ----

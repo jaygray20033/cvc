@@ -11,3 +11,9 @@ export const pumpSimulationSchema = z.object({
   now: z.coerce.date().optional(),
 });
 export type PumpSimulationInput = z.infer<typeof pumpSimulationSchema>;
+
+// P4.34/P4.35 — jump to `now` so payment deadlines and lot deadlines fire.
+export const elapsedCampaignsSchema = z.object({
+  now: z.coerce.date().optional(),
+});
+export type ElapsedCampaignsInput = z.infer<typeof elapsedCampaignsSchema>;

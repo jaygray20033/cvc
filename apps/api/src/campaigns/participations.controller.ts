@@ -6,6 +6,7 @@ import { RequireIdempotency } from '../common/decorators/require-idempotency.dec
 import { RequireKyc } from '../common/decorators/require-kyc.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { CampaignGoodsService } from './campaign-goods.service';
 import {
   CancelParticipationInput,
   cancelParticipationSchema,
@@ -13,8 +14,12 @@ import {
   listParticipationsQuerySchema,
   ParticipationProofInput,
   participationProofSchema,
+  PickupGoodsInput,
+  pickupGoodsSchema,
   RequestParticipationPaymentInput,
   requestParticipationPaymentSchema,
+  SendToResaleInput,
+  sendToResaleSchema,
   SignParticipationInput,
   signParticipationSchema,
 } from './participations.dto';
@@ -108,5 +113,44 @@ export class ParticipationsController {
     @Body(new ZodValidationPipe(cancelParticipationSchema)) body: CancelParticipationInput,
   ) {
     return this.participations.cancel(user, id, body);
+  }
+}
+
+// P4.35 — what a participant gets out of a lot: their share of the inbound
+// goods, either collected at a pick-up point or consigned to a store to sell.
+@ApiTags('participations')
+@Roles()
+@Controller('me/participations')
+export class MyParticipationGoodsController {
+  constructor(private readonly goods: CampaignGoodsService) {}
+
+  @Get(':id/goods')
+  @ApiOperation({ summary: 'Phần hàng được chia, đã nhận và còn lại của lượt tham gia' })
+  goodsView(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
+    return this.goods.myGoods(user, id);
+  }
+
+  @RequireIdempotency()
+  @HttpCode(HttpStatus.OK)
+  @Post(':id/pickup')
+  @ApiOperation({ summary: 'Đăng ký tự nhận toàn bộ phần hàng (một lần, có hẹn điểm nhận)' })
+  pickup(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(pickupGoodsSchema)) body: PickupGoodsInput,
+  ) {
+    return this.goods.pickup(user, id, body);
+  }
+
+  @RequireIdempotency()
+  @HttpCode(HttpStatus.OK)
+  @Post(':id/send-to-resale')
+  @ApiOperation({ summary: 'Đưa phần hàng vào bán giùm tại một cửa hàng' })
+  sendToResale(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(sendToResaleSchema)) body: SendToResaleInput,
+  ) {
+    return this.goods.sendToResale(user, id, body);
   }
 }

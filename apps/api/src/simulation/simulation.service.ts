@@ -2,12 +2,18 @@ import { Role } from '@cvc/shared';
 import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import { CampaignClosingService } from '../campaigns/campaign-closing.service';
+import { ParticipationsService } from '../campaigns/participations.service';
 import { ClaimsService } from '../claims/claims.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProductionService } from '../production/production.service';
 import { ShipmentsService } from '../shipments/shipments.service';
-import type { PumpSimulationInput, SetSimulationInput } from './simulation.dto';
+import type {
+  ElapsedCampaignsInput,
+  PumpSimulationInput,
+  SetSimulationInput,
+} from './simulation.dto';
 
 // P4.21 — demo automation (`setAuto`/`pump`). Every method first checks the
 // environment: production or ENABLE_SIMULATION=false returns 404 so the
@@ -31,6 +37,8 @@ export class SimulationService {
     private readonly production: ProductionService,
     private readonly shipments: ShipmentsService,
     private readonly claims: ClaimsService,
+    private readonly participations: ParticipationsService,
+    private readonly closing: CampaignClosingService,
   ) {}
 
   // POST /simulation/orders/:id/auto
@@ -104,6 +112,21 @@ export class SimulationService {
       pumpedAt: (input.now ?? new Date()).toISOString(),
       orders: results,
     };
+  }
+
+  // POST /simulation/campaigns/elapsed
+  // Runs the campaign cron jobs right now: unpaid participations expire and
+  // lots past their registration deadline close (produce or refund).
+  async elapsedCampaigns(actor: AccessPayload, input: ElapsedCampaignsInput) {
+    this.assertEnabled();
+    const now = input.now ?? new Date();
+    const expired = await this.participations.expireDue(now);
+    const closed = await this.closing.closeDueLots(now);
+    this.logger.log(
+      { actor: actor.sub, expired: expired.expired, closed: closed.closed.length },
+      'campaign deadline sweep',
+    );
+    return { now: now.toISOString(), expired, closed };
   }
 
   // ---------------------------------------------------------------- helpers
