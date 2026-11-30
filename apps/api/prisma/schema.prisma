@@ -1994,15 +1994,24 @@ model CampaignRisk {
   @@map("campaign_risks")
 }
 
+// P4.32 machine: pending_sign -> pending_payment -> paid -> active, plus
+// cancelled/expired (both give lot capacity back). The last three are legacy
+// values kept for rows created before P4.32.
 enum ParticipationStatus {
+  PENDING_SIGN
+  PENDING_PAYMENT
+  PAID
+  ACTIVE
+  CANCELLED
+  EXPIRED
   PENDING
   CONFIRMED
-  CANCELLED
   COMPLETED
 }
 
 // Capacity is DB-enforced: a trigger in the migration rejects inserts/updates
-// where SUM(unitsBought) over the campaign would exceed capacity (P3.6).
+// where SUM(unitsBought) over the still-reserved participations (P4.32: not
+// CANCELLED/EXPIRED) would exceed capacity.
 model Participation {
   id          String              @id @default(cuid())
   campaignId  String
@@ -2012,9 +2021,16 @@ model Participation {
   amountPaid  Decimal             @default(0) @db.Decimal(18, 2)
   currency    String              @default("VND") @db.VarChar(3)
   unitsBought Int                 @default(0) // integer only
-  status      ParticipationStatus @default(PENDING)
+  status      ParticipationStatus @default(PENDING_SIGN)
   joinedAt    DateTime            @default(now())
   note        String?             @db.VarChar(500)
+  // P4.32 — sign/pay tracking. payDueAt drives the expiry job that releases
+  // the reserved allowance; allowanceReleasedAt marks the release happened.
+  signedAt            DateTime?
+  payDueAt            DateTime?
+  paidAt              DateTime?
+  expiredAt           DateTime?
+  allowanceReleasedAt DateTime?
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
 
@@ -2023,6 +2039,7 @@ model Participation {
 
   @@unique([campaignId, userId])
   @@index([userId])
+  @@index([status, payDueAt])
   @@map("participations")
 }
 

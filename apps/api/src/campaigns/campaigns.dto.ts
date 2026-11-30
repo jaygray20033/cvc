@@ -1,3 +1,4 @@
+import { parseVndAmount } from '@cvc/shared';
 import { z } from 'zod';
 
 // P4.29/P4.30 — campaign admin + public endpoints. Money is integer VND only
@@ -81,3 +82,34 @@ export const listCampaignsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 export type ListCampaignsQueryInput = z.infer<typeof listCampaignsQuerySchema>;
+
+// P4.31 — the amount a user wants to spend. Accepts a number or the demo text
+// form "1.000.000" and always becomes a positive integer VND.
+const amountInput = z.union([z.number(), z.string().min(1).max(32)]).transform((value, ctx) => {
+  const amount = parseVndAmount(value);
+  if (amount === null) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Số tiền phải là số nguyên VND lớn hơn 0 (ví dụ 1.000.000).',
+    });
+    return z.NEVER;
+  }
+  return amount;
+});
+
+export const quoteCampaignSchema = z.object({ amount: amountInput });
+export type QuoteCampaignInput = z.infer<typeof quoteCampaignSchema>;
+
+export const joinCampaignSchema = z.object({
+  amount: amountInput,
+  note: z.string().trim().max(500).optional(),
+});
+export type JoinCampaignInput = z.infer<typeof joinCampaignSchema>;
+
+// P4.33 — closing decision for a lot. AUTO applies the configured threshold
+// rate; PRODUCE/CANCEL let an admin override the outcome explicitly.
+export const closeCampaignSchema = z.object({
+  decision: z.enum(['AUTO', 'PRODUCE', 'CANCEL']).default('AUTO'),
+  note: z.string().trim().max(500).optional(),
+});
+export type CloseCampaignInput = z.infer<typeof closeCampaignSchema>;

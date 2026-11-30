@@ -2,12 +2,17 @@ import { Role } from '@cvc/shared';
 import { Body, Controller, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
+import { AdminGroups } from '../common/decorators/admin-groups.decorator';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
+import { RequireIdempotency } from '../common/decorators/require-idempotency.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { CampaignClosingService } from './campaign-closing.service';
 import {
   AddCampaignLinesInput,
   addCampaignLinesSchema,
+  CloseCampaignInput,
+  closeCampaignSchema,
   CreateCampaignInput,
   createCampaignSchema,
   PreviewEconomicsInput,
@@ -19,12 +24,15 @@ import { CampaignsService } from './campaigns.service';
 
 // P4.29 — admin/sales campaign management: create, edit, lines, publish and
 // the P4.30 economics preview. Sales and admins run the lot; money approvals
-// stay with admin_finance (out of scope here).
+// (payment proof, lot cancel/refund) stay with admin_finance.
 @ApiTags('admin')
 @Roles(Role.Admin, Role.Sales)
 @Controller('admin/campaigns')
 export class AdminCampaignsController {
-  constructor(private readonly campaigns: CampaignsService) {}
+  constructor(
+    private readonly campaigns: CampaignsService,
+    private readonly closing: CampaignClosingService,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -71,5 +79,20 @@ export class AdminCampaignsController {
   @ApiOperation({ summary: 'Công bố lô (nháp -> công khai)' })
   publish(@CurrentUser() actor: AccessPayload, @Param('id') id: string) {
     return this.campaigns.publish(actor, id);
+  }
+
+  // P4.33 — closing money is involved, so finance/admin_super only.
+  @Roles(Role.Admin)
+  @AdminGroups('admin_finance', 'admin_super')
+  @RequireIdempotency()
+  @Post(':id/close')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Chốt đợt: đủ ngưỡng -> sản xuất, thiếu ngưỡng -> hủy lô + hoàn tiền' })
+  close(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(closeCampaignSchema)) body: CloseCampaignInput,
+  ) {
+    return this.closing.close(actor, id, body);
   }
 }

@@ -5,6 +5,7 @@ import {
   campaignEconomicsForAmount,
   type CampaignEconomicsParams,
   campaignUnitEconomics,
+  holdsParticipationCapacity,
 } from '@cvc/shared';
 import {
   BadRequestException,
@@ -18,11 +19,14 @@ import { Prisma } from '@prisma/client';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SystemSettingsService } from '../settings/system-settings.service';
 import type {
   AddCampaignLinesInput,
   CreateCampaignInput,
+  JoinCampaignInput,
   ListCampaignsQueryInput,
   PreviewEconomicsInput,
+  QuoteCampaignInput,
   UpdateCampaignInput,
 } from './campaigns.dto';
 
@@ -83,6 +87,30 @@ interface EconomicsSource {
   cvcFeeRate: Prisma.Decimal | number;
 }
 
+// P4.31 — what a join needs from the campaign row.
+interface CampaignGate {
+  status: string;
+  stage: string;
+  deadline: Date | null;
+  capacity: number;
+  costPrice: Prisma.Decimal | number;
+}
+
+interface ParticipantLimits {
+  minUnits: number;
+  maxUnits: number | null;
+}
+
+interface UnitPlan {
+  currency: 'VND';
+  unitPrice: number;
+  amount: number;
+  requestedUnits: number;
+  units: number;
+  amountPayable: number;
+  leftover: number;
+}
+
 @Injectable()
 export class CampaignsService {
   private readonly logger = new Logger(CampaignsService.name);
@@ -90,6 +118,7 @@ export class CampaignsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly settings: SystemSettingsService,
   ) {}
 
   // ------------------------------------------------------------- admin side
@@ -317,8 +346,9 @@ export class CampaignsService {
   // ----------------------------------------------------------- public side
 
   async listPublic(query: ListCampaignsQueryInput) {
+    // A sold-out lot stays listed, with registrationOpen false (P4.31).
     const where: Prisma.CampaignWhereInput = {
-      status: 'ACTIVE',
+      status: { in: ['ACTIVE', 'CLOSED'] },
       deletedAt: null,
     };
     const [total, rows] = await this.prisma.$transaction([
@@ -336,19 +366,25 @@ export class CampaignsService {
     ]);
     const committedByCampaign = await this.committedMap(rows.map((row) => row.id));
     return {
-      items: rows.map((row) => ({
-        id: row.id,
-        name: row.name,
-        stage: row.stage,
-        capacity: row.capacity,
-        committed: committedByCampaign.get(row.id) ?? 0,
-        remaining: row.capacity - (committedByCampaign.get(row.id) ?? 0),
-        deadline: row.deadline,
-        retailPrice: row.retailPrice,
-        currency: row.currency,
-        lineCount: row.lines.length,
-        participantCount: row._count.participations,
-      })),
+      items: rows.map((row) => {
+        const committed = committedByCampaign.get(row.id) ?? 0;
+        const remaining = row.capacity - committed;
+        return {
+          id: row.id,
+          name: row.name,
+          status: row.status,
+          stage: row.stage,
+          capacity: row.capacity,
+          committed,
+          remaining,
+          registrationOpen: this.registrationOpen(row) && remaining > 0,
+          deadline: row.deadline,
+          retailPrice: row.retailPrice,
+          currency: row.currency,
+          lineCount: row.lines.length,
+          participantCount: row._count.participations,
+        };
+      }),
       page: query.page,
       limit: query.limit,
       total,
@@ -386,7 +422,220 @@ export class CampaignsService {
     };
   }
 
+  // ------------------------------------------------------ P4.31 quote / join
+
+  // Advisory only: money in -> whole units out, nothing is reserved.
+  async quote(campaignId: string, input: QuoteCampaignInput) {
+    const campaign = await this.loadGate(campaignId);
+    const limits = await this.participantLimits();
+    const plan = this.planUnits(campaign, input.amount, limits);
+    const remaining = campaign.capacity - (await this.committedUnits(campaignId));
+    return {
+      campaignId,
+      ...plan,
+      remaining,
+      minUnits: limits.minUnits,
+      maxUnits: limits.maxUnits,
+      canJoin: this.registrationOpen(campaign) && plan.units <= remaining,
+    };
+  }
+
+  // Units come from the money sent; the lot may close or be taken while the
+  // request is in flight, so all gating runs inside the locked transaction.
+  async join(actor: AccessPayload, campaignId: string, input: JoinCampaignInput) {
+    const campaign = await this.loadGate(campaignId);
+    const limits = await this.participantLimits();
+
+    const joined = await this.prisma.$transaction(async (tx) => {
+      await this.lockCampaign(tx, campaignId);
+      const locked = await tx.campaign.findUniqueOrThrow({ where: { id: campaignId } });
+      const plan = this.planUnits(locked, input.amount, limits);
+
+      const sum = await tx.participation.aggregate({
+        where: { campaignId, status: { notIn: ['CANCELLED', 'EXPIRED'] } },
+        _sum: { unitsBought: true },
+      });
+      const committed = sum._sum.unitsBought ?? 0;
+      const remaining = locked.capacity - committed;
+      if (remaining <= 0) {
+        throw new ConflictException({
+          code: 'CAPACITY_EXCEEDED',
+          message: 'Lô đã kín sức chứa.',
+          details: { requested: plan.units, remaining },
+        });
+      }
+      this.assertRegistrationOpen(locked);
+      if (plan.units > remaining) {
+        throw new ConflictException({
+          code: 'CAPACITY_EXCEEDED',
+          message: `Lô chỉ còn ${remaining} đơn vị, không đủ ${plan.units} đơn vị bạn đăng ký.`,
+          details: { requested: plan.units, remaining },
+        });
+      }
+
+      const existing = await tx.participation.findUnique({
+        where: { campaignId_userId: { campaignId, userId: actor.sub } },
+      });
+      if (existing && holdsParticipationCapacity(existing.status)) {
+        throw new ConflictException({
+          code: 'ALREADY_JOINED',
+          message: 'Bạn đã đăng ký lô này rồi.',
+          details: { participationId: existing.id },
+        });
+      }
+
+      const fields = {
+        unitsBought: plan.units,
+        amountPaid: 0,
+        currency: 'VND',
+        status: 'PENDING_SIGN' as const,
+        signedAt: null,
+        payDueAt: null,
+        paidAt: null,
+        expiredAt: null,
+        allowanceReleasedAt: null,
+        note: input.note ?? null,
+      };
+      const participation = existing
+        ? await tx.participation.update({ where: { id: existing.id }, data: fields })
+        : await tx.participation.create({
+            data: { campaignId, userId: actor.sub, ...fields },
+            select: { id: true, status: true },
+          });
+
+      const closed = committed + plan.units >= locked.capacity;
+      if (closed) {
+        await tx.campaign.update({ where: { id: campaignId }, data: { status: 'CLOSED' } });
+      }
+      await tx.campaignStageLog.create({
+        data: {
+          campaignId,
+          stage: locked.stage,
+          actorId: actor.sub,
+          note: `Tham gia lô: ${plan.units} đơn vị / ${plan.amountPayable} VND${
+            closed ? '. Đủ sức chứa — đóng đăng ký.' : ''
+          }`,
+        },
+      });
+      return { participation, plan, closed, remainingAfter: remaining - plan.units };
+    });
+    const { plan } = joined;
+
+    await this.notifications.emit('participation.created', actor.sub, {
+      campaignId,
+      campaignName: campaign.name,
+      units: plan.units,
+      amountPayable: plan.amountPayable,
+    });
+    if (joined.closed) {
+      await this.notifyParticipants(campaignId, 'campaign.registration_closed', {
+        campaignId,
+        campaignName: campaign.name,
+      });
+    }
+    this.logger.log(
+      { campaignId, actor: actor.sub, units: plan.units, closed: joined.closed },
+      'campaign joined',
+    );
+    return {
+      campaignId,
+      participationId: joined.participation.id,
+      status: joined.participation.status,
+      ...plan,
+      remainingAfter: joined.remainingAfter,
+      registrationClosed: joined.closed,
+    };
+  }
+
   // --------------------------------------------------------------- helpers
+
+  // Money buys whole units only (demo estimatePurchase) — never a fraction and
+  // never the whole container.
+  private planUnits(campaign: CampaignGate, amount: number, limits: ParticipantLimits): UnitPlan {
+    const unitPrice = this.toNumber(campaign.costPrice);
+    if (unitPrice <= 0) {
+      throw new BadRequestException({
+        code: 'CAMPAIGN_PRICE_INVALID',
+        message: 'Giá vốn của lô chưa hợp lệ.',
+      });
+    }
+    const requestedUnits = Math.floor(amount / unitPrice);
+    if (requestedUnits === 0) {
+      throw new BadRequestException({
+        code: 'AMOUNT_BELOW_ONE_UNIT',
+        message: `Số tiền chưa đủ mua 1 đơn vị (giá vốn ${unitPrice} VND).`,
+        details: { unitPrice, requested: amount },
+      });
+    }
+    const units =
+      limits.maxUnits === null ? requestedUnits : Math.min(requestedUnits, limits.maxUnits);
+    if (units < limits.minUnits) {
+      throw new BadRequestException({
+        code: 'UNITS_BELOW_MIN',
+        message: `Mỗi người phải đăng ký tối thiểu ${limits.minUnits} đơn vị.`,
+        details: { units, minUnits: limits.minUnits },
+      });
+    }
+    return {
+      currency: 'VND',
+      unitPrice,
+      amount,
+      requestedUnits,
+      units,
+      amountPayable: units * unitPrice,
+      leftover: amount - units * unitPrice,
+    };
+  }
+
+  private registrationOpen(campaign: CampaignGate): boolean {
+    if (campaign.status !== 'ACTIVE' || campaign.stage !== 'REGISTRATION') return false;
+    return campaign.deadline === null || campaign.deadline.getTime() > Date.now();
+  }
+
+  private assertRegistrationOpen(campaign: CampaignGate): void {
+    if (this.registrationOpen(campaign)) return;
+    throw new ConflictException({
+      code: 'REGISTRATION_CLOSED',
+      message: 'Lô này đã đóng đăng ký.',
+      details: { status: campaign.status, stage: campaign.stage, deadline: campaign.deadline },
+    });
+  }
+
+  // The row lock serializes joins per campaign, so two buyers cannot both take
+  // the last units (P4.31 DoD). The DB capacity trigger stays as a backstop.
+  private async lockCampaign(tx: Prisma.TransactionClient, campaignId: string): Promise<void> {
+    await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM campaigns WHERE id = ${campaignId} AND deletedAt IS NULL FOR UPDATE
+    `;
+  }
+
+  private async participantLimits(): Promise<ParticipantLimits> {
+    const [minUnits, maxUnits] = await Promise.all([
+      this.settings.get<number>('campaigns.minUnitsPerParticipant'),
+      this.settings.get<number>('campaigns.maxUnitsPerParticipant'),
+    ]);
+    return {
+      minUnits: minUnits && minUnits > 0 ? minUnits : 1,
+      // 0 means no per-person cap.
+      maxUnits: maxUnits && maxUnits > 0 ? maxUnits : null,
+    };
+  }
+
+  private async loadGate(campaignId: string): Promise<CampaignGate & { name: string }> {
+    const campaign = await this.prisma.campaign.findFirst({
+      where: { id: campaignId, status: { in: ['ACTIVE', 'CLOSED'] }, deletedAt: null },
+      select: {
+        name: true,
+        status: true,
+        stage: true,
+        deadline: true,
+        capacity: true,
+        costPrice: true,
+      },
+    });
+    if (!campaign) throw new NotFoundException(CAMPAIGN_NOT_FOUND);
+    return campaign;
+  }
 
   private economicsView(params: CampaignEconomicsParams, amount?: number, capacity?: number) {
     const unit = this.unitView(params);
@@ -454,7 +703,7 @@ export class CampaignsService {
 
   private async committedUnits(campaignId: string): Promise<number> {
     const result = await this.prisma.participation.aggregate({
-      where: { campaignId, status: { not: 'CANCELLED' } },
+      where: { campaignId, status: { notIn: ['CANCELLED', 'EXPIRED'] } },
       _sum: { unitsBought: true },
     });
     return result._sum.unitsBought ?? 0;
@@ -463,7 +712,7 @@ export class CampaignsService {
   private async committedMap(campaignIds: string[]): Promise<Map<string, number>> {
     const rows = await this.prisma.participation.groupBy({
       by: ['campaignId'],
-      where: { campaignId: { in: campaignIds }, status: { not: 'CANCELLED' } },
+      where: { campaignId: { in: campaignIds }, status: { notIn: ['CANCELLED', 'EXPIRED'] } },
       _sum: { unitsBought: true },
     });
     return new Map(rows.map((row) => [row.campaignId, row._sum.unitsBought ?? 0]));
@@ -558,6 +807,7 @@ export class CampaignsService {
       capacity: campaign.capacity,
       committed,
       remaining: campaign.capacity - committed,
+      registrationOpen: this.registrationOpen(campaign) && campaign.capacity - committed > 0,
       deadline: campaign.deadline,
       lines: campaign.lines.map((line) => ({
         productId: line.productId,

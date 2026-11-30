@@ -6,6 +6,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { KycGuard } from '../common/guards/kyc.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { IdempotencyRequiredGuard } from '../common/idempotency/idempotency-required.guard';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { BreachCheckService } from './breach-check.service';
@@ -34,9 +35,10 @@ import { TotpService } from './totp.service';
     PasswordService,
     BreachCheckService,
     // Order matters: JWT first (fills request.user), then RBAC (P2.7), then
-    // the KYC gate (P2.15).
+    // the idempotency header gate (P4.31), then the KYC gate (P2.15).
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: IdempotencyRequiredGuard },
     { provide: APP_GUARD, useClass: KycGuard },
   ],
 })

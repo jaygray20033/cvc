@@ -4,6 +4,8 @@ import type { Job } from 'bullmq';
 import { Worker } from 'bullmq';
 import Redis from 'ioredis';
 
+import { CampaignClosingService } from '../campaigns/campaign-closing.service';
+import { ParticipationsService } from '../campaigns/participations.service';
 import { ConservationService } from '../common/ledger/conservation.service';
 import { FilesService } from '../files/files.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -44,6 +46,8 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly payouts: PayoutsService,
     private readonly conservation: ConservationService,
     private readonly reconciliation: ReconciliationService,
+    private readonly participations: ParticipationsService,
+    private readonly campaignClosing: CampaignClosingService,
     config: ConfigService,
   ) {
     this.connection = new Redis(config.get<string>('redis.url', 'redis://localhost:6379'), {
@@ -103,6 +107,10 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
           'payouts.auto-confirm': () => this.autoConfirmPayouts(),
           'money.conservation': () => this.runConservation(),
           'reconcile.daily-remind': () => this.remindReconciliation(),
+          // P4.32: signed slots past the payment deadline return their allowance.
+          'participations.expire': () => this.expireParticipations(),
+          // P4.33: lots whose registration deadline passed get closed.
+          'campaigns.close-due': () => this.closeDueCampaigns(),
         };
       default:
         return {};
@@ -204,6 +212,18 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
       {},
       { repeat: { pattern: '0 8 * * *' }, jobId: 'cron-reconcile-daily-remind' },
     );
+    // P4.32: release allowances of slots that were never paid.
+    await cron.add(
+      'participations.expire',
+      {},
+      { repeat: { pattern: '*/10 * * * *' }, jobId: 'cron-participations-expire' },
+    );
+    // P4.33: close lots once their registration deadline passed.
+    await cron.add(
+      'campaigns.close-due',
+      {},
+      { repeat: { pattern: '*/10 * * * *' }, jobId: 'cron-campaigns-close-due' },
+    );
   }
 
   // KYC SLA sweep: log pending submissions older than the SLA (manual ops).
@@ -272,6 +292,21 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
   private async remindReconciliation(): Promise<unknown> {
     return this.lock.withLock('reconcile-daily-remind', 10 * 60 * 1000, () =>
       this.reconciliation.dailyReminder(),
+    );
+  }
+
+  // P4.32: unpaid participations past their payment deadline expire and give
+  // their units back to the lot (release runs once per slot).
+  private async expireParticipations(): Promise<unknown> {
+    return this.lock.withLock('participations-expire', 5 * 60 * 1000, () =>
+      this.participations.expireDue(),
+    );
+  }
+
+  // P4.33: registration deadline reached -> produce or cancel + refund.
+  private async closeDueCampaigns(): Promise<unknown> {
+    return this.lock.withLock('campaigns-close-due', 10 * 60 * 1000, () =>
+      this.campaignClosing.closeDueLots(),
     );
   }
 

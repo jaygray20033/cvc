@@ -91,6 +91,27 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     defaultValue: 3,
     description: 'Số ngày lệch tối đa khi gợi ý khớp sao kê ngân hàng với chứng từ.',
   },
+  'campaigns.minUnitsPerParticipant': {
+    schema: z.number().int().min(1).max(1_000_000),
+    defaultValue: 1,
+    description: 'Số đơn vị tối thiểu mỗi người đăng ký trong một lô.',
+  },
+  'campaigns.maxUnitsPerParticipant': {
+    schema: z.number().int().min(0).max(10_000_000),
+    defaultValue: 0,
+    description: 'Số đơn vị tối đa mỗi người trong một lô (0 = không giới hạn).',
+  },
+  'campaigns.paymentDueDays': {
+    schema: z.number().int().min(1).max(60),
+    defaultValue: 3,
+    description: 'Số ngày thanh toán kể từ khi ký thỏa thuận; quá hạn thì hạn mức được nhả lại.',
+  },
+  'campaigns.closeThresholdRate': {
+    schema: z.number().min(0).max(1),
+    defaultValue: 0.6,
+    description:
+      'Tỷ lệ sức chứa đã chốt cần đạt để lô được chuyển sang sản xuất (tạm cấu hình, chờ chốt D5/D7).',
+  },
 };
 
 export type SettingKey = keyof typeof SETTING_DEFINITIONS;

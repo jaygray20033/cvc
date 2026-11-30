@@ -48,9 +48,12 @@ export const KYC_LEVELS = ['BASIC', 'FULL'] as const;
 export type KycLevel = (typeof KYC_LEVELS)[number];
 
 // P4.16/P4.17 — order + sample state machines shared by api and web.
-// P4.30 — per-campaign economics (D4).
+// P4.30 — per-campaign economics (D4). P4.31 — VND amount input parsing.
+// P4.32 — participation (join) state machine.
 export * from './campaign-economics';
 export * from './claim-state-machine';
 export * from './fulfillment';
+export * from './money';
 export * from './order-state-machine';
+export * from './participation-state-machine';
 export * from './sample-state-machine';

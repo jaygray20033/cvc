@@ -50,6 +50,117 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       emailText: `Lô "${String(data.campaignName ?? '')}" có thay đổi thông tin sau khi bạn tham gia. Vui lòng xem lại chi tiết lô trên CVC.`,
     }),
   },
+  // P4.31 — a join is recorded; the user still has to sign and pay (P4.32).
+  'participation.created': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đã ghi nhận đăng ký lô hàng',
+      body: `Bạn đăng ký ${String(data.units ?? '')} đơn vị lô "${String(data.campaignName ?? '')}". Số tiền thanh toán: ${String(data.amountPayable ?? '')} VND.`,
+      emailSubject: 'CVC — Đã ghi nhận đăng ký lô hàng',
+      emailHtml: `<p>Bạn đăng ký <strong>${String(data.units ?? '')}</strong> đơn vị lô <strong>${String(data.campaignName ?? '')}</strong>. Số tiền thanh toán dự kiến: <strong>${String(data.amountPayable ?? '')} VND</strong>. Vui lòng ký thỏa thuận và thanh toán để hoàn tất.</p>`,
+      emailText: `Bạn đăng ký ${String(data.units ?? '')} đơn vị lô "${String(data.campaignName ?? '')}". Số tiền thanh toán dự kiến: ${String(data.amountPayable ?? '')} VND.`,
+    }),
+  },
+  // P4.31 — the lot reached capacity, so registration is closed for everyone.
+  'campaign.registration_closed': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Lô hàng đã đủ sức chứa',
+      body: `Lô "${String(data.campaignName ?? '')}" vừa kín hạn mức đăng ký.`,
+      emailSubject: 'CVC — Lô hàng bạn quan tâm đã đóng đăng ký',
+      emailHtml: `<p>Lô <strong>${String(data.campaignName ?? '')}</strong> đã đủ sức chứa và đóng đăng ký.</p>`,
+      emailText: `Lô "${String(data.campaignName ?? '')}" đã đủ sức chứa và đóng đăng ký.`,
+    }),
+  },
+  // P4.32 — sign and pay flow for a participation.
+  'participation.signed': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đã ký thỏa thuận tham gia lô',
+      body: `Thanh toán ${String(data.amountPayable ?? '')} VND cho ${String(data.units ?? '')} đơn vị lô "${String(data.campaignName ?? '')}" trước ${String(data.payDueDate ?? '')}.`,
+      emailSubject: 'CVC — Cần thanh toán thỏa thuận tham gia lô',
+      emailHtml: `<p>Bạn đã ký thỏa thuận lô <strong>${String(data.campaignName ?? '')}</strong>. Vui lòng chuyển khoản <strong>${String(data.amountPayable ?? '')} VND</strong> với nội dung <strong>${String(data.referenceCode ?? '')}</strong> và nộp ảnh minh chứng trước <strong>${String(data.payDueDate ?? '')}</strong>.</p>`,
+      emailText: `Bạn đã ký thỏa thuận lô "${String(data.campaignName ?? '')}". Chuyển khoản ${String(data.amountPayable ?? '')} VND, nộp minh chứng trước ${String(data.payDueDate ?? '')}.`,
+    }),
+  },
+  // Finance queue nudge: a proof is waiting for approval.
+  'participation.proof_submitted': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Cần duyệt minh chứng thanh toán lô',
+      body: `Minh chứng ${String(data.amount ?? '')} VND cho ${String(data.contractNo ?? '')} (mã ${String(data.referenceCode ?? '')}).`,
+    }),
+  },
+  'participation.paid': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Thanh toán đã được duyệt',
+      body: `Bạn đã tham gia chính thức lô "${String(data.campaignName ?? '')}" với ${String(data.amountPaid ?? '')} VND.`,
+      emailSubject: 'CVC — Thanh toán tham gia lô đã được duyệt',
+      emailHtml: `<p>Minh chứng thanh toán lô <strong>${String(data.campaignName ?? '')}</strong> đã được duyệt với số tiền <strong>${String(data.amountPaid ?? '')} VND</strong>. Trạng thái tham gia: <strong>ACTIVE</strong>.</p>`,
+      emailText: `Thanh toán lô "${String(data.campaignName ?? '')}" đã được duyệt: ${String(data.amountPaid ?? '')} VND.`,
+    }),
+  },
+  'participation.payment_expired': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Quá hạn thanh toán, đã nhả hạn mức',
+      body: `Bạn chưa thanh toán lô "${String(data.campaignName ?? '')}" đúng hạn nên phần đăng ký đã được nhả cho người khác.`,
+      emailSubject: 'CVC — Quá hạn thanh toán lô hàng',
+      emailHtml: `<p>Lô <strong>${String(data.campaignName ?? '')}</strong> quá hạn thanh toán (quá ${String(data.payDueDate ?? '')}), hệ thống đã hủy tham gia và nhả lại hạn mức.</p>`,
+      emailText: `Quá hạn thanh toán lô "${String(data.campaignName ?? '')}"; hạn mức đã được nhả lại.`,
+    }),
+  },
+  'participation.cancelled': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đã hủy tham gia lô',
+      body: `Tham gia lô "${String(data.campaignName ?? '')}" đã hủy. Số tiền được hoàn: ${String(data.refunded ?? '0')} VND.`,
+      emailSubject: 'CVC — Hủy tham gia lô hàng',
+      emailHtml: `<p>Tham gia lô <strong>${String(data.campaignName ?? '')}</strong> đã bị hủy (lý do: ${String(data.reason ?? 'khác')}). Số tiền hoàn: <strong>${String(data.refunded ?? '0')} VND</strong>.</p>`,
+      emailText: `Hủy tham gia lô "${String(data.campaignName ?? '')}", số tiền hoàn ${String(data.refunded ?? '0')} VND.`,
+    }),
+  },
+  'participation.payment_rejected': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Minh chứng thanh toán bị từ chối',
+      body: `Lô "${String(data.campaignName ?? '')}": ${String(data.reason ?? '')}. Vui lòng nộp minh chứng khác trước hạn.`,
+      emailSubject: 'CVC — Cần nộp lại minh chứng thanh toán lô',
+      emailHtml: `<p>Minh chứng thanh toán lô <strong>${String(data.campaignName ?? '')}</strong> bị từ chối: ${String(data.reason ?? '')}. Bạn vẫn còn hạn để nộp ảnh minh chứng khác.</p>`,
+      emailText: `Minh chứng lô "${String(data.campaignName ?? '')}" bị từ chối: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  'participation.payment_follow_up': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Cần thanh toán bổ sung',
+      body: `Lô "${String(data.campaignName ?? '')}" còn thiếu ${String(data.missingAmount ?? '')} VND.`,
+    }),
+  },
+  // P4.33 — closing outcomes for the whole lot.
+  'campaign.production_started': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Lô hàng đã chốt và chuyển sang sản xuất',
+      body: `Lô "${String(data.campaignName ?? '')}" đạt ngưỡng chốt (${String(data.committed ?? '')}/${String(data.capacity ?? '')} đơn vị).`,
+      emailSubject: 'CVC — Lô hàng bạn tham gia đã chốt đợt',
+      emailHtml: `<p>Lô <strong>${String(data.campaignName ?? '')}</strong> đã chốt đợt với <strong>${String(data.committed ?? '')}</strong>/${String(data.capacity ?? '')} đơn vị và chuyển sang giai đoạn sản xuất.</p>`,
+      emailText: `Lô "${String(data.campaignName ?? '')}" đã chốt đợt: ${String(data.committed ?? '')}/${String(data.capacity ?? '')} đơn vị.`,
+    }),
+  },
+  'campaign.cancelled_refunded': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Lô hàng bị hủy, tiền đã hoàn',
+      body: `Lô "${String(data.campaignName ?? '')}" không đạt ngưỡng chốt. Số tiền hoàn: ${String(data.refunded ?? '0')} VND.`,
+      emailSubject: 'CVC — Lô hàng bạn tham gia đã bị hủy',
+      emailHtml: `<p>Lô <strong>${String(data.campaignName ?? '')}</strong> không đạt ngưỡng chốt nên đã hủy. Toàn bộ <strong>${String(data.refunded ?? '0')} VND</strong> đã được ghi hoàn lại (bút toán đảo sổ cái).</p>`,
+      emailText: `Lô "${String(data.campaignName ?? '')}" đã hủy vì không đạt ngưỡng; hoàn ${String(data.refunded ?? '0')} VND.`,
+    }),
+  },
   // Security events are mandatory: always in-app + email regardless of prefs.
   'security.password_changed': {
     channels: ['in_app', 'email'],

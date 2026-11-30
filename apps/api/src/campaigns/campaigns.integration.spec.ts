@@ -7,10 +7,13 @@ import request from 'supertest';
 import { AppModule } from '../app.module';
 import { TokenService } from '../auth/token.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
 
 // P4.29/P4.30 integration — campaigns: draft invisibility, publish, price
 // lock after joins, stage log + notification on post-join edits, economics
-// preview per campaign parameters (D4). RUN_DB_TESTS=1.
+// preview per campaign parameters (D4).
+// P4.31 — quote + join: whole units only, KYC, mandatory Idempotency-Key,
+// atomic allowance (DoD: two buyers chase the last units). RUN_DB_TESTS=1.
 const RUN_DB_TESTS = process.env.RUN_DB_TESTS === '1';
 const describeDb = RUN_DB_TESTS ? describe : describe.skip;
 
@@ -21,6 +24,7 @@ const NAME_PREFIX = 'P4C Test Campaign ';
 let app: INestApplication;
 let prisma: PrismaService;
 let tokens: TokenService;
+let redis: RedisService;
 
 interface TestUser {
   id: string;
@@ -90,6 +94,27 @@ async function joinCampaign(campaignId: string, userId: string, units: number): 
   });
 }
 
+// P4.31 — joining needs an approved identity.
+async function createVerifiedUser(): Promise<TestUser> {
+  const user = await createUser(['participant']);
+  await prisma.kycSubmission.create({ data: { userId: user.id, status: 'APPROVED' } });
+  return user;
+}
+
+function joinLot(token: string, campaignId: string, amount: unknown, key: string) {
+  return request(app.getHttpServer())
+    .post(`/api/v1/campaigns/${campaignId}/participations`)
+    .set('Authorization', `Bearer ${token}`)
+    .set('Idempotency-Key', key)
+    .send({ amount });
+}
+
+function quoteLot(campaignId: string, amount: unknown) {
+  return request(app.getHttpServer())
+    .post(`/api/v1/campaigns/${campaignId}/quote`)
+    .send({ amount });
+}
+
 async function cleanup(): Promise<void> {
   const campaigns = await prisma.campaign.findMany({
     where: { name: { startsWith: NAME_PREFIX } },
@@ -98,6 +123,11 @@ async function cleanup(): Promise<void> {
   const ids = campaigns.map((row) => row.id);
   await prisma.participation.deleteMany({ where: { campaignId: { in: ids } } });
   await prisma.campaign.deleteMany({ where: { id: { in: ids } } });
+  await prisma.idempotencyKey.deleteMany({ where: { scope: { startsWith: '/api/v1/campaigns' } } });
+  const keys = ['campaigns.minUnitsPerParticipant', 'campaigns.maxUnitsPerParticipant'];
+  await prisma.systemSetting.deleteMany({ where: { key: { in: keys } } });
+  await redis?.del('setting:campaigns.minUnitsPerParticipant');
+  await redis?.del('setting:campaigns.maxUnitsPerParticipant');
   await prisma.notification.deleteMany({
     where: { user: { email: { startsWith: EMAIL_PREFIX } } },
   });
@@ -114,6 +144,7 @@ describeDb('Campaigns admin + public (P4.29/P4.30)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     tokens = app.get(TokenService);
+    redis = app.get(RedisService);
 
     sales = await createUser(['sales']);
     participant = await createUser(['participant']);
@@ -281,5 +312,191 @@ describeDb('Campaigns admin + public (P4.29/P4.30)', () => {
       .set('Authorization', `Bearer ${participant.accessToken}`)
       .send(baseCampaign)
       .expect(403);
+  });
+
+  describe('quote + join (P4.31)', () => {
+    // Published lot that anyone verified can join.
+    async function openCampaign(overrides: Record<string, unknown> = {}): Promise<string> {
+      const { id } = await createCampaign(sales.accessToken, overrides);
+      await request(app.getHttpServer())
+        .post(`/api/v1/admin/campaigns/${id}/publish`)
+        .set('Authorization', `Bearer ${sales.accessToken}`)
+        .expect(200);
+      return id;
+    }
+
+    async function committedUnitsOf(campaignId: string): Promise<number> {
+      const sum = await prisma.participation.aggregate({
+        where: { campaignId, status: { not: 'CANCELLED' } },
+        _sum: { unitsBought: true },
+      });
+      return sum._sum.unitsBought ?? 0;
+    }
+
+    it('turns money into whole units plus the remainder', async () => {
+      const id = await openCampaign();
+      const res = await quoteLot(id, '1.250.000').expect(200);
+      expect(res.body).toMatchObject({
+        unitPrice: 100_000,
+        requestedUnits: 12,
+        units: 12,
+        amountPayable: 1_200_000,
+        leftover: 50_000,
+        remaining: 4000,
+        canJoin: true,
+      });
+
+      const below = await quoteLot(id, 99_000).expect(400);
+      expect(below.body.code).toBe('AMOUNT_BELOW_ONE_UNIT');
+
+      const garbage = await quoteLot(id, '1,000').expect(400);
+      expect(['BAD_REQUEST', 'VALIDATION_ERROR']).toContain(garbage.body.code);
+
+      const draft = await createCampaign(sales.accessToken);
+      await quoteLot(draft.id, 200_000).expect(404);
+    });
+
+    it('requires an idempotency key and an approved KYC', async () => {
+      const id = await openCampaign();
+
+      const noKey = await request(app.getHttpServer())
+        .post(`/api/v1/campaigns/${id}/participations`)
+        .set('Authorization', `Bearer ${participant.accessToken}`)
+        .send({ amount: 200_000 })
+        .expect(400);
+      expect(noKey.body.code).toBe('MISSING_IDEMPOTENCY_KEY');
+      expect(await prisma.participation.count({ where: { campaignId: id } })).toBe(0);
+
+      const noKyc = await joinLot(participant.accessToken, id, 200_000, 'kyc-blocked');
+      expect(noKyc.status).toBe(403);
+      expect(noKyc.body.code).toBe('KYC_REQUIRED');
+
+      const anonymous = await request(app.getHttpServer())
+        .post(`/api/v1/campaigns/${id}/participations`)
+        .set('Idempotency-Key', 'anon')
+        .send({ amount: 200_000 })
+        .expect(401);
+      expect(anonymous.status).toBe(401);
+    });
+
+    it('reserves whole units, replays the key and blocks a second join', async () => {
+      const id = await openCampaign();
+      const buyer = await createVerifiedUser();
+
+      const first = await joinLot(buyer.accessToken, id, '1.250.000', `join-${id}`).expect(201);
+      expect(first.body).toMatchObject({
+        units: 12,
+        amountPayable: 1_200_000,
+        leftover: 50_000,
+        status: 'PENDING_SIGN',
+        remainingAfter: 3988,
+        registrationClosed: false,
+      });
+
+      const row = await prisma.participation.findUnique({
+        where: { campaignId_userId: { campaignId: id, userId: buyer.id } },
+      });
+      expect(row?.unitsBought).toBe(12);
+      expect(row?.status).toBe('PENDING_SIGN');
+
+      const replay = await joinLot(buyer.accessToken, id, '1.250.000', `join-${id}`).expect(201);
+      expect(replay.body.participationId).toBe(first.body.participationId);
+      expect(await prisma.participation.count({ where: { campaignId: id } })).toBe(1);
+
+      // Same key with other money is refused, not run.
+      const mixed = await joinLot(buyer.accessToken, id, 300_000, `join-${id}`).expect(422);
+      expect(mixed.body.code).toBe('UNPROCESSABLE_ENTITY');
+      expect(await prisma.participation.count({ where: { campaignId: id } })).toBe(1);
+
+      const again = await joinLot(buyer.accessToken, id, 300_000, `other-${id}`).expect(409);
+      expect(again.body.code).toBe('ALREADY_JOINED');
+      expect(await committedUnitsOf(id)).toBe(12);
+
+      const logs = await prisma.campaignStageLog.findMany({ where: { campaignId: id } });
+      expect(logs.some((log) => log.note?.includes('Tham gia lô: 12 đơn vị'))).toBe(true);
+      const note = await prisma.notification.findFirst({
+        where: { userId: buyer.id, event: 'participation.created' },
+      });
+      expect(note).not.toBeNull();
+
+      const small = await joinLot((await createVerifiedUser()).accessToken, id, 50_000, 'small');
+      expect(small.status).toBe(400);
+      expect(small.body.code).toBe('AMOUNT_BELOW_ONE_UNIT');
+    });
+
+    it('lets only one of two buyers take the last units and closes registration', async () => {
+      const id = await openCampaign({ capacity: 10 });
+      const a = await createVerifiedUser();
+      const b = await createVerifiedUser();
+
+      const [ra, rb] = await Promise.all([
+        joinLot(a.accessToken, id, 1_000_000, `race-a-${id}`),
+        joinLot(b.accessToken, id, 1_000_000, `race-b-${id}`),
+      ]);
+      const statuses = [ra.status, rb.status].sort();
+      expect(statuses).toEqual([201, 409]);
+      const loser = ra.status === 409 ? ra : rb;
+      expect(loser.body.code).toBe('CAPACITY_EXCEEDED');
+      expect(loser.body.message).toContain('kín sức chứa');
+
+      expect(await committedUnitsOf(id)).toBe(10);
+      const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id } });
+      expect(campaign.status).toBe('CLOSED');
+
+      const late = await joinLot((await createVerifiedUser()).accessToken, id, 200_000, 'late');
+      expect(late.status).toBe(409);
+      expect(late.body.code).toBe('CAPACITY_EXCEEDED');
+
+      const list = await request(app.getHttpServer()).get('/api/v1/campaigns').expect(200);
+      const item = list.body.items.find((row: { id: string }) => row.id === id);
+      expect(item).toMatchObject({ status: 'CLOSED', remaining: 0, registrationOpen: false });
+
+      const closed = await prisma.notification.findFirst({
+        where: { userId: a.id, event: 'campaign.registration_closed' },
+      });
+      expect(closed).not.toBeNull();
+    });
+
+    it('closes registration after the deadline', async () => {
+      const id = await openCampaign({ deadline: '2026-01-01T00:00:00.000Z' });
+      const buyer = await createVerifiedUser();
+      const res = await joinLot(buyer.accessToken, id, 200_000, `past-${id}`);
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('REGISTRATION_CLOSED');
+    });
+
+    it('clamps to the configured per-person allowance', async () => {
+      const id = await openCampaign();
+      const buyer = await createVerifiedUser();
+      await prisma.systemSetting.upsert({
+        where: { key: 'campaigns.maxUnitsPerParticipant' },
+        create: { key: 'campaigns.maxUnitsPerParticipant', value: 3 },
+        update: { value: 3 },
+      });
+      await redis.del('setting:campaigns.maxUnitsPerParticipant');
+
+      const capped = await joinLot(buyer.accessToken, id, 10_000_000, `cap-${id}`).expect(201);
+      expect(capped.body).toMatchObject({ units: 3, amountPayable: 300_000, leftover: 9_700_000 });
+
+      // A minimum above what the money buys is refused.
+      await prisma.systemSetting.upsert({
+        where: { key: 'campaigns.minUnitsPerParticipant' },
+        create: { key: 'campaigns.minUnitsPerParticipant', value: 5 },
+        update: { value: 5 },
+      });
+      await redis.del('setting:campaigns.minUnitsPerParticipant');
+
+      const tooSmall = await joinLot((await createVerifiedUser()).accessToken, id, 300_000, 'min');
+      expect(tooSmall.status).toBe(400);
+      expect(tooSmall.body.code).toBe('UNITS_BELOW_MIN');
+
+      await prisma.systemSetting.deleteMany({
+        where: {
+          key: { in: ['campaigns.minUnitsPerParticipant', 'campaigns.maxUnitsPerParticipant'] },
+        },
+      });
+      await redis.del('setting:campaigns.maxUnitsPerParticipant');
+      await redis.del('setting:campaigns.minUnitsPerParticipant');
+    });
   });
 });

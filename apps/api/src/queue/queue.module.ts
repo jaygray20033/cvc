@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 
+import { CampaignsModule } from '../campaigns/campaigns.module';
 import { LedgerModule } from '../common/ledger/ledger.module';
 import { FilesModule } from '../files/files.module';
 import { PaymentsModule } from '../payments/payments.module';
@@ -26,6 +27,7 @@ import { QueueService } from './queue.service';
     PayoutsModule,
     LedgerModule,
     ReconciliationModule,
+    CampaignsModule,
   ],
   controllers: [JobsAdminController],
   providers: [QueueService, DistributedLockService, QueueProcessor],
