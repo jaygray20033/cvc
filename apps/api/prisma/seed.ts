@@ -312,7 +312,7 @@ async function seedDemo(): Promise<void> {
     name: string;
     productIndex: number;
     capacity: number;
-    stage: 'REGISTRATION' | 'DONE';
+    stage: 'REGISTRATION' | 'DISTRIBUTION';
     status: 'ACTIVE' | 'CLOSED';
     retail: number;
     cost: number;
@@ -339,7 +339,7 @@ async function seedDemo(): Promise<void> {
       name: 'Container bộ hộp thực phẩm 5 món',
       productIndex: 3,
       capacity: 3000,
-      stage: 'DONE',
+      stage: 'DISTRIBUTION',
       status: 'CLOSED',
       retail: 129000,
       cost: 82000,
@@ -352,7 +352,7 @@ async function seedDemo(): Promise<void> {
       name: 'Container bình giữ nhiệt 600 ml',
       productIndex: 4,
       capacity: 2000,
-      stage: 'DONE',
+      stage: 'DISTRIBUTION',
       status: 'CLOSED',
       retail: 189000,
       cost: 125000,

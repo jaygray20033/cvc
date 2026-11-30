@@ -1848,15 +1848,16 @@ model ContractSignature {
 // P3.6 — Group buy (mua hộ)
 // ---------------------------------------------------------------------------
 
-// D7-aligned demo flow: 7 steps (stage 0-6 in legacy domain.js).
+// Phase 4C machine: registration -> closing -> production -> qc ->
+// shipping -> warehouse -> distribution (P4.29/P4.34).
 enum CampaignStage {
   REGISTRATION
-  DEPOSIT
+  CLOSING
   PRODUCTION
-  IMPORT
-  ALLOCATION
-  RETAIL
-  DONE
+  QC
+  SHIPPING
+  WAREHOUSE
+  DISTRIBUTION
 }
 
 enum CampaignStatus {

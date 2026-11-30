@@ -10,6 +10,7 @@ import { AppService } from './app.service';
 import { AUTH_LIMITS } from './auth/auth.constants';
 import { AuthModule } from './auth/auth.module';
 import { BannersModule } from './banners/banners.module';
+import { CampaignsModule } from './campaigns/campaigns.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { ClaimsModule } from './claims/claims.module';
 import { AuditInterceptor } from './common/audit/audit.interceptor';
@@ -86,6 +87,7 @@ import { WithdrawalsModule } from './withdrawals/withdrawals.module';
     SettingsModule,
     SearchModule,
     CatalogModule,
+    CampaignsModule,
     SuppliersModule,
     BannersModule,
     SourcingModule,

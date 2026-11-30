@@ -48,6 +48,8 @@ export const KYC_LEVELS = ['BASIC', 'FULL'] as const;
 export type KycLevel = (typeof KYC_LEVELS)[number];
 
 // P4.16/P4.17 — order + sample state machines shared by api and web.
+// P4.30 — per-campaign economics (D4).
+export * from './campaign-economics';
 export * from './claim-state-machine';
 export * from './fulfillment';
 export * from './order-state-machine';

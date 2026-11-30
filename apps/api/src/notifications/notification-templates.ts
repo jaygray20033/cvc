@@ -39,6 +39,17 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       };
     },
   },
+  // P4.29 — mua hộ campaigns: post-join edits must reach participants.
+  'campaign.updated': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Lô hàng bạn tham gia vừa được cập nhật',
+      body: `Lô "${String(data.campaignName ?? '')}" có thay đổi thông tin. Vui lòng xem lại chi tiết lô.`,
+      emailSubject: 'CVC — Lô hàng bạn tham gia vừa được cập nhật',
+      emailHtml: `<p>Lô <strong>${String(data.campaignName ?? '')}</strong> có thay đổi thông tin sau khi bạn tham gia. Vui lòng xem lại chi tiết lô trên CVC.</p>`,
+      emailText: `Lô "${String(data.campaignName ?? '')}" có thay đổi thông tin sau khi bạn tham gia. Vui lòng xem lại chi tiết lô trên CVC.`,
+    }),
+  },
   // Security events are mandatory: always in-app + email regardless of prefs.
   'security.password_changed': {
     channels: ['in_app', 'email'],
