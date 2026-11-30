@@ -32,7 +32,9 @@ import { PrismaModule } from './prisma/prisma.module';
 import { ProductionModule } from './production/production.module';
 import { QueueModule } from './queue/queue.module';
 import { RealtimeModule } from './realtime/realtime.module';
+import { ReconciliationModule } from './reconciliation/reconciliation.module';
 import { RedisModule } from './redis/redis.module';
+import { ReportsModule } from './reports/reports.module';
 import { SamplesModule } from './samples/samples.module';
 import { SearchModule } from './search/search.module';
 import { SettingsModule } from './settings/settings.module';
@@ -98,6 +100,8 @@ import { WithdrawalsModule } from './withdrawals/withdrawals.module';
     SimulationModule,
     WalletModule,
     WithdrawalsModule,
+    ReconciliationModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [

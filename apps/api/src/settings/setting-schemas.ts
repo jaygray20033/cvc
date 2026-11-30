@@ -86,6 +86,11 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     defaultValue: 20_000_000,
     description: 'Ngưỡng tiền cần hai lớp duyệt trước khi chi tiền rút.',
   },
+  'reconciliation.matchWindowDays': {
+    schema: z.number().int().min(0).max(30),
+    defaultValue: 3,
+    description: 'Số ngày lệch tối đa khi gợi ý khớp sao kê ngân hàng với chứng từ.',
+  },
 };
 
 export type SettingKey = keyof typeof SETTING_DEFINITIONS;

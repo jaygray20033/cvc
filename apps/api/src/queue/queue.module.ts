@@ -4,6 +4,7 @@ import { LedgerModule } from '../common/ledger/ledger.module';
 import { FilesModule } from '../files/files.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { PayoutsModule } from '../payouts/payouts.module';
+import { ReconciliationModule } from '../reconciliation/reconciliation.module';
 import { ShipmentsModule } from '../shipments/shipments.module';
 import { SourcingModule } from '../sourcing/sourcing.module';
 import { DistributedLockService } from './distributed-lock.service';
@@ -24,6 +25,7 @@ import { QueueService } from './queue.service';
     ShipmentsModule,
     PayoutsModule,
     LedgerModule,
+    ReconciliationModule,
   ],
   controllers: [JobsAdminController],
   providers: [QueueService, DistributedLockService, QueueProcessor],

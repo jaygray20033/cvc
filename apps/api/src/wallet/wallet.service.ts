@@ -346,6 +346,19 @@ export class WalletService {
     return posted;
   }
 
+  // P4.27: re-align the cached liability after an out-of-band ledger entry
+  // (reconciliation reversal). No-op when the user has no wallet yet.
+  async syncCache(userId: string): Promise<void> {
+    const wallet = await this.prisma.wallet.findUnique({
+      where: { userId },
+      select: { id: true, balance: true },
+    });
+    if (!wallet) return;
+    const ledger = await this.ledgerBalance(this.prisma, userId);
+    if (wallet.balance.equals(ledger)) return;
+    await this.prisma.wallet.update({ where: { id: wallet.id }, data: { balance: ledger } });
+  }
+
   private async ensureWallet(
     client: Prisma.TransactionClient,
     userId: string,

@@ -2880,6 +2880,8 @@ model BankStatementImport {
   updatedAt    DateTime                  @updatedAt
 
   lines BankStatementLine[]
+  // P4.27 reconciliation runs that checked this statement.
+  runs  ReconciliationRun[]
 
   @@map("bank_statement_imports")
 }
@@ -2891,26 +2893,30 @@ enum BankStatementLineStatus {
 }
 
 model BankStatementLine {
-  id               String                  @id @default(cuid())
-  importId         String
-  import           BankStatementImport     @relation(fields: [importId], references: [id], onDelete: Cascade)
-  lineNo           Int
-  transactionDate  DateTime
-  description      String                  @db.VarChar(500)
+  id                  String                  @id @default(cuid())
+  importId            String
+  import              BankStatementImport     @relation(fields: [importId], references: [id], onDelete: Cascade)
+  lineNo              Int
+  transactionDate     DateTime
+  description         String                  @db.VarChar(500)
   // Signed: credit (money in) positive, debit negative.
-  amount           Decimal                 @db.Decimal(18, 2)
-  reference        String?                 @db.VarChar(100)
-  matchedPaymentId String?
-  matchedPayment   Payment?                @relation(fields: [matchedPaymentId], references: [id], onDelete: SetNull)
-  matchedPayoutId  String?
-  matchedPayout    Payout?                 @relation(fields: [matchedPayoutId], references: [id], onDelete: SetNull)
-  status           BankStatementLineStatus @default(UNMATCHED)
-  matchedAt        DateTime?
-  createdAt        DateTime                @default(now())
-  updatedAt        DateTime                @updatedAt
+  amount              Decimal                 @db.Decimal(18, 2)
+  reference           String?                 @db.VarChar(100)
+  matchedPaymentId    String?
+  matchedPayment      Payment?                @relation(fields: [matchedPaymentId], references: [id], onDelete: SetNull)
+  matchedPayoutId     String?
+  matchedPayout       Payout?                 @relation(fields: [matchedPayoutId], references: [id], onDelete: SetNull)
+  // P4.27: money-out lines can also be a user withdrawal.
+  matchedWithdrawalId String?
+  matchedWithdrawal   Withdrawal?             @relation(fields: [matchedWithdrawalId], references: [id], onDelete: SetNull)
+  status              BankStatementLineStatus @default(UNMATCHED)
+  matchedAt           DateTime?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
 
   @@unique([importId, lineNo])
   @@index([status])
+  @@index([matchedWithdrawalId])
   @@map("bank_statement_lines")
 }
 
@@ -2969,6 +2975,8 @@ model Withdrawal {
   createdAt              DateTime         @default(now())
   updatedAt              DateTime         @updatedAt
 
+  statementLines BankStatementLine[]
+
   @@index([walletId, status])
   @@index([status, createdAt])
   @@index([proofFileObjectId])
@@ -3011,21 +3019,27 @@ enum ReconciliationRunStatus {
 
 // One reconciliation pass comparing payments/payouts vs bank statements.
 model ReconciliationRun {
-  id         String                  @id @default(cuid())
-  scope      String                  @default("payments") @db.VarChar(32)
-  ranById    String?
-  ranBy      User?                   @relation(fields: [ranById], references: [id], onDelete: SetNull)
-  startedAt  DateTime                @default(now())
-  finishedAt DateTime?
-  status     ReconciliationRunStatus @default(RUNNING)
+  id          String                  @id @default(cuid())
+  scope       String                  @default("payments") @db.VarChar(32)
+  // P4.27: the imported statement this run checks, and its date span.
+  importId    String?
+  import      BankStatementImport?    @relation(fields: [importId], references: [id], onDelete: SetNull)
+  periodStart DateTime?
+  periodEnd   DateTime?
+  ranById     String?
+  ranBy       User?                   @relation(fields: [ranById], references: [id], onDelete: SetNull)
+  startedAt   DateTime                @default(now())
+  finishedAt  DateTime?
+  status      ReconciliationRunStatus @default(RUNNING)
   // Aggregate result, e.g. { checked: 120, matched: 115, unmatched: 5 }.
-  summary    Json?
-  createdAt  DateTime                @default(now())
-  updatedAt  DateTime                @updatedAt
+  summary     Json?
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
 
   items ReconciliationItem[]
 
   @@index([status, startedAt])
+  @@index([importId])
   @@map("reconciliation_runs")
 }
 
@@ -3034,6 +3048,8 @@ enum ReconciliationItemKind {
   MISMATCH
   DUPLICATE
   UNMATCHED
+  // P4.27: the memo names a different document than the one the money fits.
+  WRONG_REFERENCE
 }
 
 enum ReconciliationItemStatus {

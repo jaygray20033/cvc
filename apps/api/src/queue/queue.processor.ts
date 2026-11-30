@@ -10,6 +10,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PayoutsService } from '../payouts/payouts.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ReconciliationService } from '../reconciliation/reconciliation.service';
 import { RedisService } from '../redis/redis.service';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { SourcingRequestsService } from '../sourcing/sourcing-requests.service';
@@ -42,6 +43,7 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly shipments: ShipmentsService,
     private readonly payouts: PayoutsService,
     private readonly conservation: ConservationService,
+    private readonly reconciliation: ReconciliationService,
     config: ConfigService,
   ) {
     this.connection = new Redis(config.get<string>('redis.url', 'redis://localhost:6379'), {
@@ -100,6 +102,7 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
           'shipping.remind-stale': () => this.remindStaleShipments(),
           'payouts.auto-confirm': () => this.autoConfirmPayouts(),
           'money.conservation': () => this.runConservation(),
+          'reconcile.daily-remind': () => this.remindReconciliation(),
         };
       default:
         return {};
@@ -195,6 +198,12 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
       {},
       { repeat: { pattern: '*/15 * * * *' }, jobId: 'cron-money-conservation' },
     );
+    // P4.27: daily nudge for open bank-statement discrepancies.
+    await cron.add(
+      'reconcile.daily-remind',
+      {},
+      { repeat: { pattern: '0 8 * * *' }, jobId: 'cron-reconcile-daily-remind' },
+    );
   }
 
   // KYC SLA sweep: log pending submissions older than the SLA (manual ops).
@@ -256,6 +265,13 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
   private async runConservation(): Promise<unknown> {
     return this.lock.withLock('money-conservation', 10 * 60 * 1000, () =>
       this.conservation.run({ source: 'cron' }),
+    );
+  }
+
+  // P4.27: remind finance while reconciliation items are still open.
+  private async remindReconciliation(): Promise<unknown> {
+    return this.lock.withLock('reconcile-daily-remind', 10 * 60 * 1000, () =>
+      this.reconciliation.dailyReminder(),
     );
   }
 

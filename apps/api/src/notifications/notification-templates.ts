@@ -414,4 +414,14 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
         'Kiểm tra bảo toàn tiền phát hiện chênh lệch. Hệ thống đã tạm khóa thao tác rút tiền. Vui lòng đối chiếu sổ cái và ví.',
     }),
   },
+  // P4.27 — daily nudge while bank statement items are still open.
+  'reconciliation.daily_reminder': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Đối soát sao kê còn dòng chưa xử lý',
+      body: `Còn ${String(data.openItems ?? 0)} dòng đối soát chưa xử lý (${String(
+        data.missing ?? 0,
+      )} chứng từ chưa thấy tiền, ${String(data.unmatched ?? 0)} tiền về chưa khớp). Vào mục đối soát để kiểm tra.`,
+    }),
+  },
 };
