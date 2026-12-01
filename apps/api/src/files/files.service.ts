@@ -155,6 +155,17 @@ export class FilesService {
     return this.presignReadable(user, file);
   }
 
+  // P4.46/P4.47 — presign a file after the CALLER has already checked that the
+  // viewer may see it (e.g. the photo belongs to a visit/report they can read).
+  // The READY + virus-scan gate and the download audit row are still applied.
+  async presignAuthorized(user: AccessPayload, fileId: string) {
+    const file = await this.prisma.fileObject.findUnique({ where: { id: fileId } });
+    if (!file) {
+      throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Không tìm thấy tệp.' });
+    }
+    return this.presignReadable(user, file);
+  }
+
   // READY + virus-scan gate shared by every presign route, then the audit row.
   private async presignReadable(user: AccessPayload, file: FileObject) {
     if (file.status !== 'READY') {

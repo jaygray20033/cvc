@@ -178,6 +178,12 @@ describeDb('Participant overview and reconciliation (P4.37)', () => {
     ).id;
   }
 
+  async function markQcPassed(campaignId: string): Promise<void> {
+    await prisma.qcReport.create({
+      data: { campaignId, passed: true, checkedById: inspector.id, note: 'QC đạt (test seed)' },
+    });
+  }
+
   async function distribute(campaignId: string): Promise<void> {
     await api()
       .post(`/api/v1/admin/campaigns/${campaignId}/close`)
@@ -190,6 +196,7 @@ describeDb('Participant overview and reconciliation (P4.37)', () => {
       .set(auth(finance))
       .send({ to: 'QC', note: 'Sản xuất xong', reportFileIds: [await makeFile(finance.id)] })
       .expect(200);
+    await markQcPassed(campaignId);
     await api()
       .post(`/api/v1/admin/campaigns/${campaignId}/advance`)
       .set(auth(inspector))
@@ -473,6 +480,8 @@ describeDb('Participant overview and reconciliation (P4.37)', () => {
     await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
     await prisma.participation.deleteMany({ where: { campaignId: { in: campaignIds } } });
     await prisma.campaignStageLog.deleteMany({ where: { campaignId: { in: campaignIds } } });
+    // P4.47 — seeded QC reports reference the inspector user (checkedById).
+    await prisma.qcReport.deleteMany({ where: { campaignId: { in: campaignIds } } });
     await prisma.campaign.deleteMany({ where: { id: { in: campaignIds } } });
     await prisma.idempotencyKey.deleteMany({
       where: {

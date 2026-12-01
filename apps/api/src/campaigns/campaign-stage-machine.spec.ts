@@ -23,12 +23,13 @@ function move(from: Stage, to: Stage, role: Actor, extra: object = {}): MoveResu
 }
 
 const REPORT = { hasReport: true };
+const QC_PASSED = { hasReport: true, qcPassed: true };
 const RECEIVED = { goodsReceived: true };
 
 // What each legal edge needs to pass its condition check.
 const EDGE_NEEDS: Partial<Record<Stage, object>> = {
   PRODUCTION: REPORT,
-  QC: REPORT,
+  QC: QC_PASSED,
   WAREHOUSE: RECEIVED,
 };
 
@@ -127,7 +128,12 @@ describe('campaign stage machine (P4.34)', () => {
     expect(move('PRODUCTION', 'QC', 'admin').code).toBe('REPORT_REQUIRED');
     expect(move('PRODUCTION', 'QC', 'admin', { hasReport: false }).code).toBe('REPORT_REQUIRED');
     expect(move('QC', 'SHIPPING', 'inspector').code).toBe('REPORT_REQUIRED');
-    expect(move('QC', 'SHIPPING', 'inspector', REPORT).ok).toBe(true);
+    // P4.47 — a progress report alone is not enough; QC must have passed.
+    expect(move('QC', 'SHIPPING', 'inspector', REPORT).code).toBe('QC_NOT_PASSED');
+    expect(move('QC', 'SHIPPING', 'inspector', { ...REPORT, qcPassed: false }).code).toBe(
+      'QC_NOT_PASSED',
+    );
+    expect(move('QC', 'SHIPPING', 'inspector', QC_PASSED).ok).toBe(true);
     expect(move('PRODUCTION', 'QC', 'supplier', REPORT).ok).toBe(true);
     // Shipping and warehouse moves are plain confirmations.
     expect(move('SHIPPING', 'WAREHOUSE', 'admin').ok).toBe(true);

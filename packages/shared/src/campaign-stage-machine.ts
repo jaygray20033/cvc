@@ -71,6 +71,7 @@ export const CAMPAIGN_STAGE_REQUIREMENTS = [
   'close_flow',
   'production_report',
   'qc_report',
+  'qc_passed',
   'goods_received',
 ] as const;
 
@@ -83,7 +84,9 @@ const REQUIREMENTS: Record<
   REGISTRATION: { CLOSING: ['close_flow'] },
   CLOSING: { PRODUCTION: [] },
   PRODUCTION: { QC: ['production_report'] },
-  QC: { SHIPPING: ['qc_report'] },
+  // P4.47 — a failed lot QC report blocks the shipping step until a newer
+  // passing report is submitted.
+  QC: { SHIPPING: ['qc_report', 'qc_passed'] },
   SHIPPING: { WAREHOUSE: [] },
   WAREHOUSE: { DISTRIBUTION: ['goods_received'] },
   DISTRIBUTION: {},
@@ -93,6 +96,8 @@ export interface CampaignStageSnapshot {
   stage: CampaignStageCode;
   /** A progress report (note or attached file) was provided for this move. */
   hasReport?: boolean;
+  /** The latest QC report for this lot/campaign passed (P4.47). */
+  qcPassed?: boolean;
   /** Inbound goods are recorded for this lot (P4.35). */
   goodsReceived?: boolean;
 }
@@ -111,6 +116,7 @@ export type CampaignStageTransitionResult =
         | 'FORBIDDEN'
         | 'CLOSE_FLOW_REQUIRED'
         | 'REPORT_REQUIRED'
+        | 'QC_NOT_PASSED'
         | 'GOODS_NOT_RECEIVED';
       message: string;
     };
@@ -189,6 +195,13 @@ export function campaignStageTransition(
       ok: false,
       code: 'REPORT_REQUIRED',
       message: 'Bước này cần báo cáo tiến độ (ghi chú hoặc ảnh/file đính kèm).',
+    };
+  }
+  if (requirements.includes('qc_passed') && campaign.qcPassed !== true) {
+    return {
+      ok: false,
+      code: 'QC_NOT_PASSED',
+      message: 'Lô chưa đạt QC; cần báo cáo QC đạt mới chuyển sang vận chuyển.',
     };
   }
   if (requirements.includes('goods_received') && campaign.goodsReceived !== true) {

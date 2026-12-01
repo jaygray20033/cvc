@@ -901,4 +901,59 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       )} chứng từ chưa thấy tiền, ${String(data.unmatched ?? 0)} tiền về chưa khớp). Vào mục đối soát để kiểm tra.`,
     }),
   },
+  // P4.46 — thresholds crossed during a field inspection visit.
+  'inspection.discrepancy_reported': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Kiểm tra thực địa phát hiện chênh lệch',
+      body: `${String(data.storeName ?? 'Điểm bán')} lệch ${String(
+        data.difference ?? 0,
+      )} đơn vị (kiểm đếm ${String(data.totalCounted ?? 0)} / hệ thống ${String(
+        data.totalSystem ?? 0,
+      )}).${data.investigation ? ' Đã mở điều tra và tạo điều chỉnh chờ duyệt.' : ''}`,
+    }),
+  },
+  'inspection.investigation_opened': {
+    channels: ['in_app'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Mở điều tra chênh lệch tồn kho',
+      body: `Chênh lệch lớn tại ${String(data.storeName ?? 'điểm bán')} (${String(
+        data.difference ?? 0,
+      )} đơn vị). Yêu cầu điều chỉnh ${String(data.adjustmentId ?? '')} đang chờ duyệt.`,
+    }),
+  },
+  // P4.47 — QC result and failure handling.
+  'qc.failed': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Lô hàng không đạt QC',
+      body: `Lô "${String(data.campaignName ?? data.lotNo ?? '')}" không đạt QC. Lỗi phát hiện: ${String(
+        data.defectSummary ?? 'xem chi tiết báo cáo',
+      )}.`,
+      emailSubject: 'CVC — Lô hàng không đạt QC',
+      emailText: `Lô "${String(data.campaignName ?? data.lotNo ?? '')}" không đạt QC.`,
+    }),
+  },
+  'qc.decision': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => {
+      const labels: Record<string, string> = {
+        REMEDY: 'yêu cầu nhà cung cấp khắc phục',
+        DISCOUNT: 'giảm giá lô hàng',
+        REJECT_LOT: 'từ chối lô hàng',
+        COMPENSATION: 'yêu cầu bồi hoàn',
+      };
+      const label = labels[String(data.decision ?? '')] ?? 'xử lý lỗi QC';
+      return {
+        title: 'Quyết định xử lý lỗi QC',
+        body: `Lô "${String(data.campaignName ?? data.lotNo ?? '')}": ${label}. ${String(
+          data.note ?? '',
+        )}`.trim(),
+        emailSubject: 'CVC — Quyết định xử lý lỗi QC',
+        emailText: `Lô "${String(data.campaignName ?? data.lotNo ?? '')}": ${label}.`,
+      };
+    },
+  },
 };

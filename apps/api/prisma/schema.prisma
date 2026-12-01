@@ -130,7 +130,8 @@ model User {
   inventoryMovementsMade        InventoryMovement[]
   stockCountsDone               StockCount[]
   inspectionsDone               Inspection[]
-  qcReportsDone                 QcReport[]
+  qcReportsDone                 QcReport[]              @relation("QcReportChecker")
+  qcReportDecisions             QcReport[]              @relation("QcReportDecision")
   ContractParty                 ContractParty[]
 
   // Money (P3.9).
@@ -524,6 +525,8 @@ model FileObject {
   claimEvidence              ClaimEvidence[]
   // P4.34 campaign progress media.
   campaignStageFiles         CampaignStageFile[]
+  // P4.47 QC report photos/videos.
+  qcReportMedia              QcReportMedia[]
 
   @@index([ownerType, ownerId, createdAt])
   @@index([sha256])
@@ -661,6 +664,9 @@ model Category {
   products Product[]
 
   sourcingRequests SourcingRequest[]
+
+  // P4.47 — checklist templates are selected by product category/industry.
+  qcChecklistTemplates QcChecklistTemplate[]
 
   @@index([parentId])
   @@map("categories")
@@ -1935,6 +1941,8 @@ model Campaign {
   resaleListings ResaleListing[]
   Sale           Sale[]
   InventoryLot   InventoryLot[]
+  // P4.47 — lot QC results gate QC -> SHIPPING.
+  qcReports      QcReport[]
 
   @@index([status, stage])
   @@map("campaigns")
@@ -2599,13 +2607,14 @@ model InventoryLot {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  movements      InventoryMovement[]
-  balances       InventoryBalance[]
-  stockCounts    StockCount[]
-  inspections    Inspection[]
-  qcReports      QcReport[]
-  resaleListings ResaleListing[]
-  transfers      Transfer[]
+  movements        InventoryMovement[]
+  balances         InventoryBalance[]
+  stockCounts      StockCount[]
+  inspections      Inspection[]
+  inspectionCounts InspectionCount[]
+  qcReports        QcReport[]
+  resaleListings   ResaleListing[]
+  transfers        Transfer[]
 
   @@index([productId])
   @@map("inventory_lots")
@@ -2822,25 +2831,73 @@ enum InspectionResult {
   FAILED
 }
 
+// P4.46 — lifecycle of a field-inspection visit. A visit starts PENDING, then
+// becomes COUNTED (all counts match), DISCREPANCY (small difference) or
+// INVESTIGATION (large difference that opened a pending stock adjustment).
+enum InspectionStatus {
+  PENDING
+  COUNTED
+  DISCREPANCY
+  INVESTIGATION
+}
+
 model Inspection {
-  id            String           @id @default(cuid())
-  shipmentId    String?
-  shipment      Shipment?        @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
-  lotId         String?
-  lot           InventoryLot?    @relation(fields: [lotId], references: [id], onDelete: SetNull)
-  result        InspectionResult
-  inspectedById String
-  inspectedBy   User             @relation(fields: [inspectedById], references: [id], onDelete: Restrict)
-  inspectedAt   DateTime         @default(now())
-  note          String?          @db.VarChar(1000)
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  id                      String            @id @default(cuid())
+  shipmentId              String?
+  shipment                Shipment?         @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+  lotId                   String?
+  lot                     InventoryLot?     @relation(fields: [lotId], references: [id], onDelete: SetNull)
+  // P4.46 — field visit location (loose store reference, '' = central).
+  storeId                 String?           @db.VarChar(64)
+  status                  InspectionStatus  @default(PENDING)
+  result                  InspectionResult?
+  inspectedById           String
+  inspectedBy             User              @relation(fields: [inspectedById], references: [id], onDelete: Restrict)
+  inspectedAt             DateTime          @default(now())
+  note                    String?           @db.VarChar(1000)
+  // Totals are recomputed from the InspectionCount rows on every count submit.
+  totalSystem             Int               @default(0)
+  totalCounted            Int               @default(0)
+  totalDifference         Int               @default(0)
+  totalAbsoluteDifference Int               @default(0)
+  warningItems            Int               @default(0)
+  requiresInvestigation   Boolean           @default(false)
+  // Pending InventoryAdjustment opened automatically for a large discrepancy.
+  adjustmentId            String?           @db.VarChar(64)
+  createdAt               DateTime          @default(now())
+  updatedAt               DateTime          @updatedAt
 
   photos InspectionPhoto[]
+  counts InspectionCount[]
 
   @@index([shipmentId])
   @@index([lotId])
+  @@index([storeId, status])
+  @@index([inspectedById])
   @@map("inspections")
+}
+
+// P4.46 — one counted line per lot on a visit. `difference` is exactly
+// counted - system at the time the inspector submits the count.
+model InspectionCount {
+  id              String       @id @default(cuid())
+  inspectionId    String
+  inspection      Inspection   @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  lotId           String
+  lot             InventoryLot @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  productId       String       @db.VarChar(64)
+  systemQuantity  Int
+  countedQuantity Int
+  difference      Int
+  note            String?      @db.VarChar(500)
+  // Latest auto-created adjustment for this line, if the threshold was crossed.
+  adjustmentId    String?      @db.VarChar(64)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@unique([inspectionId, lotId])
+  @@index([productId])
+  @@map("inspection_counts")
 }
 
 model InspectionPhoto {
@@ -2849,6 +2906,7 @@ model InspectionPhoto {
   inspection   Inspection  @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
   fileObjectId String?
   fileObject   FileObject? @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+  caption      String?     @db.VarChar(300)
   sortIndex    Int         @default(0)
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
@@ -2857,35 +2915,88 @@ model InspectionPhoto {
   @@map("inspection_photos")
 }
 
-model QcReport {
-  id          String        @id @default(cuid())
-  orderId     String?
-  order       Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  lotId       String?
-  lot         InventoryLot? @relation(fields: [lotId], references: [id], onDelete: SetNull)
-  passed      Boolean
-  checkedById String
-  checkedBy   User          @relation(fields: [checkedById], references: [id], onDelete: Restrict)
-  checkedAt   DateTime      @default(now())
-  // Checklist answers (template item -> pass/fail/notes).
-  items       Json?
-  note        String?       @db.VarChar(1000)
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+// P4.47 — admin resolution for a failed lot QC report. Every decision keeps
+// the report immutable; a rework needs a new (passing) report.
+enum QcDecision {
+  REMEDY
+  DISCOUNT
+  REJECT_LOT
+  COMPENSATION
+}
 
-  @@index([orderId])
+model QcReport {
+  id                 String               @id @default(cuid())
+  orderId            String?
+  order              Order?               @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  lotId              String?
+  lot                InventoryLot?        @relation(fields: [lotId], references: [id], onDelete: SetNull)
+  // P4.47 — the lot/campaign this report gates (derived from lotId when absent).
+  campaignId         String?
+  campaign           Campaign?            @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  templateId         String?
+  template           QcChecklistTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  passed             Boolean
+  checkedById        String
+  checkedBy          User                 @relation("QcReportChecker", fields: [checkedById], references: [id], onDelete: Restrict)
+  checkedAt          DateTime             @default(now())
+  // Checklist answers (template item -> pass/fail/notes).
+  items              Json?
+  // Detected defects: [{ code?, description, severity?, quantity? }, ...].
+  defects            Json?
+  note               String?              @db.VarChar(1000)
+  // Failure-handling decision (admin).
+  decision           QcDecision?
+  decisionNote       String?              @db.VarChar(1000)
+  decidedById        String?
+  decidedBy          User?                @relation("QcReportDecision", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt          DateTime?
+  remedyDueAt        DateTime?
+  discountAmount     Decimal?             @db.Decimal(18, 2)
+  compensationAmount Decimal?             @db.Decimal(18, 2)
+  currency           String               @default("VND") @db.VarChar(3)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  media QcReportMedia[]
+
+  @@index([orderId, checkedAt])
+  @@index([lotId, checkedAt])
+  @@index([campaignId, checkedAt])
   @@map("qc_reports")
 }
 
-model QcChecklistTemplate {
-  id        String   @id @default(cuid())
-  name      String   @db.VarChar(191)
-  // [{ key, label, required }, ...]
-  items     Json
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+model QcReportMedia {
+  id           String      @id @default(cuid())
+  reportId     String
+  report       QcReport    @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  fileObjectId String?
+  fileObject   FileObject? @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+  // PHOTO | VIDEO
+  kind         String      @default("PHOTO") @db.VarChar(16)
+  caption      String?     @db.VarChar(300)
+  createdAt    DateTime    @default(now())
 
+  @@unique([reportId, fileObjectId])
+  @@index([reportId])
+  @@map("qc_report_media")
+}
+
+model QcChecklistTemplate {
+  id          String    @id @default(cuid())
+  name        String    @db.VarChar(191)
+  // P4.47 — templates are per industry/category; null = generic.
+  categoryId  String?
+  category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  description String?   @db.VarChar(500)
+  // [{ key, label, required }, ...]
+  items       Json
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  reports QcReport[]
+
+  @@index([categoryId, isActive])
   @@map("qc_checklist_templates")
 }
 

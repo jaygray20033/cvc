@@ -208,6 +208,14 @@ describeDb('Campaign stages and goods split (P4.34, P4.35)', () => {
       .expect(200);
   }
 
+  // P4.47 — QC must pass before the lot may leave QC, so the progress walk
+  // seeds the same report the inspector API would create.
+  async function markQcPassed(campaignId: string): Promise<void> {
+    await prisma.qcReport.create({
+      data: { campaignId, passed: true, checkedById: inspector.id, note: 'QC đạt (test seed)' },
+    });
+  }
+
   // CLOSING -> PRODUCTION -> QC -> SHIPPING -> WAREHOUSE, with the reports the
   // machine asks for. Returns at the step that needs inbound stock.
   async function walkToWarehouse(campaignId: string): Promise<void> {
@@ -218,6 +226,7 @@ describeDb('Campaign stages and goods split (P4.34, P4.35)', () => {
       note: 'Sản xuất xong lô',
       reportFileIds: [qcReport],
     }).expect(200);
+    await markQcPassed(campaignId);
     await advance(inspector, campaignId, { to: 'SHIPPING', note: 'QC đạt' }).expect(200);
     await advance(finance, campaignId, { to: 'WAREHOUSE', note: 'Hàng về kho' }).expect(200);
   }
@@ -374,6 +383,8 @@ describeDb('Campaign stages and goods split (P4.34, P4.35)', () => {
     await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
     await prisma.participation.deleteMany({ where: { campaignId: { in: campaignIds } } });
     await prisma.campaignStageLog.deleteMany({ where: { campaignId: { in: campaignIds } } });
+    // P4.47 — seeded QC reports reference the inspector user (checkedById).
+    await prisma.qcReport.deleteMany({ where: { campaignId: { in: campaignIds } } });
     await prisma.campaign.deleteMany({ where: { id: { in: campaignIds } } });
     await prisma.idempotencyKey.deleteMany({
       where: {
@@ -617,6 +628,7 @@ describeDb('Campaign stages and goods split (P4.34, P4.35)', () => {
     // QC -> SHIPPING belongs to admin + inspector, not the supplier.
     await advance(supplier, campaignId, { to: 'SHIPPING', note: 'x' }).expect(403);
     await advance(finance, campaignId, { to: 'SHIPPING' }).expect(400);
+    await markQcPassed(campaignId);
     await advance(inspector, campaignId, { to: 'SHIPPING', note: 'QC đạt' }).expect(200);
 
     // SHIPPING -> WAREHOUSE is admin only.
@@ -634,6 +646,7 @@ describeDb('Campaign stages and goods split (P4.34, P4.35)', () => {
     const photo = await makeFile(inspector.id);
     await closeLot(campaignId).expect(200);
     await advance(supplier, campaignId, { to: 'QC', note: 'Xong sản xuất' }).expect(200);
+    await markQcPassed(campaignId);
     const moved = await advance(inspector, campaignId, {
       to: 'SHIPPING',
       note: 'Ảnh QC đính kèm',

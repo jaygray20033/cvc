@@ -6109,6 +6109,343 @@
         ]
       }
     },
+    "/inspector/visits": {
+      "post": {
+        "operationId": "InspectorVisitsController_create",
+        "summary": "Mở phiên kiểm tra thực địa tại điểm bán",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "inspection"
+        ]
+      },
+      "get": {
+        "operationId": "InspectorVisitsController_list",
+        "summary": "Danh sách phiên kiểm tra thực địa",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "inspection"
+        ]
+      }
+    },
+    "/inspector/visits/{id}": {
+      "get": {
+        "operationId": "InspectorVisitsController_detail",
+        "summary": "Chi tiết phiên kiểm tra + báo cáo chênh lệch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "inspection"
+        ]
+      }
+    },
+    "/inspector/visits/{id}/counts": {
+      "post": {
+        "operationId": "InspectorVisitsController_counts",
+        "summary": "Gửi tồn kiểm đếm thực tế, so với tồn hệ thống",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "inspection"
+        ]
+      }
+    },
+    "/inspector/visits/{id}/photos": {
+      "post": {
+        "operationId": "InspectorVisitsController_photo",
+        "summary": "Gắn ảnh (đã nén ở máy khách) vào phiên kiểm tra",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "inspection"
+        ]
+      }
+    },
+    "/inspector/visits/{id}/photos/{photoId}/download": {
+      "get": {
+        "operationId": "InspectorVisitsController_downloadPhoto",
+        "summary": "Tải ảnh kiểm tra có kiểm soát truy cập",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "photoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "inspection"
+        ]
+      }
+    },
+    "/admin/inspection-reports": {
+      "get": {
+        "operationId": "AdminInspectionReportsController_list",
+        "summary": "Báo cáo chênh lệch kiểm tra thực địa toàn hệ thống",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/inspector/qc-reports/checklists": {
+      "get": {
+        "operationId": "InspectorQcController_checklists",
+        "summary": "Mẫu checklist QC theo ngành hàng",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "inspection"
+        ]
+      }
+    },
+    "/inspector/qc-reports": {
+      "post": {
+        "operationId": "InspectorQcController_create",
+        "summary": "Gửi báo cáo QC lô/đơn: kết quả từng mục, ảnh/video, lỗi",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "inspection"
+        ]
+      },
+      "get": {
+        "operationId": "InspectorQcController_list",
+        "summary": "Danh sách báo cáo QC",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "inspection"
+        ]
+      }
+    },
+    "/inspector/qc-reports/{id}": {
+      "get": {
+        "operationId": "InspectorQcController_detail",
+        "summary": "Chi tiết báo cáo QC + quyết định xử lý lỗi",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "inspection"
+        ]
+      }
+    },
+    "/inspector/qc-reports/{id}/media/{mediaId}/download": {
+      "get": {
+        "operationId": "InspectorQcController_downloadMedia",
+        "summary": "Tải ảnh/video QC có kiểm soát truy cập",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mediaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "inspection"
+        ]
+      }
+    },
+    "/admin/qc-reports": {
+      "get": {
+        "operationId": "AdminQcController_list",
+        "summary": "Danh sách báo cáo QC toàn hệ thống",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/qc-reports/{id}": {
+      "get": {
+        "operationId": "AdminQcController_detail",
+        "summary": "Chi tiết báo cáo QC",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/qc-reports/{id}/decision": {
+      "post": {
+        "operationId": "AdminQcController_decide",
+        "summary": "Quyết định xử lý lỗi QC: khắc phục, giảm giá, từ chối lô, bồi hoàn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/qc-checklists": {
+      "get": {
+        "operationId": "AdminQcController_checklists",
+        "summary": "Mẫu checklist QC theo ngành hàng",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminQcController_createChecklist",
+        "summary": "Tạo mẫu checklist QC theo ngành hàng",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/orders/{id}/claims": {
       "post": {
         "operationId": "OrderClaimsController_create",

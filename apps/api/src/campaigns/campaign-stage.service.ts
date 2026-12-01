@@ -73,6 +73,8 @@ export class CampaignStageService {
     const fileIds = input.reportFileIds ?? [];
     const snapshot = {
       hasReport: Boolean(input.note) || fileIds.length > 0,
+      qcPassed:
+        campaign.stage === 'QC' && to === 'SHIPPING' ? await this.hasPassedQc(campaignId) : true,
       goodsReceived: to === 'DISTRIBUTION' ? await this.goods.hasInbound(campaignId) : true,
     };
     this.assertMove(campaign.stage, to, role, snapshot);
@@ -345,7 +347,7 @@ export class CampaignStageService {
     from: CampaignStageCode,
     to: CampaignStageCode,
     role: CampaignStageActorRole,
-    snapshot: { hasReport: boolean; goodsReceived: boolean },
+    snapshot: { hasReport: boolean; qcPassed: boolean; goodsReceived: boolean },
   ): void {
     const result = campaignStageTransition({ stage: from, ...snapshot }, to, { role });
     if (result.ok) return;
@@ -354,6 +356,20 @@ export class CampaignStageService {
       throw new BadRequestException({ code: result.code, message: result.message });
     }
     throw this.conflict(result.code, result.message);
+  }
+
+  // P4.47 — the latest QC report for the campaign (directly or through one of
+  // its lots) decides whether QC -> SHIPPING can run. A failed retest keeps the
+  // lot blocked until a newer passing report is submitted.
+  private async hasPassedQc(campaignId: string): Promise<boolean> {
+    const report = await this.prisma.qcReport.findFirst({
+      where: {
+        OR: [{ campaignId }, { lot: { campaignId } }],
+      },
+      orderBy: [{ checkedAt: 'desc' }, { id: 'desc' }],
+      select: { passed: true },
+    });
+    return report?.passed === true;
   }
 
   // Progress media: the uploader keeps owning the file (so their own download

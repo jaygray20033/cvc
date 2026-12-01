@@ -138,6 +138,41 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     defaultValue: 'WEEKLY',
     description: 'Kỳ đối soát mặc định khi tạo settlement cho điểm bán (P4.44).',
   },
+  'inspection.discrepancyWarningRate': {
+    schema: z.number().min(0).max(1),
+    defaultValue: 0.02,
+    description:
+      'Tỷ lệ chênh lệch (|kiểm đếm - hệ thống| / max(tồn hệ thống, 1)) từ mức này trở lên thì cảnh báo (P4.46).',
+  },
+  'inspection.discrepancyWarningUnits': {
+    schema: z.number().int().min(1).max(1_000_000),
+    defaultValue: 5,
+    description:
+      'Số đơn vị chênh lệch tuyệt đối từ mức này trở lên thì cảnh báo kiểm tra thực địa (P4.46).',
+  },
+  'inspection.discrepancyInvestigationRate': {
+    schema: z.number().min(0).max(1),
+    defaultValue: 0.1,
+    description:
+      'Tỷ lệ chênh lệch từ mức này trở lên thì mở điều tra và tạo điều chỉnh tồn chờ duyệt (P4.46).',
+  },
+  'inspection.discrepancyInvestigationUnits': {
+    schema: z.number().int().min(1).max(1_000_000),
+    defaultValue: 20,
+    description:
+      'Số đơn vị chênh lệch tuyệt đối từ mức này trở lên thì mở điều tra và tạo điều chỉnh tồn chờ duyệt (P4.46).',
+  },
+  'inspection.maxPhotoMb': {
+    schema: z.number().min(0.1).max(50),
+    defaultValue: 3,
+    description:
+      'Dung lượng tối đa cho ảnh kiểm tra thực địa sau khi nén ở máy khách (MB) (P4.46).',
+  },
+  'qc.maxMediaMb': {
+    schema: z.number().min(0.1).max(200),
+    defaultValue: 20,
+    description: 'Dung lượng tối đa cho ảnh/video bằng chứng QC lô hàng (MB) (P4.47).',
+  },
 };
 
 export type SettingKey = keyof typeof SETTING_DEFINITIONS;

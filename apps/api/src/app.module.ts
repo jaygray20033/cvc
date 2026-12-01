@@ -23,6 +23,7 @@ import { MailModule } from './common/mail/mail.module';
 import { validateEnv } from './config/env.validation';
 import { DealRoomsModule } from './deal-rooms/deal-rooms.module';
 import { FilesModule } from './files/files.module';
+import { InspectionModule } from './inspection/inspection.module';
 import { KycModule } from './kyc/kyc.module';
 import { MeModule } from './me/me.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -98,6 +99,7 @@ import { WithdrawalsModule } from './withdrawals/withdrawals.module';
     SamplesModule,
     PaymentsModule,
     ProductionModule,
+    InspectionModule,
     ShipmentsModule,
     PayoutsModule,
     ClaimsModule,

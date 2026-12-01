@@ -98,6 +98,20 @@ describeDb('Catalog (P4A.1: products + public catalog + sourcing cases)', () => 
     });
     const userIds = testUsers.map((user) => user.id);
     await prisma.order.deleteMany({ where: { buyerId: { in: userIds } } });
+    // Search docs are keyed by product id and survive product deletion, so a
+    // repeated run would otherwise fill the top-200 window with stale rows.
+    const testProducts = await prisma.product.findMany({
+      where: {
+        OR: [{ sku: { startsWith: 'CVC-T' } }, { sku: { startsWith: 'CVC-CASE-' } }],
+      },
+      select: { id: true },
+    });
+    await prisma.searchDocument.deleteMany({
+      where: {
+        entityType: 'product',
+        entityId: { in: testProducts.map((product) => product.id) },
+      },
+    });
     await prisma.product.deleteMany({
       where: {
         OR: [{ sku: { startsWith: 'CVC-T' } }, { sku: { startsWith: 'CVC-CASE-' } }],

@@ -34,6 +34,17 @@ describeDb('Search (integration: P2.23)', () => {
   });
 
   afterAll(async () => {
+    // Stale published docs survive product deletion and would crowd the top-N
+    // search window across runs, so remove everything this suite seeded.
+    const seeded = [
+      `do-ao-mua-${RUN_ID}`,
+      `do-ao-mua-kid-${RUN_ID}`,
+      `do-khac-${RUN_ID}`,
+      `hidden-${RUN_ID}`,
+      `temp-${RUN_ID}`,
+      ...Array.from({ length: 60 }, (_, i) => `filler-${RUN_ID}-${i}`),
+    ];
+    for (const entityId of seeded) await search.remove('product', entityId);
     await app.close();
   });
 
