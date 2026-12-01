@@ -159,6 +159,7 @@ describe('return money (P4.36)', () => {
       units: 5,
       goodsValue: 650_000,
       bonusAmount: 19_500,
+      shippingFee: 0,
       refundAmount: 669_500,
     });
   });

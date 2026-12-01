@@ -749,6 +749,39 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       emailText: `Minh chứng đặt cọc "${String(data.productName ?? '')}" bị từ chối: ${String(data.reason ?? 'không nêu')}.`,
     }),
   },
+  // P4.41 — store-to-store transfer notifications: incoming, clean receipt and
+  // the mandatory short-receipt warning.
+  'retail.transfer_incoming': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Có hàng đang chuyển đến điểm bán',
+      body: `${String(data.fromStoreName ?? '')} đang chuyển ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}" tới điểm bán của bạn.`,
+      emailSubject: 'CVC — Có hàng đang chuyển đến điểm bán',
+      emailHtml: `<p><strong>${String(data.fromStoreName ?? '')}</strong> đang chuyển <strong>${String(data.quantity ?? '')}</strong> đơn vị <strong>${String(data.productName ?? '')}</strong> tới điểm bán của bạn. Vui lòng xác nhận khi nhận hàng.</p>`,
+      emailText: `${String(data.fromStoreName ?? '')} đang chuyển ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}" tới điểm bán của bạn.`,
+    }),
+  },
+  'retail.transfer_received': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Điểm bán đã nhận hàng chuyển',
+      body: `${String(data.toStoreName ?? '')} đã nhận ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}".`,
+      emailSubject: 'CVC — Điểm bán đã nhận hàng chuyển',
+      emailHtml: `<p><strong>${String(data.toStoreName ?? '')}</strong> đã xác nhận nhận <strong>${String(data.quantity ?? '')}</strong> đơn vị <strong>${String(data.productName ?? '')}</strong>.</p>`,
+      emailText: `${String(data.toStoreName ?? '')} đã nhận ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}".`,
+    }),
+  },
+  'retail.transfer_discrepancy': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Cảnh báo: chuyển hàng bị thiếu khi nhận',
+      body: `Chuyển ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}" từ ${String(data.fromStoreName ?? '')} tới ${String(data.toStoreName ?? '')}: chỉ nhận ${String(data.receivedQuantity ?? '')}, thiếu ${String(data.discrepancyQuantity ?? '')}. Vui lòng kiểm tra.`,
+      emailSubject: 'CVC — Cảnh báo chuyển hàng bị thiếu',
+      emailHtml: `<p>Chuyển <strong>${String(data.quantity ?? '')}</strong> đơn vị <strong>${String(data.productName ?? '')}</strong> từ <strong>${String(data.fromStoreName ?? '')}</strong> tới <strong>${String(data.toStoreName ?? '')}</strong> chỉ nhận được <strong>${String(data.receivedQuantity ?? '')}</strong>, thiếu <strong>${String(data.discrepancyQuantity ?? '')}</strong>. Hàng thiếu đã được ghi nhận vào quỹ chênh lệch để xử lý.</p>`,
+      emailText: `Chuyển ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}" từ ${String(data.fromStoreName ?? '')} tới ${String(data.toStoreName ?? '')} thiếu ${String(data.discrepancyQuantity ?? '')}.`,
+    }),
+  },
   // P4.25 — mandatory money-integrity alert for finance admins.
   'money.conservation_mismatch': {
     channels: ['in_app', 'email'],

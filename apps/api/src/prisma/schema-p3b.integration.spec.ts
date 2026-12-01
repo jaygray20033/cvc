@@ -454,6 +454,8 @@ describeDb('Schema P3.4-P3.8 (integration)', () => {
         sentById: owner.id,
       },
     });
-    expect(transfer.status).toBe('IN_TRANSIT');
+    // P4.41 — a transfer is CREATED first and only reaches IN_TRANSIT when it
+    // is dispatched by the service.
+    expect(transfer.status).toBe('CREATED');
   });
 });

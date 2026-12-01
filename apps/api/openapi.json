@@ -4372,6 +4372,320 @@
         ]
       }
     },
+    "/admin/allocations": {
+      "post": {
+        "operationId": "AllocationsController_create",
+        "summary": "Phân bổ hàng từ kho trung tâm của lô cho điểm bán",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/allocations": {
+      "get": {
+        "operationId": "AllocationsController_list",
+        "summary": "Danh sách phiếu phân bổ của tôi (theo điểm bán/lô/trạng thái)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/allocations/{id}": {
+      "get": {
+        "operationId": "AllocationsController_detail",
+        "summary": "Chi tiết phiếu phân bổ",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/allocations/{id}/next": {
+      "post": {
+        "operationId": "AllocationsController_next",
+        "summary": "Chuyển bước phân bổ: ALLOCATED -> IN_TRANSIT -> RECEIVED",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/transfers": {
+      "post": {
+        "operationId": "RetailTransfersController_create",
+        "summary": "Tạo phiếu chuyển hàng giữa hai điểm bán (xuất kho gửi ngay)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      },
+      "get": {
+        "operationId": "RetailTransfersController_list",
+        "summary": "Danh sách phiếu chuyển hàng liên quan tới tôi",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/transfers/{id}": {
+      "get": {
+        "operationId": "RetailTransfersController_detail",
+        "summary": "Chi tiết phiếu chuyển hàng + ảnh xác nhận nhận",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/transfers/{id}/receive": {
+      "post": {
+        "operationId": "RetailTransfersController_receive",
+        "summary": "Xác nhận nhận hàng với số lượng thực nhận (thiếu -> DISCREPANCY)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/sales": {
+      "post": {
+        "operationId": "RetailSalesController_create",
+        "summary": "Ghi nhận một giao dịch bán tại điểm bán (nhập tay)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      },
+      "get": {
+        "operationId": "RetailSalesController_list",
+        "summary": "Danh sách giao dịch bán của điểm bán",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/sales/import": {
+      "post": {
+        "operationId": "RetailSalesController_import",
+        "summary": "Nhập bán từ CSV: chạy thử (dryRun) hoặc ghi nhận, báo dòng lỗi",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/sales/import/template": {
+      "get": {
+        "operationId": "RetailSalesController_template",
+        "summary": "Tải mẫu CSV nhập bán (sku,quantity,unitPrice,soldAt)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/sales/import/{id}": {
+      "get": {
+        "operationId": "RetailSalesController_importResult",
+        "summary": "Xem kết quả một lần nhập bán + danh sách dòng lỗi",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/sales/scan": {
+      "post": {
+        "operationId": "RetailSalesController_scan",
+        "summary": "Quét mã QR/SKU để ghi nhận bán nhanh",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/sales/pos-sync": {
+      "post": {
+        "operationId": "RetailSalesController_posSync",
+        "summary": "Đồng bộ lô giao dịch từ máy POS (chống trùng theo externalId)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/sales/{id}": {
+      "get": {
+        "operationId": "RetailSalesController_detail",
+        "summary": "Chi tiết giao dịch bán (giá thực tế từng dòng)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/sales/{id}/reverse": {
+      "post": {
+        "operationId": "RetailSalesController_reverse",
+        "summary": "Đảo một giao dịch bán (không xóa) và hoàn tồn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
     "/supplier/products": {
       "get": {
         "operationId": "SupplierPortalController_list",

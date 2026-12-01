@@ -125,6 +125,7 @@ model User {
   receiptsUploaded              TransferReceipt[]
   // Sales/inventory (P3.8).
   salesMade                     Sale[]
+  salesReversed                 Sale[]                  @relation("SaleReverser")
   saleImportsUploaded           SaleImport[]
   inventoryMovementsMade        InventoryMovement[]
   stockCountsDone               StockCount[]
@@ -700,6 +701,7 @@ model Product {
   saleLines                 SaleLine[]
   resaleListings            ResaleListing[]
   inventoryLots             InventoryLot[]
+  transfers                 Transfer[]
   sourcingCaseSources       SourcingCase[]      @relation("SourcingCaseSource")
   sourcingCaseItems         SourcingCase[]      @relation("SourcingCaseItem")
   sourcingReferenceRequests SourcingRequest[]   @relation("SourcingReferenceProduct")
@@ -2322,36 +2324,52 @@ model AllocationLine {
   @@map("allocation_lines")
 }
 
+// P4.41 — created -> in_transit -> received | discrepancy, with cancelled as
+// the exit before the goods leave. A short receipt records the difference and
+// keeps the missing units in the discrepancy bucket so stock stays accounted.
 enum TransferStatus {
+  CREATED
   IN_TRANSIT
   RECEIVED
+  DISCREPANCY
   CANCELLED
 }
 
-// Store-to-store transfer of campaign goods (P3.7).
+// Store-to-store transfer of campaign goods (P3.7, dispatched/received P4.41).
 model Transfer {
-  id           String         @id @default(cuid())
-  fromStoreId  String
-  fromStore    Store          @relation("TransferFrom", fields: [fromStoreId], references: [id], onDelete: Restrict)
-  toStoreId    String
-  toStore      Store          @relation("TransferTo", fields: [toStoreId], references: [id], onDelete: Restrict)
-  campaignId   String?
-  campaign     Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  quantity     Int
-  status       TransferStatus @default(IN_TRANSIT)
-  sentById     String?
-  sentBy       User?          @relation("TransferSender", fields: [sentById], references: [id], onDelete: SetNull)
-  sentAt       DateTime       @default(now())
-  receivedById String?
-  receivedBy   User?          @relation("TransferReceiver", fields: [receivedById], references: [id], onDelete: SetNull)
-  receivedAt   DateTime?
-  note         String?        @db.VarChar(500)
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  id                  String         @id @default(cuid())
+  fromStoreId         String
+  fromStore           Store          @relation("TransferFrom", fields: [fromStoreId], references: [id], onDelete: Restrict)
+  toStoreId           String
+  toStore             Store          @relation("TransferTo", fields: [toStoreId], references: [id], onDelete: Restrict)
+  campaignId          String?
+  campaign            Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  // P4.41 — which product/lot is moving. Nullable for the old store-to-store
+  // rows created before the dispatch flow existed.
+  productId           String?
+  product             Product?       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  lotId               String?
+  lot                 InventoryLot?  @relation(fields: [lotId], references: [id], onDelete: SetNull)
+  quantity            Int
+  receivedQuantity    Int?
+  discrepancyQuantity Int?
+  discrepancyReason   String?        @db.VarChar(500)
+  status              TransferStatus @default(CREATED)
+  sentById            String?
+  sentBy              User?          @relation("TransferSender", fields: [sentById], references: [id], onDelete: SetNull)
+  sentAt              DateTime       @default(now())
+  receivedById        String?
+  receivedBy          User?          @relation("TransferReceiver", fields: [receivedById], references: [id], onDelete: SetNull)
+  receivedAt          DateTime?
+  note                String?        @db.VarChar(500)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
 
   receipts TransferReceipt[]
 
   @@index([campaignId])
+  @@index([productId])
+  @@index([lotId])
   @@map("transfers")
 }
 
@@ -2460,25 +2478,65 @@ model RetailRegistration {
 // P3.8 — Sales & inventory
 // ---------------------------------------------------------------------------
 
+// P4.42 — POS sale source. Manual entry, CSV import, QR scan and a POS sync
+// batch all land in the same Sale table; clientRef dedupes external refs.
+enum SaleSource {
+  MANUAL
+  IMPORT
+  SCAN
+  POS_SYNC
+}
+
+enum SaleStatus {
+  COMPLETED
+  REVERSED
+}
+
+enum SaleKind {
+  SALE
+  REVERSAL
+}
+
 model Sale {
-  id          String    @id @default(cuid())
-  storeId     String
-  store       Store     @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  campaignId  String?
-  campaign    Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  soldById    String?
-  soldBy      User?     @relation(fields: [soldById], references: [id], onDelete: SetNull)
-  soldAt      DateTime  @default(now())
-  totalAmount Decimal   @db.Decimal(18, 2)
-  currency    String    @default("VND") @db.VarChar(3)
-  note        String?   @db.VarChar(500)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id             String      @id @default(cuid())
+  // Human-facing running number, generated by the service (P4.42).
+  saleNo         String?     @unique @db.VarChar(32)
+  storeId        String
+  store          Store       @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  campaignId     String?
+  campaign       Campaign?   @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  saleImportId   String?
+  saleImport     SaleImport? @relation(fields: [saleImportId], references: [id], onDelete: SetNull)
+  soldById       String?
+  soldBy         User?       @relation(fields: [soldById], references: [id], onDelete: SetNull)
+  soldAt         DateTime    @default(now())
+  totalAmount    Decimal     @db.Decimal(18, 2)
+  currency       String      @default("VND") @db.VarChar(3)
+  note           String?     @db.VarChar(500)
+  // P4.42 — source + dedupe. clientRef is the external/transaction code; unique
+  // (nullable) so a scan/POS retry cannot create a second sale.
+  source         SaleSource  @default(MANUAL)
+  status         SaleStatus  @default(COMPLETED)
+  kind           SaleKind    @default(SALE)
+  clientRef      String?     @unique @db.VarChar(120)
+  // Reversal never deletes: the original is marked REVERSED and a REVERSAL sale
+  // pointing back at it is created; reversalOfId unique = only one reversal.
+  reversalOfId   String?     @unique
+  reversalOf     Sale?       @relation("SaleReversal", fields: [reversalOfId], references: [id], onDelete: SetNull)
+  reversedBySale Sale?       @relation("SaleReversal")
+  reversedById   String?
+  reversedBy     User?       @relation("SaleReverser", fields: [reversedById], references: [id], onDelete: SetNull)
+  reversedAt     DateTime?
+  reversalReason String?     @db.VarChar(500)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 
   lines SaleLine[]
 
   @@index([storeId, soldAt])
   @@index([campaignId])
+  @@index([saleImportId])
+  @@index([reversedById])
   @@map("sales")
 }
 
@@ -2518,10 +2576,14 @@ model SaleImport {
   successRows  Int              @default(0)
   failedRows   Int              @default(0)
   status       SaleImportStatus @default(PENDING)
+  // Per-row validation errors kept for the preview/result screen (P4.42).
+  errors       Json?
   uploadedById String?
   uploadedBy   User?            @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
+
+  sales Sale[]
 
   @@map("sale_imports")
 }
@@ -2543,6 +2605,7 @@ model InventoryLot {
   inspections    Inspection[]
   qcReports      QcReport[]
   resaleListings ResaleListing[]
+  transfers      Transfer[]
 
   @@index([productId])
   @@map("inventory_lots")
