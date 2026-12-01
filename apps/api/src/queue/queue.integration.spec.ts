@@ -137,7 +137,9 @@ describeDb('Queue layer (integration: P2.19)', () => {
     let entry: { data?: { jobId?: unknown } } | undefined;
     for (let i = 0; i < 30 && !entry; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 400));
-      const jobs = await queues.getQueue(DEAD_LETTER_QUEUE).getWaiting(0, 100);
+      // Nothing drains the dead-letter queue, so old runs pile up in front of
+      // this job. Read the whole archive, not only the first page.
+      const jobs = await queues.getQueue(DEAD_LETTER_QUEUE).getWaiting(0, 5000);
       entry = jobs.find((job) => (job.data as { jobId?: unknown }).jobId === jobId);
     }
     expect(entry).toBeTruthy();

@@ -208,3 +208,62 @@ export function campaignAnalysis(
     disclaimer: CAMPAIGN_ECONOMICS_DISCLAIMER,
   };
 }
+
+export interface ReturnMoneyItem {
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface ReturnMoney {
+  currency: 'VND';
+  units: number;
+  goodsValue: number;
+  bonusAmount: number;
+  // D5: the way-back shipping comes out of this person's payout.
+  shippingFee: number;
+  refundAmount: number;
+}
+
+// P4.36 — the extra bonus (campaign.returnBonusRate, D5) is paid only on the
+// value actually handed back, so it is derived from goodsValue, never from the
+// size of the lot. shippingFee is subtracted from the same payout, so a payout
+// of zero or less is rejected: reject the request instead of paying nothing.
+export function returnMoney(
+  items: ReturnMoneyItem[],
+  bonusRate: number,
+  shippingFee = 0,
+): ReturnMoney {
+  let units = 0;
+  let goodsValue = 0;
+  for (const item of items) {
+    if (!Number.isSafeInteger(item.quantity) || item.quantity <= 0) {
+      throw new CampaignEconomicsError(
+        'INVALID_QUANTITY',
+        'Số lượng hoàn phải là số nguyên dương.',
+      );
+    }
+    integerAmount(item.unitPrice, 'INVALID_UNIT_PRICE', 'Đơn giá hoàn');
+    units += item.quantity;
+    goodsValue += item.quantity * item.unitPrice;
+  }
+  if (units === 0) {
+    throw new CampaignEconomicsError('NOTHING_TO_RETURN', 'Chưa chọn sản phẩm nào để hoàn.');
+  }
+  const bonusAmount = scaledShare(goodsValue, rateValue(bonusRate, 'Tỷ lệ hoàn thêm'));
+  const fee = integerAmount(shippingFee, 'INVALID_SHIPPING_FEE', 'Phí vận chuyển chiều hoàn');
+  const gross = goodsValue + bonusAmount;
+  if (fee >= gross) {
+    throw new CampaignEconomicsError(
+      'SHIPPING_FEE_ABOVE_REFUND',
+      'Phí hoàn lớn hơn hoặc bằng tiền hoàn.',
+    );
+  }
+  return {
+    currency: 'VND',
+    units,
+    goodsValue,
+    bonusAmount,
+    shippingFee: fee,
+    refundAmount: gross - fee,
+  };
+}

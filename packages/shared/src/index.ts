@@ -59,4 +59,6 @@ export * from './goods-split';
 export * from './money';
 export * from './order-state-machine';
 export * from './participation-state-machine';
+export * from './retail-registration-state-machine';
+export * from './return-state-machine';
 export * from './sample-state-machine';

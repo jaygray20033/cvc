@@ -31,6 +31,36 @@
         ]
       }
     },
+    "/admin/audit-logs": {
+      "get": {
+        "operationId": "AuditAdminController_list",
+        "summary": "Tra cứu audit log (lọc theo actor/entity/action/thời gian)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/audit-logs/verify": {
+      "get": {
+        "operationId": "AuditAdminController_verify",
+        "summary": "Kiểm tra tính toàn vẹn chuỗi hash audit log",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/auth/register": {
       "post": {
         "operationId": "AuthController_register",
@@ -231,6 +261,96 @@
         ]
       }
     },
+    "/auth/2fa/setup": {
+      "post": {
+        "operationId": "AuthController_setup2fa",
+        "summary": "Bắt đầu thiết lập TOTP: trả về secret + URI để quét QR",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/2fa/enable": {
+      "post": {
+        "operationId": "AuthController_enable2fa",
+        "summary": "Kích hoạt 2FA bằng mã 6 số; trả về mã dự phòng một lần",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpEnableDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/2fa/disable": {
+      "post": {
+        "operationId": "AuthController_disable2fa",
+        "summary": "Tắt 2FA (yêu cầu mật khẩu); xoá mọi mã dự phòng",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpDisableDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/2fa/verify": {
+      "post": {
+        "operationId": "AuthController_verify2fa",
+        "summary": "Đổi pendingToken + mã TOTP/mã dự phòng lấy phiên đăng nhập",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpVerifyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/auth/refresh": {
       "post": {
         "operationId": "AuthController_refresh",
@@ -317,6 +437,5561 @@
         },
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/me": {
+      "get": {
+        "operationId": "MeController_me",
+        "summary": "Hồ sơ tóm tắt: vai trò đang dùng và mọi vai trò của tài khoản",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/me/active-role": {
+      "post": {
+        "operationId": "MeController_switchActiveRole",
+        "summary": "Chuyển vai trò đang dùng; cấp access token mới, không cần đăng nhập lại",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchRoleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/me/profile": {
+      "get": {
+        "operationId": "ProfileController_getProfile",
+        "summary": "Xem hồ sơ cá nhân/hộ kinh doanh/doanh nghiệp",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      },
+      "put": {
+        "operationId": "ProfileController_upsertProfile",
+        "summary": "Tạo/cập nhật hồ sơ (validate MST, SĐT, ĐKKD)",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/me/addresses": {
+      "get": {
+        "operationId": "ProfileController_listAddresses",
+        "summary": "Danh sách địa chỉ giao nhận",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      },
+      "post": {
+        "operationId": "ProfileController_createAddress",
+        "summary": "Thêm địa chỉ giao nhận",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/me/addresses/{id}": {
+      "put": {
+        "operationId": "ProfileController_updateAddress",
+        "summary": "Cập nhật địa chỉ",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      },
+      "delete": {
+        "operationId": "ProfileController_deleteAddress",
+        "summary": "Xoá địa chỉ",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/me/bank-accounts": {
+      "get": {
+        "operationId": "ProfileController_listBankAccounts",
+        "summary": "Danh sách tài khoản ngân hàng (số TK che ****1234)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      },
+      "post": {
+        "operationId": "ProfileController_createBankAccount",
+        "summary": "Thêm tài khoản ngân hàng (tên chủ TK phải khớp hồ sơ)",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/me/bank-accounts/{id}": {
+      "put": {
+        "operationId": "ProfileController_updateBankAccount",
+        "summary": "Cập nhật thông tin tài khoản (số TK không sửa được)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      },
+      "delete": {
+        "operationId": "ProfileController_deleteBankAccount",
+        "summary": "Xoá tài khoản ngân hàng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/me/kyc": {
+      "get": {
+        "operationId": "KycController_listMine",
+        "summary": "Hồ sơ KYC của tôi + trạng thái từng lần nộp",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/me/kyc/sla": {
+      "get": {
+        "operationId": "KycController_getSla",
+        "summary": "SLA duyệt KYC (giờ) — cấu hình hệ thống hiển thị cho người dùng",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/me/kyc/cccd": {
+      "put": {
+        "operationId": "KycController_submitCccd",
+        "summary": "Nộp số CCCD để đối chiếu danh tính (mã hóa + băm có muối)",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CccdSubmitDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/me/kyc/documents/presign": {
+      "post": {
+        "operationId": "KycController_presign",
+        "summary": "Lấy URL upload có hạn 5 phút cho một giấy tờ KYC",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresignUploadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/me/kyc/documents/{id}/confirm": {
+      "post": {
+        "operationId": "KycController_confirm",
+        "summary": "Xác nhận đã upload xong giấy tờ",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/me/kyc/documents/{id}/download": {
+      "get": {
+        "operationId": "KycController_downloadMine",
+        "summary": "Link tải giấy tờ của tôi (hạn 5 phút, có log truy cập)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/admin/kyc": {
+      "get": {
+        "operationId": "KycAdminController_list",
+        "summary": "Hàng đợi duyệt KYC (?status=PENDING|NEED_MORE|APPROVED|REJECTED)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/kyc/{id}/approve": {
+      "post": {
+        "operationId": "KycAdminController_approve",
+        "summary": "Duyệt hồ sơ KYC theo checklist đối chiếu bằng mắt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/kyc/{id}/reject": {
+      "post": {
+        "operationId": "KycAdminController_reject",
+        "summary": "Từ chối hồ sơ KYC (bắt buộc có lý do)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/kyc/{id}/request-more": {
+      "post": {
+        "operationId": "KycAdminController_requestMore",
+        "summary": "Yêu cầu bổ sung giấy tờ (bắt buộc có lý do)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/kyc/documents/{id}/download": {
+      "get": {
+        "operationId": "KycAdminController_downloadDoc",
+        "summary": "Link tải giấy tờ KYC của người dùng (hạn 5 phút, log truy cập)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/kyc/{id}": {
+      "get": {
+        "operationId": "KycAdminController_detail",
+        "summary": "Chi tiết hồ sơ: ảnh + số CCCD giải mã + lịch sử (log mỗi lần xem)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/files/presign": {
+      "post": {
+        "operationId": "FilesController_presign",
+        "summary": "Lấy URL upload có hạn (presigned PUT) + fileId",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresignFileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/files/{id}/confirm": {
+      "post": {
+        "operationId": "FilesController_confirm",
+        "summary": "Xác nhận đã upload; kiểm tra MIME thật + bắt đầu quét virus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/files/{id}": {
+      "get": {
+        "operationId": "FilesController_meta",
+        "summary": "Metadata tệp (chủ sở hữu hoặc admin)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/files/{id}/download": {
+      "get": {
+        "operationId": "FilesController_download",
+        "summary": "Link tải có hạn (chỉ khi tệp READY + CLEAN)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/notifications": {
+      "get": {
+        "operationId": "NotificationsController_list",
+        "summary": "Danh sách thông báo của tôi + số chưa đọc",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notifications/{id}/read": {
+      "post": {
+        "operationId": "NotificationsController_markRead",
+        "summary": "Đánh dấu một thông báo đã đọc",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notifications/read-all": {
+      "post": {
+        "operationId": "NotificationsController_markAllRead",
+        "summary": "Đánh dấu tất cả thông báo đã đọc",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/me/notification-preferences": {
+      "get": {
+        "operationId": "NotificationsController_getPreferences",
+        "summary": "Xem tuỳ chọn kênh thông báo",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "notifications"
+        ]
+      },
+      "put": {
+        "operationId": "NotificationsController_updatePreferences",
+        "summary": "Bật/tắt kênh thông báo (bảo mật/tiền vẫn gửi bắt buộc)",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePreferencesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/admin/jobs": {
+      "get": {
+        "operationId": "JobsAdminController_overview",
+        "summary": "Số đếm job theo queue (waiting/active/failed...)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/jobs/dead-letter": {
+      "get": {
+        "operationId": "JobsAdminController_deadLetter",
+        "summary": "Danh sách job đã hết số lần thử (dead-letter)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/jobs/{queue}/failed": {
+      "get": {
+        "operationId": "JobsAdminController_failed",
+        "summary": "Job đang ở trạng thái failed của một queue",
+        "parameters": [
+          {
+            "name": "queue",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/jobs/{queue}/{jobId}/retry": {
+      "post": {
+        "operationId": "JobsAdminController_retry",
+        "summary": "Cho một job lỗi chạy lại",
+        "parameters": [
+          {
+            "name": "queue",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/sourcing-requests": {
+      "post": {
+        "operationId": "BuyerSourcingController_create",
+        "summary": "Gửi yêu cầu tìm nguồn (createRFQ)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "sourcing-requests"
+        ]
+      },
+      "get": {
+        "operationId": "BuyerSourcingController_list",
+        "summary": "Yêu cầu của tôi",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "sourcing-requests"
+        ]
+      }
+    },
+    "/sourcing-requests/{id}": {
+      "get": {
+        "operationId": "BuyerSourcingController_detail",
+        "summary": "Chi tiết yêu cầu của tôi",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "sourcing-requests"
+        ]
+      }
+    },
+    "/sourcing-requests/{id}/quotes": {
+      "get": {
+        "operationId": "BuyerSourcingController_compare",
+        "summary": "So sánh báo giá (đơn giá, MOQ, lead time, hiệu lực)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "sourcing-requests"
+        ]
+      }
+    },
+    "/sourcing-requests/{id}/select-quote": {
+      "post": {
+        "operationId": "BuyerSourcingController_select",
+        "summary": "Chọn báo giá, tạo đơn + phòng thương lượng (selectQuote)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "sourcing-requests"
+        ]
+      }
+    },
+    "/sourcing-requests/{id}/cancel": {
+      "post": {
+        "operationId": "BuyerSourcingController_cancel",
+        "summary": "Hủy yêu cầu (trước khi chọn báo giá)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "sourcing-requests"
+        ]
+      }
+    },
+    "/admin/sourcing-requests": {
+      "get": {
+        "operationId": "AdminSourcingController_list",
+        "summary": "Danh sách yêu cầu (lọc status, assignee)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-sourcing-requests"
+        ]
+      }
+    },
+    "/admin/sourcing-requests/{id}": {
+      "get": {
+        "operationId": "AdminSourcingController_detail",
+        "summary": "Chi tiết yêu cầu (kèm ghi chú nội bộ)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-sourcing-requests"
+        ]
+      }
+    },
+    "/admin/sourcing-requests/{id}/assign": {
+      "post": {
+        "operationId": "AdminSourcingController_assign",
+        "summary": "Phân công sales + hạn xử lý (SLA)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-sourcing-requests"
+        ]
+      }
+    },
+    "/admin/sourcing-requests/{id}/notes": {
+      "post": {
+        "operationId": "AdminSourcingController_addNote",
+        "summary": "Ghi chú nội bộ (khách không thấy)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-sourcing-requests"
+        ]
+      }
+    },
+    "/admin/sourcing-requests/{id}/invite": {
+      "post": {
+        "operationId": "AdminSourcingController_invite",
+        "summary": "Mời nhà cung cấp báo giá (P4.9)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-sourcing-requests"
+        ]
+      }
+    },
+    "/supplier/requests": {
+      "get": {
+        "operationId": "SupplierQuotesController_list",
+        "summary": "Yêu cầu phù hợp/được mời (postRequest)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-quotes"
+        ]
+      }
+    },
+    "/supplier/requests/{id}/quotes": {
+      "post": {
+        "operationId": "SupplierQuotesController_create",
+        "summary": "Gửi báo giá (sendQuote)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-quotes"
+        ]
+      }
+    },
+    "/supplier/quotes/{id}": {
+      "put": {
+        "operationId": "SupplierQuotesController_update",
+        "summary": "Cập nhật báo giá đang chờ chọn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-quotes"
+        ]
+      }
+    },
+    "/supplier/quotes/{id}/withdraw": {
+      "post": {
+        "operationId": "SupplierQuotesController_withdraw",
+        "summary": "Rút báo giá trước khi được chọn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-quotes"
+        ]
+      }
+    },
+    "/admin/concierge/requests": {
+      "post": {
+        "operationId": "AdminConciergeController_createRequest",
+        "summary": "Tạo yêu cầu tìm nguồn thay khách (postConciergeRequest)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-concierge"
+        ]
+      }
+    },
+    "/admin/concierge/rooms": {
+      "post": {
+        "operationId": "AdminConciergeController_openRoom",
+        "summary": "Mở phòng giới thiệu NCC + tạo đơn (openConciergeRoom)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-concierge"
+        ]
+      }
+    },
+    "/orders/{id}/payments": {
+      "post": {
+        "operationId": "OrderPaymentsController_create",
+        "summary": "Khách tạo yêu cầu thanh toán cọc/còn lại (mã tham chiếu duy nhất)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "payments"
+        ]
+      },
+      "get": {
+        "operationId": "OrderPaymentsController_list",
+        "summary": "Danh sách yêu cầu thanh toán của đơn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/payments/{id}": {
+      "get": {
+        "operationId": "PaymentsController_detail",
+        "summary": "Chi tiết yêu cầu thanh toán + minh chứng đã nộp",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/payments/{id}/proofs": {
+      "post": {
+        "operationId": "PaymentsController_submitProof",
+        "summary": "Khách nộp ảnh minh chứng + số tiền/ngày/ngân hàng/mã giao dịch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/admin/payments": {
+      "get": {
+        "operationId": "AdminPaymentsController_list",
+        "summary": "Hàng đợi thanh toán (?status=PROOF_SUBMITTED|...) ",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/payments/{id}/approve": {
+      "post": {
+        "operationId": "AdminPaymentsController_approve",
+        "summary": "Duyệt số tiền thực nhận; ghi sổ cái và tạo yêu cầu bù nếu thiếu",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/payments/{id}/reject": {
+      "post": {
+        "operationId": "AdminPaymentsController_reject",
+        "summary": "Từ chối minh chứng (khách được nộp lại ảnh khác)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/payments/{id}/request-more": {
+      "post": {
+        "operationId": "AdminPaymentsController_requestMore",
+        "summary": "Yêu cầu bổ sung minh chứng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/ledger/accounts": {
+      "get": {
+        "operationId": "AdminLedgerController_accounts",
+        "summary": "Số dư từng tài khoản sổ cái (tính từ bút toán)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/ledger/trial-balance": {
+      "get": {
+        "operationId": "AdminLedgerController_trialBalance",
+        "summary": "Tổng nợ/có toàn hệ thống + cờ cân bằng",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/ledger/transactions": {
+      "get": {
+        "operationId": "AdminLedgerController_list",
+        "summary": "Danh sách bút toán (?type=&refType=&refId=&from=&to=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/ledger/transactions/{id}": {
+      "get": {
+        "operationId": "AdminLedgerController_detail",
+        "summary": "Chi tiết một bút toán kèm các dòng nợ/có",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/ledger/conservation": {
+      "get": {
+        "operationId": "AdminLedgerController_conservationStatus",
+        "summary": "Trạng thái kiểm tra bảo toàn tiền (lần gần nhất + cờ khóa rút tiền)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/ledger/conservation/check": {
+      "post": {
+        "operationId": "AdminLedgerController_runConservation",
+        "summary": "Chạy kiểm tra bảo toàn tiền ngay (admin tài chính)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/orders/{id}/shipments": {
+      "post": {
+        "operationId": "OrderShipmentsController_create",
+        "summary": "NCC/sales nhập vận đơn tự đặt (hãng, mã, link, ngày, ảnh phiếu)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "shipments"
+        ]
+      },
+      "get": {
+        "operationId": "OrderShipmentsController_list",
+        "summary": "Timeline vận chuyển nhập tay + mốc gợi ý",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "shipments"
+        ]
+      }
+    },
+    "/orders/{id}/confirm-receipt": {
+      "post": {
+        "operationId": "OrderShipmentsController_confirmReceipt",
+        "summary": "Khách xác nhận đã nhận hàng; đơn shipping → received",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "shipments"
+        ]
+      }
+    },
+    "/shipments/{id}": {
+      "get": {
+        "operationId": "ShipmentsController_detail",
+        "summary": "Chi tiết vận đơn + timeline",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "shipments"
+        ]
+      },
+      "put": {
+        "operationId": "ShipmentsController_update",
+        "summary": "NCC/sales cập nhật hãng, mã vận đơn, link, ngày dự kiến/trạng thái",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "shipments"
+        ]
+      }
+    },
+    "/shipments/{id}/stops": {
+      "post": {
+        "operationId": "ShipmentsController_addStop",
+        "summary": "NCC/sales thêm mốc vận chuyển nhập tay (moveGoods)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "shipments"
+        ]
+      }
+    },
+    "/orders": {
+      "get": {
+        "operationId": "OrdersController_list",
+        "summary": "Danh sách đơn theo vai trò (khách/NCC/nhân viên)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/orders/{id}": {
+      "get": {
+        "operationId": "OrdersController_detail",
+        "summary": "Chi tiết đơn + stepper 8 giai đoạn + timeline",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/orders/{id}/transition": {
+      "post": {
+        "operationId": "OrdersController_transition",
+        "summary": "Chuyển trạng thái đơn (kiểm tra bảng D7 + vai trò + guard)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/orders/{id}/customer-info": {
+      "get": {
+        "operationId": "CustomerInfoController_get",
+        "summary": "Thông tin khách cho hợp đồng + gợi ý từ hồ sơ/KYC",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "orders"
+        ]
+      },
+      "put": {
+        "operationId": "CustomerInfoController_upsert",
+        "summary": "Lưu thông tin khách cho hợp đồng (khóa sau khi có hợp đồng)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/admin/orders/{id}/supplier-payouts": {
+      "post": {
+        "operationId": "AdminPayoutsController_create",
+        "summary": "Tạo lệnh chi NCC (tài khoản nhận đã xác minh, tham chiếu đơn)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/payouts": {
+      "get": {
+        "operationId": "AdminPayoutsController_list",
+        "summary": "Hàng đợi lệnh chi NCC (?status=...) ",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/payouts/{id}/approve": {
+      "post": {
+        "operationId": "AdminPayoutsController_approve",
+        "summary": "Duyệt lệnh chi (hai lớp nếu vượt ngưỡng)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/payouts/{id}/reject": {
+      "post": {
+        "operationId": "AdminPayoutsController_reject",
+        "summary": "Từ chối lệnh chi trước khi chuyển tiền",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/payouts/{id}/mark-paid": {
+      "post": {
+        "operationId": "AdminPayoutsController_markPaid",
+        "summary": "Đã chuyển khoản ngoài hệ thống + ảnh minh chứng + mã giao dịch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/payouts/{id}": {
+      "get": {
+        "operationId": "PayoutsController_detail",
+        "summary": "Chi tiết lệnh chi + ảnh minh chứng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "payouts"
+        ]
+      }
+    },
+    "/payouts/{id}/confirm-received": {
+      "post": {
+        "operationId": "PayoutsController_confirmReceived",
+        "summary": "NCC xác nhận đã nhận tiền",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "payouts"
+        ]
+      }
+    },
+    "/admin/bank-statements": {
+      "post": {
+        "operationId": "BankStatementsController_import",
+        "summary": "Nhập sao kê ngân hàng (CSV/TSV utf8 hoặc XLSX base64)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      },
+      "get": {
+        "operationId": "BankStatementsController_list",
+        "summary": "Danh sách sao kê đã nhập",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/bank-statements/{id}": {
+      "get": {
+        "operationId": "BankStatementsController_get",
+        "summary": "Chi tiết sao kê + dòng giao dịch (phân trang)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/bank-statements/{id}/lines": {
+      "get": {
+        "operationId": "BankStatementsController_lines",
+        "summary": "Dòng giao dịch của sao kê (?status=UNMATCHED|MATCHED|IGNORED)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/reconciliation/runs": {
+      "post": {
+        "operationId": "ReconciliationController_run",
+        "summary": "Chạy đối soát một sao kê đã nhập",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      },
+      "get": {
+        "operationId": "ReconciliationController_runs",
+        "summary": "Danh sách lần đối soát",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/reconciliation/runs/{id}": {
+      "get": {
+        "operationId": "ReconciliationController_runDetail",
+        "summary": "Chi tiết lần đối soát + các dòng lệch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/reconciliation/runs/{id}/report": {
+      "get": {
+        "operationId": "ReconciliationController_report",
+        "summary": "Xuất báo cáo đối soát (?format=csv|json)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/reconciliation/items/{id}/assign": {
+      "post": {
+        "operationId": "ReconciliationController_assign",
+        "summary": "Gán thủ công một dòng sao kê cho chứng từ",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/reconciliation/items/{id}/ignore": {
+      "post": {
+        "operationId": "ReconciliationController_ignore",
+        "summary": "Bỏ qua một dòng lệch (kèm lý do)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/reconciliation/items/{id}/reverse": {
+      "post": {
+        "operationId": "ReconciliationController_reverse",
+        "summary": "Đảo bút toán duyệt nhầm (không sửa sổ cái)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/reconciliation/items/{id}/refund-excess": {
+      "post": {
+        "operationId": "ReconciliationController_refundExcess",
+        "summary": "Hoàn phần thừa khi tiền về nhiều hơn chứng từ",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/me/wallet": {
+      "get": {
+        "operationId": "WalletController_get",
+        "summary": "Ví của tôi: tổng, tạm giữ, khả dụng (đối chiếu sổ cái)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/me/wallet/transactions": {
+      "get": {
+        "operationId": "WalletController_list",
+        "summary": "Sao kê giao dịch ví (?from=&to=&page=&limit=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/me/wallet/statement": {
+      "get": {
+        "operationId": "WalletController_statement",
+        "summary": "Tải sao kê ví CSV/PDF (?format=csv|pdf&from=&to=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/admin/campaigns": {
+      "post": {
+        "operationId": "AdminCampaignsController_create",
+        "summary": "Tạo lô mua hộ ở trạng thái nháp (kèm hàng, rủi ro, khảo sát)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/campaigns/preview-economics": {
+      "post": {
+        "operationId": "AdminCampaignsController_previewEconomics",
+        "summary": "Xem trước công thức kinh tế theo tham số nhập tay (không lưu)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/campaigns/{id}": {
+      "put": {
+        "operationId": "AdminCampaignsController_update",
+        "summary": "Sửa lô; chặn sửa giá sau khi có người tham gia",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/campaigns/{id}/lines": {
+      "post": {
+        "operationId": "AdminCampaignsController_addLines",
+        "summary": "Thêm/cập nhật danh sách hàng của lô (trước khi có người tham gia)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/campaigns/{id}/publish": {
+      "post": {
+        "operationId": "AdminCampaignsController_publish",
+        "summary": "Công bố lô (nháp -> công khai)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/campaigns/{id}/close": {
+      "post": {
+        "operationId": "AdminCampaignsController_close",
+        "summary": "Chốt đợt: đủ ngưỡng -> sản xuất, thiếu ngưỡng -> hủy lô + hoàn tiền",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/campaigns/{id}/advance": {
+      "post": {
+        "operationId": "AdminCampaignsController_advance",
+        "summary": "Đưa lô sang giai đoạn kế tiếp (kèm báo cáo tiến độ)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/campaigns/{id}/cancel": {
+      "post": {
+        "operationId": "AdminCampaignsController_cancel",
+        "summary": "Hủy lô ở bất kỳ giai đoạn nào còn hiệu lực + hoàn tiền",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/campaigns/{id}/receive-goods": {
+      "post": {
+        "operationId": "AdminCampaignsController_receiveGoods",
+        "summary": "Ghi nhận hàng nhập kho cho lô (theo từng mã hàng)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/campaigns/{id}/inventory": {
+      "get": {
+        "operationId": "AdminCampaignsController_inventory",
+        "summary": "Tồn kho của lô: kế hoạch / nhập / đã chia / đã giao / CVC giữ",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/campaigns": {
+      "get": {
+        "operationId": "PublicCampaignsController_list",
+        "summary": "Danh sách lô đang công khai",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "campaigns"
+        ]
+      }
+    },
+    "/campaigns/{id}/quote": {
+      "post": {
+        "operationId": "PublicCampaignsController_quote",
+        "summary": "Nhập số tiền -> số đơn vị nguyên mua được, phần dư, tổng thanh toán",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "campaigns"
+        ]
+      }
+    },
+    "/campaigns/{id}": {
+      "get": {
+        "operationId": "PublicCampaignsController_detail",
+        "summary": "Chi tiết lô công khai + phân tích kinh tế + cảnh báo rủi ro",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "campaigns"
+        ]
+      }
+    },
+    "/campaigns/{id}/economics": {
+      "get": {
+        "operationId": "PublicCampaignsController_economics",
+        "summary": "Breakdown kinh tế của lô (dự kiến, VND) + cảnh báo rủi ro",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "campaigns"
+        ]
+      }
+    },
+    "/campaigns/{id}/timeline": {
+      "get": {
+        "operationId": "PublicCampaignsController_timeline",
+        "summary": "Tiến độ 7 giai đoạn của lô + báo cáo từng bước",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "campaigns"
+        ]
+      }
+    },
+    "/campaigns/{id}/reports/{fileId}/download": {
+      "get": {
+        "operationId": "PublicCampaignsController_downloadReport",
+        "summary": "Tải ảnh/video báo cáo tiến độ của lô (người tham gia)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "campaigns"
+        ]
+      }
+    },
+    "/campaigns/{id}/participations": {
+      "post": {
+        "operationId": "PublicCampaignsController_join",
+        "summary": "Đăng ký mua lô theo số tiền (giữ hạn mức, chờ ký + thanh toán)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "campaigns"
+        ]
+      }
+    },
+    "/participations": {
+      "get": {
+        "operationId": "ParticipationsController_listMine",
+        "summary": "Các lô tôi đã tham gia (trạng thái ký/thanh toán)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/participations/{id}": {
+      "get": {
+        "operationId": "ParticipationsController_detail",
+        "summary": "Chi tiết lượt tham gia + hợp đồng + yêu cầu thanh toán",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/participations/{id}/contract": {
+      "get": {
+        "operationId": "ParticipationsController_contract",
+        "summary": "Xem trước thỏa thuận tham gia lô (điền số lượng, giá trị, 45 ngày/3%)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/participations/{id}/sign": {
+      "post": {
+        "operationId": "ParticipationsController_sign",
+        "summary": "Ký thỏa thuận; mở hạn thanh toán và giữ hạn mức",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/participations/{id}/pay": {
+      "post": {
+        "operationId": "ParticipationsController_pay",
+        "summary": "Tạo yêu cầu chuyển khoản với nội dung duy nhất",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/participations/{id}/proof": {
+      "post": {
+        "operationId": "ParticipationsController_proof",
+        "summary": "Nộp ảnh minh chứng chuyển khoản (chờ admin duyệt)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/participations/{id}/cancel": {
+      "post": {
+        "operationId": "ParticipationsController_cancel",
+        "summary": "Hủy lượt tham gia khi chưa thanh toán (nhả hạn mức)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/admin/participations": {
+      "get": {
+        "operationId": "AdminParticipationsController_list",
+        "summary": "Hàng đợi thỏa thuận lô (?status=PENDING_PAYMENT&campaignId=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/participations/{id}/approve": {
+      "post": {
+        "operationId": "AdminParticipationsController_approve",
+        "summary": "Duyệt minh chứng: ghi sổ cái, tất toán phần thiếu, kích hoạt lượt tham gia",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/participations/{id}/reject": {
+      "post": {
+        "operationId": "AdminParticipationsController_reject",
+        "summary": "Từ chối minh chứng (khách còn hạn thì nộp lại được)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/me/participations/{id}/goods": {
+      "get": {
+        "operationId": "MyParticipationGoodsController_goodsView",
+        "summary": "Phần hàng được chia, đã nhận và còn lại của lượt tham gia",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/me/participations/{id}/pickup": {
+      "post": {
+        "operationId": "MyParticipationGoodsController_pickup",
+        "summary": "Đăng ký tự nhận toàn bộ phần hàng (một lần, có hẹn điểm nhận)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/me/participations/{id}/send-to-resale": {
+      "post": {
+        "operationId": "MyParticipationGoodsController_sendToResale",
+        "summary": "Đưa phần hàng vào bán giùm tại một cửa hàng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/me/participations/{id}/return-eligibility": {
+      "get": {
+        "operationId": "MyReturnsController_eligibility",
+        "summary": "Hàng còn đủ điều kiện hoàn + mốc 45 ngày theo lô",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/me/participations/{id}/returns": {
+      "post": {
+        "operationId": "MyReturnsController_create",
+        "summary": "Gửi yêu cầu hoàn hàng (toàn bộ hoặc một phần)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/me/returns": {
+      "get": {
+        "operationId": "MyReturnsController_mine",
+        "summary": "Danh sách yêu cầu hoàn của tôi",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/me/returns/{id}": {
+      "get": {
+        "operationId": "MyReturnsController_detail",
+        "summary": "Chi tiết một yêu cầu hoàn + các bước tiếp theo",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/me/returns/{id}/cancel": {
+      "post": {
+        "operationId": "MyReturnsController_cancel",
+        "summary": "Rút yêu cầu hoàn khi chưa chi tiền",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/admin/returns": {
+      "get": {
+        "operationId": "AdminReturnsController_list",
+        "summary": "Hàng đợi yêu cầu hoàn hàng (?status=&campaignId=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/returns/{id}": {
+      "get": {
+        "operationId": "AdminReturnsController_detail",
+        "summary": "Chi tiết yêu cầu hoàn hàng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/returns/{id}/inspect": {
+      "post": {
+        "operationId": "AdminReturnsController_inspect",
+        "summary": "Ghi kết quả kiểm hàng và chuyển sang bước duyệt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/returns/{id}/approve": {
+      "post": {
+        "operationId": "AdminReturnsController_approve",
+        "summary": "Duyệt hoàn (rút gọn số lượng được, tính lại tiền)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/returns/{id}/reject": {
+      "post": {
+        "operationId": "AdminReturnsController_reject",
+        "summary": "Từ chối yêu cầu hoàn kèm lý do kiểm hàng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/returns/{id}/complete": {
+      "post": {
+        "operationId": "AdminReturnsController_complete",
+        "summary": "Chi hoàn thủ công: ảnh minh chứng + mã GT + ghi sổ cái + về kho",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/me/participations": {
+      "get": {
+        "operationId": "MyParticipantOverviewController_mine",
+        "summary": "Mọi lượt tham gia của tôi kèm số liệu hàng + tiền",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/me/participations/{id}/overview": {
+      "get": {
+        "operationId": "MyParticipantOverviewController_detail",
+        "summary": "Tổng hợp hàng + tiền + đối soát của một lượt tham gia",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/me/participations/{id}/settlement": {
+      "get": {
+        "operationId": "MyParticipantOverviewController_settlement",
+        "summary": "Bản sao kê + đối soát (format=json|csv)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
+    "/admin/campaigns/{id}/participants": {
+      "get": {
+        "operationId": "AdminParticipantOverviewController_list",
+        "summary": "Bảng theo dõi từng người tham gia của lô (?campaignId=)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/campaigns/{id}/reconcile": {
+      "post": {
+        "operationId": "AdminParticipantOverviewController_reconcile",
+        "summary": "Đối soát toàn bộ người tham gia của một lô với sổ cái",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/system-settings": {
+      "get": {
+        "operationId": "SettingsAdminController_list",
+        "summary": "Danh sách cấu hình hệ thống (mặc định + giá trị đã ghi)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/system-settings/{key}": {
+      "get": {
+        "operationId": "SettingsAdminController_get",
+        "summary": "Xem một cấu hình",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "SettingsAdminController_update",
+        "summary": "Cập nhật cấu hình (chỉ admin_super)",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutSettingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/system-settings/{key}/history": {
+      "get": {
+        "operationId": "SettingsAdminController_history",
+        "summary": "Lịch sử thay đổi cấu hình (từ audit log)",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/search": {
+      "get": {
+        "operationId": "SearchController_search",
+        "summary": "Tìm kiếm công khai (FULLTEXT, bỏ dấu tiếng Việt)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "search"
+        ]
+      }
+    },
+    "/admin/products": {
+      "post": {
+        "operationId": "AdminProductsController_create",
+        "summary": "Tạo sản phẩm (P4.1)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "get": {
+        "operationId": "AdminProductsController_list",
+        "summary": "Danh sách sản phẩm (admin)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/products/{id}": {
+      "put": {
+        "operationId": "AdminProductsController_update",
+        "summary": "Cập nhật sản phẩm (P4.1)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminProductsController_remove",
+        "summary": "Xóa mềm sản phẩm (P4.1)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "get": {
+        "operationId": "AdminProductsController_getById",
+        "summary": "Chi tiết sản phẩm (admin)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/products/{id}/visibility": {
+      "patch": {
+        "operationId": "AdminProductsController_setVisibility",
+        "summary": "Ẩn/hiện sản phẩm (toggleProduct)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/products/{id}/images": {
+      "post": {
+        "operationId": "AdminProductsController_addImages",
+        "summary": "Thêm ảnh vào gallery (P4.1)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/products/{id}/images/{imageId}": {
+      "delete": {
+        "operationId": "AdminProductsController_removeImage",
+        "summary": "Xóa một ảnh (P4.1)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/products/{id}/specs": {
+      "put": {
+        "operationId": "AdminProductsController_replaceSpecs",
+        "summary": "Thay toàn bộ thông số key-value (P4.1)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/sourcing-cases/{id}/publish": {
+      "post": {
+        "operationId": "AdminProductsController_publishCase",
+        "summary": "Publish đơn hoàn tất thành hồ sơ tìm nguồn (P4.3)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/public/products": {
+      "get": {
+        "operationId": "PublicCatalogController_list",
+        "summary": "Danh mục công khai (P4.2, chỉ sản phẩm visible)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-catalog"
+        ]
+      }
+    },
+    "/public/products/{sku}": {
+      "get": {
+        "operationId": "PublicCatalogController_detail",
+        "summary": "Chi tiết sản phẩm công khai theo SKU (P4.2)",
+        "parameters": [
+          {
+            "name": "sku",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-catalog"
+        ]
+      }
+    },
+    "/public/categories": {
+      "get": {
+        "operationId": "PublicCatalogController_categories",
+        "summary": "Danh sách danh mục công khai (P4.2)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-catalog"
+        ]
+      }
+    },
+    "/public/sourcing-cases": {
+      "get": {
+        "operationId": "PublicCatalogController_sourcingCases",
+        "summary": "Hồ sơ tìm nguồn đã hỗ trợ (P4.3, ẩn danh khách/NCC)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-catalog"
+        ]
+      }
+    },
+    "/retail/listings": {
+      "get": {
+        "operationId": "RetailListingsController_list",
+        "summary": "Danh sách mặt hàng nhận bán (tìm theo tên/SKU, lọc danh mục)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/listings/{id}": {
+      "get": {
+        "operationId": "RetailListingsController_detail",
+        "summary": "Chi tiết mặt hàng nhận bán + khoản được hưởng/điều kiện hợp tác (KYC)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/registrations": {
+      "post": {
+        "operationId": "RetailRegistrationsController_create",
+        "summary": "Đăng ký nhận bán một số lượng tại điểm bán (giữ số lượng nguyên tử)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      },
+      "get": {
+        "operationId": "RetailRegistrationsController_listMine",
+        "summary": "Các đăng ký nhận bán của tôi (?status=&listingId=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/registrations/{id}": {
+      "get": {
+        "operationId": "RetailRegistrationsController_detail",
+        "summary": "Chi tiết đăng ký nhận bán + thỏa thuận + khoản đặt cọc",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/registrations/{id}/contract": {
+      "get": {
+        "operationId": "RetailRegistrationsController_contract",
+        "summary": "Xem trước thỏa thuận hợp tác nhận bán (mẫu retail)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/registrations/{id}/sign": {
+      "post": {
+        "operationId": "RetailRegistrationsController_sign",
+        "summary": "Ký thỏa thuận hợp tác; chuyển sang chờ đặt cọc hoặc kích hoạt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/registrations/{id}/deposit": {
+      "post": {
+        "operationId": "RetailRegistrationsController_deposit",
+        "summary": "Tạo yêu cầu đặt cọc hoặc nộp ảnh minh chứng chuyển khoản (P5.11)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/registrations/{id}/cancel": {
+      "post": {
+        "operationId": "RetailRegistrationsController_cancel",
+        "summary": "Hủy đăng ký khi chưa phát sinh đặt cọc (nhả số lượng)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/admin/retail/registrations": {
+      "get": {
+        "operationId": "AdminRetailController_list",
+        "summary": "Hàng đợi đăng ký nhận bán (?status=&listingId=&userId=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/retail/registrations/{id}": {
+      "get": {
+        "operationId": "AdminRetailController_detail",
+        "summary": "Chi tiết đăng ký nhận bán cho admin",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/retail/registrations/{id}/approve": {
+      "post": {
+        "operationId": "AdminRetailController_approve",
+        "summary": "Duyệt đăng ký: REGISTERED -> PENDING_SIGN",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/retail/registrations/{id}/reject": {
+      "post": {
+        "operationId": "AdminRetailController_reject",
+        "summary": "Từ chối đăng ký chưa phát sinh đặt cọc (nhả số lượng)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/retail/registrations/{id}/deposit/approve": {
+      "post": {
+        "operationId": "AdminRetailController_approveDeposit",
+        "summary": "Duyệt minh chứng đặt cọc: ghi sổ cái và kích hoạt đăng ký",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/retail/registrations/{id}/deposit/reject": {
+      "post": {
+        "operationId": "AdminRetailController_rejectDeposit",
+        "summary": "Từ chối minh chứng đặt cọc (điểm bán nộp lại được)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/supplier/products": {
+      "get": {
+        "operationId": "SupplierPortalController_list",
+        "summary": "Sản phẩm của nhà cung cấp đang đăng nhập (ownProducts)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      },
+      "post": {
+        "operationId": "SupplierPortalController_create",
+        "summary": "Đăng sản phẩm mới (saveProduct, chờ admin duyệt)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/products/{id}": {
+      "get": {
+        "operationId": "SupplierPortalController_detail",
+        "summary": "Chi tiết sản phẩm của chính mình",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      },
+      "put": {
+        "operationId": "SupplierPortalController_update",
+        "summary": "Sửa sản phẩm của chính mình",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/products/{id}/visibility": {
+      "patch": {
+        "operationId": "SupplierPortalController_setVisibility",
+        "summary": "Ẩn/hiện sản phẩm (hiện cần admin duyệt trước)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/admin/suppliers": {
+      "post": {
+        "operationId": "AdminSuppliersController_createSupplier",
+        "summary": "Tạo nhà cung cấp",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/supplier-accounts": {
+      "post": {
+        "operationId": "AdminSuppliersController_createAccount",
+        "summary": "Tạo tài khoản đăng nhập NCC + gửi email mời (createAccount)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/supplier-accounts/{id}/status": {
+      "patch": {
+        "operationId": "AdminSuppliersController_setAccountStatus",
+        "summary": "Khóa/mở tài khoản NCC (toggleAccount)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/partner-banners": {
+      "post": {
+        "operationId": "AdminBannersController_create",
+        "summary": "Tạo banner đối tác",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-partner-banners"
+        ]
+      },
+      "get": {
+        "operationId": "AdminBannersController_list",
+        "summary": "Danh sách banner (kể cả hết hạn/tạm ẩn)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-partner-banners"
+        ]
+      }
+    },
+    "/admin/partner-banners/{id}": {
+      "get": {
+        "operationId": "AdminBannersController_detail",
+        "summary": "Chi tiết banner",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-partner-banners"
+        ]
+      },
+      "put": {
+        "operationId": "AdminBannersController_update",
+        "summary": "Cập nhật banner",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-partner-banners"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminBannersController_remove",
+        "summary": "Xóa banner",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-partner-banners"
+        ]
+      }
+    },
+    "/public/partner-banners": {
+      "get": {
+        "operationId": "PublicBannersController_list",
+        "summary": "Banner đối tác đang hiệu lực (hết hạn tự ẩn)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-partner-banners"
+        ]
+      }
+    },
+    "/deal-rooms/{id}": {
+      "get": {
+        "operationId": "DealRoomsController_detail",
+        "summary": "Chi tiết phòng thương lượng (chỉ thành viên)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/members": {
+      "get": {
+        "operationId": "DealRoomsController_members",
+        "summary": "Danh sách thành viên phòng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      },
+      "post": {
+        "operationId": "DealRoomsController_addMember",
+        "summary": "Sales mời thêm thành viên vào phòng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/messages": {
+      "get": {
+        "operationId": "DealRoomsController_listMessages",
+        "summary": "Tin nhắn phòng (phân trang cursor)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      },
+      "post": {
+        "operationId": "DealRoomsController_sendMessage",
+        "summary": "Gửi tin nhắn (văn bản + tệp đính kèm)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/read": {
+      "post": {
+        "operationId": "DealRoomsController_markRead",
+        "summary": "Đánh dấu đã đọc tới một tin nhắn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/attachments/{attachmentId}/download": {
+      "get": {
+        "operationId": "DealRoomsController_downloadAttachment",
+        "summary": "Tải tệp đính kèm (chỉ thành viên phòng)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/offers": {
+      "get": {
+        "operationId": "DealRoomsController_listOffers",
+        "summary": "Lịch sử đề nghị giá của phòng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      },
+      "post": {
+        "operationId": "DealRoomsController_createOffer",
+        "summary": "Gửi đề nghị giá (khách hoặc nhà cung cấp)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/terms": {
+      "get": {
+        "operationId": "DealRoomsController_getTerms",
+        "summary": "Điều khoản nháp + trạng thái xác nhận",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      },
+      "put": {
+        "operationId": "DealRoomsController_saveTerms",
+        "summary": "Lưu điều khoản nháp (phiên bản mới khi nội dung đổi)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/terms/lock": {
+      "post": {
+        "operationId": "DealRoomsController_lockTerms",
+        "summary": "Xác nhận điều khoản; đủ hai bên thì khóa snapshot bất biến",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/messages/{id}/translate": {
+      "post": {
+        "operationId": "MessagesController_translate",
+        "summary": "Dịch tin nhắn sang ngôn ngữ đích (cache theo tin+ngôn ngữ)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "messages"
+        ]
+      }
+    },
+    "/offers/{id}/accept": {
+      "post": {
+        "operationId": "OffersController_accept",
+        "summary": "Chấp nhận đề nghị (chỉ bên kia, chỉ đề nghị hiện hành)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "offers"
+        ]
+      }
+    },
+    "/offers/{id}/reject": {
+      "post": {
+        "operationId": "OffersController_reject",
+        "summary": "Từ chối đề nghị (chỉ bên kia)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "offers"
+        ]
+      }
+    },
+    "/offers/{id}/counter": {
+      "post": {
+        "operationId": "OffersController_counter",
+        "summary": "Đối đề nghị bằng một mức giá mới",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "offers"
+        ]
+      }
+    },
+    "/orders/{id}/samples": {
+      "get": {
+        "operationId": "OrderSamplesController_list",
+        "summary": "Danh sách mẫu thử của đơn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      },
+      "post": {
+        "operationId": "OrderSamplesController_request",
+        "summary": "Khách yêu cầu làm mẫu (requestSample)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}": {
+      "get": {
+        "operationId": "SamplesController_detail",
+        "summary": "Chi tiết mẫu + mốc vận chuyển nhập tay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}/upload": {
+      "post": {
+        "operationId": "SamplesController_upload",
+        "summary": "Nhà cung cấp cập nhật ảnh mẫu (uploadSample)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}/ship": {
+      "post": {
+        "operationId": "SamplesController_ship",
+        "summary": "Nhà cung cấp gửi mẫu, nhập hãng + mã vận đơn (sendSample)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}/stops": {
+      "post": {
+        "operationId": "SamplesController_stop",
+        "summary": "NCC/sales nhập mốc vận chuyển mẫu (moveSample)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}/receive": {
+      "post": {
+        "operationId": "SamplesController_receive",
+        "summary": "Khách xác nhận đã nhận mẫu (receiveSample)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}/revise": {
+      "post": {
+        "operationId": "SamplesController_revise",
+        "summary": "Khách yêu cầu sửa mẫu (reviseSample, giới hạn số vòng)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}/approve": {
+      "post": {
+        "operationId": "SamplesController_approve",
+        "summary": "Khách duyệt mẫu; đơn chuyển sampling → contract",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/orders/{id}/production-reports": {
+      "post": {
+        "operationId": "ProductionController_report",
+        "summary": "NCC báo tiến độ sản xuất kèm ảnh/video",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "production"
+        ]
+      },
+      "get": {
+        "operationId": "ProductionController_list",
+        "summary": "Danh sách báo cáo sản xuất của đơn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "production"
+        ]
+      }
+    },
+    "/orders/{id}/ready": {
+      "post": {
+        "operationId": "ProductionController_ready",
+        "summary": "NCC báo hoàn tất sản xuất; đơn chuyển production → qc",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "production"
+        ]
+      }
+    },
+    "/orders/{id}/claims": {
+      "post": {
+        "operationId": "OrderClaimsController_create",
+        "summary": "Khách mở khiếu nại thiếu hàng / chất lượng kèm ảnh-video",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "claims"
+        ]
+      },
+      "get": {
+        "operationId": "OrderClaimsController_list",
+        "summary": "Danh sách khiếu nại của đơn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/claims/{id}": {
+      "get": {
+        "operationId": "ClaimsController_detail",
+        "summary": "Chi tiết khiếu nại + điều khoản đã khóa + hợp đồng đã ký",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/claims/{id}/proposals": {
+      "post": {
+        "operationId": "ClaimsController_propose",
+        "summary": "CVC/nhà cung cấp đề xuất phương án xử lý",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/claims/{id}/choose-resolution": {
+      "post": {
+        "operationId": "ClaimsController_chooseResolution",
+        "summary": "Khách chọn gửi bù, hoàn tiền hoặc trả hàng hoàn tiền",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/claims/{id}/topup": {
+      "post": {
+        "operationId": "ClaimsController_moveTopup",
+        "summary": "NCC/CVC cập nhật tiến độ hàng gửi bù",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/claims/{id}/topup/confirm": {
+      "post": {
+        "operationId": "ClaimsController_confirmTopup",
+        "summary": "Khách xác nhận đã nhận hàng gửi bù",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/claims/{id}/return/ship": {
+      "post": {
+        "operationId": "ClaimsController_sendReturn",
+        "summary": "Khách gửi trả hàng (mã vận đơn + đồng ý điều kiện)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/claims/{id}/return/receive": {
+      "post": {
+        "operationId": "ClaimsController_receiveReturn",
+        "summary": "CVC xác nhận đã nhận hàng trả về",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/claims/{id}/confirm-refund": {
+      "post": {
+        "operationId": "ClaimsController_confirmRefund",
+        "summary": "Khách xác nhận đã nhận tiền hoàn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/claims/{id}/withdraw": {
+      "post": {
+        "operationId": "ClaimsController_withdraw",
+        "summary": "Khách rút khiếu nại trước khi kết luận",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/admin/claims": {
+      "get": {
+        "operationId": "AdminClaimsController_list",
+        "summary": "Hàng đợi khiếu nại (?status=&orderId=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/claims/{id}/execute-refund": {
+      "post": {
+        "operationId": "AdminClaimsController_executeRefund",
+        "summary": "Hoàn tiền qua sổ cái (không vượt số đã thu)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/claims/{id}/resolve": {
+      "post": {
+        "operationId": "AdminClaimsController_resolve",
+        "summary": "Kết luận khiếu nại: chấp nhận đóng hoặc từ chối",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/simulation/orders/{id}/auto": {
+      "post": {
+        "operationId": "SimulationController_setAuto",
+        "summary": "Bật/tắt tự động hoá tiến độ cho một đơn (chỉ test/staging)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "simulation"
+        ]
+      }
+    },
+    "/simulation/orders/{id}": {
+      "get": {
+        "operationId": "SimulationController_status",
+        "summary": "Trạng thái mô phỏng của đơn (chỉ test/staging)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "simulation"
+        ]
+      }
+    },
+    "/simulation/pump": {
+      "post": {
+        "operationId": "SimulationController_pump",
+        "summary": "Chạy một nhịp tiến độ sản xuất/vận chuyển/khiếu nại",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "simulation"
+        ]
+      }
+    },
+    "/simulation/campaigns/elapsed": {
+      "post": {
+        "operationId": "SimulationController_elapsedCampaigns",
+        "summary": "Chạy nhịp hết hạn thanh toán + chốt đợt (chỉ test/staging)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "simulation"
+        ]
+      }
+    },
+    "/simulation/campaigns/{id}/simulate-day": {
+      "post": {
+        "operationId": "SimulationController_simulateDay",
+        "summary": "Mô phỏng một ngày bán tại điểm bán (chỉ test/staging)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "simulation"
+        ]
+      }
+    },
+    "/me/withdrawals": {
+      "post": {
+        "operationId": "WithdrawalsController_create",
+        "summary": "Tạo yêu cầu rút tiền (tạm giữ số dư khả dụng)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "withdrawals"
+        ]
+      },
+      "get": {
+        "operationId": "WithdrawalsController_list",
+        "summary": "Danh sách yêu cầu rút tiền của tôi",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "withdrawals"
+        ]
+      }
+    },
+    "/me/withdrawals/{id}": {
+      "get": {
+        "operationId": "WithdrawalsController_detail",
+        "summary": "Chi tiết yêu cầu rút tiền của tôi",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "withdrawals"
+        ]
+      }
+    },
+    "/me/withdrawals/{id}/proof": {
+      "get": {
+        "operationId": "WithdrawalsController_proof",
+        "summary": "Link tải ảnh minh chứng chi (chỉ khi đã chi)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "withdrawals"
+        ]
+      }
+    },
+    "/me/withdrawals/{id}/cancel": {
+      "post": {
+        "operationId": "WithdrawalsController_cancel",
+        "summary": "Hủy yêu cầu rút tiền (hoàn tạm giữ về ví)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "withdrawals"
+        ]
+      }
+    },
+    "/admin/withdrawals": {
+      "get": {
+        "operationId": "AdminWithdrawalsController_list",
+        "summary": "Hàng đợi yêu cầu rút tiền (?status=...)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/withdrawals/{id}": {
+      "get": {
+        "operationId": "AdminWithdrawalsController_detail",
+        "summary": "Chi tiết yêu cầu rút tiền",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/withdrawals/{id}/approve": {
+      "post": {
+        "operationId": "AdminWithdrawalsController_approve",
+        "summary": "Duyệt yêu cầu rút tiền (hai lớp nếu vượt ngưỡng)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/withdrawals/{id}/reject": {
+      "post": {
+        "operationId": "AdminWithdrawalsController_reject",
+        "summary": "Từ chối yêu cầu rút tiền (hoàn tạm giữ)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/withdrawals/{id}/mark-paid": {
+      "post": {
+        "operationId": "AdminWithdrawalsController_markPaid",
+        "summary": "Đã chuyển khoản ngoài hệ thống + ảnh minh chứng + mã giao dịch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/reports/cashflow": {
+      "get": {
+        "operationId": "ReportsController_cashflow",
+        "summary": "Báo cáo dòng tiền, phí, công nợ NCC, tiền đang giữ (?format=json|csv|xlsx|pdf)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/reports/payables": {
+      "get": {
+        "operationId": "ReportsController_payables",
+        "summary": "Báo cáo công nợ nhà cung cấp, tiền đang giữ, doanh thu phí",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/reports/user-statement/{userId}": {
+      "get": {
+        "operationId": "ReportsController_userStatement",
+        "summary": "Sao kê sổ cái của một người dùng (?from=&to=&format=json|csv|xlsx|pdf)",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
         ]
       }
     }
@@ -461,6 +6136,45 @@
           "newPassword"
         ]
       },
+      "TotpEnableDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "123456"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "TotpDisableDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ]
+      },
+      "TotpVerifyDto": {
+        "type": "object",
+        "properties": {
+          "pendingToken": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "123456"
+          }
+        },
+        "required": [
+          "pendingToken",
+          "code"
+        ]
+      },
       "RefreshDto": {
         "type": "object",
         "properties": {
@@ -479,6 +6193,218 @@
             "type": "string"
           }
         }
+      },
+      "SwitchRoleDto": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "example": "participant",
+            "enum": [
+              "buyer",
+              "participant",
+              "retailer",
+              "supplier",
+              "sales",
+              "inspector",
+              "admin"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "UpsertProfileDto": {
+        "type": "object",
+        "properties": {
+          "orgType": {
+            "type": "string",
+            "enum": [
+              "PERSONAL",
+              "BUSINESS_HOUSEHOLD",
+              "COMPANY"
+            ],
+            "example": "PERSONAL"
+          },
+          "displayName": {
+            "type": "string",
+            "example": "Nguyễn Văn A"
+          },
+          "taxId": {
+            "type": "string",
+            "example": "0123456789"
+          },
+          "businessRegNo": {
+            "type": "string"
+          },
+          "representativeName": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "orgType",
+          "displayName"
+        ]
+      },
+      "AddressDto": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "receiverName": {
+            "type": "string",
+            "example": "Nguyễn Văn A"
+          },
+          "phone": {
+            "type": "string",
+            "example": "0912345678"
+          },
+          "city": {
+            "type": "string",
+            "example": "Hà Nội"
+          },
+          "district": {
+            "type": "string",
+            "example": "Cầu Giấy"
+          },
+          "ward": {
+            "type": "string",
+            "example": "Dịch Vọng"
+          },
+          "line": {
+            "type": "string",
+            "example": "Số 1 Xuân Thủy"
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "receiverName",
+          "phone",
+          "city",
+          "district",
+          "ward",
+          "line"
+        ]
+      },
+      "BankAccountDto": {
+        "type": "object",
+        "properties": {
+          "bankName": {
+            "type": "string",
+            "example": "Vietcombank"
+          },
+          "holderName": {
+            "type": "string",
+            "example": "Nguyễn Văn A"
+          },
+          "accountNo": {
+            "type": "string",
+            "example": "1234567890"
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bankName",
+          "holderName",
+          "accountNo"
+        ]
+      },
+      "CccdSubmitDto": {
+        "type": "object",
+        "properties": {
+          "cccdNumber": {
+            "type": "string",
+            "example": "012345678901"
+          }
+        },
+        "required": [
+          "cccdNumber"
+        ]
+      },
+      "PresignUploadDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "CCCD_FRONT",
+              "CCCD_BACK",
+              "PORTRAIT",
+              "BUSINESS_REG",
+              "AUTHORIZATION"
+            ]
+          },
+          "mime": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "application/pdf"
+            ],
+            "example": "image/jpeg"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "example": 102400
+          }
+        },
+        "required": [
+          "type",
+          "mime",
+          "sizeBytes"
+        ]
+      },
+      "ApproveDto": {
+        "type": "object",
+        "properties": {
+          "checklist": {
+            "type": "object",
+            "example": {
+              "imageClear": true,
+              "infoMatch": true,
+              "faceMatch": true,
+              "docValid": true,
+              "bankNameMatch": true
+            }
+          }
+        },
+        "required": [
+          "checklist"
+        ]
+      },
+      "ReviewNoteDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Ảnh CCCD không rõ mặt"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "PresignFileDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdatePreferencesDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "PutSettingDto": {
+        "type": "object",
+        "properties": {}
       }
     }
   }

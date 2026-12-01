@@ -17,3 +17,12 @@ export const elapsedCampaignsSchema = z.object({
   now: z.coerce.date().optional(),
 });
 export type ElapsedCampaignsInput = z.infer<typeof elapsedCampaignsSchema>;
+
+// P4.38 — one fake trading day for a lot that is being distributed. Without
+// `units` the day clears about a third of what is still on the shelves.
+export const simulateDaySchema = z.object({
+  units: z.number().int().min(1).max(100_000).optional(),
+  storeId: z.string().cuid().optional(),
+  now: z.coerce.date().optional(),
+});
+export type SimulateDayInput = z.infer<typeof simulateDaySchema>;

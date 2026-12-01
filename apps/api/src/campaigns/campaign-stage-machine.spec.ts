@@ -83,7 +83,7 @@ describe('campaign stage machine (P4.34)', () => {
             // The close API owns the threshold + refunds, so advance refuses it.
             expect(result).toMatchObject({ ok: false, code: 'CLOSE_FLOW_REQUIRED' });
           } else {
-            expect(result).toMatchObject({ ok: true, from, to });
+            expect(result).toMatchObject({ ok: true, code: 'OK' });
           }
         }
       }

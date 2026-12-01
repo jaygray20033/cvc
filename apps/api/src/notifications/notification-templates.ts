@@ -217,6 +217,77 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       emailText: `${String(data.items ?? '')} đơn vị lô "${String(data.campaignName ?? '')}" đã vào bán giùm tại ${String(data.storeName ?? '')}.`,
     }),
   },
+  // P4.36 — the 45-day + 3% return program.
+  'participation.return_requested': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đã nhận yêu cầu hoàn hàng',
+      body: `Yêu cầu hoàn lô "${String(data.campaignName ?? '')}" đang chờ kiểm hàng. Giá trị tạm tính: ${String(data.amount ?? '0')} VND.`,
+      emailSubject: 'CVC — Đã nhận yêu cầu hoàn hàng',
+      emailHtml: `<p>CVC đã nhận yêu cầu hoàn hàng cho lô <strong>${String(data.campaignName ?? '')}</strong>. Chúng tôi sẽ kiểm hàng và báo kết quả; giá trị hoàn tạm tính <strong>${String(data.amount ?? '0')} VND</strong>.</p>`,
+      emailText: `Yêu cầu hoàn hàng lô "${String(data.campaignName ?? '')}" đã được nhận; tạm tính ${String(data.amount ?? '0')} VND.`,
+    }),
+  },
+  'return.requested': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Yêu cầu hoàn hàng mới',
+      body: `Lô "${String(data.campaignName ?? '')}" có yêu cầu hoàn ${String(data.returnId ?? '')} cần kiểm hàng.`,
+      emailSubject: 'CVC — Có yêu cầu hoàn hàng mới',
+      emailHtml: `<p>Yêu cầu hoàn <strong>${String(data.returnId ?? '')}</strong> cho lô <strong>${String(data.campaignName ?? '')}</strong> đang chờ kiểm hàng.</p>`,
+      emailText: `Yêu cầu hoàn ${String(data.returnId ?? '')} lô "${String(data.campaignName ?? '')}" chờ kiểm hàng.`,
+    }),
+  },
+  'participation.return_inspecting': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đang kiểm hàng hoàn',
+      body: `CVC đang kiểm phần hàng hoàn của lô "${String(data.campaignName ?? '')}".`,
+      emailSubject: 'CVC — Yêu cầu hoàn hàng đang được kiểm',
+      emailHtml: `<p>Yêu cầu hoàn <strong>${String(data.returnId ?? '')}</strong> của lô <strong>${String(data.campaignName ?? '')}</strong> đang được kiểm hàng. Có thể mang hàng ra điểm trả.</p>`,
+      emailText: `Yêu cầu hoàn ${String(data.returnId ?? '')} lô "${String(data.campaignName ?? '')}" đang kiểm hàng.`,
+    }),
+  },
+  'participation.return_approved': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Yêu cầu hoàn đã duyệt',
+      body: `Lô "${String(data.campaignName ?? '')}" được duyệt hoàn ${String(data.amount ?? '0')} VND (gồm 3% hỗ trợ).`,
+      emailSubject: 'CVC — Yêu cầu hoàn hàng đã duyệt',
+      emailHtml: `<p>Yêu cầu hoàn <strong>${String(data.returnId ?? '')}</strong> cho lô <strong>${String(data.campaignName ?? '')}</strong> đã duyệt. Số tiền chuyển khoản dự kiến: <strong>${String(data.amount ?? '0')} VND</strong>.</p>`,
+      emailText: `Yêu cầu hoàn ${String(data.returnId ?? '')} đã duyệt, dự kiến ${String(data.amount ?? '0')} VND.`,
+    }),
+  },
+  'participation.return_rejected': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Yêu cầu hoàn bị từ chối',
+      body: `Yêu cầu hoàn lô "${String(data.campaignName ?? '')}" không được duyệt: ${String(data.reason ?? '')}.`,
+      emailSubject: 'CVC — Yêu cầu hoàn hàng bị từ chối',
+      emailHtml: `<p>Yêu cầu hoàn <strong>${String(data.returnId ?? '')}</strong> của lô <strong>${String(data.campaignName ?? '')}</strong> không được duyệt. Lý do: ${String(data.reason ?? 'không nêu')}.</p>`,
+      emailText: `Yêu cầu hoàn ${String(data.returnId ?? '')} lô "${String(data.campaignName ?? '')}" bị từ chối: ${String(data.reason ?? 'không nêu')}.`,
+    }),
+  },
+  'participation.return_refunded': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đã hoàn tiền hàng trả lại',
+      body: `Đã chuyển ${String(data.amount ?? '0')} VND cho yêu cầu hoàn lô "${String(data.campaignName ?? '')}" (Uỷ nhiệm chi ${String(data.transactionRef ?? '')}).`,
+      emailSubject: 'CVC — Hoàn tiền hàng trả lại thành công',
+      emailHtml: `<p>CVC đã chuyển <strong>${String(data.amount ?? '0')} VND</strong> cho yêu cầu hoàn <strong>${String(data.returnId ?? '')}</strong> (lô <strong>${String(data.campaignName ?? '')}</strong>) theo giao dịch ${String(data.transactionRef ?? '')}.</p>`,
+      emailText: `Đã hoàn ${String(data.amount ?? '0')} VND cho yêu cầu ${String(data.returnId ?? '')}, giao dịch ${String(data.transactionRef ?? '')}.`,
+    }),
+  },
+  'participation.return_suggested': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Hàng của bạn đã đủ điều kiện hoàn',
+      body: `Lô "${String(data.campaignName ?? '')}" đã qua ${String(data.days ?? 45)} ngày — bạn có thể hoàn ${String(data.items ?? '')} đơn vị và nhận thêm 3%.`,
+      emailSubject: 'CVC — Hàng đủ điều kiện hoàn 45 ngày',
+      emailHtml: `<p>Bạn đang giữ <strong>${String(data.items ?? '')}</strong> đơn vị lô <strong>${String(data.campaignName ?? '')}</strong> đã quá ${String(data.days ?? 45)} ngày nhận hàng. Gửi yêu cầu hoàn để lấy lại giá trị hàng cộng thêm phần hỗ trợ.</p>`,
+      emailText: `${String(data.items ?? '')} đơn vị lô "${String(data.campaignName ?? '')}" đã đủ điều kiện hoàn sau ${String(data.days ?? 45)} ngày.`,
+    }),
+  },
   // Security events are mandatory: always in-app + email regardless of prefs.
   'security.password_changed': {
     channels: ['in_app', 'email'],
@@ -572,6 +643,110 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       body: `Yêu cầu ${String(data.withdrawalNo ?? '')} đã bị hủy${
         data.reason ? `: ${String(data.reason)}` : ''
       }. Số tiền đã được hoàn về ví khả dụng.`,
+    }),
+  },
+  // P4.39/P4.40 — retail (bán giùm): catalog registration, cooperation
+  // agreement and the deposit proof flow.
+  'retail.registration_created': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đã ghi nhận đăng ký nhận bán',
+      body: `Bạn đăng ký ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}" tại ${String(data.storeName ?? '')}. Vui lòng chờ admin duyệt để ký thỏa thuận.`,
+      emailSubject: 'CVC — Đã ghi nhận đăng ký nhận bán',
+      emailHtml: `<p>Bạn đã đăng ký <strong>${String(data.quantity ?? '')}</strong> đơn vị <strong>${String(data.productName ?? '')}</strong> tại <strong>${String(data.storeName ?? '')}</strong>. CVC sẽ duyệt đăng ký và gửi thỏa thuận hợp tác để bạn ký.</p>`,
+      emailText: `Đã ghi nhận đăng ký ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}" tại ${String(data.storeName ?? '')}.`,
+    }),
+  },
+  'retail.registration_pending_approval': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Đăng ký nhận bán mới cần duyệt',
+      body: `${String(data.registrationNo ?? '')} — ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}" tại ${String(data.storeName ?? '')} (${String(data.retailerEmail ?? '')}).`,
+    }),
+  },
+  'retail.registration_approved': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đăng ký nhận bán đã được duyệt',
+      body: `Đăng ký ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}" tại ${String(data.storeName ?? '')} đã được duyệt. Vui lòng ký thỏa thuận hợp tác.`,
+      emailSubject: 'CVC — Đăng ký nhận bán đã được duyệt',
+      emailHtml: `<p>Đăng ký <strong>${String(data.quantity ?? '')}</strong> đơn vị <strong>${String(data.productName ?? '')}</strong> tại <strong>${String(data.storeName ?? '')}</strong> đã được duyệt. Ký thỏa thuận hợp tác để tiếp tục.</p>`,
+      emailText: `Đăng ký ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}" đã được duyệt. Vui lòng ký thỏa thuận.`,
+    }),
+  },
+  'retail.registration_rejected': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đăng ký nhận bán bị từ chối',
+      body: `Đăng ký "${String(data.productName ?? '')}" tại ${String(data.storeName ?? '')} bị từ chối: ${String(data.reason ?? '')}. Số lượng đã được nhả lại.`,
+      emailSubject: 'CVC — Đăng ký nhận bán bị từ chối',
+      emailHtml: `<p>Đăng ký <strong>${String(data.quantity ?? '')}</strong> đơn vị <strong>${String(data.productName ?? '')}</strong> tại <strong>${String(data.storeName ?? '')}</strong> bị từ chối. Lý do: ${String(data.reason ?? 'không nêu')}. Số lượng đã được nhả lại cho mặt hàng.</p>`,
+      emailText: `Đăng ký "${String(data.productName ?? '')}" bị từ chối: ${String(data.reason ?? 'không nêu')}.`,
+    }),
+  },
+  'retail.registration_signed': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đã ký thỏa thuận nhận bán',
+      body: `Bạn đã ký thỏa thuận ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}". Nộp đặt cọc ${String(data.depositAmount ?? '')} VND để kích hoạt.`,
+      emailSubject: 'CVC — Cần nộp đặt cọc nhận bán',
+      emailHtml: `<p>Bạn đã ký thỏa thuận nhận bán <strong>${String(data.quantity ?? '')}</strong> đơn vị <strong>${String(data.productName ?? '')}</strong>. Vui lòng nộp đặt cọc <strong>${String(data.depositAmount ?? '')} VND</strong> và tải ảnh minh chứng để CVC duyệt.</p>`,
+      emailText: `Đã ký thỏa thuận nhận bán "${String(data.productName ?? '')}". Nộp đặt cọc ${String(data.depositAmount ?? '')} VND.`,
+    }),
+  },
+  'retail.registration_active': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đăng ký nhận bán đã kích hoạt',
+      body: `Đăng ký ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}" tại ${String(data.storeName ?? '')} đã ACTIVE. CVC sẽ điều phối hàng.`,
+      emailSubject: 'CVC — Đăng ký nhận bán đã kích hoạt',
+      emailHtml: `<p>Đăng ký <strong>${String(data.quantity ?? '')}</strong> đơn vị <strong>${String(data.productName ?? '')}</strong> tại <strong>${String(data.storeName ?? '')}</strong> đã được kích hoạt. CVC sẽ liên hệ điều phối hàng.</p>`,
+      emailText: `Đăng ký ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}" đã kích hoạt.`,
+    }),
+  },
+  'retail.registration_cancelled': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Đăng ký nhận bán đã hủy',
+      body: `Đăng ký "${String(data.productName ?? '')}" đã hủy (${String(data.reason ?? 'không nêu')}). Số lượng đã được nhả lại.`,
+      emailSubject: 'CVC — Đăng ký nhận bán đã hủy',
+      emailHtml: `<p>Đăng ký <strong>${String(data.quantity ?? '')}</strong> đơn vị <strong>${String(data.productName ?? '')}</strong> đã hủy. Lý do: ${String(data.reason ?? 'không nêu')}. Số lượng đã được nhả lại.</p>`,
+      emailText: `Đăng ký "${String(data.productName ?? '')}" đã hủy: ${String(data.reason ?? 'không nêu')}.`,
+    }),
+  },
+  'retail.deposit_submitted': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Cần duyệt minh chứng đặt cọc nhận bán',
+      body: `${String(data.registrationNo ?? '')} · ${String(data.paymentNo ?? '')}: ${String(data.amount ?? '')} VND (mã ${String(data.referenceCode ?? '')}) từ ${String(data.retailerEmail ?? '')}.`,
+    }),
+  },
+  'retail.deposit_approved': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Đặt cọc nhận bán đã được duyệt',
+      body: `CVC đã nhận ${String(data.amountPaid ?? '')} VND đặt cọc cho "${String(data.productName ?? '')}" tại ${String(data.storeName ?? '')}. Trạng thái: ${String(data.status ?? '')}.`,
+      emailSubject: 'CVC — Đặt cọc nhận bán đã được duyệt',
+      emailHtml: `<p>Khoản đặt cọc <strong>${String(data.amountPaid ?? '')} VND</strong> cho <strong>${String(data.productName ?? '')}</strong> tại <strong>${String(data.storeName ?? '')}</strong> đã được duyệt. Trạng thái đăng ký: <strong>${String(data.status ?? '')}</strong>.</p>`,
+      emailText: `Đặt cọc ${String(data.amountPaid ?? '')} VND cho "${String(data.productName ?? '')}" đã được duyệt (${String(data.status ?? '')}).`,
+    }),
+  },
+  'retail.deposit_follow_up': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Cần nộp bổ sung đặt cọc nhận bán',
+      body: `Đăng ký "${String(data.productName ?? '')}" còn thiếu ${String(data.missingAmount ?? '')} VND đặt cọc.`,
+    }),
+  },
+  'retail.deposit_rejected': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Minh chứng đặt cọc bị từ chối',
+      body: `Minh chứng đặt cọc cho "${String(data.productName ?? '')}" bị từ chối: ${String(data.reason ?? '')}. Vui lòng nộp lại.`,
+      emailSubject: 'CVC — Cần nộp lại minh chứng đặt cọc',
+      emailHtml: `<p>Minh chứng đặt cọc cho <strong>${String(data.productName ?? '')}</strong> bị từ chối: ${String(data.reason ?? 'không nêu')}. Bạn có thể nộp lại ảnh minh chứng khác.</p>`,
+      emailText: `Minh chứng đặt cọc "${String(data.productName ?? '')}" bị từ chối: ${String(data.reason ?? 'không nêu')}.`,
     }),
   },
   // P4.25 — mandatory money-integrity alert for finance admins.

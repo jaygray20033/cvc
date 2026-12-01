@@ -36,6 +36,7 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { ReconciliationModule } from './reconciliation/reconciliation.module';
 import { RedisModule } from './redis/redis.module';
 import { ReportsModule } from './reports/reports.module';
+import { RetailModule } from './retail/retail.module';
 import { SamplesModule } from './samples/samples.module';
 import { SearchModule } from './search/search.module';
 import { SettingsModule } from './settings/settings.module';
@@ -88,6 +89,7 @@ import { WithdrawalsModule } from './withdrawals/withdrawals.module';
     SearchModule,
     CatalogModule,
     CampaignsModule,
+    RetailModule,
     SuppliersModule,
     BannersModule,
     SourcingModule,

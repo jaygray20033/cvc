@@ -107,10 +107,18 @@ model User {
   participations                Participation[]
   goodsRequestsHandled          GoodsRequest[]
   returnRequestsDecided         ReturnRequest[]
+  // P4.36 — who raised and who inspected a 45-day return request.
+  returnsRaised                 ReturnRequest[]         @relation("ReturnRequestOwner")
+  returnsInspected              ReturnRequest[]         @relation("ReturnRequestInspector")
   // Resale (P3.7).
   storesOwned                   Store[]
   retailerRegistration          RetailerRegistration?   @relation("RetailerOwner")
   retailerRegistrationsReviewed RetailerRegistration[]  @relation("RetailerReviewer")
+  // P4.40 — per-listing retail registrations (quantity + store), distinct from
+  // the per-user retailer profile above.
+  retailRegistrations           RetailRegistration[]    @relation("RetailRegistrationOwner")
+  retailRegistrationsApproved   RetailRegistration[]    @relation("RetailRegistrationApprover")
+  retailRegistrationsRejected   RetailRegistration[]    @relation("RetailRegistrationRejecter")
   allocationsMade               Allocation[]
   transfersSent                 Transfer[]              @relation("TransferSender")
   transfersReceived             Transfer[]              @relation("TransferReceiver")
@@ -688,6 +696,7 @@ model Product {
   campaignLines             CampaignLine[]
   participationLines        ParticipationLine[]
   allocationLines           AllocationLine[]
+  returnRequestLines        ReturnRequestLine[]
   saleLines                 SaleLine[]
   resaleListings            ResaleListing[]
   inventoryLots             InventoryLot[]
@@ -2033,17 +2042,17 @@ enum ParticipationStatus {
 // where SUM(unitsBought) over the still-reserved participations (P4.32: not
 // CANCELLED/EXPIRED) would exceed capacity.
 model Participation {
-  id          String              @id @default(cuid())
-  campaignId  String
-  campaign    Campaign            @relation(fields: [campaignId], references: [id], onDelete: Restrict)
-  userId      String
-  user        User                @relation(fields: [userId], references: [id], onDelete: Restrict)
-  amountPaid  Decimal             @default(0) @db.Decimal(18, 2)
-  currency    String              @default("VND") @db.VarChar(3)
-  unitsBought Int                 @default(0) // integer only
-  status      ParticipationStatus @default(PENDING_SIGN)
-  joinedAt    DateTime            @default(now())
-  note        String?             @db.VarChar(500)
+  id                  String              @id @default(cuid())
+  campaignId          String
+  campaign            Campaign            @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  userId              String
+  user                User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  amountPaid          Decimal             @default(0) @db.Decimal(18, 2)
+  currency            String              @default("VND") @db.VarChar(3)
+  unitsBought         Int                 @default(0) // integer only
+  status              ParticipationStatus @default(PENDING_SIGN)
+  joinedAt            DateTime            @default(now())
+  note                String?             @db.VarChar(500)
   // P4.32 — sign/pay tracking. payDueAt drives the expiry job that releases
   // the reserved allowance; allowanceReleasedAt marks the release happened.
   signedAt            DateTime?
@@ -2051,8 +2060,8 @@ model Participation {
   paidAt              DateTime?
   expiredAt           DateTime?
   allowanceReleasedAt DateTime?
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
 
   lines          ParticipationLine[]
   returnRequests ReturnRequest[]
@@ -2114,34 +2123,86 @@ model GoodsRequest {
 }
 
 enum ReturnRequestStatus {
+  ELIGIBLE
   REQUESTED
+  INSPECTING
   APPROVED
   REJECTED
-  RETURNED
+  REFUNDED
   CANCELLED
 }
 
-// 45-day + 3% return program (D5) at request level; money lands in P3.9.
+enum ReturnRequestSource {
+  USER
+  SYSTEM
+}
+
+// 45-day + 3% return program (P4.36, D5) at request level. The payout stays a
+// loose link because the bank transfer is done by hand (P5.13).
 model ReturnRequest {
-  id              String              @id @default(cuid())
-  campaignId      String
-  campaign        Campaign            @relation(fields: [campaignId], references: [id], onDelete: Restrict)
-  storeId         String?
-  store           Store?              @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  participationId String?
-  participation   Participation?      @relation(fields: [participationId], references: [id], onDelete: SetNull)
-  quantity        Int
-  reason          String?             @db.VarChar(1000)
-  status          ReturnRequestStatus @default(REQUESTED)
-  decidedById     String?
-  decidedBy       User?               @relation(fields: [decidedById], references: [id], onDelete: SetNull)
-  decidedAt       DateTime?
-  processedAt     DateTime?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
+  id                  String              @id @default(cuid())
+  campaignId          String
+  campaign            Campaign            @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  storeId             String?
+  store               Store?              @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  participationId     String?
+  participation       Participation?      @relation(fields: [participationId], references: [id], onDelete: SetNull)
+  // Kept even if the participation link is dropped, so the payee never moves.
+  userId              String?
+  user                User?               @relation("ReturnRequestOwner", fields: [userId], references: [id], onDelete: SetNull)
+  source              ReturnRequestSource @default(USER)
+  quantity            Int
+  reason              String?             @db.VarChar(1000)
+  status              ReturnRequestStatus @default(REQUESTED)
+  // D5 anchor: the window opens returnAfterDays after the goods were received.
+  receivedAt          DateTime?
+  eligibleAt          DateTime?
+  // Money snapshot; the 3% bonus only covers what is actually returned.
+  goodsValue          Decimal             @default(0) @db.Decimal(18, 2)
+  bonusAmount         Decimal             @default(0) @db.Decimal(18, 2)
+  // D5: way-back shipping is charged to the person returning the goods.
+  shippingFee         Decimal             @default(0) @db.Decimal(18, 2)
+  refundAmount        Decimal             @default(0) @db.Decimal(18, 2)
+  currency            String              @default("VND") @db.VarChar(3)
+  inspectedById       String?
+  inspectedBy         User?               @relation("ReturnRequestInspector", fields: [inspectedById], references: [id], onDelete: SetNull)
+  inspectedAt         DateTime?
+  inspectionNote      String?             @db.VarChar(1000)
+  decidedById         String?
+  decidedBy           User?               @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt           DateTime?
+  payoutId            String?             @db.VarChar(64)
+  ledgerTransactionId String?             @db.VarChar(64)
+  processedAt         DateTime?
+  refundedAt          DateTime?
+  cancelReason        String?             @db.VarChar(500)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  lines ReturnRequestLine[]
 
   @@index([campaignId, status])
+  @@index([participationId, status])
+  @@index([status, eligibleAt])
   @@map("return_requests")
+}
+
+// Units handed back per product: the base of the goods value and the 3% bonus.
+model ReturnRequestLine {
+  id              String        @id @default(cuid())
+  returnRequestId String
+  returnRequest   ReturnRequest @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
+  productId       String
+  product         Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity        Int
+  unitPrice       Decimal       @db.Decimal(18, 2)
+  amount          Decimal       @db.Decimal(18, 2)
+  currency        String        @default("VND") @db.VarChar(3)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([returnRequestId, productId])
+  @@map("return_request_lines")
 }
 
 // ---------------------------------------------------------------------------
@@ -2188,16 +2249,17 @@ model Store {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
-  goodsRequests  GoodsRequest[]
-  returnRequests ReturnRequest[]
-  allocations    Allocation[]
-  transfersFrom  Transfer[]      @relation("TransferFrom")
-  transfersTo    Transfer[]      @relation("TransferTo")
-  resaleListings ResaleListing[]
-  sales          Sale[]
-  saleImports    SaleImport[]
-  crmContacts    CrmContact[]
-  showroomVisits ShowroomVisit[]
+  goodsRequests       GoodsRequest[]
+  returnRequests      ReturnRequest[]
+  allocations         Allocation[]
+  transfersFrom       Transfer[]           @relation("TransferFrom")
+  transfersTo         Transfer[]           @relation("TransferTo")
+  resaleListings      ResaleListing[]
+  retailRegistrations RetailRegistration[]
+  sales               Sale[]
+  saleImports         SaleImport[]
+  crmContacts         CrmContact[]
+  showroomVisits      ShowroomVisit[]
 
   @@index([ownerId])
   @@map("stores")
@@ -2218,25 +2280,25 @@ enum AllocationKind {
 }
 
 model Allocation {
-  id             String           @id @default(cuid())
-  campaignId     String
-  campaign       Campaign         @relation(fields: [campaignId], references: [id], onDelete: Restrict)
-  storeId        String
-  store          Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  goodsRequestId String?
-  goodsRequest   GoodsRequest?    @relation(fields: [goodsRequestId], references: [id], onDelete: SetNull)
+  id              String           @id @default(cuid())
+  campaignId      String
+  campaign        Campaign         @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  storeId         String
+  store           Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  goodsRequestId  String?
+  goodsRequest    GoodsRequest?    @relation(fields: [goodsRequestId], references: [id], onDelete: SetNull)
   // P4.35 — which participation this hand-over belongs to (null = CVC's own).
   participationId String?
-  participation   Participation?  @relation(fields: [participationId], references: [id], onDelete: SetNull)
-  kind           AllocationKind   @default(RESALE)
-  allocatedById  String
-  allocatedBy    User             @relation(fields: [allocatedById], references: [id], onDelete: Restrict)
-  status         AllocationStatus @default(ALLOCATED)
-  allocatedAt    DateTime         @default(now())
-  receivedAt     DateTime?
-  note           String?          @db.VarChar(500)
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  participation   Participation?   @relation(fields: [participationId], references: [id], onDelete: SetNull)
+  kind            AllocationKind   @default(RESALE)
+  allocatedById   String
+  allocatedBy     User             @relation(fields: [allocatedById], references: [id], onDelete: Restrict)
+  status          AllocationStatus @default(ALLOCATED)
+  allocatedAt     DateTime         @default(now())
+  receivedAt      DateTime?
+  note            String?          @db.VarChar(500)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   lines AllocationLine[]
 
@@ -2311,31 +2373,87 @@ model TransferReceipt {
 
 // Retail offer derived from a lot/campaign: price + retailer earning (P3.7).
 model ResaleListing {
-  id                  String        @id @default(cuid())
+  id                  String         @id @default(cuid())
   campaignId          String?
-  campaign            Campaign?     @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  campaign            Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   productId           String
-  product             Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  product             Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
   lotId               String?
-  lot                 InventoryLot? @relation(fields: [lotId], references: [id], onDelete: SetNull)
+  lot                 InventoryLot?  @relation(fields: [lotId], references: [id], onDelete: SetNull)
   storeId             String?
-  store               Store?        @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  store               Store?         @relation(fields: [storeId], references: [id], onDelete: SetNull)
   // P4.35 — the participation whose goods are consigned (null = CVC stock).
   participationId     String?
   participation       Participation? @relation(fields: [participationId], references: [id], onDelete: SetNull)
-  title               String?       @db.VarChar(200)
-  salePrice           Decimal       @db.Decimal(18, 2)
-  retailerShareAmount Decimal?      @db.Decimal(18, 2)
-  currency            String        @default("VND") @db.VarChar(3)
+  title               String?        @db.VarChar(200)
+  salePrice           Decimal        @db.Decimal(18, 2)
+  retailerShareAmount Decimal?       @db.Decimal(18, 2)
+  currency            String         @default("VND") @db.VarChar(3)
   quantityRemaining   Int
-  isActive            Boolean       @default(true)
+  isActive            Boolean        @default(true)
   deletedAt           DateTime?
-  createdAt           DateTime      @default(now())
-  updatedAt           DateTime      @updatedAt
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  retailRegistrations RetailRegistration[]
 
   @@index([productId, isActive])
   @@index([participationId])
   @@map("resale_listings")
+}
+
+// P4.40 — a retailer registers to take a quantity of a listing to one store.
+// Quantity is reserved atomically on create and released exactly once when the
+// registration is rejected or cancelled (quantityReleasedAt is the guard).
+enum RetailRegistrationStatus {
+  REGISTERED
+  PENDING_SIGN
+  PENDING_DEPOSIT
+  ACTIVE
+  REJECTED
+  CANCELLED
+}
+
+model RetailRegistration {
+  id                  String                   @id @default(cuid())
+  registrationNo      String                   @unique @db.VarChar(32)
+  listingId           String
+  listing             ResaleListing            @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  userId              String
+  user                User                     @relation("RetailRegistrationOwner", fields: [userId], references: [id], onDelete: Restrict)
+  storeId             String
+  store               Store                    @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  quantity            Int
+  status              RetailRegistrationStatus @default(REGISTERED)
+  // Snapshot of the listing terms at registration time; the live listing may
+  // change later but the signed agreement must not.
+  salePrice           Decimal                  @db.Decimal(18, 2)
+  retailerShareAmount Decimal                  @db.Decimal(18, 2)
+  currency            String                   @default("VND") @db.VarChar(3)
+  depositRequired     Boolean                  @default(false)
+  depositRate         Decimal                  @default(0) @db.Decimal(6, 4)
+  depositAmount       Decimal                  @default(0) @db.Decimal(18, 2)
+  quantityReleasedAt  DateTime?
+  approvedById        String?
+  approvedBy          User?                    @relation("RetailRegistrationApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt          DateTime?
+  rejectedById        String?
+  rejectedBy          User?                    @relation("RetailRegistrationRejecter", fields: [rejectedById], references: [id], onDelete: SetNull)
+  rejectedAt          DateTime?
+  rejectionReason     String?                  @db.VarChar(500)
+  signedAt            DateTime?
+  depositPaidAt       DateTime?
+  activatedAt         DateTime?
+  cancelledAt         DateTime?
+  cancelReason        String?                  @db.VarChar(500)
+  note                String?                  @db.VarChar(500)
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  @@index([userId, status])
+  @@index([listingId, status])
+  @@index([status, createdAt])
+  @@map("retail_registrations")
 }
 
 // ---------------------------------------------------------------------------
@@ -2436,6 +2554,8 @@ enum MovementType {
   TRANSFER_IN
   TRANSFER_OUT
   ADJUST
+  // P4.36 — goods coming back from a participant into the CVC warehouse.
+  RETURN
 }
 
 // Append-only stock ledger (P3.8): a trigger in the migration blocks UPDATE;

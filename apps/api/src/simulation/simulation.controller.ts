@@ -12,6 +12,8 @@ import {
   pumpSimulationSchema,
   SetSimulationInput,
   setSimulationSchema,
+  SimulateDayInput,
+  simulateDaySchema,
 } from './simulation.dto';
 import { SimulationService } from './simulation.service';
 
@@ -59,5 +61,18 @@ export class SimulationController {
     @Body(new ZodValidationPipe(elapsedCampaignsSchema)) body: ElapsedCampaignsInput,
   ) {
     return this.simulation.elapsedCampaigns(user, body);
+  }
+
+  // P4.38 — fake counter sales so a lot can be walked through a day of trade.
+  @Roles(Role.Admin, Role.Sales)
+  @Post('campaigns/:id/simulate-day')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Mô phỏng một ngày bán tại điểm bán (chỉ test/staging)' })
+  simulateDay(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') campaignId: string,
+    @Body(new ZodValidationPipe(simulateDaySchema)) body: SimulateDayInput,
+  ) {
+    return this.simulation.simulateDay(user, campaignId, body);
   }
 }

@@ -1,6 +1,13 @@
 import { Role } from '@cvc/shared';
-import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { MovementType, Prisma } from '@prisma/client';
 
 import { CampaignClosingService } from '../campaigns/campaign-closing.service';
 import { ParticipationsService } from '../campaigns/participations.service';
@@ -13,18 +20,28 @@ import type {
   ElapsedCampaignsInput,
   PumpSimulationInput,
   SetSimulationInput,
+  SimulateDayInput,
 } from './simulation.dto';
 
-// P4.21 — demo automation (`setAuto`/`pump`). Every method first checks the
-// environment: production or ENABLE_SIMULATION=false returns 404 so the
-// routes look absent. Pump advances production, shipment stops and claim
-// handling only; it never triggers payments, payouts or refunds.
+// P4.21 — demo automation (`setAuto`/`pump`) and P4.38 (`simulateDay`). Every
+// method first checks the environment: production or ENABLE_SIMULATION=false
+// returns 404 so the routes look absent. Nothing here moves money.
 const NOT_FOUND = 'Không tìm thấy.';
 const ORDER_NOT_FOUND = 'Đơn hàng không tồn tại.';
 
 interface SimulationActionResult {
   orderId: string;
   actions: string[];
+}
+
+// One listing shrunk by a simulated day.
+interface SimulatedSaleLine {
+  listingId: string;
+  storeId: string;
+  productId: string;
+  lotId: string | null;
+  quantity: number;
+  unitPrice: Prisma.Decimal;
 }
 
 @Injectable()
@@ -129,6 +146,120 @@ export class SimulationService {
     return { now: now.toISOString(), expired, closed };
   }
 
+  // POST /simulation/campaigns/:id/simulate-day
+  // P4.38 — a fake trading day for a lot that is on sale: sale rows, the
+  // listings shrinking and the store stock going out. It never moves money;
+  // settlement stays a real staff action.
+  async simulateDay(actor: AccessPayload, campaignId: string, input: SimulateDayInput) {
+    this.assertEnabled();
+    const campaign = await this.prisma.campaign.findFirst({
+      where: { id: campaignId, deletedAt: null },
+      select: { id: true, name: true, stage: true, currency: true },
+    });
+    if (!campaign) throw new NotFoundException('Lô hàng không tồn tại.');
+    if (campaign.stage !== 'DISTRIBUTION') {
+      throw new ConflictException({
+        code: 'SIM_LOT_NOT_DISTRIBUTING',
+        message: 'Chỉ lô đang phân phối mới mô phỏng được ngày bán.',
+      });
+    }
+
+    const listings = await this.prisma.resaleListing.findMany({
+      where: {
+        campaignId,
+        deletedAt: null,
+        isActive: true,
+        quantityRemaining: { gt: 0 },
+        ...(input.storeId ? { storeId: input.storeId } : { storeId: { not: null } }),
+      },
+      select: {
+        id: true,
+        productId: true,
+        storeId: true,
+        lotId: true,
+        salePrice: true,
+        quantityRemaining: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    const onShelf = listings.reduce((sum, row) => sum + row.quantityRemaining, 0);
+    // Without an order the day clears about a third of what is still on the
+    // shelves, so repeated calls walk a lot towards empty.
+    const target = Math.min(input.units ?? Math.ceil(onShelf * 0.34), onShelf);
+    const soldAt = input.now ?? new Date();
+    const lines: SimulatedSaleLine[] = [];
+    let left = target;
+    let units = 0;
+    let revenue = 0;
+    for (const listing of listings) {
+      if (left <= 0) break;
+      const take = Math.min(left, listing.quantityRemaining);
+      const price = new Prisma.Decimal(listing.salePrice);
+      lines.push({
+        listingId: listing.id,
+        storeId: listing.storeId as string,
+        productId: listing.productId,
+        lotId: listing.lotId,
+        quantity: take,
+        unitPrice: price,
+      });
+      await this.prisma.resaleListing.update({
+        where: { id: listing.id },
+        data: { quantityRemaining: { decrement: take } },
+      });
+      left -= take;
+      units += take;
+      revenue += price.times(take).toNumber();
+    }
+
+    const byStore = new Map<string, SimulatedSaleLine[]>();
+    for (const line of lines) {
+      byStore.set(line.storeId, [...(byStore.get(line.storeId) ?? []), line]);
+    }
+
+    const sales = [];
+    for (const [storeId, storeLines] of byStore) {
+      const total = storeLines.reduce(
+        (sum, line) => sum.add(line.unitPrice.times(line.quantity)),
+        new Prisma.Decimal(0),
+      );
+      const sale = await this.prisma.sale.create({
+        data: {
+          storeId,
+          campaignId,
+          soldById: actor.sub,
+          soldAt,
+          totalAmount: total,
+          currency: campaign.currency,
+          note: 'Doanh số mô phỏng',
+          lines: {
+            create: storeLines.map((line) => ({
+              productId: line.productId,
+              quantity: line.quantity,
+              unitPrice: line.unitPrice,
+              currency: campaign.currency,
+            })),
+          },
+        },
+        select: { id: true, totalAmount: true },
+      });
+      for (const line of storeLines) {
+        await this.takeOut(line, sale.id, actor.sub);
+      }
+      sales.push({ saleId: sale.id, storeId, amount: Number(sale.totalAmount) });
+    }
+    this.logger.log({ actor: actor.sub, campaignId, units, revenue }, 'simulation sale day');
+    return {
+      campaignId,
+      campaignName: campaign.name,
+      soldAt: soldAt.toISOString(),
+      units,
+      revenue,
+      leftOnShelf: onShelf - units,
+      sales,
+    };
+  }
+
   // ---------------------------------------------------------------- helpers
 
   private assertEnabled(): void {
@@ -136,6 +267,29 @@ export class SimulationService {
       !this.config.get<boolean>('app.isProduction') &&
       this.config.get<boolean>('app.enableSimulation') === true;
     if (!enabled) throw new NotFoundException(NOT_FOUND);
+  }
+
+  // The goods leave the store the way a real counter sale would: one ISSUE
+  // movement tied to the sale row plus the balance it belongs to.
+  private async takeOut(line: SimulatedSaleLine, saleId: string, actorId: string): Promise<void> {
+    if (!line.lotId) return;
+    await this.prisma.inventoryMovement.create({
+      data: {
+        lotId: line.lotId,
+        storeId: line.storeId,
+        type: MovementType.ISSUE,
+        quantity: -line.quantity,
+        referenceType: 'sale',
+        referenceId: saleId,
+        note: 'Mô phỏng ngày bán',
+        createdById: actorId,
+      },
+    });
+    await this.prisma.inventoryBalance.upsert({
+      where: { lotId_storeId: { lotId: line.lotId, storeId: line.storeId } },
+      create: { lotId: line.lotId, storeId: line.storeId, quantity: -line.quantity },
+      update: { quantity: { decrement: line.quantity } },
+    });
   }
 
   private async pumpOrder(orderId: string): Promise<SimulationActionResult | null> {

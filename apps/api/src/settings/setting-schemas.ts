@@ -112,6 +112,22 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     description:
       'Tỷ lệ sức chứa đã chốt cần đạt để lô được chuyển sang sản xuất (tạm cấu hình, chờ chốt D5/D7).',
   },
+  'retail.minQuantity': {
+    schema: z.number().int().min(1).max(1_000_000),
+    defaultValue: 1,
+    description: 'Số lượng tối thiểu mỗi đăng ký nhận bán.',
+  },
+  'retail.maxQuantity': {
+    schema: z.number().int().min(0).max(10_000_000),
+    defaultValue: 0,
+    description: 'Số lượng tối đa mỗi đăng ký nhận bán (0 = không giới hạn).',
+  },
+  'retail.depositRate': {
+    schema: z.number().min(0).max(1),
+    defaultValue: 0,
+    description:
+      'Tỷ lệ đặt cọc dự phòng cho hàng CVC không gắn lô; lô có tham số depositRate riêng (D4).',
+  },
 };
 
 export type SettingKey = keyof typeof SETTING_DEFINITIONS;

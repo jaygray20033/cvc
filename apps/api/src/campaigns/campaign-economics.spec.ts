@@ -4,6 +4,7 @@ import {
   CampaignEconomicsError,
   campaignEconomicsForAmount,
   campaignUnitEconomics,
+  returnMoney,
   roundHalfUpVnd,
 } from '@cvc/shared';
 
@@ -157,6 +158,52 @@ describe('campaignAnalysis (P4.30)', () => {
   it('rejects an invalid capacity', () => {
     expect(() => campaignAnalysis(base, 0)).toThrow(
       expect.objectContaining({ code: 'INVALID_CAPACITY' }),
+    );
+  });
+});
+
+describe('returnMoney (P4.36 / D5)', () => {
+  const items = [{ quantity: 10, unitPrice: 100_000 }];
+
+  it('pays value + bonus when there is no shipping fee', () => {
+    const money = returnMoney(items, 0.03);
+    expect(money).toEqual({
+      currency: 'VND',
+      units: 10,
+      goodsValue: 1_000_000,
+      bonusAmount: 30_000,
+      shippingFee: 0,
+      refundAmount: 1_030_000,
+    });
+  });
+
+  it('takes the way-back shipping out of the payout only', () => {
+    const money = returnMoney(items, 0.03, 30_000);
+    expect(money.goodsValue).toBe(1_000_000);
+    expect(money.bonusAmount).toBe(30_000);
+    expect(money.refundAmount).toBe(1_000_000);
+    expect(money.goodsValue + money.bonusAmount - money.shippingFee).toBe(money.refundAmount);
+  });
+
+  it('leaves one dong when the fee almost eats the payout', () => {
+    expect(returnMoney(items, 0.03, 1_029_999).refundAmount).toBe(1);
+  });
+
+  it('rejects a fee that leaves nothing to pay', () => {
+    expect(() => returnMoney(items, 0.03, 1_030_000)).toThrow(
+      expect.objectContaining({ code: 'SHIPPING_FEE_ABOVE_REFUND' }),
+    );
+    expect(() => returnMoney(items, 0.03, 1_100_000)).toThrow(
+      expect.objectContaining({ code: 'SHIPPING_FEE_ABOVE_REFUND' }),
+    );
+  });
+
+  it('rejects a fee that is not whole dong', () => {
+    expect(() => returnMoney(items, 0.03, -1)).toThrow(
+      expect.objectContaining({ code: 'INVALID_SHIPPING_FEE' }),
+    );
+    expect(() => returnMoney(items, 0.03, 12.5)).toThrow(
+      expect.objectContaining({ code: 'INVALID_SHIPPING_FEE' }),
     );
   });
 });

@@ -474,6 +474,52 @@ export class CampaignGoodsService {
 
   // ---------------------------------------------------------------- internals
 
+  // P4.36 — the reverse hand-over: goods come back from a participant, so the
+  // store they were handed to loses them and the CVC warehouse gains them.
+  async takeBack(
+    tx: Prisma.TransactionClient,
+    opts: {
+      campaignId: string;
+      storeId: string;
+      referenceId: string;
+      actorId: string;
+      lines: Array<{ productId: string; quantity: number }>;
+      note: string;
+    },
+  ): Promise<number> {
+    let total = 0;
+    for (const line of opts.lines) {
+      const lot = await tx.inventoryLot.findFirst({
+        where: { productId: line.productId, campaignId: opts.campaignId },
+        select: { id: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (!lot) throw this.conflict('LOT_NOT_FOUND', 'Chưa có lô kho cho mặt hàng này.');
+      await this.move(tx, {
+        lotId: lot.id,
+        storeId: opts.storeId,
+        type: MovementType.TRANSFER_OUT,
+        quantity: -line.quantity,
+        referenceType: 'return_request',
+        referenceId: opts.referenceId,
+        note: opts.note,
+        actorId: opts.actorId,
+      });
+      await this.move(tx, {
+        lotId: lot.id,
+        storeId: null,
+        type: MovementType.RETURN,
+        quantity: line.quantity,
+        referenceType: 'return_request',
+        referenceId: opts.referenceId,
+        note: opts.note,
+        actorId: opts.actorId,
+      });
+      total += line.quantity;
+    }
+    return total;
+  }
+
   private async loadCampaign(campaignId: string) {
     const campaign = await this.prisma.campaign.findFirst({
       where: { id: campaignId, deletedAt: null },

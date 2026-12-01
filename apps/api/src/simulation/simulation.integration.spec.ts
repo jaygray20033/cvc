@@ -9,7 +9,8 @@ import { TokenService } from '../auth/token.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 // P4.21 integration — ENABLE_SIMULATION=true: setAuto/pump advance production,
-// shipment stops and claim proposals, and never move money. The disabled /
+// shipment stops and claim proposals, and never move money. P4.38 adds
+// simulateDay, which writes counter sales for a distributed lot. The disabled /
 // production 404 behaviour is covered in simulation.service.spec.ts.
 // RUN_DB_TESTS=1.
 const RUN_DB_TESTS = process.env.RUN_DB_TESTS === '1';
@@ -17,6 +18,9 @@ const describeDb = RUN_DB_TESTS ? describe : describe.skip;
 
 const EMAIL_PREFIX = 'p4s-test-';
 const ORDER_PREFIX = 'P4S-';
+const SIM_LOT_PREFIX = 'P4S Sim Lot ';
+const SIM_STORE_NAME = 'P4S Sim Counter';
+const SIM_SKU = 'CVC-P4S-SIM';
 
 let app: INestApplication;
 let prisma: PrismaService;
@@ -63,6 +67,27 @@ async function createUser(roles: string[]): Promise<TestUser> {
 }
 
 async function cleanup(): Promise<void> {
+  const campaigns = await prisma.campaign.findMany({
+    where: { name: { startsWith: SIM_LOT_PREFIX } },
+    select: { id: true },
+  });
+  const campaignIds = campaigns.map((row) => row.id);
+  const lots = await prisma.inventoryLot.findMany({
+    where: { campaignId: { in: campaignIds } },
+    select: { id: true },
+  });
+  const lotIds = lots.map((row) => row.id);
+  await prisma.saleLine.deleteMany({ where: { sale: { campaignId: { in: campaignIds } } } });
+  await prisma.sale.deleteMany({ where: { campaignId: { in: campaignIds } } });
+  await prisma.resaleListing.deleteMany({ where: { campaignId: { in: campaignIds } } });
+  await prisma.inventoryBalance.deleteMany({ where: { lotId: { in: lotIds } } });
+  await prisma.inventoryMovement.deleteMany({ where: { lotId: { in: lotIds } } });
+  await prisma.inventoryLot.deleteMany({ where: { id: { in: lotIds } } });
+  await prisma.campaignLine.deleteMany({ where: { campaignId: { in: campaignIds } } });
+  await prisma.campaign.deleteMany({ where: { id: { in: campaignIds } } });
+  await prisma.store.deleteMany({ where: { name: SIM_STORE_NAME } });
+  await prisma.product.deleteMany({ where: { sku: SIM_SKU } });
+  await prisma.category.deleteMany({ where: { name: { startsWith: 'P4S Sim Category' } } });
   const orders = await prisma.order.findMany({
     where: { orderNo: { startsWith: ORDER_PREFIX } },
     select: { id: true },
@@ -79,7 +104,7 @@ async function cleanup(): Promise<void> {
   await prisma.user.deleteMany({ where: { email: { startsWith: EMAIL_PREFIX } } });
 }
 
-describeDb('Simulation automation (P4.21)', () => {
+describeDb('Simulation automation (P4.21, P4.38)', () => {
   beforeAll(async () => {
     // Set the environment before importing AppModule: ConfigModule.forRoot
     // validates and caches env when the module is defined.
@@ -205,5 +230,135 @@ describeDb('Simulation automation (P4.21)', () => {
     expect(status.status).toBe(200);
     expect(status.body.enabled).toBe(true);
     expect(status.body.lastPumpedAt).toBeTruthy();
+  });
+
+  it('simulateDay sells from the shelf and never moves money', async () => {
+    const category = await prisma.category.create({
+      data: { name: `P4S Sim Category ${Date.now()}`, slug: `p4s-sim-${Date.now()}` },
+    });
+    const product = await prisma.product.create({
+      data: { categoryId: category.id, sku: SIM_SKU, name: 'P4S sim product' },
+    });
+    const store = await prisma.store.create({ data: { name: SIM_STORE_NAME } });
+    const base = {
+      capacity: 10,
+      createdById: admin.id,
+      costPrice: 100_000,
+      retailPrice: 120_000,
+      participantShareRate: 0.2,
+      retailerShareRate: 0.1,
+      cvcFeeRate: 0.1,
+      lines: { create: [{ productId: product.id, plannedQty: 10 }] },
+    };
+    const lot = await prisma.campaign.create({
+      data: { ...base, name: `${SIM_LOT_PREFIX}${Date.now()}`, stage: 'DISTRIBUTION' },
+    });
+    const draft = await prisma.campaign.create({
+      data: { ...base, name: `${SIM_LOT_PREFIX}draft ${Date.now()}` },
+    });
+    const inventoryLot = await prisma.inventoryLot.create({
+      data: { productId: product.id, campaignId: lot.id },
+    });
+    await prisma.inventoryBalance.create({
+      data: { lotId: inventoryLot.id, storeId: store.id, quantity: 10 },
+    });
+    const listing = await prisma.resaleListing.create({
+      data: {
+        campaignId: lot.id,
+        productId: product.id,
+        lotId: inventoryLot.id,
+        storeId: store.id,
+        salePrice: 120_000,
+        quantityRemaining: 10,
+        isActive: true,
+      },
+    });
+
+    const blocked = await api()
+      .post(`/api/v1/simulation/campaigns/${draft.id}/simulate-day`)
+      .set(auth(admin))
+      .send({});
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe('SIM_LOT_NOT_DISTRIBUTING');
+
+    await api()
+      .post(`/api/v1/simulation/campaigns/${lot.id}/simulate-day`)
+      .set(auth(buyer))
+      .send({})
+      .expect(403);
+
+    const day = await api()
+      .post(`/api/v1/simulation/campaigns/${lot.id}/simulate-day`)
+      .set(auth(admin))
+      .send({ units: 4 });
+    expect(day.status).toBe(200);
+    expect(day.body).toMatchObject({
+      campaignId: lot.id,
+      units: 4,
+      revenue: 480_000,
+      leftOnShelf: 6,
+      sales: [{ storeId: store.id, amount: 480_000 }],
+    });
+
+    const sale = await prisma.sale.findFirstOrThrow({
+      where: { campaignId: lot.id },
+      include: { lines: true },
+    });
+    expect(Number(sale.totalAmount)).toBe(480_000);
+    expect(sale.soldById).toBe(admin.id);
+    expect(sale.lines).toHaveLength(1);
+    expect(sale.lines[0]).toMatchObject({ productId: product.id, quantity: 4 });
+    expect(Number(sale.lines[0].unitPrice)).toBe(120_000);
+    expect(
+      await prisma.resaleListing.findUniqueOrThrow({
+        where: { id: listing.id },
+        select: { quantityRemaining: true },
+      }),
+    ).toEqual({ quantityRemaining: 6 });
+
+    // The counter stock leaves with the sale row it belongs to.
+    const movement = await prisma.inventoryMovement.findFirstOrThrow({
+      where: { lotId: inventoryLot.id, type: 'ISSUE' },
+    });
+    expect(movement).toMatchObject({
+      storeId: store.id,
+      quantity: -4,
+      referenceType: 'sale',
+      referenceId: sale.id,
+    });
+    expect(
+      await prisma.inventoryBalance.findFirstOrThrow({
+        where: { lotId: inventoryLot.id, storeId: store.id },
+        select: { quantity: true },
+      }),
+    ).toEqual({ quantity: 6 });
+    expect(
+      await prisma.ledgerTransaction.count({
+        where: { refType: { in: ['sale', 'settlement'] }, refId: sale.id },
+      }),
+    ).toBe(0);
+
+    // Without units the day takes about a third, and never more than the shelf.
+    const auto = await api()
+      .post(`/api/v1/simulation/campaigns/${lot.id}/simulate-day`)
+      .set(auth(admin))
+      .send({});
+    expect(auto.body).toMatchObject({ units: 3, revenue: 360_000, leftOnShelf: 3 });
+    const over = await api()
+      .post(`/api/v1/simulation/campaigns/${lot.id}/simulate-day`)
+      .set(auth(admin))
+      .send({ units: 500 });
+    expect(over.body).toMatchObject({ units: 3, leftOnShelf: 0 });
+    const empty = await api()
+      .post(`/api/v1/simulation/campaigns/${lot.id}/simulate-day`)
+      .set(auth(admin))
+      .send({});
+    expect(empty.status).toBe(200);
+    expect(empty.body).toMatchObject({ units: 0, revenue: 0, sales: [] });
+    const dayTotals = await prisma.sale.aggregate({
+      where: { campaignId: lot.id },
+      _sum: { totalAmount: true },
+    });
+    expect(Number(dayTotals._sum.totalAmount)).toBe(1_200_000);
   });
 });

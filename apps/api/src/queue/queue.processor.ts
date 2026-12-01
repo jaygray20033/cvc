@@ -5,6 +5,7 @@ import { Worker } from 'bullmq';
 import Redis from 'ioredis';
 
 import { CampaignClosingService } from '../campaigns/campaign-closing.service';
+import { CampaignReturnsService } from '../campaigns/campaign-returns.service';
 import { ParticipationsService } from '../campaigns/participations.service';
 import { ConservationService } from '../common/ledger/conservation.service';
 import { FilesService } from '../files/files.service';
@@ -48,6 +49,7 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly reconciliation: ReconciliationService,
     private readonly participations: ParticipationsService,
     private readonly campaignClosing: CampaignClosingService,
+    private readonly campaignReturns: CampaignReturnsService,
     config: ConfigService,
   ) {
     this.connection = new Redis(config.get<string>('redis.url', 'redis://localhost:6379'), {
@@ -111,6 +113,8 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
           'participations.expire': () => this.expireParticipations(),
           // P4.33: lots whose registration deadline passed get closed.
           'campaigns.close-due': () => this.closeDueCampaigns(),
+          // P4.36: offer the 45-day return program to slots whose window opened.
+          'returns.suggest': () => this.suggestReturns(),
         };
       default:
         return {};
@@ -224,6 +228,12 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
       {},
       { repeat: { pattern: '*/10 * * * *' }, jobId: 'cron-campaigns-close-due' },
     );
+    // P4.36: one pass a day proposing returns for slots past the campaign window.
+    await cron.add(
+      'returns.suggest',
+      {},
+      { repeat: { pattern: '0 9 * * *' }, jobId: 'cron-returns-suggest' },
+    );
   }
 
   // KYC SLA sweep: log pending submissions older than the SLA (manual ops).
@@ -307,6 +317,13 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
   private async closeDueCampaigns(): Promise<unknown> {
     return this.lock.withLock('campaigns-close-due', 10 * 60 * 1000, () =>
       this.campaignClosing.closeDueLots(),
+    );
+  }
+
+  // P4.36: create ELIGIBLE offers once a lot's goods are past returnAfterDays.
+  private async suggestReturns(): Promise<unknown> {
+    return this.lock.withLock('returns-suggest', 10 * 60 * 1000, () =>
+      this.campaignReturns.suggestEligible(),
     );
   }
 
