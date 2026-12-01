@@ -128,6 +128,16 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     description:
       'Tỷ lệ đặt cọc dự phòng cho hàng CVC không gắn lô; lô có tham số depositRate riêng (D4).',
   },
+  'inventory.lowStockThreshold': {
+    schema: z.number().int().min(0).max(1_000_000),
+    defaultValue: 5,
+    description: 'Ngưỡng cảnh báo tồn thấp theo điểm bán/SKU (P4.43).',
+  },
+  'settlements.periodType': {
+    schema: z.enum(['WEEKLY', 'MONTHLY']),
+    defaultValue: 'WEEKLY',
+    description: 'Kỳ đối soát mặc định khi tạo settlement cho điểm bán (P4.44).',
+  },
 };
 
 export type SettingKey = keyof typeof SETTING_DEFINITIONS;

@@ -782,6 +782,97 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       emailText: `Chuyển ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}" từ ${String(data.fromStoreName ?? '')} tới ${String(data.toStoreName ?? '')} thiếu ${String(data.discrepancyQuantity ?? '')}.`,
     }),
   },
+  // P4.43 — inventory adjustment/restock requests reach ops.
+  'inventory.adjustment_requested': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Có yêu cầu điều chỉnh tồn kho',
+      body: `${String(data.storeName ?? '')}: điều chỉnh ${String(data.quantity ?? '')} đơn vị đang chờ duyệt.`,
+      emailText: `${String(data.storeName ?? '')}: điều chỉnh ${String(data.quantity ?? '')} đơn vị đang chờ duyệt.`,
+    }),
+  },
+  'inventory.restock_requested': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Điểm bán đề nghị tái nhập hàng',
+      body: `${String(data.storeName ?? '')} đề nghị bổ sung ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}".`,
+      emailText: `${String(data.storeName ?? '')} đề nghị bổ sung ${String(data.quantity ?? '')} đơn vị "${String(data.productName ?? '')}".`,
+    }),
+  },
+  // P4.44 — settlement lifecycle.
+  'retail.settlement_ready': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Có kỳ đối soát mới',
+      body: `Kỳ ${String(data.periodStart ?? '')} – ${String(data.periodEnd ?? '')}: cần nộp ${String(data.amountDue ?? '')} VND, được hưởng ${String(data.retailerEarning ?? '')} VND.`,
+      emailSubject: 'CVC — Kỳ đối soát bán giùm',
+      emailText: `Kỳ ${String(data.periodStart ?? '')} – ${String(data.periodEnd ?? '')}: cần nộp ${String(data.amountDue ?? '')} VND, được hưởng ${String(data.retailerEarning ?? '')} VND.`,
+    }),
+  },
+  'retail.settlement_confirmed': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Điểm bán đã xác nhận đối soát',
+      body: `Đối soát ${String(data.settlementNo ?? '')} đã được điểm bán xác nhận, chờ duyệt.`,
+      emailText: `Đối soát ${String(data.settlementNo ?? '')} đã được điểm bán xác nhận, chờ duyệt.`,
+    }),
+  },
+  'retail.settlement_disputed': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Điểm bán mở tranh chấp đối soát',
+      body: `Đối soát ${String(data.settlementNo ?? '')} bị tranh chấp: ${String(data.reason ?? '')}.`,
+      emailSubject: 'CVC — Tranh chấp kỳ đối soát',
+      emailText: `Đối soát ${String(data.settlementNo ?? '')} bị tranh chấp: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  'retail.settlement_approved': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Kỳ đối soát đã được duyệt',
+      body: `Đối soát ${String(data.settlementNo ?? '')} đã được duyệt: cần nộp ${String(data.amountDue ?? '')} VND, được hưởng ${String(data.retailerEarning ?? '')} VND.`,
+      emailSubject: 'CVC — Kỳ đối soát đã được duyệt',
+      emailText: `Đối soát ${String(data.settlementNo ?? '')} đã được duyệt: cần nộp ${String(data.amountDue ?? '')} VND.`,
+    }),
+  },
+  'retail.settlement_paid': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Đã ghi nhận nộp tiền đối soát',
+      body: `Đối soát ${String(data.settlementNo ?? '')}: đã ghi nhận ${String(data.amountDue ?? '')} VND (mã ${String(data.transactionRef ?? '')}).`,
+      emailSubject: 'CVC — Đã ghi nhận nộp tiền đối soát',
+      emailText: `Đối soát ${String(data.settlementNo ?? '')}: đã ghi nhận ${String(data.amountDue ?? '')} VND.`,
+    }),
+  },
+  // P4.45 — store return/exchange lifecycle.
+  'retail.return_requested': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Có yêu cầu trả/đổi hàng',
+      body: `${String(data.storeName ?? '')} gửi yêu cầu trả hàng ${String(data.refundAmount ?? '')} VND: ${String(data.reason ?? '')}.`,
+      emailText: `${String(data.storeName ?? '')} gửi yêu cầu trả hàng ${String(data.refundAmount ?? '')} VND.`,
+    }),
+  },
+  'retail.return_approved': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Yêu cầu trả hàng đã được duyệt',
+      body: `Yêu cầu ${String(data.returnNo ?? '')} được duyệt (${String(data.resolution ?? '')}), giá trị ${String(data.refundAmount ?? '')} VND.`,
+      emailSubject: 'CVC — Yêu cầu trả hàng đã được duyệt',
+      emailText: `Yêu cầu ${String(data.returnNo ?? '')} được duyệt (${String(data.resolution ?? '')}).`,
+    }),
+  },
+  'retail.return_rejected': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Yêu cầu trả hàng bị từ chối',
+      body: `Yêu cầu ${String(data.returnNo ?? '')} bị từ chối: ${String(data.reason ?? '')}.`,
+      emailSubject: 'CVC — Yêu cầu trả hàng bị từ chối',
+      emailText: `Yêu cầu ${String(data.returnNo ?? '')} bị từ chối: ${String(data.reason ?? '')}.`,
+    }),
+  },
   // P4.25 — mandatory money-integrity alert for finance admins.
   'money.conservation_mismatch': {
     channels: ['in_app', 'email'],

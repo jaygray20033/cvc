@@ -4686,6 +4686,498 @@
         ]
       }
     },
+    "/inventory": {
+      "get": {
+        "operationId": "RetailInventoryOpsController_list",
+        "summary": "Tồn kho theo điểm bán/SKU, cảnh báo tồn thấp",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/inventory/adjustments": {
+      "post": {
+        "operationId": "RetailInventoryOpsController_createAdjustment",
+        "summary": "Tạo yêu cầu điều chỉnh tồn có lý do (chờ duyệt)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      },
+      "get": {
+        "operationId": "RetailInventoryOpsController_listAdjustments",
+        "summary": "Danh sách yêu cầu điều chỉnh tồn",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/inventory/stock-counts": {
+      "post": {
+        "operationId": "RetailInventoryOpsController_createStockCount",
+        "summary": "Kiểm kê thực tế, tạo điều chỉnh chênh lệch có lý do",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/inventory/restock-requests": {
+      "post": {
+        "operationId": "RetailInventoryOpsController_createRestockRequest",
+        "summary": "Đề nghị bổ sung hàng từ chương trình/lô khác",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      },
+      "get": {
+        "operationId": "RetailInventoryOpsController_listRestockRequests",
+        "summary": "Danh sách yêu cầu tái nhập hàng",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/admin/inventory/adjustments": {
+      "get": {
+        "operationId": "AdminInventoryOpsController_listAdjustments",
+        "summary": "Hàng đợi điều chỉnh tồn (?status=&storeId=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/inventory/adjustments/{id}/approve": {
+      "post": {
+        "operationId": "AdminInventoryOpsController_approveAdjustment",
+        "summary": "Duyệt điều chỉnh: ghi movement ADJUST + cập nhật balance",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/inventory/adjustments/{id}/reject": {
+      "post": {
+        "operationId": "AdminInventoryOpsController_rejectAdjustment",
+        "summary": "Từ chối điều chỉnh tồn (không đổi tồn)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/inventory/restock-requests": {
+      "get": {
+        "operationId": "AdminInventoryOpsController_listRestockRequests",
+        "summary": "Hàng đợi yêu cầu tái nhập hàng",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/inventory/restock-requests/{id}/approve": {
+      "post": {
+        "operationId": "AdminInventoryOpsController_approveRestockRequest",
+        "summary": "Duyệt tái nhập: tạo phiếu phân bổ từ chương trình nguồn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/inventory/restock-requests/{id}/reject": {
+      "post": {
+        "operationId": "AdminInventoryOpsController_rejectRestockRequest",
+        "summary": "Từ chối yêu cầu tái nhập hàng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/retail/settlements": {
+      "get": {
+        "operationId": "RetailSettlementsController_list",
+        "summary": "Danh sách kỳ đối soát của điểm bán",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/settlements/{id}": {
+      "get": {
+        "operationId": "RetailSettlementsController_detail",
+        "summary": "Chi tiết kỳ đối soát (doanh thu, cần nộp, được hưởng, công nợ)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/settlements/{id}/confirm": {
+      "post": {
+        "operationId": "RetailSettlementsController_confirm",
+        "summary": "Điểm bán xác nhận số liệu kỳ đối soát",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/settlements/{id}/dispute": {
+      "post": {
+        "operationId": "RetailSettlementsController_dispute",
+        "summary": "Điểm bán mở tranh chấp số liệu kỳ đối soát",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/admin/settlements": {
+      "get": {
+        "operationId": "AdminSettlementsController_list",
+        "summary": "Danh sách kỳ đối soát (?storeId=&status=&from=&to=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/settlements/generate": {
+      "post": {
+        "operationId": "AdminSettlementsController_generate",
+        "summary": "Tạo kỳ đối soát tuần/tháng từ doanh thu bán thực tế",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/settlements/{id}/approve": {
+      "post": {
+        "operationId": "AdminSettlementsController_approve",
+        "summary": "Duyệt đối soát: ghi sổ cái doanh thu/phải thu/được hưởng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/settlements/{id}/pay": {
+      "post": {
+        "operationId": "AdminSettlementsController_pay",
+        "summary": "Ghi nhận điểm bán đã nộp tiền đối soát (luồng tiền 4B)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/retail/returns": {
+      "post": {
+        "operationId": "RetailReturnsController_create",
+        "summary": "Tạo yêu cầu trả/đổi hàng kèm ảnh tại điểm bán",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      },
+      "get": {
+        "operationId": "RetailReturnsController_list",
+        "summary": "Danh sách yêu cầu trả/đổi hàng của điểm bán",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/returns/{id}": {
+      "get": {
+        "operationId": "RetailReturnsController_detail",
+        "summary": "Chi tiết yêu cầu trả/đổi hàng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/admin/retail-returns": {
+      "get": {
+        "operationId": "AdminRetailReturnsController_list",
+        "summary": "Hàng đợi yêu cầu trả/đổi hàng của điểm bán",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/retail-returns/{id}/approve": {
+      "post": {
+        "operationId": "AdminRetailReturnsController_approve",
+        "summary": "Duyệt trả hàng: nhập lại kho hoặc hủy, cập nhật đối soát",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/retail-returns/{id}/reject": {
+      "post": {
+        "operationId": "AdminRetailReturnsController_reject",
+        "summary": "Từ chối yêu cầu trả/đổi hàng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/supplier/products": {
       "get": {
         "operationId": "SupplierPortalController_list",

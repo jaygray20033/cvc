@@ -2661,21 +2661,159 @@ model InventoryBalance {
   @@map("inventory_balances")
 }
 
+enum StockCountStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
 model StockCount {
-  id              String       @id @default(cuid())
-  lotId           String
-  lot             InventoryLot @relation(fields: [lotId], references: [id], onDelete: Restrict)
-  storeId         String?      @db.VarChar(64) // null = central
-  countedQuantity Int
-  countedById     String
-  countedBy       User         @relation(fields: [countedById], references: [id], onDelete: Restrict)
-  countedAt       DateTime     @default(now())
-  note            String?      @db.VarChar(500)
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  id                 String           @id @default(cuid())
+  lotId              String
+  lot                InventoryLot     @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  storeId            String?          @db.VarChar(64) // null = central
+  countedQuantity    Int
+  // P4.43 — difference against the system balance at count time. The count never
+  // edits history: approving it turns the difference into a reasoned adjustment.
+  differenceQuantity Int              @default(0)
+  reason             String?          @db.VarChar(500)
+  status             StockCountStatus @default(PENDING_APPROVAL)
+  approvedById       String?          @db.VarChar(64)
+  approvedAt         DateTime?
+  rejectedReason     String?          @db.VarChar(500)
+  adjustmentId       String?          @unique @db.VarChar(64)
+  countedById        String
+  countedBy          User             @relation(fields: [countedById], references: [id], onDelete: Restrict)
+  countedAt          DateTime         @default(now())
+  note               String?          @db.VarChar(500)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
 
   @@index([lotId])
+  @@index([storeId, status])
   @@map("stock_counts")
+}
+
+enum InventoryAdjustmentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// P4.43 — a reasoned stock adjustment request. The row is kept forever; the
+// actual stock change is the append-only InventoryMovement written on approval.
+model InventoryAdjustment {
+  id              String                    @id @default(cuid())
+  // Balance key: '' = central warehouse, otherwise a store id.
+  storeId         String                    @default("") @db.VarChar(64)
+  lotId           String                    @db.VarChar(64)
+  productId       String                    @db.VarChar(64)
+  // Signed delta applied on approval (counted - system when from a count).
+  quantity        Int
+  countedQuantity Int?
+  reason          String                    @db.VarChar(500)
+  status          InventoryAdjustmentStatus @default(PENDING)
+  requestedById   String                    @db.VarChar(64)
+  approvedById    String?                   @db.VarChar(64)
+  approvedAt      DateTime?
+  rejectedReason  String?                   @db.VarChar(500)
+  stockCountId    String?                   @unique @db.VarChar(64)
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+
+  @@index([storeId, status])
+  @@index([lotId])
+  @@map("inventory_adjustments")
+}
+
+enum RestockRequestStatus {
+  OPEN
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+// P4.43 — a store asks ops to top up a product from another campaign/lot.
+model RestockRequest {
+  id               String               @id @default(cuid())
+  storeId          String               @db.VarChar(64)
+  productId        String               @db.VarChar(64)
+  quantity         Int
+  sourceCampaignId String?              @db.VarChar(64)
+  sourceLotId      String?              @db.VarChar(64)
+  reason           String?              @db.VarChar(500)
+  status           RestockRequestStatus @default(OPEN)
+  requestedById    String               @db.VarChar(64)
+  decidedById      String?              @db.VarChar(64)
+  decidedAt        DateTime?
+  rejectionReason  String?              @db.VarChar(500)
+  allocationId     String?              @db.VarChar(64)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@index([storeId, status])
+  @@index([productId])
+  @@map("restock_requests")
+}
+
+enum RetailReturnStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum RetailReturnResolution {
+  RESTOCK
+  SCRAP
+  EXCHANGE
+}
+
+// P4.45 — a store reports faulty/returned goods with photos. Approval either
+// restocks the units (movement + balance) or scraps them; the linked settlement
+// is recomputed so revenue/earning/debt stay consistent with the sale ledger.
+model RetailReturn {
+  id                  String                  @id @default(cuid())
+  returnNo            String                  @unique @db.VarChar(32)
+  storeId             String                  @db.VarChar(64)
+  saleId              String?                 @db.VarChar(64)
+  reason              String                  @db.VarChar(1000)
+  // Array of uploaded file ids/urls; at least one photo is required.
+  photos              Json?
+  status              RetailReturnStatus      @default(REQUESTED)
+  resolution          RetailReturnResolution?
+  refundAmount        Decimal                 @default(0) @db.Decimal(18, 2)
+  currency            String                  @default("VND") @db.VarChar(3)
+  requestedById       String                  @db.VarChar(64)
+  decidedById         String?                 @db.VarChar(64)
+  decidedAt           DateTime?
+  decisionNote        String?                 @db.VarChar(1000)
+  restockedAt         DateTime?
+  settlementId        String?                 @db.VarChar(64)
+  ledgerTransactionId String?                 @db.VarChar(64)
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+
+  lines RetailReturnLine[]
+
+  @@index([storeId, status])
+  @@index([saleId])
+  @@map("retail_returns")
+}
+
+model RetailReturnLine {
+  id             String       @id @default(cuid())
+  retailReturnId String
+  retailReturn   RetailReturn @relation(fields: [retailReturnId], references: [id], onDelete: Cascade)
+  productId      String       @db.VarChar(64)
+  quantity       Int
+  unitPrice      Decimal      @db.Decimal(18, 2)
+  amount         Decimal      @db.Decimal(18, 2)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([retailReturnId, productId])
+  @@map("retail_return_lines")
 }
 
 enum InspectionResult {
@@ -3224,30 +3362,57 @@ model Withdrawal {
 }
 
 enum SettlementStatus {
+  DRAFT
+  CONFIRMED_BY_RETAILER
   PENDING
   APPROVED
+  DISPUTED
   PAID
   CANCELLED
 }
 
 // Period settlement with an owner (retailer/supplier) for consignment sales.
+// P4.44 — retailer settlement: draft (generated by ops) -> confirmed by retailer
+// -> approved by finance -> paid, with disputed as the exception branch. The
+// figures are always reconciled from Sale and approved RetailReturn rows.
 model Settlement {
-  id           String           @id @default(cuid())
-  settlementNo String           @unique @db.VarChar(32) // CVC-STL-...
-  ownerType    String           @db.VarChar(32)
-  ownerId      String           @db.VarChar(64)
-  periodStart  DateTime
-  periodEnd    DateTime
-  amount       Decimal          @db.Decimal(18, 2)
-  currency     String           @default("VND") @db.VarChar(3)
-  status       SettlementStatus @default(PENDING)
-  payoutId     String?
-  payout       Payout?          @relation(fields: [payoutId], references: [id], onDelete: SetNull)
-  note         String?          @db.VarChar(500)
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
+  id                         String           @id @default(cuid())
+  settlementNo               String           @unique @db.VarChar(32) // CVC-STL-...
+  ownerType                  String           @db.VarChar(32)
+  ownerId                    String           @db.VarChar(64)
+  // P4.44 — the store the settlement belongs to (owner may be the store owner).
+  storeId                    String?          @db.VarChar(64)
+  periodStart                DateTime
+  periodEnd                  DateTime
+  periodType                 String           @default("WEEKLY") @db.VarChar(16)
+  // amount stays the remittance due (tiền cần nộp lại) for compatibility.
+  amount                     Decimal          @db.Decimal(18, 2)
+  salesRevenue               Decimal          @default(0) @db.Decimal(18, 2)
+  retailerEarning            Decimal          @default(0) @db.Decimal(18, 2)
+  returnAmount               Decimal          @default(0) @db.Decimal(18, 2)
+  debtAmount                 Decimal          @default(0) @db.Decimal(18, 2)
+  saleCount                  Int              @default(0)
+  currency                   String           @default("VND") @db.VarChar(3)
+  status                     SettlementStatus @default(DRAFT)
+  payoutId                   String?
+  payout                     Payout?          @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+  confirmedById              String?          @db.VarChar(64)
+  confirmedAt                DateTime?
+  approvedById               String?          @db.VarChar(64)
+  approvedAt                 DateTime?
+  paidAt                     DateTime?
+  disputedAt                 DateTime?
+  disputeReason              String?          @db.VarChar(1000)
+  ledgerTransactionId        String?          @db.VarChar(64)
+  paymentLedgerTransactionId String?          @db.VarChar(64)
+  paymentTransactionRef      String?          @db.VarChar(100)
+  note                       String?          @db.VarChar(500)
+  createdAt                  DateTime         @default(now())
+  updatedAt                  DateTime         @updatedAt
 
   @@index([ownerType, ownerId])
+  @@index([storeId, status])
+  @@index([status, periodEnd])
   @@map("settlements")
 }
 
