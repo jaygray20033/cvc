@@ -152,6 +152,8 @@ model User {
   showroomVisitsBy             ShowroomVisit[]
   reportsGenerated             Report[]
   crmContactsOwned             CrmContact[]
+  // P4.49 — contacts assigned to this sales user (CRM pipeline).
+  crmContactsAssigned          CrmContact[]          @relation("CrmContactAssignee")
   publishedSourcingCases       SourcingCase[]        @relation("SourcingCasePublisher")
   shipmentsCreated             Shipment[]            @relation("ShipmentCreator")
   productionReportsMade        ProductionReport[]    @relation("ProductionReportAuthor")
@@ -918,6 +920,8 @@ model SourcingRequest {
   orders        Order[]
   internalNotes SourcingRequestNote[]
   invitations   SourcingRequestInvitation[]
+  // P4.49 — CRM contacts linked to this RFQ (sales pipeline).
+  crmContacts   CrmContact[]
 
   @@index([buyerId, status])
   @@index([status])
@@ -3682,28 +3686,54 @@ enum CrmActivityType {
   OTHER
 }
 
+// P4.49 — sales pipeline stages. WON/LOST are terminal for KPI purposes but a
+// contact may be moved back to an active stage by an admin.
+enum CrmPipelineStage {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
 model CrmContact {
-  id        String    @id @default(cuid())
-  name      String    @db.VarChar(191)
-  phone     String?   @db.VarChar(20)
-  email     String?   @db.VarChar(191)
-  // buyer | supplier | retailer | lead | ...
-  type      String    @default("lead") @db.VarChar(32)
+  id                String           @id @default(cuid())
+  name              String           @db.VarChar(191)
+  phone             String?          @db.VarChar(20)
+  email             String?          @db.VarChar(191)
+  // buyer | supplier | retailer | lead | prospect | partner
+  type              String           @default("lead") @db.VarChar(32)
   // Optional link to a platform account.
-  userId    String?
-  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
-  storeId   String?
-  store     Store?    @relation(fields: [storeId], references: [id], onDelete: SetNull)
-  notes     String?   @db.Text
-  deletedAt DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  userId            String?
+  user              User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  storeId           String?
+  store             Store?           @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  // P4.49 — owning sales user. Sales sees only contacts assigned to them;
+  // admin sees every contact and may reassign.
+  assignedToId      String?
+  assignedTo        User?            @relation("CrmContactAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  stage             CrmPipelineStage @default(NEW)
+  stageUpdatedAt    DateTime?
+  // P4.49 — follow-up reminder surfaced in the pipeline/KPI view.
+  nextFollowUpAt    DateTime?
+  reminderNote      String?          @db.VarChar(500)
+  // P4.49 — optional link to the sourcing request this contact came from.
+  sourcingRequestId String?
+  sourcingRequest   SourcingRequest? @relation(fields: [sourcingRequestId], references: [id], onDelete: SetNull)
+  notes             String?          @db.Text
+  deletedAt         DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
 
   activities CrmActivity[]
   visits     ShowroomVisit[]
 
   @@index([type])
   @@index([phone])
+  @@index([assignedToId, stage])
+  @@index([nextFollowUpAt])
   @@map("crm_contacts")
 }
 

@@ -173,6 +173,21 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     defaultValue: 20,
     description: 'Dung lượng tối đa cho ảnh/video bằng chứng QC lô hàng (MB) (P4.47).',
   },
+  'sourcing.horizon_days': {
+    schema: z.object({
+      days: z.number().int().min(1).max(365),
+    }),
+    defaultValue: { days: 30 },
+    description: 'Tầm dự báo nhu cầu mặc định (ngày) cho gợi ý nhập lô tiếp theo (P4.48).',
+  },
+  'sourcing.default_lead_days': {
+    schema: z.object({
+      days: z.number().int().min(1).max(365),
+    }),
+    defaultValue: { days: 25 },
+    description:
+      'Thời gian nhập hàng mặc định (ngày) cộng vào tầm dự báo khi tính nhu cầu (P4.48).',
+  },
 };
 
 export type SettingKey = keyof typeof SETTING_DEFINITIONS;

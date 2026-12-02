@@ -28,7 +28,9 @@ interface MailDetail {
   Text: string;
 }
 
-async function findMailTo(email: string, tries = 5): Promise<MailDetail> {
+// Mailpit delivery can lag when the full suite runs in parallel, so poll with a
+// generous budget (~10s) instead of a tight 1.5s window.
+async function findMailTo(email: string, tries = 20): Promise<MailDetail> {
   for (let attempt = 0; attempt < tries; attempt += 1) {
     const list = (await fetch('http://mailpit:8025/api/v1/messages?limit=200').then((r) =>
       r.json(),
@@ -43,7 +45,7 @@ async function findMailTo(email: string, tries = 5): Promise<MailDetail> {
         )) as MailDetail;
       }
     }
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
   throw new Error(`No mail received for ${email}`);
 }

@@ -7137,6 +7137,171 @@
           "admin"
         ]
       }
+    },
+    "/reports/intelligence": {
+      "get": {
+        "operationId": "MarketIntelligenceController_intelligenceReport",
+        "summary": "Sức mua thị trường: tốc độ bán theo SKU/khu vực/điểm bán (?sku=&from=&to=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/forecast": {
+      "get": {
+        "operationId": "MarketIntelligenceController_forecast",
+        "summary": "Dự báo nhu cầu và gợi ý lượng nhập lô tiếp theo (dự báo, không phải cam kết) (?sku=&from=&to=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/admin/crm/contacts": {
+      "get": {
+        "operationId": "CrmController_list",
+        "summary": "Danh sách liên hệ (khách, NCC, cửa hàng tiềm năng) theo loại/giai đoạn/nhắc việc",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "crm"
+        ]
+      },
+      "post": {
+        "operationId": "CrmController_create",
+        "summary": "Tạo liên hệ mới (sales tự giao cho mình; admin có thể giao người khác)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "crm"
+        ]
+      }
+    },
+    "/admin/crm/pipeline": {
+      "get": {
+        "operationId": "CrmController_pipeline",
+        "summary": "Pipeline theo giai đoạn + KPI cơ bản và nhắc việc cho sales",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "crm"
+        ]
+      }
+    },
+    "/admin/crm/contacts/{id}": {
+      "get": {
+        "operationId": "CrmController_detail",
+        "summary": "Chi tiết liên hệ + lịch sử tương tác + yêu cầu tìm nguồn liên kết",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "crm"
+        ]
+      },
+      "patch": {
+        "operationId": "CrmController_update",
+        "summary": "Cập nhật liên hệ, giai đoạn pipeline, nhắc việc",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "crm"
+        ]
+      },
+      "delete": {
+        "operationId": "CrmController_remove",
+        "summary": "Xóa mềm liên hệ (giữ lịch sử tương tác)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "crm"
+        ]
+      }
+    },
+    "/admin/crm/contacts/{id}/activities": {
+      "post": {
+        "operationId": "CrmController_activity",
+        "summary": "Ghi lịch sử tương tác; có thể cập nhật giai đoạn/nhắc việc cùng lúc",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "crm"
+        ]
+      }
     }
   },
   "info": {

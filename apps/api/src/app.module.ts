@@ -21,6 +21,7 @@ import { IdempotencyInterceptor } from './common/idempotency/idempotency.interce
 import { buildPinoOptions } from './common/logger/logger.config';
 import { MailModule } from './common/mail/mail.module';
 import { validateEnv } from './config/env.validation';
+import { CrmModule } from './crm/crm.module';
 import { DealRoomsModule } from './deal-rooms/deal-rooms.module';
 import { FilesModule } from './files/files.module';
 import { InspectionModule } from './inspection/inspection.module';
@@ -108,6 +109,7 @@ import { WithdrawalsModule } from './withdrawals/withdrawals.module';
     WithdrawalsModule,
     ReconciliationModule,
     ReportsModule,
+    CrmModule,
   ],
   controllers: [AppController],
   providers: [
