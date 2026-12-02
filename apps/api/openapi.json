@@ -1096,6 +1096,193 @@
         ]
       }
     },
+    "/funding/applications": {
+      "post": {
+        "operationId": "FundingController_create",
+        "summary": "Gửi hồ sơ hỗ trợ tiếp cận vốn (kèm tài liệu; CVC không phải tổ chức cấp tín dụng)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "funding"
+        ]
+      },
+      "get": {
+        "operationId": "FundingController_list",
+        "summary": "Danh sách hồ sơ hỗ trợ vốn của tôi (?status=&page=&limit=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "funding"
+        ]
+      }
+    },
+    "/funding/applications/{id}": {
+      "get": {
+        "operationId": "FundingController_detail",
+        "summary": "Chi tiết hồ sơ + văn bản miễn trừ + tài liệu + lịch sử trạng thái",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "funding"
+        ]
+      }
+    },
+    "/funding/applications/{id}/documents": {
+      "post": {
+        "operationId": "FundingController_addDocuments",
+        "summary": "Bổ sung tài liệu khi hồ sơ cần bổ sung (tự chuyển lại REVIEWING)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "funding"
+        ]
+      }
+    },
+    "/admin/funding/applications": {
+      "get": {
+        "operationId": "AdminFundingController_list",
+        "summary": "Hàng đợi hồ sơ hỗ trợ vốn (?status=&userId=&q=&page=&limit=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/funding/applications/{id}": {
+      "get": {
+        "operationId": "AdminFundingController_detail",
+        "summary": "Chi tiết hồ sơ hỗ trợ vốn cho admin",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/funding/applications/{id}/review": {
+      "post": {
+        "operationId": "AdminFundingController_review",
+        "summary": "Đánh dấu đang thẩm định hoặc yêu cầu bổ sung tài liệu",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/funding/applications/{id}/forward": {
+      "post": {
+        "operationId": "AdminFundingController_forward",
+        "summary": "Chuyển hồ sơ cho bên thẩm định (CVC không cam kết cấp vốn)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/funding/applications/{id}/decision": {
+      "post": {
+        "operationId": "AdminFundingController_decision",
+        "summary": "Ghi nhận quyết định của bên thẩm định (approved/declined)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/notifications": {
       "get": {
         "operationId": "NotificationsController_list",

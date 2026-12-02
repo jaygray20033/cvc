@@ -956,4 +956,70 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       };
     },
   },
+  // P4.50 — funding referral. Copy always reminds the applicant that CVC is
+  // not a credit institution and only forwards the file to an appraisal party.
+  'funding.application_submitted': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Hồ sơ hỗ trợ vốn mới',
+      body: `Hồ sơ ${String(data.applicationNo ?? '')} của ${String(
+        data.businessName ?? '',
+      )} — ${String(data.amount ?? '')} ${String(data.currency ?? '')}. Cần thẩm định và chuyển đối tác.`,
+    }),
+  },
+  'funding.application_reviewing': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Hồ sơ hỗ trợ vốn đang được thẩm định',
+      body: `Hồ sơ ${String(data.applicationNo ?? '')} đang được CVC kiểm tra. CVC không phải tổ chức cấp tín dụng và không cam kết cấp vốn.`,
+    }),
+  },
+  'funding.application_need_more_docs': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Cần bổ sung tài liệu hồ sơ hỗ trợ vốn',
+      body: `Hồ sơ ${String(data.applicationNo ?? '')}: ${String(
+        data.note ?? 'vui lòng bổ sung tài liệu theo yêu cầu',
+      )}`,
+      emailSubject: 'CVC — Cần bổ sung tài liệu hồ sơ hỗ trợ vốn',
+      emailText: `Hồ sơ ${String(data.applicationNo ?? '')}: ${String(data.note ?? '')}`,
+    }),
+  },
+  'funding.application_resubmitted': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Hồ sơ hỗ trợ vốn đã bổ sung tài liệu',
+      body: `Hồ sơ ${String(data.applicationNo ?? '')} vừa được bổ sung tài liệu và quay lại bước thẩm định.`,
+    }),
+  },
+  'funding.application_forwarded': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Hồ sơ đã được chuyển tới bên thẩm định',
+      body: `Hồ sơ ${String(data.applicationNo ?? '')} đã được chuyển tới ${String(
+        data.partnerName ?? 'đối tác thẩm định',
+      )}. CVC không phải tổ chức cấp tín dụng; kết quả do bên thẩm định quyết định.`,
+      emailSubject: 'CVC — Hồ sơ hỗ trợ vốn đã chuyển bên thẩm định',
+      emailText: `Hồ sơ ${String(data.applicationNo ?? '')} đã chuyển tới ${String(
+        data.partnerName ?? 'đối tác thẩm định',
+      )}.`,
+    }),
+  },
+  'funding.application_decided': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => {
+      const approved = String(data.decision ?? '') === 'APPROVED';
+      return {
+        title: approved ? 'Bên thẩm định chấp thuận hồ sơ' : 'Bên thẩm định từ chối hồ sơ',
+        body: `Hồ sơ ${String(data.applicationNo ?? '')}: ${approved ? 'được chấp thuận' : 'bị từ chối'}. ${String(
+          data.note ?? '',
+        )}`.trim(),
+        emailSubject: 'CVC — Kết quả thẩm định hồ sơ hỗ trợ vốn',
+        emailText: `Hồ sơ ${String(data.applicationNo ?? '')}: ${
+          approved ? 'được chấp thuận' : 'bị từ chối'
+        }.`,
+      };
+    },
+  },
 };

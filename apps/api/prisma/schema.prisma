@@ -137,26 +137,31 @@ model User {
   // Money (P3.9).
   wallet                       Wallet?
   ledgerTransactionsCreated    LedgerTransaction[]
-  paymentsMade                 Payment[]             @relation("PaymentPayer")
-  paymentsConfirmed            Payment[]             @relation("PaymentConfirmer")
+  paymentsMade                 Payment[]                 @relation("PaymentPayer")
+  paymentsConfirmed            Payment[]                 @relation("PaymentConfirmer")
   paymentProofsUploaded        PaymentProof[]
-  payoutsApproved              Payout[]              @relation("PayoutApprover")
+  payoutsApproved              Payout[]                  @relation("PayoutApprover")
   payoutProofsUploaded         PayoutProof[]
   bankStatementImportsUploaded BankStatementImport[]
   reconciliationRunsRun        ReconciliationRun[]
-  reconciliationItemsResolved  ReconciliationItem[]  @relation("ReconResolver")
+  reconciliationItemsResolved  ReconciliationItem[]      @relation("ReconResolver")
   // Misc (P3.10).
   fundingApplications          FundingApplication[]
-  fundingApplicationsReviewed  FundingApplication[]  @relation("FundingReviewer")
+  fundingApplicationsReviewed  FundingApplication[]      @relation("FundingReviewer")
+  // P4.50 — who forwarded the file to an appraisal partner and who recorded
+  // the partner's decision.
+  fundingApplicationsForwarded FundingApplication[]      @relation("FundingForwarder")
+  fundingApplicationsDecided   FundingApplication[]      @relation("FundingDecider")
+  fundingApplicationEvents     FundingApplicationEvent[]
   crmActivitiesBy              CrmActivity[]
   showroomVisitsBy             ShowroomVisit[]
   reportsGenerated             Report[]
   crmContactsOwned             CrmContact[]
   // P4.49 — contacts assigned to this sales user (CRM pipeline).
-  crmContactsAssigned          CrmContact[]          @relation("CrmContactAssignee")
-  publishedSourcingCases       SourcingCase[]        @relation("SourcingCasePublisher")
-  shipmentsCreated             Shipment[]            @relation("ShipmentCreator")
-  productionReportsMade        ProductionReport[]    @relation("ProductionReportAuthor")
+  crmContactsAssigned          CrmContact[]              @relation("CrmContactAssignee")
+  publishedSourcingCases       SourcingCase[]            @relation("SourcingCasePublisher")
+  shipmentsCreated             Shipment[]                @relation("ShipmentCreator")
+  productionReportsMade        ProductionReport[]        @relation("ProductionReportAuthor")
 
   @@map("users")
 }
@@ -529,6 +534,8 @@ model FileObject {
   campaignStageFiles         CampaignStageFile[]
   // P4.47 QC report photos/videos.
   qcReportMedia              QcReportMedia[]
+  // P4.50 funding application supporting documents.
+  fundingDocuments           FundingDocument[]
 
   @@index([ownerType, ownerId, createdAt])
   @@index([sha256])
@@ -3653,29 +3660,100 @@ model ExchangeRate {
 // ---------------------------------------------------------------------------
 
 enum FundingStatus {
-  PENDING
+  SUBMITTED
+  REVIEWING
+  NEED_MORE_DOCS
+  FORWARDED
+  DECIDED
+}
+
+// P4.50 — decision recorded from the appraisal partner. CVC only forwards the
+// file; it is not a credit institution and never commits funding.
+enum FundingDecision {
   APPROVED
-  REJECTED
+  DECLINED
 }
 
 model FundingApplication {
-  id              String        @id @default(cuid())
-  userId          String
-  user            User          @relation(fields: [userId], references: [id], onDelete: Restrict)
-  amountRequested Decimal       @db.Decimal(18, 2)
-  currency        String        @default("VND") @db.VarChar(3)
-  purpose         String        @db.VarChar(1000)
-  status          FundingStatus @default(PENDING)
-  reviewedById    String?
-  reviewedBy      User?         @relation("FundingReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  reviewedAt      DateTime?
-  reviewNote      String?       @db.VarChar(500)
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  id                       String           @id @default(cuid())
+  applicationNo            String           @unique @db.VarChar(32)
+  userId                   String
+  user                     User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  // Applicant business profile (the demo uses CNY amounts).
+  businessName             String           @db.VarChar(191)
+  businessType             String?          @db.VarChar(64)
+  taxCode                  String?          @db.VarChar(64)
+  contactName              String?          @db.VarChar(191)
+  contactPhone             String?          @db.VarChar(32)
+  contactEmail             String?          @db.VarChar(191)
+  amountRequested          Decimal          @db.Decimal(18, 2)
+  currency                 String           @default("CNY") @db.VarChar(3)
+  purpose                  String           @db.VarChar(1000)
+  status                   FundingStatus    @default(SUBMITTED)
+  // DoD: the disclaimer is stored with the application, not only shown in UI.
+  disclaimer               String           @db.Text
+  disclaimerVersion        String           @default("v1") @db.VarChar(16)
+  disclaimerAcknowledgedAt DateTime
+  // CVC forwards the file to an appraisal partner (no lending by CVC).
+  forwardedTo              String?          @db.VarChar(191)
+  forwardedAt              DateTime?
+  forwardedById            String?
+  forwardedBy              User?            @relation("FundingForwarder", fields: [forwardedById], references: [id], onDelete: SetNull)
+  forwardNote              String?          @db.VarChar(1000)
+  // Decision recorded from the partner.
+  decision                 FundingDecision?
+  decisionNote             String?          @db.VarChar(1000)
+  decidedAt                DateTime?
+  decidedById              String?
+  decidedBy                User?            @relation("FundingDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  reviewedById             String?
+  reviewedBy               User?            @relation("FundingReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt               DateTime?
+  reviewNote               String?          @db.VarChar(500)
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
+
+  documents FundingDocument[]
+  events    FundingApplicationEvent[]
 
   @@index([userId, status])
   @@index([status, createdAt])
+  @@index([applicationNo])
   @@map("funding_applications")
+}
+
+// P4.50 — supporting documents uploaded with (or after) an application.
+model FundingDocument {
+  id            String             @id @default(cuid())
+  applicationId String
+  application   FundingApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  fileObjectId  String?
+  fileObject    FileObject?        @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+  // BUSINESS_LICENSE | FINANCIAL_STATEMENT | BANK_STATEMENT | OTHER
+  kind          String             @default("OTHER") @db.VarChar(32)
+  name          String?            @db.VarChar(191)
+  createdAt     DateTime           @default(now())
+
+  @@index([applicationId])
+  @@map("funding_documents")
+}
+
+// P4.50 — append-only status history for an application.
+model FundingApplicationEvent {
+  id            String             @id @default(cuid())
+  applicationId String
+  application   FundingApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  // submitted | reviewing | need_more_docs | resubmitted | forwarded | decided
+  action        String             @db.VarChar(64)
+  fromStatus    FundingStatus?
+  toStatus      FundingStatus?
+  note          String?            @db.VarChar(1000)
+  actorId       String?
+  actor         User?              @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt     DateTime           @default(now())
+
+  @@index([applicationId, createdAt])
+  @@map("funding_application_events")
 }
 
 enum CrmActivityType {

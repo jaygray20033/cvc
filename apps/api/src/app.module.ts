@@ -24,6 +24,7 @@ import { validateEnv } from './config/env.validation';
 import { CrmModule } from './crm/crm.module';
 import { DealRoomsModule } from './deal-rooms/deal-rooms.module';
 import { FilesModule } from './files/files.module';
+import { FundingModule } from './funding/funding.module';
 import { InspectionModule } from './inspection/inspection.module';
 import { KycModule } from './kyc/kyc.module';
 import { MeModule } from './me/me.module';
@@ -84,6 +85,7 @@ import { WithdrawalsModule } from './withdrawals/withdrawals.module';
     MeModule,
     KycModule,
     FilesModule,
+    FundingModule,
     NotificationsModule,
     QueueModule,
     RealtimeModule,

@@ -477,15 +477,32 @@ describeDb('Schema P3.9-P3.11 (integration)', () => {
     const user = await createUser();
     const admin = await createUser();
     const funding = await prisma.fundingApplication.create({
-      data: { userId: user.id, amountRequested: 20000000, purpose: 'Vốn nhập container đợt 11' },
+      data: {
+        applicationNo: `CVC-FND-TEST-${runId}-1`,
+        userId: user.id,
+        businessName: 'Công ty TNHH An Khang',
+        amountRequested: 20000000,
+        currency: 'CNY',
+        purpose: 'Vốn nhập container đợt 11',
+        disclaimer: 'CVC không phải tổ chức cấp tín dụng.',
+        disclaimerAcknowledgedAt: new Date(),
+      },
     });
     ids.fundingIds.push(funding.id);
-    expect(funding.status).toBe('PENDING');
+    expect(funding.status).toBe('SUBMITTED');
     const reviewed = await prisma.fundingApplication.update({
       where: { id: funding.id },
-      data: { status: 'APPROVED', reviewedById: admin.id, reviewedAt: new Date() },
+      data: {
+        status: 'DECIDED',
+        decision: 'APPROVED',
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+        decidedById: admin.id,
+        decidedAt: new Date(),
+      },
     });
-    expect(reviewed.status).toBe('APPROVED');
+    expect(reviewed.status).toBe('DECIDED');
+    expect(reviewed.decision).toBe('APPROVED');
 
     const contact = await prisma.crmContact.create({
       data: { name: 'Chị Hằng - An Khang Mart', phone: '0900000111', type: 'retailer' },
