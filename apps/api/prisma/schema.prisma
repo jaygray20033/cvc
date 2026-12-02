@@ -154,7 +154,18 @@ model User {
   fundingApplicationsDecided   FundingApplication[]      @relation("FundingDecider")
   fundingApplicationEvents     FundingApplicationEvent[]
   crmActivitiesBy              CrmActivity[]
-  showroomVisitsBy             ShowroomVisit[]
+  // P4.51 — showroom visits: who booked, who confirmed/cancelled and the
+  // legacy generic actor link used by the P3.10 schema test.
+  showroomVisitsBy             ShowroomVisit[] @relation("ShowroomVisitActor")
+  showroomVisitsBooked         ShowroomVisit[] @relation("ShowroomVisitBooker")
+  showroomVisitsConfirmed      ShowroomVisit[] @relation("ShowroomVisitConfirmer")
+  showroomVisitsCancelled      ShowroomVisit[] @relation("ShowroomVisitCanceller")
+  // P4.52 — support tickets and their chat messages/events.
+  supportTickets               SupportTicket[] @relation("SupportTicketOwner")
+  supportTicketsAssigned       SupportTicket[] @relation("SupportTicketAssignee")
+  supportTicketsResolved       SupportTicket[] @relation("SupportTicketResolver")
+  supportMessages              SupportMessage[] @relation("SupportMessageAuthor")
+  supportTicketEvents          SupportTicketEvent[] @relation("SupportTicketEventActor")
   reportsGenerated             Report[]
   crmContactsOwned             CrmContact[]
   // P4.49 — contacts assigned to this sales user (CRM pipeline).
@@ -3834,6 +3845,7 @@ model CrmActivity {
 
 enum ShowroomVisitStatus {
   SCHEDULED
+  CONFIRMED
   DONE
   CANCELLED
   NO_SHOW
@@ -3841,22 +3853,125 @@ enum ShowroomVisitStatus {
 
 model ShowroomVisit {
   id          String              @id @default(cuid())
-  contactId   String
-  contact     CrmContact          @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  // P4.51 — a visit may come from the CRM (sales-assisted) or directly from a
+  // buyer/supplier account, so the contact link is optional.
+  contactId   String?
+  contact     CrmContact?         @relation(fields: [contactId], references: [id], onDelete: Cascade)
   storeId     String?
   store       Store?              @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  // Account that booked the visit (user-facing booking flow).
+  bookerId    String?
+  booker      User?               @relation("ShowroomVisitBooker", fields: [bookerId], references: [id], onDelete: SetNull)
   scheduledAt DateTime
+  // P4.51 — normalized start of the capacity slot. Capacity is summed over
+  // active visits sharing this value (see ShowroomService).
+  slotStart   DateTime
+  partySize   Int                 @default(1)
+  purpose     String?             @db.VarChar(500)
   visitedAt   DateTime?
   status      ShowroomVisitStatus @default(SCHEDULED)
   note        String?             @db.VarChar(500)
-  actorId     String?
-  actor       User?               @relation(fields: [actorId], references: [id], onDelete: SetNull)
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
+  // Admin confirmation.
+  confirmedAt   DateTime?
+  confirmedById String?
+  confirmedBy   User?             @relation("ShowroomVisitConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
+  // Cancellation (admin or booker).
+  cancelledAt   DateTime?
+  cancelledById String?
+  cancelledBy   User?             @relation("ShowroomVisitCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  cancelReason  String?           @db.VarChar(500)
+  // Reschedule history (last move only; audit log keeps the full chain).
+  rescheduledAt   DateTime?
+  rescheduledFrom DateTime?
+  // P4.51 — reminder sweep marker so a visit is reminded only once.
+  reminderSentAt DateTime?
+  actorId       String?
+  actor         User?             @relation("ShowroomVisitActor", fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
 
   @@index([contactId])
-  @@index([scheduledAt])
+  @@index([bookerId, scheduledAt])
+  @@index([storeId, slotStart, status])
+  @@index([slotStart, status])
   @@map("showroom_visits")
+}
+
+// ---------------------------------------------------------------------------
+// P4.52 — support channel between users and CVC (separate from Deal Room).
+// ---------------------------------------------------------------------------
+
+enum SupportTicketStatus {
+  OPEN
+  PENDING
+  RESOLVED
+}
+
+enum SupportTicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model SupportTicket {
+  id           String                @id @default(cuid())
+  ticketNo     String                @unique @db.VarChar(32)
+  userId       String
+  user         User                  @relation("SupportTicketOwner", fields: [userId], references: [id], onDelete: Cascade)
+  subject      String                @db.VarChar(200)
+  category     String                @default("OTHER") @db.VarChar(32)
+  status       SupportTicketStatus   @default(OPEN)
+  priority     SupportTicketPriority @default(NORMAL)
+  assignedToId String?
+  assignedTo   User?                 @relation("SupportTicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  lastMessageAt DateTime             @default(now())
+  resolvedAt    DateTime?
+  resolvedById  String?
+  resolvedBy    User?                @relation("SupportTicketResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolutionNote String?             @db.VarChar(1000)
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  messages SupportMessage[]
+  events   SupportTicketEvent[]
+
+  @@index([userId, status, lastMessageAt])
+  @@index([assignedToId, status])
+  @@map("support_tickets")
+}
+
+model SupportMessage {
+  id        String       @id @default(cuid())
+  ticketId  String
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId  String?
+  author    User?        @relation("SupportMessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  // true when written by CVC staff (admin). The owner always sees these.
+  fromStaff Boolean      @default(false)
+  // Staff-only note; never returned to the ticket owner.
+  internal  Boolean      @default(false)
+  body      String       @db.Text
+  createdAt DateTime     @default(now())
+
+  @@index([ticketId, createdAt])
+  @@map("support_messages")
+}
+
+model SupportTicketEvent {
+  id         String       @id @default(cuid())
+  ticketId   String
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  action     String       @db.VarChar(64)
+  fromStatus String?      @db.VarChar(32)
+  toStatus   String?      @db.VarChar(32)
+  note       String?      @db.VarChar(1000)
+  actorId    String?
+  actor      User?        @relation("SupportTicketEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt  DateTime     @default(now())
+
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_events")
 }
 
 enum ReportStatus {

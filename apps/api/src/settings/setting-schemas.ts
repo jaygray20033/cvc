@@ -188,6 +188,38 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     description:
       'Thời gian nhập hàng mặc định (ngày) cộng vào tầm dự báo khi tính nhu cầu (P4.48).',
   },
+  // P4.51 — showroom booking slots. Capacity is measured in visitors (party
+  // size), not bookings, so a single large group cannot overfill a slot.
+  'showroom.slotMinutes': {
+    schema: z.number().int().min(15).max(240),
+    defaultValue: 60,
+    description: 'Độ dài mỗi khung giờ tham quan showroom (phút).',
+  },
+  'showroom.capacityPerSlot': {
+    schema: z.number().int().min(1).max(1000),
+    defaultValue: 20,
+    description: 'Sức chứa tối đa (số người) của một khung giờ tham quan.',
+  },
+  'showroom.openHour': {
+    schema: z.number().int().min(0).max(23),
+    defaultValue: 8,
+    description: 'Giờ mở cửa showroom (0–23, theo giờ Việt Nam).',
+  },
+  'showroom.closeHour': {
+    schema: z.number().int().min(1).max(24),
+    defaultValue: 18,
+    description: 'Giờ đóng cửa showroom (1–24, theo giờ Việt Nam).',
+  },
+  'showroom.bookingHorizonDays': {
+    schema: z.number().int().min(1).max(365),
+    defaultValue: 30,
+    description: 'Số ngày tối đa được đặt lịch tham quan trước.',
+  },
+  'showroom.reminderLeadHours': {
+    schema: z.number().int().min(1).max(168),
+    defaultValue: 24,
+    description: 'Gửi nhắc lịch tham quan trước bao nhiêu giờ.',
+  },
 };
 
 export type SettingKey = keyof typeof SETTING_DEFINITIONS;

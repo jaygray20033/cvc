@@ -1022,4 +1022,141 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       };
     },
   },
+  // P4.51 — showroom booking, confirmation, reschedule, cancellation and the
+  // reminder sweep.
+  'showroom.visit_requested': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Đã nhận yêu cầu đặt lịch tham quan',
+      body: `CVC đã nhận lịch tham quan ${new Date(String(data.scheduledAt ?? '')).toLocaleString(
+        'vi-VN',
+      )} cho ${String(data.partySize ?? 1)} người. Vui lòng chờ xác nhận.`,
+    }),
+  },
+  'showroom.visit_admin_new': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Lịch tham quan mới cần duyệt',
+      body: `${String(data.bookerEmail ?? '')} đặt ${new Date(
+        String(data.scheduledAt ?? ''),
+      ).toLocaleString('vi-VN')} · ${String(data.partySize ?? 1)} người${
+        data.storeName ? ` · ${String(data.storeName)}` : ''
+      }. Mục đích: ${String(data.purpose ?? '—')}.`,
+    }),
+  },
+  'showroom.visit_confirmed': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Lịch tham quan đã được xác nhận',
+      body: `CVC đã xác nhận lịch tham quan ${new Date(
+        String(data.scheduledAt ?? ''),
+      ).toLocaleString('vi-VN')} cho ${String(data.partySize ?? 1)} người${
+        data.storeName ? ` tại ${String(data.storeName)}` : ''
+      }.`,
+      emailSubject: 'CVC — Lịch tham quan showroom đã được xác nhận',
+      emailText: `Lịch tham quan ${new Date(String(data.scheduledAt ?? '')).toLocaleString(
+        'vi-VN',
+      )} đã được xác nhận.`,
+    }),
+  },
+  'showroom.visit_rescheduled': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Lịch tham quan đã được đổi giờ',
+      body: `Lịch tham quan được chuyển từ ${new Date(
+        String(data.previousScheduledAt ?? ''),
+      ).toLocaleString('vi-VN')} sang ${new Date(String(data.scheduledAt ?? '')).toLocaleString(
+        'vi-VN',
+      )} cho ${String(data.partySize ?? 1)} người.`,
+      emailSubject: 'CVC — Lịch tham quan showroom đã đổi giờ',
+      emailText: `Lịch tham quan mới: ${new Date(String(data.scheduledAt ?? '')).toLocaleString(
+        'vi-VN',
+      )} (${String(data.partySize ?? 1)} người).`,
+    }),
+  },
+  'showroom.visit_cancelled': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Lịch tham quan đã bị hủy',
+      body: `Lịch tham quan ${new Date(String(data.scheduledAt ?? '')).toLocaleString(
+        'vi-VN',
+      )} đã bị hủy${data.reason ? `: ${String(data.reason)}` : ''}.`,
+      emailSubject: 'CVC — Lịch tham quan showroom đã bị hủy',
+      emailText: `Lịch tham quan đã bị hủy${data.reason ? `: ${String(data.reason)}` : ''}.`,
+    }),
+  },
+  'showroom.visit_cancelled_by_booker': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Người đặt đã hủy lịch tham quan',
+      body: `${String(data.bookerEmail ?? '')} đã hủy lịch ${new Date(
+        String(data.scheduledAt ?? ''),
+      ).toLocaleString('vi-VN')}${data.reason ? `: ${String(data.reason)}` : ''}.`,
+    }),
+  },
+  'showroom.visit_reminder': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Nhắc lịch tham quan showroom',
+      body: `Bạn có lịch tham quan ${new Date(String(data.scheduledAt ?? '')).toLocaleString(
+        'vi-VN',
+      )} cho ${String(data.partySize ?? 1)} người${
+        data.storeName ? ` tại ${String(data.storeName)}` : ''
+      }. Vui lòng đến đúng giờ.`,
+      emailSubject: 'CVC — Nhắc lịch tham quan showroom',
+      emailText: `Nhắc lịch tham quan ${new Date(String(data.scheduledAt ?? '')).toLocaleString(
+        'vi-VN',
+      )}.`,
+    }),
+  },
+  // P4.52 — support ticket notifications for users and CVC staff.
+  'support.ticket_created': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Ticket hỗ trợ mới',
+      body: `${String(data.ticketNo ?? '')} — ${String(data.subject ?? '')} (${String(
+        data.priority ?? 'NORMAL',
+      )}) từ ${String(data.userEmail ?? '')}.`,
+    }),
+  },
+  'support.ticket_assigned': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Bạn được phân công ticket hỗ trợ',
+      body: `${String(data.ticketNo ?? '')} — ${String(data.subject ?? '')} (${String(
+        data.priority ?? 'NORMAL',
+      )}).`,
+    }),
+  },
+  'support.ticket_user_replied': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Người dùng trả lời ticket hỗ trợ',
+      body: `${String(data.ticketNo ?? '')} — ${String(data.subject ?? '')} từ ${String(
+        data.userEmail ?? '',
+      )}.`,
+    }),
+  },
+  'support.ticket_replied': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'CVC đã trả lời ticket hỗ trợ',
+      body: `${String(data.ticketNo ?? '')} — ${String(
+        data.subject ?? '',
+      )}. Vào mục hỗ trợ để xem phản hồi.`,
+    }),
+  },
+  'support.ticket_resolved': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Ticket hỗ trợ đã được kết luận',
+      body: `${String(data.ticketNo ?? '')} — ${String(data.subject ?? '')} đã được kết luận${
+        data.note ? `: ${String(data.note)}` : ''
+      }.`,
+      emailSubject: 'CVC — Ticket hỗ trợ đã được kết luận',
+      emailText: `Ticket ${String(data.ticketNo ?? '')} đã được kết luận${
+        data.note ? `: ${String(data.note)}` : ''
+      }.`,
+    }),
+  },
 };

@@ -1,0 +1,575 @@
+import { randomBytes } from 'node:crypto';
+
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type { Prisma, SupportTicket } from '@prisma/client';
+
+import { AuditService } from '../common/audit/audit.service';
+import type { AccessPayload } from '../common/decorators/current-user.decorator';
+import { NotificationsService } from '../notifications/notifications.service';
+import { PrismaService } from '../prisma/prisma.service';
+import type {
+  AdminCreateSupportMessageInput,
+  AdminListSupportTicketsQueryInput,
+  AssignSupportTicketInput,
+  CreateSupportMessageInput,
+  CreateSupportTicketInput,
+  ListSupportTicketsQueryInput,
+  ResolveSupportTicketInput,
+} from './support.dto';
+
+// P4.52 — support tickets.
+//
+// A ticket belongs to one user; every user-facing read is scoped by userId and
+// an id belonging to someone else behaves like a 404 (never leaks existence).
+// Staff can assign, reply (public or internal note) and resolve. Status flow:
+// OPEN → PENDING → RESOLVED; a user reply reopens PENDING/RESOLVED tickets.
+const TICKET_NOT_FOUND = 'Không tìm thấy ticket hỗ trợ.';
+const SUPPORT_GROUPS = ['admin_support', 'admin_super', 'admin_ops'];
+
+const LIST_INCLUDE = {
+  user: { select: { id: true, email: true } },
+  assignedTo: { select: { id: true, email: true } },
+  _count: { select: { messages: true } },
+} satisfies Prisma.SupportTicketInclude;
+
+const USER_DETAIL_INCLUDE = {
+  user: { select: { id: true, email: true } },
+  assignedTo: { select: { id: true, email: true } },
+  resolvedBy: { select: { id: true, email: true } },
+  messages: {
+    where: { internal: false },
+    orderBy: { createdAt: 'asc' },
+    include: { author: { select: { id: true, email: true } } },
+  },
+  events: {
+    // Internal-note events are staff-only; do not leak their existence.
+    where: { action: { not: 'internal_note' } },
+    orderBy: { createdAt: 'asc' },
+    include: { actor: { select: { id: true, email: true } } },
+  },
+} satisfies Prisma.SupportTicketInclude;
+
+const ADMIN_DETAIL_INCLUDE = {
+  ...USER_DETAIL_INCLUDE,
+  messages: {
+    orderBy: { createdAt: 'asc' },
+    include: { author: { select: { id: true, email: true } } },
+  },
+} satisfies Prisma.SupportTicketInclude;
+
+type ListRow = Prisma.SupportTicketGetPayload<{ include: typeof LIST_INCLUDE }>;
+type UserDetailRow = Prisma.SupportTicketGetPayload<{ include: typeof USER_DETAIL_INCLUDE }>;
+type AdminDetailRow = Prisma.SupportTicketGetPayload<{ include: typeof ADMIN_DETAIL_INCLUDE }>;
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+function makeTicketNo(): string {
+  const shifted = new Date(Date.now() + 7 * 3600_000);
+  const date = `${shifted.getUTCFullYear()}${pad(shifted.getUTCMonth() + 1)}${pad(
+    shifted.getUTCDate(),
+  )}`;
+  return `SP-${date}-${randomBytes(3).toString('hex').toUpperCase()}`;
+}
+
+@Injectable()
+export class SupportService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  // ---------------------------------------------------------------- user
+
+  async create(actor: AccessPayload, input: CreateSupportTicketInput) {
+    const ticket = await this.prisma.supportTicket.create({
+      data: {
+        ticketNo: makeTicketNo(),
+        userId: actor.sub,
+        subject: input.subject,
+        category: input.category,
+        priority: input.priority,
+        status: 'OPEN',
+        lastMessageAt: new Date(),
+        messages: {
+          create: {
+            authorId: actor.sub,
+            fromStaff: false,
+            body: input.message,
+          },
+        },
+        events: {
+          create: {
+            action: 'created',
+            toStatus: 'OPEN',
+            actorId: actor.sub,
+          },
+        },
+      },
+      include: USER_DETAIL_INCLUDE,
+    });
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'support.ticket_created',
+      entityType: 'SupportTicket',
+      entityId: ticket.id,
+      after: { ticketNo: ticket.ticketNo, status: ticket.status, subject: ticket.subject },
+    });
+    await this.notifySupportStaff('support.ticket_created', {
+      ticketId: ticket.id,
+      ticketNo: ticket.ticketNo,
+      subject: ticket.subject,
+      priority: ticket.priority,
+      userEmail: actor.email,
+    });
+
+    return this.mapUserDetail(ticket);
+  }
+
+  async listMine(actor: AccessPayload, query: ListSupportTicketsQueryInput) {
+    const where: Prisma.SupportTicketWhereInput = { userId: actor.sub };
+    if (query.status) where.status = query.status;
+    const [items, total] = await Promise.all([
+      this.prisma.supportTicket.findMany({
+        where,
+        include: LIST_INCLUDE,
+        orderBy: { lastMessageAt: 'desc' },
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.supportTicket.count({ where }),
+    ]);
+    return {
+      items: items.map((row) => this.mapList(row)),
+      total,
+      page: query.page,
+      limit: query.limit,
+    };
+  }
+
+  async detailMine(actor: AccessPayload, id: string) {
+    const ticket = await this.prisma.supportTicket.findUnique({
+      where: { id },
+      include: USER_DETAIL_INCLUDE,
+    });
+    if (!ticket || ticket.userId !== actor.sub) throw this.ticketNotFound();
+    return this.mapUserDetail(ticket);
+  }
+
+  async addMessage(actor: AccessPayload, id: string, input: CreateSupportMessageInput) {
+    const ticket = await this.requireOwnTicket(actor, id);
+    const fromStatus = ticket.status;
+    const now = new Date();
+
+    const updated = await this.prisma.supportTicket.update({
+      where: { id },
+      data: {
+        // A user reply always needs staff attention again.
+        status: 'OPEN',
+        lastMessageAt: now,
+        resolvedAt: null,
+        resolvedById: null,
+        resolutionNote: null,
+        messages: {
+          create: {
+            authorId: actor.sub,
+            fromStaff: false,
+            body: input.body,
+          },
+        },
+        events: {
+          create: {
+            action: 'user_message',
+            fromStatus,
+            toStatus: 'OPEN',
+            actorId: actor.sub,
+          },
+        },
+      },
+      include: USER_DETAIL_INCLUDE,
+    });
+
+    if (fromStatus !== 'OPEN') {
+      await this.audit.log({
+        actorId: actor.sub,
+        actorRole: actor.role,
+        action: 'support.ticket_reopened',
+        entityType: 'SupportTicket',
+        entityId: id,
+        before: { status: fromStatus },
+        after: { status: 'OPEN' },
+      });
+    }
+
+    if (updated.assignedToId) {
+      await this.notifications.emit('support.ticket_user_replied', updated.assignedToId, {
+        ticketId: updated.id,
+        ticketNo: updated.ticketNo,
+        subject: updated.subject,
+        userEmail: actor.email,
+      });
+    } else {
+      await this.notifySupportStaff('support.ticket_user_replied', {
+        ticketId: updated.id,
+        ticketNo: updated.ticketNo,
+        subject: updated.subject,
+        userEmail: actor.email,
+      });
+    }
+
+    return this.mapUserDetail(updated);
+  }
+
+  // --------------------------------------------------------------- admin
+
+  async listAdmin(query: AdminListSupportTicketsQueryInput) {
+    const where: Prisma.SupportTicketWhereInput = {};
+    if (query.status) where.status = query.status;
+    if (query.priority) where.priority = query.priority;
+    if (query.assignedToId) where.assignedToId = query.assignedToId;
+    if (query.userId) where.userId = query.userId;
+    if (query.q) {
+      where.OR = [{ ticketNo: { contains: query.q } }, { subject: { contains: query.q } }];
+    }
+
+    const [items, total] = await Promise.all([
+      this.prisma.supportTicket.findMany({
+        where,
+        include: LIST_INCLUDE,
+        orderBy: { lastMessageAt: 'desc' },
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.supportTicket.count({ where }),
+    ]);
+    return {
+      items: items.map((row) => this.mapList(row)),
+      total,
+      page: query.page,
+      limit: query.limit,
+    };
+  }
+
+  async detailAdmin(id: string) {
+    const ticket = await this.prisma.supportTicket.findUnique({
+      where: { id },
+      include: ADMIN_DETAIL_INCLUDE,
+    });
+    if (!ticket) throw this.ticketNotFound();
+    return this.mapAdminDetail(ticket);
+  }
+
+  async adminAddMessage(actor: AccessPayload, id: string, input: AdminCreateSupportMessageInput) {
+    const ticket = await this.requireTicket(id);
+    const fromStatus = ticket.status;
+    const now = new Date();
+    // Internal notes do not move the ticket or notify the owner.
+    const toStatus = input.internal
+      ? fromStatus
+      : fromStatus === 'RESOLVED'
+        ? 'PENDING'
+        : fromStatus === 'OPEN'
+          ? 'PENDING'
+          : fromStatus;
+
+    const updated = await this.prisma.supportTicket.update({
+      where: { id },
+      data: {
+        status: toStatus,
+        lastMessageAt: now,
+        ...(input.internal
+          ? {}
+          : {
+              resolvedAt: null,
+              resolvedById: null,
+              resolutionNote: null,
+            }),
+        messages: {
+          create: {
+            authorId: actor.sub,
+            fromStaff: true,
+            internal: input.internal,
+            body: input.body,
+          },
+        },
+        events: {
+          create: {
+            action: input.internal ? 'internal_note' : 'staff_message',
+            fromStatus,
+            toStatus,
+            actorId: actor.sub,
+          },
+        },
+      },
+      include: ADMIN_DETAIL_INCLUDE,
+    });
+
+    if (toStatus !== fromStatus) {
+      await this.audit.log({
+        actorId: actor.sub,
+        actorRole: actor.role,
+        action: 'support.ticket_status_changed',
+        entityType: 'SupportTicket',
+        entityId: id,
+        before: { status: fromStatus },
+        after: { status: toStatus },
+      });
+    }
+    if (!input.internal) {
+      await this.notifications.emit('support.ticket_replied', updated.userId, {
+        ticketId: updated.id,
+        ticketNo: updated.ticketNo,
+        subject: updated.subject,
+      });
+    }
+    return this.mapAdminDetail(updated);
+  }
+
+  async assign(actor: AccessPayload, id: string, input: AssignSupportTicketInput) {
+    const ticket = await this.requireTicket(id);
+    if (ticket.status === 'RESOLVED') {
+      throw new ConflictException({
+        code: 'SUPPORT_TICKET_RESOLVED',
+        message: 'Ticket đã kết luận, không thể phân công lại.',
+      });
+    }
+    const assignedToId = input.assignedToId ?? actor.sub;
+    const assignee = await this.prisma.user.findFirst({
+      where: {
+        id: assignedToId,
+        status: 'ACTIVE',
+        AND: [
+          { userRoles: { some: { role: 'admin' } } },
+          { userRoles: { some: { role: { in: SUPPORT_GROUPS } } } },
+        ],
+      },
+      select: { id: true, email: true },
+    });
+    if (!assignee) {
+      throw new BadRequestException({
+        code: 'SUPPORT_ASSIGNEE_INVALID',
+        message: 'Nhân viên được phân công không hợp lệ.',
+      });
+    }
+
+    const fromStatus = ticket.status;
+    const toStatus = fromStatus === 'OPEN' ? 'PENDING' : fromStatus;
+    const updated = await this.prisma.supportTicket.update({
+      where: { id },
+      data: {
+        assignedToId,
+        status: toStatus,
+        events: {
+          create: {
+            action: 'assigned',
+            fromStatus,
+            toStatus,
+            note: assignee.email,
+            actorId: actor.sub,
+          },
+        },
+      },
+      include: ADMIN_DETAIL_INCLUDE,
+    });
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'support.ticket_assigned',
+      entityType: 'SupportTicket',
+      entityId: id,
+      before: { assignedToId: ticket.assignedToId, status: ticket.status },
+      after: { assignedToId, status: updated.status },
+    });
+    await this.notifications.emit('support.ticket_assigned', assignedToId, {
+      ticketId: updated.id,
+      ticketNo: updated.ticketNo,
+      subject: updated.subject,
+      priority: updated.priority,
+    });
+    return this.mapAdminDetail(updated);
+  }
+
+  async resolve(actor: AccessPayload, id: string, input: ResolveSupportTicketInput) {
+    const ticket = await this.requireTicket(id);
+    if (ticket.status === 'RESOLVED') {
+      throw new ConflictException({
+        code: 'SUPPORT_TICKET_ALREADY_RESOLVED',
+        message: 'Ticket đã được kết luận trước đó.',
+      });
+    }
+    const note = this.clean(input.note);
+    const updated = await this.prisma.supportTicket.update({
+      where: { id },
+      data: {
+        status: 'RESOLVED',
+        resolvedAt: new Date(),
+        resolvedById: actor.sub,
+        resolutionNote: note,
+        events: {
+          create: {
+            action: 'resolved',
+            fromStatus: ticket.status,
+            toStatus: 'RESOLVED',
+            note,
+            actorId: actor.sub,
+          },
+        },
+      },
+      include: ADMIN_DETAIL_INCLUDE,
+    });
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'support.ticket_resolved',
+      entityType: 'SupportTicket',
+      entityId: id,
+      before: { status: ticket.status },
+      after: { status: updated.status, note },
+    });
+    await this.notifications.emit('support.ticket_resolved', updated.userId, {
+      ticketId: updated.id,
+      ticketNo: updated.ticketNo,
+      subject: updated.subject,
+      note: note ?? '',
+    });
+    return this.mapAdminDetail(updated);
+  }
+
+  // -------------------------------------------------------------- helpers
+
+  private async requireTicket(id: string): Promise<SupportTicket> {
+    const ticket = await this.prisma.supportTicket.findUnique({ where: { id } });
+    if (!ticket) throw this.ticketNotFound();
+    return ticket;
+  }
+
+  private async requireOwnTicket(actor: AccessPayload, id: string): Promise<SupportTicket> {
+    const ticket = await this.requireTicket(id);
+    if (ticket.userId !== actor.sub) throw this.ticketNotFound();
+    return ticket;
+  }
+
+  private async notifySupportStaff(event: string, data: Record<string, unknown>): Promise<void> {
+    const staff = await this.prisma.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        userRoles: { some: { role: { in: SUPPORT_GROUPS } } },
+      },
+      select: { id: true },
+    });
+    for (const row of staff) await this.notifications.emit(event, row.id, data);
+  }
+
+  private clean(value?: string | null): string | null {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : null;
+  }
+
+  private ticketNotFound(): NotFoundException {
+    return new NotFoundException({
+      code: 'SUPPORT_TICKET_NOT_FOUND',
+      message: TICKET_NOT_FOUND,
+    });
+  }
+
+  private mapList(row: ListRow) {
+    return {
+      ...this.mapBase(row),
+      user: row.user,
+      assignedTo: row.assignedTo,
+      messageCount: row._count.messages,
+    };
+  }
+
+  private mapBase(row: SupportTicket) {
+    return {
+      id: row.id,
+      ticketNo: row.ticketNo,
+      userId: row.userId,
+      subject: row.subject,
+      category: row.category,
+      status: row.status,
+      priority: row.priority,
+      assignedToId: row.assignedToId,
+      lastMessageAt: row.lastMessageAt.toISOString(),
+      resolvedAt: row.resolvedAt?.toISOString() ?? null,
+      resolvedById: row.resolvedById,
+      resolutionNote: row.resolutionNote,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private mapUserDetail(row: UserDetailRow) {
+    return {
+      ...this.mapBase(row),
+      user: row.user,
+      assignedTo: row.assignedTo,
+      resolvedBy: row.resolvedBy,
+      messages: row.messages.map((message) => this.mapMessage(message)),
+      events: row.events.map((event) => this.mapEvent(event)),
+    };
+  }
+
+  private mapAdminDetail(row: AdminDetailRow) {
+    return {
+      ...this.mapBase(row),
+      user: row.user,
+      assignedTo: row.assignedTo,
+      resolvedBy: row.resolvedBy,
+      messages: row.messages.map((message) => this.mapMessage(message)),
+      events: row.events.map((event) => this.mapEvent(event)),
+    };
+  }
+
+  private mapMessage(message: {
+    id: string;
+    authorId: string | null;
+    author: { id: string; email: string } | null;
+    fromStaff: boolean;
+    internal: boolean;
+    body: string;
+    createdAt: Date;
+  }) {
+    return {
+      id: message.id,
+      authorId: message.authorId,
+      author: message.author,
+      fromStaff: message.fromStaff,
+      internal: message.internal,
+      body: message.body,
+      createdAt: message.createdAt.toISOString(),
+    };
+  }
+
+  private mapEvent(event: {
+    id: string;
+    action: string;
+    fromStatus: string | null;
+    toStatus: string | null;
+    note: string | null;
+    actor: { id: string; email: string } | null;
+    createdAt: Date;
+  }) {
+    return {
+      id: event.id,
+      action: event.action,
+      fromStatus: event.fromStatus,
+      toStatus: event.toStatus,
+      note: event.note,
+      actor: event.actor,
+      createdAt: event.createdAt.toISOString(),
+    };
+  }
+}

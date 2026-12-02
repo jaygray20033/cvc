@@ -3834,6 +3834,208 @@
         ]
       }
     },
+    "/showroom/slots": {
+      "get": {
+        "operationId": "ShowroomController_slots",
+        "summary": "Khung giờ tham quan còn chỗ (?date=YYYY-MM-DD&storeId=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "showroom"
+        ]
+      }
+    },
+    "/showroom/visits": {
+      "post": {
+        "operationId": "ShowroomController_create",
+        "summary": "Đặt lịch tham quan showroom (chặn khung đã đầy)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "showroom"
+        ]
+      },
+      "get": {
+        "operationId": "ShowroomController_list",
+        "summary": "Danh sách lịch tham quan của tôi (?status=&page=&limit=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "showroom"
+        ]
+      }
+    },
+    "/showroom/visits/{id}": {
+      "get": {
+        "operationId": "ShowroomController_detail",
+        "summary": "Chi tiết lịch tham quan của tôi",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "showroom"
+        ]
+      }
+    },
+    "/showroom/visits/{id}/cancel": {
+      "post": {
+        "operationId": "ShowroomController_cancel",
+        "summary": "Tự hủy lịch tham quan của tôi",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "showroom"
+        ]
+      }
+    },
+    "/admin/showroom/visits": {
+      "get": {
+        "operationId": "AdminShowroomController_list",
+        "summary": "Hàng đợi lịch tham quan (?status=&date=&storeId=&bookerId=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/showroom/visits/{id}": {
+      "get": {
+        "operationId": "AdminShowroomController_detail",
+        "summary": "Chi tiết lịch tham quan cho admin",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/showroom/visits/{id}/confirm": {
+      "post": {
+        "operationId": "AdminShowroomController_confirm",
+        "summary": "Duyệt lịch tham quan",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/showroom/visits/{id}/reschedule": {
+      "post": {
+        "operationId": "AdminShowroomController_reschedule",
+        "summary": "Đổi khung giờ tham quan (kiểm tra lại sức chứa)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/showroom/visits/{id}/cancel": {
+      "post": {
+        "operationId": "AdminShowroomController_cancel",
+        "summary": "Hủy lịch tham quan",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/system-settings": {
       "get": {
         "operationId": "SettingsAdminController_list",
@@ -7487,6 +7689,193 @@
         },
         "tags": [
           "crm"
+        ]
+      }
+    },
+    "/support/tickets": {
+      "post": {
+        "operationId": "SupportController_create",
+        "summary": "Mở ticket hỗ trợ mới (kèm tin nhắn đầu tiên)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "support"
+        ]
+      },
+      "get": {
+        "operationId": "SupportController_list",
+        "summary": "Danh sách ticket của tôi (?status=&page=&limit=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "support"
+        ]
+      }
+    },
+    "/support/tickets/{id}": {
+      "get": {
+        "operationId": "SupportController_detail",
+        "summary": "Chi tiết ticket của tôi (không gồm ghi chú nội bộ)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "support"
+        ]
+      }
+    },
+    "/support/tickets/{id}/messages": {
+      "post": {
+        "operationId": "SupportController_addMessage",
+        "summary": "Gửi tin nhắn cho ticket (ticket đã kết luận sẽ mở lại)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "support"
+        ]
+      }
+    },
+    "/admin/support/tickets": {
+      "get": {
+        "operationId": "AdminSupportController_list",
+        "summary": "Hàng đợi ticket hỗ trợ (?status=&priority=&assignedToId=&userId=&q=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/support/tickets/{id}": {
+      "get": {
+        "operationId": "AdminSupportController_detail",
+        "summary": "Chi tiết ticket (gồm cả ghi chú nội bộ)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/support/tickets/{id}/messages": {
+      "post": {
+        "operationId": "AdminSupportController_addMessage",
+        "summary": "Nhân viên trả lời ticket (hoặc ghi chú nội bộ)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/support/tickets/{id}/assign": {
+      "post": {
+        "operationId": "AdminSupportController_assign",
+        "summary": "Phân công ticket cho nhân viên hỗ trợ",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/support/tickets/{id}/resolve": {
+      "post": {
+        "operationId": "AdminSupportController_resolve",
+        "summary": "Kết luận ticket và thông báo cho người dùng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
         ]
       }
     }

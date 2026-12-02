@@ -7,6 +7,7 @@ import { PaymentsModule } from '../payments/payments.module';
 import { PayoutsModule } from '../payouts/payouts.module';
 import { ReconciliationModule } from '../reconciliation/reconciliation.module';
 import { ShipmentsModule } from '../shipments/shipments.module';
+import { ShowroomModule } from '../showroom/showroom.module';
 import { SourcingModule } from '../sourcing/sourcing.module';
 import { DistributedLockService } from './distributed-lock.service';
 import { JobsAdminController } from './jobs-admin.controller';
@@ -28,6 +29,7 @@ import { QueueService } from './queue.service';
     LedgerModule,
     ReconciliationModule,
     CampaignsModule,
+    ShowroomModule,
   ],
   controllers: [JobsAdminController],
   providers: [QueueService, DistributedLockService, QueueProcessor],

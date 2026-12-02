@@ -521,6 +521,7 @@ describeDb('Schema P3.9-P3.11 (integration)', () => {
       data: {
         contactId: contact.id,
         scheduledAt: new Date('2026-11-25T09:00:00+07:00'),
+        slotStart: new Date('2026-11-25T09:00:00+07:00'),
         actorId: admin.id,
       },
     });

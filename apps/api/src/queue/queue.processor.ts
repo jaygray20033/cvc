@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ReconciliationService } from '../reconciliation/reconciliation.service';
 import { RedisService } from '../redis/redis.service';
 import { ShipmentsService } from '../shipments/shipments.service';
+import { ShowroomService } from '../showroom/showroom.service';
 import { SourcingRequestsService } from '../sourcing/sourcing-requests.service';
 import { DistributedLockService } from './distributed-lock.service';
 import { DEAD_LETTER_QUEUE, QUEUE_NAMES, type QueueName } from './queue.constants';
@@ -50,6 +51,7 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly participations: ParticipationsService,
     private readonly campaignClosing: CampaignClosingService,
     private readonly campaignReturns: CampaignReturnsService,
+    private readonly showroom: ShowroomService,
     config: ConfigService,
   ) {
     this.connection = new Redis(config.get<string>('redis.url', 'redis://localhost:6379'), {
@@ -115,6 +117,8 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
           'campaigns.close-due': () => this.closeDueCampaigns(),
           // P4.36: offer the 45-day return program to slots whose window opened.
           'returns.suggest': () => this.suggestReturns(),
+          // P4.51: remind bookers before their showroom visit.
+          'showroom.remind': () => this.remindShowroomVisits(),
         };
       default:
         return {};
@@ -234,6 +238,12 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
       {},
       { repeat: { pattern: '0 9 * * *' }, jobId: 'cron-returns-suggest' },
     );
+    // P4.51: remind bookers inside the configured lead window.
+    await cron.add(
+      'showroom.remind',
+      {},
+      { repeat: { pattern: '*/15 * * * *' }, jobId: 'cron-showroom-remind' },
+    );
   }
 
   // KYC SLA sweep: log pending submissions older than the SLA (manual ops).
@@ -324,6 +334,13 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
   private async suggestReturns(): Promise<unknown> {
     return this.lock.withLock('returns-suggest', 10 * 60 * 1000, () =>
       this.campaignReturns.suggestEligible(),
+    );
+  }
+
+  // P4.51: one reminder per visit, inside the configured lead window.
+  private async remindShowroomVisits(): Promise<unknown> {
+    return this.lock.withLock('showroom-remind', 10 * 60 * 1000, () =>
+      this.showroom.remindDueVisits(),
     );
   }
 

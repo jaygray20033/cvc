@@ -44,9 +44,11 @@ import { SamplesModule } from './samples/samples.module';
 import { SearchModule } from './search/search.module';
 import { SettingsModule } from './settings/settings.module';
 import { ShipmentsModule } from './shipments/shipments.module';
+import { ShowroomModule } from './showroom/showroom.module';
 import { SimulationModule } from './simulation/simulation.module';
 import { SourcingModule } from './sourcing/sourcing.module';
 import { SuppliersModule } from './suppliers/suppliers.module';
+import { SupportModule } from './support/support.module';
 import { WalletModule } from './wallet/wallet.module';
 import { WithdrawalsModule } from './withdrawals/withdrawals.module';
 
@@ -112,6 +114,8 @@ import { WithdrawalsModule } from './withdrawals/withdrawals.module';
     ReconciliationModule,
     ReportsModule,
     CrmModule,
+    ShowroomModule,
+    SupportModule,
   ],
   controllers: [AppController],
   providers: [

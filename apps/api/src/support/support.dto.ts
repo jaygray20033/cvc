@@ -1,0 +1,69 @@
+import { z } from 'zod';
+
+// P4.52 — support channel between users and CVC. A ticket is owned by exactly
+// one user and is completely separate from Deal Room messages. Status flow:
+// OPEN → PENDING (staff replied/claimed) → RESOLVED. A new user message
+// reopens a pending/resolved ticket.
+
+export const supportTicketStatusSchema = z.enum(['OPEN', 'PENDING', 'RESOLVED']);
+export type SupportTicketStatusValue = z.infer<typeof supportTicketStatusSchema>;
+
+export const supportTicketPrioritySchema = z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']);
+export type SupportTicketPriorityValue = z.infer<typeof supportTicketPrioritySchema>;
+
+export const supportTicketCategorySchema = z.enum([
+  'ORDER',
+  'PAYMENT',
+  'ACCOUNT',
+  'SHIPPING',
+  'OTHER',
+]);
+export type SupportTicketCategoryValue = z.infer<typeof supportTicketCategorySchema>;
+
+const page = z.coerce.number().int().min(1).default(1);
+const limit = z.coerce.number().int().min(1).max(100).default(50);
+
+export const createSupportTicketSchema = z.object({
+  subject: z.string().trim().min(3).max(200),
+  category: supportTicketCategorySchema.default('OTHER'),
+  priority: supportTicketPrioritySchema.default('NORMAL'),
+  message: z.string().trim().min(1).max(5000),
+});
+export type CreateSupportTicketInput = z.infer<typeof createSupportTicketSchema>;
+
+export const listSupportTicketsQuerySchema = z.object({
+  status: supportTicketStatusSchema.optional(),
+  page,
+  limit,
+});
+export type ListSupportTicketsQueryInput = z.infer<typeof listSupportTicketsQuerySchema>;
+
+export const adminListSupportTicketsQuerySchema = listSupportTicketsQuerySchema.extend({
+  assignedToId: z.string().cuid().optional(),
+  userId: z.string().cuid().optional(),
+  priority: supportTicketPrioritySchema.optional(),
+  q: z.string().trim().min(1).max(100).optional(),
+});
+export type AdminListSupportTicketsQueryInput = z.infer<typeof adminListSupportTicketsQuerySchema>;
+
+export const createSupportMessageSchema = z.object({
+  body: z.string().trim().min(1).max(5000),
+});
+export type CreateSupportMessageInput = z.infer<typeof createSupportMessageSchema>;
+
+export const adminCreateSupportMessageSchema = createSupportMessageSchema.extend({
+  // Staff-only note: stored on the ticket but never shown to the owner.
+  internal: z.boolean().default(false),
+});
+export type AdminCreateSupportMessageInput = z.infer<typeof adminCreateSupportMessageSchema>;
+
+export const assignSupportTicketSchema = z.object({
+  // Omitted = assign to the acting staff member.
+  assignedToId: z.string().cuid().optional(),
+});
+export type AssignSupportTicketInput = z.infer<typeof assignSupportTicketSchema>;
+
+export const resolveSupportTicketSchema = z.object({
+  note: z.string().trim().max(1000).optional(),
+});
+export type ResolveSupportTicketInput = z.infer<typeof resolveSupportTicketSchema>;
