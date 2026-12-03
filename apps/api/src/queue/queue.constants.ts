@@ -8,6 +8,8 @@ export const QUEUE_NAMES = [
   'claims',
   'files',
   'cron',
+  // P4.53 — background report rendering (Excel/PDF).
+  'reports',
 ] as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[number];

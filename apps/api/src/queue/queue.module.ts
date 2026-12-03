@@ -6,6 +6,7 @@ import { FilesModule } from '../files/files.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { PayoutsModule } from '../payouts/payouts.module';
 import { ReconciliationModule } from '../reconciliation/reconciliation.module';
+import { ReportsModule } from '../reports/reports.module';
 import { ShipmentsModule } from '../shipments/shipments.module';
 import { ShowroomModule } from '../showroom/showroom.module';
 import { SourcingModule } from '../sourcing/sourcing.module';
@@ -30,6 +31,7 @@ import { QueueService } from './queue.service';
     ReconciliationModule,
     CampaignsModule,
     ShowroomModule,
+    ReportsModule,
   ],
   controllers: [JobsAdminController],
   providers: [QueueService, DistributedLockService, QueueProcessor],

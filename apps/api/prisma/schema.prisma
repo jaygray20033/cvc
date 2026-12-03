@@ -167,6 +167,8 @@ model User {
   supportMessages              SupportMessage[] @relation("SupportMessageAuthor")
   supportTicketEvents          SupportTicketEvent[] @relation("SupportTicketEventActor")
   reportsGenerated             Report[]
+  // P4.53 — background report exports (owner-scoped, never shared).
+  reportExports                ReportExport[] @relation("ReportExportOwner")
   crmContactsOwned             CrmContact[]
   // P4.49 — contacts assigned to this sales user (CRM pipeline).
   crmContactsAssigned          CrmContact[]              @relation("CrmContactAssignee")
@@ -3996,6 +3998,39 @@ model Report {
 
   @@index([type])
   @@map("reports")
+}
+
+enum ReportExportStatus {
+  QUEUED
+  RUNNING
+  READY
+  FAILED
+}
+
+// P4.53 — one background export (Excel/PDF) of a role report. The bytes live
+// with the row so the download works without object storage; only the creator
+// may read them. `body` stays null until the worker finished the report.
+model ReportExport {
+  id         String             @id @default(cuid())
+  reportType String             @db.VarChar(32)
+  format     String             @db.VarChar(8)
+  periodFrom DateTime
+  periodTo   DateTime
+  status     ReportExportStatus @default(QUEUED)
+  ownerId    String
+  owner      User               @relation("ReportExportOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  fileName   String             @db.VarChar(191)
+  mimeType   String             @db.VarChar(100)
+  sizeBytes  Int?
+  body       Bytes?             @db.LongBlob
+  error      String?            @db.VarChar(1000)
+  jobId      String?            @db.VarChar(64)
+  readyAt    DateTime?
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  @@index([ownerId, createdAt])
+  @@map("report_exports")
 }
 
 // ---------------------------------------------------------------------------

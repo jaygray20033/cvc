@@ -4036,6 +4036,201 @@
         ]
       }
     },
+    "/admin/reports/cashflow": {
+      "get": {
+        "operationId": "ReportsController_cashflow",
+        "summary": "Báo cáo dòng tiền, phí, công nợ NCC, tiền đang giữ (?format=json|csv|xlsx|pdf)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/reports/payables": {
+      "get": {
+        "operationId": "ReportsController_payables",
+        "summary": "Báo cáo công nợ nhà cung cấp, tiền đang giữ, doanh thu phí",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/reports/user-statement/{userId}": {
+      "get": {
+        "operationId": "ReportsController_userStatement",
+        "summary": "Sao kê sổ cái của một người dùng (?from=&to=&format=json|csv|xlsx|pdf)",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/reports/intelligence": {
+      "get": {
+        "operationId": "MarketIntelligenceController_intelligenceReport",
+        "summary": "Sức mua thị trường: tốc độ bán theo SKU/khu vực/điểm bán (?sku=&from=&to=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/forecast": {
+      "get": {
+        "operationId": "MarketIntelligenceController_forecast",
+        "summary": "Dự báo nhu cầu và gợi ý lượng nhập lô tiếp theo (dự báo, không phải cam kết) (?sku=&from=&to=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/exports": {
+      "get": {
+        "operationId": "ReportHubController_listExports",
+        "summary": "Danh sách bản xuất báo cáo của tôi",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/exports/{id}/download": {
+      "get": {
+        "operationId": "ReportHubController_download",
+        "summary": "Tải bản xuất báo cáo (chỉ người tạo)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/exports/{id}": {
+      "get": {
+        "operationId": "ReportHubController_exportStatus",
+        "summary": "Trạng thái một bản xuất báo cáo của tôi",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/{type}": {
+      "get": {
+        "operationId": "ReportHubController_report",
+        "summary": "Báo cáo theo vai trò: customer|buyer|retailer|supplier|admin-overview|admin-finance|admin-operations (?from=&to=&refresh=true)",
+        "parameters": [
+          {
+            "name": "type",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/reports/{type}/export": {
+      "post": {
+        "operationId": "ReportHubController_createExport",
+        "summary": "Tạo bản xuất Excel/PDF chạy nền cho báo cáo (?from=&to=, body { format })",
+        "parameters": [
+          {
+            "name": "type",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "reports"
+        ]
+      }
+    },
     "/admin/system-settings": {
       "get": {
         "operationId": "SettingsAdminController_list",
@@ -7470,90 +7665,6 @@
         },
         "tags": [
           "admin"
-        ]
-      }
-    },
-    "/admin/reports/cashflow": {
-      "get": {
-        "operationId": "ReportsController_cashflow",
-        "summary": "Báo cáo dòng tiền, phí, công nợ NCC, tiền đang giữ (?format=json|csv|xlsx|pdf)",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin"
-        ]
-      }
-    },
-    "/admin/reports/payables": {
-      "get": {
-        "operationId": "ReportsController_payables",
-        "summary": "Báo cáo công nợ nhà cung cấp, tiền đang giữ, doanh thu phí",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin"
-        ]
-      }
-    },
-    "/admin/reports/user-statement/{userId}": {
-      "get": {
-        "operationId": "ReportsController_userStatement",
-        "summary": "Sao kê sổ cái của một người dùng (?from=&to=&format=json|csv|xlsx|pdf)",
-        "parameters": [
-          {
-            "name": "userId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin"
-        ]
-      }
-    },
-    "/reports/intelligence": {
-      "get": {
-        "operationId": "MarketIntelligenceController_intelligenceReport",
-        "summary": "Sức mua thị trường: tốc độ bán theo SKU/khu vực/điểm bán (?sku=&from=&to=)",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "reports"
-        ]
-      }
-    },
-    "/reports/forecast": {
-      "get": {
-        "operationId": "MarketIntelligenceController_forecast",
-        "summary": "Dự báo nhu cầu và gợi ý lượng nhập lô tiếp theo (dự báo, không phải cam kết) (?sku=&from=&to=)",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "reports"
         ]
       }
     },

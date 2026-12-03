@@ -15,6 +15,7 @@ import { PayoutsService } from '../payouts/payouts.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReconciliationService } from '../reconciliation/reconciliation.service';
 import { RedisService } from '../redis/redis.service';
+import { ReportHubService } from '../reports/report-hub.service';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { ShowroomService } from '../showroom/showroom.service';
 import { SourcingRequestsService } from '../sourcing/sourcing-requests.service';
@@ -52,6 +53,7 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly campaignClosing: CampaignClosingService,
     private readonly campaignReturns: CampaignReturnsService,
     private readonly showroom: ShowroomService,
+    private readonly reportHub: ReportHubService,
     config: ConfigService,
   ) {
     this.connection = new Redis(config.get<string>('redis.url', 'redis://localhost:6379'), {
@@ -90,6 +92,11 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
             await this.redis.incrementWithTtl(`qtest:count:${String(d.marker)}`, 3600);
             return { ok: true };
           },
+        };
+      case 'reports':
+        return {
+          // { exportId } — builds one role report and stores the file bytes.
+          'report.export': (d) => this.reportHub.runExport(String(d.exportId)),
         };
       case 'reconcile':
       case 'campaign':

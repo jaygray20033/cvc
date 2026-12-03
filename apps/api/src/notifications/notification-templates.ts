@@ -1159,4 +1159,14 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       }.`,
     }),
   },
+  // P4.53 — a background report export finished rendering.
+  'report.export_ready': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Báo cáo của bạn đã sẵn sàng',
+      body: `Báo cáo ${String(data.reportType ?? '')} (${String(
+        data.format ?? '',
+      ).toUpperCase()}) đã tạo xong. Vào mục báo cáo để tải về.`,
+    }),
+  },
 };
