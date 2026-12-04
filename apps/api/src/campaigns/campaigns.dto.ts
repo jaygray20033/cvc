@@ -80,6 +80,8 @@ export type PreviewEconomicsInput = z.infer<typeof previewEconomicsSchema>;
 export const listCampaignsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
+  status: z.enum(['ACTIVE', 'CLOSED', 'OPEN', 'FULL', 'EXPIRED']).optional(),
+  sort: z.enum(['deadline_asc', 'created_desc', 'progress_desc', 'min_entry_asc']).optional(),
 });
 export type ListCampaignsQueryInput = z.infer<typeof listCampaignsQuerySchema>;
 

@@ -22,6 +22,7 @@ export class MarketIntelligenceController {
   constructor(private readonly intelligence: MarketIntelligenceService) {}
 
   @Get('intelligence')
+  @Roles(Role.Admin, Role.Sales, Role.Participant)
   @ApiOperation({
     summary: 'Sức mua thị trường: tốc độ bán theo SKU/khu vực/điểm bán (?sku=&from=&to=)',
   })

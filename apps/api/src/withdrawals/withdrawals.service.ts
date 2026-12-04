@@ -155,17 +155,35 @@ export class WithdrawalsService {
   }
 
   async listForUser(userId: string, query: ListWithdrawalsInput) {
-    const wallet = await this.prisma.wallet.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
-    if (!wallet) return { items: [], total: 0, page: query.page, limit: query.limit };
+    const [minAmount, dailyLimit, wallet] = await Promise.all([
+      this.settingNumber('withdrawals.minAmount'),
+      this.settingNumber('withdrawals.dailyLimit'),
+      this.prisma.wallet.findUnique({
+        where: { userId },
+        select: { id: true, currency: true },
+      }),
+    ]);
+    if (!wallet) {
+      return {
+        items: [],
+        total: 0,
+        page: query.page,
+        limit: query.limit,
+        limits: {
+          minAmount: String(minAmount),
+          dailyLimit: String(dailyLimit),
+          usedToday: '0',
+          remainingToday: String(dailyLimit),
+          currency: 'VND',
+        },
+      };
+    }
 
     const where: Prisma.WithdrawalWhereInput = {
       walletId: wallet.id,
       ...(query.status ? { status: query.status as WithdrawalStatus } : {}),
     };
-    const [total, rows] = await Promise.all([
+    const [total, rows, committedToday] = await Promise.all([
       this.prisma.withdrawal.count({ where }),
       this.prisma.withdrawal.findMany({
         where,
@@ -174,12 +192,32 @@ export class WithdrawalsService {
         skip: (query.page - 1) * query.limit,
         take: query.limit,
       }),
+      this.prisma.withdrawal.aggregate({
+        where: {
+          walletId: wallet.id,
+          status: { in: COMMITTED_STATUSES },
+          createdAt: { gte: this.startOfDayUtc() },
+        },
+        _sum: { amount: true },
+      }),
     ]);
+    const usedToday = committedToday._sum.amount ?? new Prisma.Decimal(0);
+    const remainingToday = Prisma.Decimal.max(
+      new Prisma.Decimal(0),
+      new Prisma.Decimal(dailyLimit).minus(usedToday),
+    );
     return {
       items: rows.map((row) => this.view(row)),
       total,
       page: query.page,
       limit: query.limit,
+      limits: {
+        minAmount: String(minAmount),
+        dailyLimit: String(dailyLimit),
+        usedToday: usedToday.toString(),
+        remainingToday: remainingToday.toString(),
+        currency: wallet.currency,
+      },
     };
   }
 

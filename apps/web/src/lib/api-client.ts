@@ -50,6 +50,9 @@ const AUTO_IDEMPOTENT_PATTERNS = [
   /^\/api\/v1\/payments\//,
   /^\/api\/v1\/campaigns\/[^/]+\/participations$/,
   /^\/api\/v1\/participations\//,
+  /^\/api\/v1\/me\/participations\//,
+  /^\/api\/v1\/me\/returns\//,
+  /^\/api\/v1\/me\/withdrawals/,
   /^\/api\/v1\/retail\/registrations/,
   /^\/api\/v1\/retail\/sales/,
   /^\/api\/v1\/withdrawals/,
@@ -299,6 +302,60 @@ export function apiGetTyped<P extends GetPaths>(
   signal?: AbortSignal,
 ): Promise<GetResponse<P>> {
   return apiRequest<GetResponse<P>>(String(path), { method: 'GET', signal });
+}
+
+/**
+ * Authenticated binary/CSV/PDF file download with automatic 401 refresh.
+ * Kept inside api-client.ts so feature modules never call raw fetch().
+ */
+export async function apiDownloadBlob(
+  path: string,
+  signal?: AbortSignal,
+): Promise<{ blob: Blob; filename: string }> {
+  let refreshedOnce = false;
+  while (true) {
+    const headers: Record<string, string> = {};
+    let token = sessionStore.getAccessToken();
+    if (!token && sessionStore.getRefreshToken() && !refreshedOnce) {
+      refreshedOnce = true;
+      token = await refreshAccessTokenSingleFlight();
+    }
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(resolveUrl(path), {
+        method: 'GET',
+        headers,
+        signal,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      throw new ApiClientError({
+        status: 0,
+        code: 'NETWORK_ERROR',
+        message: i18n.t('errors.networkError'),
+      });
+    }
+
+    if (response.status === 401 && !refreshedOnce) {
+      refreshedOnce = true;
+      const newToken = await refreshAccessTokenSingleFlight();
+      if (newToken) continue;
+    }
+
+    if (!response.ok) {
+      throw await parseErrorResponse(response);
+    }
+
+    const disposition = response.headers.get('content-disposition') ?? '';
+    const match = /filename="?([^";]+)"?/i.exec(disposition);
+    const filename = match?.[1] ?? 'cvc-download';
+    const blob = await response.blob();
+    return { blob, filename };
+  }
 }
 
 /**

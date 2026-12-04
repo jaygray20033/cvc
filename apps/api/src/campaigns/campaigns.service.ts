@@ -66,7 +66,27 @@ const LOCKED_MONEY_FIELDS: readonly CampaignMoneyField[] = [
 ];
 
 const CAMPAIGN_INCLUDE = Prisma.validator<Prisma.CampaignInclude>()({
-  lines: { include: { product: { select: { id: true, sku: true, name: true, spec: true } } } },
+  lines: {
+    include: {
+      product: {
+        select: {
+          id: true,
+          sku: true,
+          name: true,
+          spec: true,
+          images: {
+            select: {
+              alt: true,
+              sortIndex: true,
+              fileObject: { select: { s3Key: true } },
+            },
+            orderBy: { sortIndex: 'asc' },
+            take: 1,
+          },
+        },
+      },
+    },
+  },
   risks: { orderBy: { createdAt: 'desc' } },
   surveys: { orderBy: { createdAt: 'desc' } },
   _count: { select: { participations: true } },
@@ -348,43 +368,98 @@ export class CampaignsService {
   async listPublic(query: ListCampaignsQueryInput) {
     // A sold-out lot stays listed, with registrationOpen false (P4.31).
     const where: Prisma.CampaignWhereInput = {
-      status: { in: ['ACTIVE', 'CLOSED'] },
+      status:
+        query.status === 'ACTIVE' || query.status === 'CLOSED'
+          ? query.status
+          : { in: ['ACTIVE', 'CLOSED'] },
       deletedAt: null,
     };
-    const [total, rows] = await this.prisma.$transaction([
-      this.prisma.campaign.count({ where }),
-      this.prisma.campaign.findMany({
-        where,
-        orderBy: [{ deadline: 'asc' }, { createdAt: 'desc' }],
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-        include: {
-          lines: { select: { productId: true } },
-          _count: { select: { participations: true } },
+    const limits = await this.participantLimits();
+    const rows = await this.prisma.campaign.findMany({
+      where,
+      orderBy:
+        query.sort === 'created_desc'
+          ? [{ createdAt: 'desc' }]
+          : [{ deadline: 'asc' }, { createdAt: 'desc' }],
+      include: {
+        lines: {
+          select: {
+            productId: true,
+            product: {
+              select: {
+                images: {
+                  select: {
+                    alt: true,
+                    sortIndex: true,
+                    fileObject: { select: { s3Key: true } },
+                  },
+                  orderBy: { sortIndex: 'asc' },
+                  take: 1,
+                },
+              },
+            },
+          },
         },
-      }),
-    ]);
+        _count: { select: { participations: true } },
+      },
+    });
     const committedByCampaign = await this.committedMap(rows.map((row) => row.id));
+    const nowMs = Date.now();
+    let mapped = rows.map((row) => {
+      const committed = committedByCampaign.get(row.id) ?? 0;
+      const remaining = Math.max(0, row.capacity - committed);
+      const costPriceNum = this.toNumber(row.costPrice);
+      const isFull = remaining <= 0;
+      const isExpired = Boolean(row.deadline && row.deadline.getTime() <= nowMs);
+      const registrationOpen = this.registrationOpen(row) && !isFull;
+      const coverS3Key =
+        row.lines.find((l) => l.product.images.length > 0)?.product.images[0]?.fileObject?.s3Key ??
+        null;
+      const progressPercent =
+        row.capacity > 0 ? Math.min(100, Math.round((committed / row.capacity) * 100)) : 0;
+
+      return {
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        stage: row.stage,
+        capacity: row.capacity,
+        committed,
+        remaining,
+        registrationOpen,
+        isFull,
+        isExpired,
+        progressPercent,
+        deadline: row.deadline,
+        costPrice: costPriceNum,
+        retailPrice: row.retailPrice,
+        minUnits: limits.minUnits,
+        minEntryAmount: limits.minUnits * costPriceNum,
+        coverS3Key,
+        currency: row.currency,
+        lineCount: row.lines.length,
+        participantCount: row._count.participations,
+      };
+    });
+
+    if (query.status === 'OPEN') {
+      mapped = mapped.filter((item) => item.registrationOpen);
+    } else if (query.status === 'FULL') {
+      mapped = mapped.filter((item) => item.isFull);
+    } else if (query.status === 'EXPIRED') {
+      mapped = mapped.filter((item) => item.isExpired);
+    }
+
+    if (query.sort === 'progress_desc') {
+      mapped = [...mapped].sort((a, b) => b.progressPercent - a.progressPercent);
+    } else if (query.sort === 'min_entry_asc') {
+      mapped = [...mapped].sort((a, b) => a.minEntryAmount - b.minEntryAmount);
+    }
+
+    const total = mapped.length;
+    const start = (query.page - 1) * query.limit;
     return {
-      items: rows.map((row) => {
-        const committed = committedByCampaign.get(row.id) ?? 0;
-        const remaining = row.capacity - committed;
-        return {
-          id: row.id,
-          name: row.name,
-          status: row.status,
-          stage: row.stage,
-          capacity: row.capacity,
-          committed,
-          remaining,
-          registrationOpen: this.registrationOpen(row) && remaining > 0,
-          deadline: row.deadline,
-          retailPrice: row.retailPrice,
-          currency: row.currency,
-          lineCount: row.lines.length,
-          participantCount: row._count.participations,
-        };
-      }),
+      items: mapped.slice(start, start + query.limit),
       page: query.page,
       limit: query.limit,
       total,
@@ -799,6 +874,10 @@ export class CampaignsService {
   private publicView(campaign: CampaignWithRelations, committed: number) {
     const params = this.toParams(campaign);
     const analysis = this.analysisView(params, campaign.capacity);
+    const remaining = Math.max(0, campaign.capacity - committed);
+    const coverS3Key =
+      campaign.lines.find((line) => line.product.images.length > 0)?.product.images[0]?.fileObject
+        ?.s3Key ?? null;
     return {
       id: campaign.id,
       name: campaign.name,
@@ -806,14 +885,22 @@ export class CampaignsService {
       stage: campaign.stage,
       capacity: campaign.capacity,
       committed,
-      remaining: campaign.capacity - committed,
-      registrationOpen: this.registrationOpen(campaign) && campaign.capacity - committed > 0,
+      remaining,
+      registrationOpen: this.registrationOpen(campaign) && remaining > 0,
       deadline: campaign.deadline,
+      coverS3Key,
+      returnAfterDays: campaign.returnAfterDays,
+      returnBonusRate: this.toNumber(campaign.returnBonusRate),
+      depositRate: this.toNumber(campaign.depositRate),
+      participantShareRate: this.toNumber(campaign.participantShareRate),
+      retailerShareRate: this.toNumber(campaign.retailerShareRate),
+      cvcFeeRate: this.toNumber(campaign.cvcFeeRate),
       lines: campaign.lines.map((line) => ({
         productId: line.productId,
         sku: line.product.sku,
         name: line.product.name,
         spec: line.product.spec,
+        imageS3Key: line.product.images[0]?.fileObject?.s3Key ?? null,
         plannedQty: line.plannedQty,
         unitPrice: line.unitPrice ?? campaign.retailPrice,
         currency: line.currency,
@@ -825,6 +912,12 @@ export class CampaignsService {
         level: risk.level,
         note: risk.note,
         mitigation: risk.mitigation,
+      })),
+      surveys: campaign.surveys.map((survey) => ({
+        id: survey.id,
+        title: survey.title,
+        payload: survey.payload,
+        createdAt: survey.createdAt,
       })),
       participantCount: campaign._count.participations,
     };

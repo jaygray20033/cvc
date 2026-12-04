@@ -37,7 +37,7 @@ export function getRoleNavItems(role: Role | string | null | undefined): NavItem
       return [
         {
           key: 'overview',
-          labelKey: 'nav.dashboard',
+          labelKey: 'nav.myContainer',
           icon: 'grid',
           to: '/app/participant/overview',
         },
@@ -48,9 +48,27 @@ export function getRoleNavItems(role: Role | string | null | undefined): NavItem
           to: '/app/participant/campaigns',
         },
         {
+          key: 'goods',
+          labelKey: 'nav.goodsHandover',
+          icon: 'truck',
+          to: '/app/participant/goods',
+        },
+        {
+          key: 'returns',
+          labelKey: 'nav.returns45d',
+          icon: 'shield',
+          to: '/app/participant/returns',
+        },
+        {
+          key: 'wallet',
+          labelKey: 'nav.wallet',
+          icon: 'wallet',
+          to: '/app/participant/wallet',
+        },
+        {
           key: 'settlements',
           labelKey: 'nav.settlements',
-          icon: 'wallet',
+          icon: 'file',
           to: '/app/participant/settlements',
         },
         {

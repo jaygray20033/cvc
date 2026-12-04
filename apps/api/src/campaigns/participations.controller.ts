@@ -124,6 +124,12 @@ export class ParticipationsController {
 export class MyParticipationGoodsController {
   constructor(private readonly goods: CampaignGoodsService) {}
 
+  @Get('stores')
+  @ApiOperation({ summary: 'Danh sách điểm nhận hàng / cửa hàng nhận bán giùm đang hoạt động' })
+  listActiveStores() {
+    return this.goods.listActiveStores();
+  }
+
   @Get(':id/goods')
   @ApiOperation({ summary: 'Phần hàng được chia, đã nhận và còn lại của lượt tham gia' })
   goodsView(@CurrentUser() user: AccessPayload, @Param('id') id: string) {

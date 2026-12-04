@@ -35,7 +35,11 @@ interface SlotRow {
   userId: string;
   campaignId: string;
   status: string;
-  lines: Array<{ productId: string; unitsBought: number }>;
+  lines: Array<{
+    productId: string;
+    unitsBought: number;
+    product?: { sku: string; name: string };
+  }>;
   campaign: {
     id: string;
     name: string;
@@ -297,11 +301,28 @@ export class CampaignGoodsService {
     const entitlement = new Map(
       slot.lines.map((line) => [line.productId, line.unitsBought] as const),
     );
+    const productMeta = new Map(
+      slot.lines.map(
+        (line) =>
+          [
+            line.productId,
+            { sku: line.product?.sku ?? '', name: line.product?.name ?? line.productId },
+          ] as const,
+      ),
+    );
     const usedMap = new Map(used.map((row) => [row.productId, row.quantity] as const));
     const products = [...entitlement.keys()].map((productId) => {
       const entitled = entitlement.get(productId) ?? 0;
       const taken = usedMap.get(productId) ?? 0;
-      return { productId, entitled, handedOut: taken, remaining: Math.max(0, entitled - taken) };
+      const meta = productMeta.get(productId);
+      return {
+        productId,
+        sku: meta?.sku ?? '',
+        name: meta?.name ?? productId,
+        entitled,
+        handedOut: taken,
+        remaining: Math.max(0, entitled - taken),
+      };
     });
     const handedOutTotal = products.reduce((sum, row) => sum + row.handedOut, 0);
     return {
@@ -532,6 +553,15 @@ export class CampaignGoodsService {
     return campaign;
   }
 
+  async listActiveStores() {
+    const items = await this.prisma.store.findMany({
+      where: { isActive: true, deletedAt: null },
+      select: { id: true, code: true, name: true, address: true, province: true },
+      orderBy: [{ name: 'asc' }],
+    });
+    return { items };
+  }
+
   private async loadSlot(participationId: string): Promise<SlotRow> {
     const row = await this.prisma.participation.findUnique({
       where: { id: participationId },
@@ -540,7 +570,14 @@ export class CampaignGoodsService {
         userId: true,
         campaignId: true,
         status: true,
-        lines: { select: { productId: true, unitsBought: true }, orderBy: { productId: 'asc' } },
+        lines: {
+          select: {
+            productId: true,
+            unitsBought: true,
+            product: { select: { sku: true, name: true } },
+          },
+          orderBy: { productId: 'asc' },
+        },
         campaign: {
           select: {
             id: true,

@@ -52,6 +52,37 @@ const BuyerFundingPage = lazy(() => import('@/features/buyer/pages/BuyerFundingP
 const BuyerNotificationsPage = lazy(() => import('@/features/buyer/pages/BuyerNotificationsPage'));
 const BuyerSupportPage = lazy(() => import('@/features/buyer/pages/BuyerSupportPage'));
 
+const ParticipantContainerPage = lazy(
+  () => import('@/features/participant/pages/ParticipantContainerPage'),
+);
+const ParticipantCampaignsPage = lazy(
+  () => import('@/features/participant/pages/ParticipantCampaignsPage'),
+);
+const ParticipantCampaignDetailPage = lazy(
+  () => import('@/features/participant/pages/ParticipantCampaignDetailPage'),
+);
+const ParticipantSlotDetailPage = lazy(
+  () => import('@/features/participant/pages/ParticipantSlotDetailPage'),
+);
+const ParticipantGoodsPage = lazy(
+  () => import('@/features/participant/pages/ParticipantGoodsPage'),
+);
+const ParticipantWalletPage = lazy(
+  () => import('@/features/participant/pages/ParticipantWalletPage'),
+);
+const ParticipantReturnsPage = lazy(
+  () => import('@/features/participant/pages/ParticipantReturnsPage'),
+);
+const ParticipantSettlementsPage = lazy(
+  () => import('@/features/participant/pages/ParticipantSettlementsPage'),
+);
+const ParticipantIntelligencePage = lazy(
+  () => import('@/features/participant/pages/ParticipantIntelligencePage'),
+);
+const ParticipantReportsPage = lazy(
+  () => import('@/features/participant/pages/ParticipantReportsPage'),
+);
+
 function AppIndexRedirect() {
   const { activeRole } = useAuth();
   return <Navigate to={roleHomePath(activeRole)} replace />;
@@ -123,15 +154,24 @@ export function AppRouter() {
             <Route path="buyer/*" element={<Navigate to="/app/buyer/overview" replace />} />
           </Route>
 
-          {/* Participant */}
+          {/* Participant (Phase 6B.2: F30 – F37) */}
           <Route element={<RequireRole allow={[Role.Participant, Role.Admin]} />}>
-            <Route
-              path="participant/overview"
-              element={<WorkspaceSectionPage titleKey="nav.dashboard" />}
-            />
+            <Route path="participant/overview" element={<ParticipantContainerPage />} />
+            <Route path="participant/container" element={<ParticipantContainerPage />} />
+            <Route path="participant/campaigns" element={<ParticipantCampaignsPage />} />
+            <Route path="participant/campaigns/:id" element={<ParticipantCampaignDetailPage />} />
+            <Route path="participant/participations/:id" element={<ParticipantSlotDetailPage />} />
+            <Route path="participant/goods" element={<ParticipantGoodsPage />} />
+            <Route path="participant/wallet" element={<ParticipantWalletPage />} />
+            <Route path="participant/returns" element={<ParticipantReturnsPage />} />
+            <Route path="participant/settlements" element={<ParticipantSettlementsPage />} />
+            <Route path="participant/intelligence" element={<ParticipantIntelligencePage />} />
+            <Route path="participant/reports" element={<ParticipantReportsPage />} />
+            <Route path="participant/notifications" element={<BuyerNotificationsPage />} />
+            <Route path="participant/messages" element={<BuyerSupportPage />} />
             <Route
               path="participant/*"
-              element={<WorkspaceSectionPage titleKey="roles.participant" />}
+              element={<Navigate to="/app/participant/overview" replace />}
             />
           </Route>
 

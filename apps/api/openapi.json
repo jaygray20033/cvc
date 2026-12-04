@@ -4587,6 +4587,21 @@
         ]
       }
     },
+    "/me/participations/stores": {
+      "get": {
+        "operationId": "MyParticipationGoodsController_listActiveStores",
+        "summary": "Danh sách điểm nhận hàng / cửa hàng nhận bán giùm đang hoạt động",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "participations"
+        ]
+      }
+    },
     "/me/participations/{id}/goods": {
       "get": {
         "operationId": "MyParticipationGoodsController_goodsView",
@@ -5236,6 +5251,30 @@
         "parameters": [
           {
             "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "contracts"
+        ]
+      }
+    },
+    "/contracts/owner/participation/{participationId}": {
+      "post": {
+        "operationId": "ContractsController_prepareParticipationContract",
+        "summary": "Người tham gia khởi tạo/mở luồng ký thỏa thuận tham gia lô (manual hoặc vContract)",
+        "parameters": [
+          {
+            "name": "participationId",
             "required": true,
             "in": "path",
             "schema": {

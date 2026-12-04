@@ -772,6 +772,62 @@ export class ContractsService {
     return this.refreshManualCompletion(updated, actor);
   }
 
+  async prepareParticipationContract(actor: AccessPayload, participationId: string) {
+    const participation = await this.prisma.participation.findUnique({
+      where: { id: participationId },
+      select: { id: true, userId: true, status: true },
+    });
+    if (!participation) {
+      throw new NotFoundException({
+        code: ErrorCode.NotFound,
+        message: 'Không tìm thấy lượt tham gia.',
+      });
+    }
+    if (!this.isStaff(actor) && participation.userId !== actor.sub) {
+      throw new NotFoundException({
+        code: ErrorCode.NotFound,
+        message: 'Không tìm thấy lượt tham gia.',
+      });
+    }
+
+    const existing = await this.prisma.contract.findFirst({
+      where: {
+        ownerType: 'participation',
+        ownerId: participationId,
+        status: { notIn: ['CANCELLED', 'EXPIRED', 'REJECTED', 'DECLINED'] },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, status: true },
+    });
+
+    const internalStaffActor: AccessPayload = {
+      ...actor,
+      role: 'admin',
+    };
+
+    if (existing) {
+      if (existing.status === 'DRAFT') {
+        await this.send(internalStaffActor, existing.id, { autoStart: true });
+      }
+      return this.detail(actor, existing.id);
+    }
+
+    if (participation.status !== 'PENDING_SIGN') {
+      throw this.conflict(
+        'INVALID_PARTICIPATION_STATE',
+        'Lượt tham gia không còn ở trạng thái chờ ký thỏa thuận.',
+      );
+    }
+
+    const created = await this.createFromOwner(internalStaffActor, {
+      ownerType: 'participation',
+      ownerId: participationId,
+      autoRender: true,
+    });
+    await this.send(internalStaffActor, created.id, { autoStart: true });
+    return this.detail(actor, created.id);
+  }
+
   async partyUploadSignedFile(actor: AccessPayload, contractId: string, input: SignedFileInput) {
     const contract = await this.loadContract(contractId);
     this.assertCanView(actor, contract);

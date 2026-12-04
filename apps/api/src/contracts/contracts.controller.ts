@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from 
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
+import { RequireKyc } from '../common/decorators/require-kyc.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
@@ -90,6 +91,19 @@ export class ContractsController {
   @ApiOperation({ summary: 'Link tải bản hợp đồng đã ký có hạn' })
   signedFile(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
     return this.contracts.signedFileUrl(user, id);
+  }
+
+  @Post('owner/participation/:participationId')
+  @RequireKyc('BASIC')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Người tham gia khởi tạo/mở luồng ký thỏa thuận tham gia lô (manual hoặc vContract)',
+  })
+  prepareParticipationContract(
+    @CurrentUser() user: AccessPayload,
+    @Param('participationId') participationId: string,
+  ) {
+    return this.contracts.prepareParticipationContract(user, participationId);
   }
 
   @Post(':id/signed-file')
