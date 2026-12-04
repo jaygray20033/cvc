@@ -25,6 +25,7 @@ import type {
   ListReconciliationRunsInput,
   ListStatementLinesInput,
   RefundExcessInput,
+  ResolveDuplicateItemInput,
   RunReconciliationInput,
 } from './reconciliation.dto';
 
@@ -37,6 +38,7 @@ import type {
 // A reversal is a new balanced ledger transaction with the original sides
 // swapped - entries are never edited (P4.23).
 const PAYMENT_PAID_STATUSES = ['APPROVED', 'PARTIAL', 'CONFIRMED'] as const;
+const PAYMENT_LEDGER_REF_TYPES = ['payment', 'participation_payment', 'retail_deposit'] as const;
 const PAYMENT_SUGGEST_STATUSES = [
   'APPROVED',
   'PARTIAL',
@@ -320,6 +322,8 @@ export class ReconciliationService {
         entityId: run.id,
         after: summary,
       });
+      // P5.15: immediately surface any approved payment past N days with no bank line.
+      await this.scanSuspectedFakeProofs();
       this.logger.log({ runId: run.id, ...summary }, 'reconciliation run completed');
       return this.getRun(finished.id);
     } catch (error) {
@@ -500,18 +504,22 @@ export class ReconciliationService {
   }
 
   // POST /admin/reconciliation/items/:id/reverse - wrong approval: post the
-  // mirrored transaction and close the document (money never moved / moved by
-  // mistake). Entries themselves stay untouched.
+  // mirrored transaction, close the document, and notify the affected user
+  // (P5.16). Entries themselves stay untouched.
   async reverse(actor: AccessPayload, itemId: string, reason: string) {
     const item = await this.loadOpenItem(itemId);
     if (!item.refType || !item.refId || !this.isDocType(item.refType)) {
       throw this.conflict('RECONCILIATION_NO_DOCUMENT', 'Dòng này không gắn với chứng từ để đảo.');
     }
     const doc = await this.loadDoc(item.refType, item.refId);
+    const now = new Date();
 
     const result = await this.prisma.$transaction(async (tx) => {
       const original = await tx.ledgerTransaction.findFirst({
-        where: { refType: doc.type, refId: doc.id },
+        where:
+          doc.type === 'payment'
+            ? { refType: { in: [...PAYMENT_LEDGER_REF_TYPES] }, refId: doc.id }
+            : { refType: doc.type, refId: doc.id },
         include: { entries: { include: { account: true } } },
       });
       if (!original) {
@@ -520,6 +528,21 @@ export class ReconciliationService {
           message: 'Chứng từ này chưa có bút toán sổ cái để đảo.',
         });
       }
+
+      if (doc.type === 'payment' && doc.userId) {
+        const wallet = await tx.wallet.findUnique({
+          where: { userId: doc.userId },
+          select: { balance: true, heldBalance: true },
+        });
+        if (wallet && wallet.balance.minus(wallet.heldBalance).lt(doc.amount)) {
+          throw new ConflictException({
+            code: 'WALLET_INSUFFICIENT_FOR_REVERSAL',
+            message:
+              'Số dư khả dụng trong ví người dùng không đủ để đảo bút toán tự động (đã phát sinh rút/chi). Vui lòng đóng băng ví và xử lý thủ công theo Runbook.',
+          });
+        }
+      }
+
       const posted = await this.ledger.post(tx, {
         type: 'ADJUSTMENT',
         refType: 'reversal',
@@ -539,10 +562,62 @@ export class ReconciliationService {
       });
 
       if (doc.type === 'payment') {
+        const paymentRow = await tx.payment.findUnique({
+          where: { id: doc.id },
+          select: { purposeType: true, purposeId: true, amount: true },
+        });
         await tx.payment.update({
           where: { id: doc.id },
-          data: { status: 'REJECTED', note: `Đảo duyệt nhầm: ${reason}`.slice(0, 500) },
+          data: {
+            status: 'REJECTED',
+            exceptionCode: 'APPROVAL_REVERSED',
+            reversedAt: now,
+            reversedById: actor.sub,
+            reversalReason: reason,
+            reversalLedgerTxId: posted.transactionId,
+            note: `Đảo duyệt nhầm: ${reason}`.slice(0, 500),
+          },
         });
+        if (paymentRow?.purposeType && paymentRow.purposeId) {
+          await tx.payment.updateMany({
+            where: {
+              purposeType: paymentRow.purposeType,
+              purposeId: paymentRow.purposeId,
+              id: { not: doc.id },
+              status: 'AWAITING_PROOF',
+              note: { contains: doc.no },
+            },
+            data: {
+              status: 'EXPIRED',
+              expiredAt: now,
+              note: `Hủy tự động do đảo thanh toán gốc ${doc.no}`.slice(0, 500),
+            },
+          });
+          if (paymentRow.purposeType === 'participation') {
+            const part = await tx.participation.findUnique({
+              where: { id: paymentRow.purposeId },
+              select: { id: true, amountPaid: true, status: true },
+            });
+            if (part) {
+              const nextPaid = Prisma.Decimal.max(
+                new Prisma.Decimal(0),
+                part.amountPaid.minus(paymentRow.amount),
+              );
+              await tx.participation.update({
+                where: { id: part.id },
+                data: {
+                  amountPaid: nextPaid,
+                  ...(part.status === 'ACTIVE' ? { status: 'PENDING_PAYMENT', paidAt: null } : {}),
+                },
+              });
+            }
+          } else if (paymentRow.purposeType === 'retail_registration') {
+            await tx.retailRegistration.updateMany({
+              where: { id: paymentRow.purposeId, status: 'ACTIVE' },
+              data: { status: 'PENDING_DEPOSIT', depositPaidAt: null, activatedAt: null },
+            });
+          }
+        }
       } else if (doc.type === 'payout') {
         await tx.payout.update({
           where: { id: doc.id },
@@ -555,7 +630,6 @@ export class ReconciliationService {
         });
       }
 
-      const now = new Date();
       await tx.reconciliationItem.update({
         where: { id: item.id },
         data: {
@@ -586,6 +660,7 @@ export class ReconciliationService {
       entityId: item.id,
       after: { targetType: doc.type, targetId: doc.id, reason, ...result },
     });
+    await this.notifyReversedDocument(doc, reason);
     return { ...(await this.getItem(item.id)), ...result };
   }
 
@@ -671,6 +746,103 @@ export class ReconciliationService {
       entityType: 'ReconciliationItem',
       entityId: item.id,
       after: { paymentId: payment.id, excess: excess.toFixed(2) },
+    });
+    return this.getItem(item.id);
+  }
+
+  // POST /admin/reconciliation/items/:id/resolve-duplicate (P5.16) - customer
+  // accidentally transferred twice with the same payment reference; credit the
+  // second incoming bank line to their wallet so they can withdraw or request
+  // a manual refund payout.
+  async resolveDuplicate(actor: AccessPayload, itemId: string, input: ResolveDuplicateItemInput) {
+    const item = await this.loadOpenItem(itemId);
+    if (item.kind !== 'DUPLICATE' || item.refType !== 'payment' || !item.refId) {
+      throw this.conflict(
+        'RECONCILIATION_NOT_DUPLICATE_PAYMENT',
+        'Chỉ xử lý ghi có cho dòng chuyển khoản trùng của thanh toán khách hàng.',
+      );
+    }
+    const detail = this.detailObject(item.detail);
+    const bankLineId = typeof detail.bankLineId === 'string' ? detail.bankLineId : null;
+    if (!bankLineId) {
+      throw this.conflict('RECONCILIATION_NO_BANK_LINE', 'Dòng đối soát thiếu dòng sao kê.');
+    }
+    const [line, payment] = await Promise.all([
+      this.prisma.bankStatementLine.findUnique({ where: { id: bankLineId } }),
+      this.prisma.payment.findUnique({
+        where: { id: item.refId },
+        select: { id: true, paymentNo: true, userId: true, currency: true },
+      }),
+    ]);
+    if (!line || !payment) {
+      throw this.conflict('RECONCILIATION_NOT_FOUND', 'Không tìm thấy dữ liệu.');
+    }
+    if (line.status === 'MATCHED') {
+      throw this.conflict('RECONCILIATION_ALREADY_MATCHED', 'Dòng sao kê này đã được khớp.');
+    }
+    if (line.amount.lte(0)) {
+      throw this.conflict(
+        'RECONCILIATION_DIRECTION_MISMATCH',
+        'Dòng sao kê trùng phải là dòng tiền vào (> 0).',
+      );
+    }
+
+    const dupAmount = line.amount.abs();
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await this.wallet.credit(tx, {
+        userId: payment.userId,
+        amount: dupAmount,
+        currency: payment.currency,
+        createdById: actor.sub,
+        refType: 'reconciliation_duplicate',
+        refId: item.id,
+        idempotencyKey: `recon-dup:${item.id}`,
+        note: input.reason ?? `Ghi nhận khoản chuyển khoản trùng (${payment.paymentNo})`,
+      });
+      await tx.bankStatementLine.update({
+        where: { id: line.id },
+        data: {
+          status: 'MATCHED',
+          matchedAt: now,
+          matchedPaymentId: payment.id,
+          matchedPayoutId: null,
+          matchedWithdrawalId: null,
+        },
+      });
+      await tx.reconciliationItem.update({
+        where: { id: item.id },
+        data: {
+          status: 'RESOLVED',
+          resolvedById: actor.sub,
+          resolvedAt: now,
+          detail: this.withResolution(item.detail, {
+            action: 'resolve_duplicate',
+            creditedAmount: dupAmount.toFixed(2),
+            bankLineId: line.id,
+            note: input.reason ?? null,
+          }),
+        },
+      });
+    });
+
+    await this.conservation.runAfter('reconciliation.resolve_duplicate');
+    await this.audit.log({
+      actorId: actor.sub,
+      action: 'reconciliation.resolve_duplicate',
+      entityType: 'ReconciliationItem',
+      entityId: item.id,
+      after: {
+        paymentId: payment.id,
+        paymentNo: payment.paymentNo,
+        creditedAmount: dupAmount.toFixed(2),
+        bankLineId: line.id,
+      },
+    });
+    await this.notifications.emit('payment.duplicate_credited', payment.userId, {
+      documentNo: payment.paymentNo,
+      amount: dupAmount.toFixed(2),
+      currency: payment.currency,
     });
     return this.getItem(item.id);
   }
@@ -772,6 +944,261 @@ export class ReconciliationService {
       });
     }
     return { sent: userIds.length, openItems: open.length };
+  }
+
+  // P5.15: GET /admin/reconciliation/alerts — surfaces stale statement upload
+  // warning, red alerts on approved proofs with no bank money received after N
+  // days (suspected fake/edited proofs), and open discrepancy breakdown.
+  async getAlerts(now = new Date()) {
+    const [staleHours, missingDays, latestImport, openItems] = await Promise.all([
+      this.settingNumber('reconciliation.statementStaleHours', 24),
+      this.settingNumber('reconciliation.missingBankLineDays', 2),
+      this.prisma.bankStatementImport.findFirst({
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, fileName: true, totalLines: true, createdAt: true },
+      }),
+      this.prisma.reconciliationItem.findMany({
+        where: { status: 'OPEN' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 100,
+        select: {
+          id: true,
+          runId: true,
+          kind: true,
+          status: true,
+          refType: true,
+          refId: true,
+          detail: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+
+    const cutoffFake = new Date(now.getTime() - missingDays * 86_400_000);
+    const suspectedRows = await this.prisma.payment.findMany({
+      where: {
+        status: { in: [...PAYMENT_PAID_STATUSES] },
+        confirmedAt: { lte: cutoffFake },
+        statementLines: { none: {} },
+      },
+      orderBy: [{ confirmedAt: 'asc' }, { id: 'asc' }],
+      take: 100,
+      select: {
+        id: true,
+        paymentNo: true,
+        referenceCode: true,
+        amount: true,
+        currency: true,
+        status: true,
+        purposeType: true,
+        purposeId: true,
+        confirmedAt: true,
+        confirmedById: true,
+        fakeProofAlertedAt: true,
+        user: { select: { id: true, email: true } },
+      },
+    });
+
+    const openCountsRows = await this.prisma.reconciliationItem.groupBy({
+      by: ['kind'],
+      where: { status: 'OPEN' },
+      _count: { _all: true },
+    });
+    const countsByKind = Object.fromEntries(
+      openCountsRows.map((row) => [row.kind, row._count._all]),
+    );
+    const totalOpen = openCountsRows.reduce((sum, row) => sum + row._count._all, 0);
+
+    const hoursSinceImport = latestImport
+      ? Math.floor(((now.getTime() - latestImport.createdAt.getTime()) / 3_600_000) * 10) / 10
+      : null;
+    const isStatementStale =
+      !latestImport || now.getTime() - latestImport.createdAt.getTime() >= staleHours * 3_600_000;
+
+    return {
+      statementUploadStatus: {
+        staleHoursThreshold: staleHours,
+        isStale: isStatementStale,
+        hoursSinceLastImport: hoursSinceImport,
+        latestImport,
+      },
+      suspectedFakeProofs: {
+        missingBankLineDaysThreshold: missingDays,
+        count: suspectedRows.length,
+        severity: suspectedRows.length > 0 ? ('CRITICAL' as const) : ('NONE' as const),
+        highlightColor: suspectedRows.length > 0 ? ('red' as const) : null,
+        items: suspectedRows.map((row) => {
+          const ageDays = row.confirmedAt
+            ? Math.floor(((now.getTime() - row.confirmedAt.getTime()) / 86_400_000) * 10) / 10
+            : missingDays;
+          return {
+            paymentId: row.id,
+            paymentNo: row.paymentNo,
+            referenceCode: row.referenceCode,
+            amount: row.amount.toFixed(2),
+            currency: row.currency,
+            status: row.status,
+            purposeType: row.purposeType,
+            purposeId: row.purposeId,
+            confirmedAt: row.confirmedAt,
+            confirmedById: row.confirmedById,
+            fakeProofAlertedAt: row.fakeProofAlertedAt,
+            ageDays,
+            alertCode: 'SUSPECTED_FAKE_PROOF',
+            payer: row.user,
+          };
+        }),
+      },
+      openDiscrepancies: {
+        total: totalOpen,
+        byKind: {
+          MISSING: countsByKind.MISSING ?? 0,
+          MISMATCH: countsByKind.MISMATCH ?? 0,
+          DUPLICATE: countsByKind.DUPLICATE ?? 0,
+          WRONG_REFERENCE: countsByKind.WRONG_REFERENCE ?? 0,
+          UNMATCHED: countsByKind.UNMATCHED ?? 0,
+        },
+        items: openItems,
+      },
+    };
+  }
+
+  // P5.15 daily cron: remind finance admins when no bank statement has been
+  // uploaded within `reconciliation.statementStaleHours`.
+  async remindStatementUpload(now = new Date()): Promise<{
+    reminded: number;
+    isStale: boolean;
+    lastImportedAt: string | null;
+  }> {
+    const staleHours = await this.settingNumber('reconciliation.statementStaleHours', 24);
+    const latest = await this.prisma.bankStatementImport.findFirst({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { createdAt: true },
+    });
+    const isStale = !latest || now.getTime() - latest.createdAt.getTime() >= staleHours * 3_600_000;
+    if (!isStale) {
+      return {
+        reminded: 0,
+        isStale: false,
+        lastImportedAt: latest?.createdAt.toISOString() ?? null,
+      };
+    }
+
+    const userIds = await this.financeAdminIds();
+    const lastImportedAt = latest ? latest.createdAt.toISOString() : null;
+    for (const userId of userIds) {
+      await this.notifications.emit('reconciliation.statement_upload_reminder', userId, {
+        staleHours,
+        lastImportedAt: lastImportedAt ?? '',
+      });
+    }
+    this.logger.log(
+      { reminded: userIds.length, staleHours, lastImportedAt },
+      'statement upload reminder sent',
+    );
+    return { reminded: userIds.length, isStale: true, lastImportedAt };
+  }
+
+  // P5.15 daily + post-run scan: detect approved/partial payments whose
+  // `confirmedAt` is older than `reconciliation.missingBankLineDays` with NO
+  // matched BankStatementLine -> suspected fake/edited proof alert.
+  async scanSuspectedFakeProofs(now = new Date()): Promise<{
+    detected: number;
+    alertedAdmins: number;
+    paymentNos: string[];
+  }> {
+    const days = await this.settingNumber('reconciliation.missingBankLineDays', 2);
+    const cutoff = new Date(now.getTime() - days * 86_400_000);
+    const cooldown = new Date(now.getTime() - 24 * 3_600_000);
+
+    const rows = await this.prisma.payment.findMany({
+      where: {
+        status: { in: [...PAYMENT_PAID_STATUSES] },
+        confirmedAt: { lte: cutoff },
+        statementLines: { none: {} },
+        OR: [{ fakeProofAlertedAt: null }, { fakeProofAlertedAt: { lt: cooldown } }],
+      },
+      orderBy: [{ confirmedAt: 'asc' }],
+      take: 50,
+      select: { id: true, paymentNo: true, amount: true, currency: true, confirmedAt: true },
+    });
+    if (rows.length === 0) return { detected: 0, alertedAdmins: 0, paymentNos: [] };
+
+    const paymentNos = rows.map((row) => row.paymentNo);
+    await this.prisma.payment.updateMany({
+      where: { id: { in: rows.map((row) => row.id) } },
+      data: { fakeProofAlertedAt: now },
+    });
+
+    await this.audit.log({
+      action: 'reconciliation.suspected_fake_proof_detected',
+      entityType: 'Payment',
+      entityId: rows[0].id,
+      after: {
+        count: rows.length,
+        daysThreshold: days,
+        paymentIds: rows.map((row) => row.id),
+        paymentNos,
+      },
+    });
+
+    const userIds = await this.financeAdminIds();
+    for (const userId of userIds) {
+      await this.notifications.emit('reconciliation.fake_proof_alert', userId, {
+        count: rows.length,
+        days,
+        paymentNos: paymentNos.slice(0, 10).join(', '),
+      });
+    }
+    this.logger.warn(
+      { detected: rows.length, days, paymentNos },
+      'suspected fake proofs detected (approved without bank statement line)',
+    );
+    return { detected: rows.length, alertedAdmins: userIds.length, paymentNos };
+  }
+
+  // P5.15 daily discrepancy report (in-app + email) sent to finance admins.
+  async sendDailyDiscrepancyReport(now = new Date()): Promise<{
+    sent: number;
+    openItems: number;
+    suspectedFakeCount: number;
+  }> {
+    const missingDays = await this.settingNumber('reconciliation.missingBankLineDays', 2);
+    const cutoffFake = new Date(now.getTime() - missingDays * 86_400_000);
+    const [grouped, suspectedFakeCount] = await Promise.all([
+      this.prisma.reconciliationItem.groupBy({
+        by: ['kind'],
+        where: { status: 'OPEN' },
+        _count: { _all: true },
+      }),
+      this.prisma.payment.count({
+        where: {
+          status: { in: [...PAYMENT_PAID_STATUSES] },
+          confirmedAt: { lte: cutoffFake },
+          statementLines: { none: {} },
+        },
+      }),
+    ]);
+
+    const counts = Object.fromEntries(grouped.map((row) => [row.kind, row._count._all]));
+    const openItems = grouped.reduce((sum, row) => sum + row._count._all, 0);
+    if (openItems === 0 && suspectedFakeCount === 0) {
+      return { sent: 0, openItems: 0, suspectedFakeCount: 0 };
+    }
+
+    const userIds = await this.financeAdminIds();
+    for (const userId of userIds) {
+      await this.notifications.emit('reconciliation.daily_discrepancy_report', userId, {
+        openItems,
+        suspectedFakeCount,
+        missing: counts.MISSING ?? 0,
+        mismatch: counts.MISMATCH ?? 0,
+        duplicate: counts.DUPLICATE ?? 0,
+        wrongReference: counts.WRONG_REFERENCE ?? 0,
+        unmatched: counts.UNMATCHED ?? 0,
+      });
+    }
+    return { sent: userIds.length, openItems, suspectedFakeCount };
   }
 
   // ---- matching internals ----
@@ -949,6 +1376,8 @@ export class ReconciliationService {
       );
     }
 
+    const missingBankLineDays = await this.settingNumber('reconciliation.missingBankLineDays', 2);
+    const referenceClock = Math.max(Date.now(), to.getTime());
     const docs: DocRef[] = [
       ...payments.map((row) => this.paymentDoc(row)),
       ...payouts.map((row) => this.payoutDoc(row)),
@@ -958,6 +1387,11 @@ export class ReconciliationService {
       if (claimed.has(`${doc.type}:${doc.id}`)) continue;
       if (flagged.has(`${doc.type}:${doc.id}`)) continue;
       if (await this.docMatchedElsewhere(doc, importId)) continue;
+      const ageDays =
+        doc.type === 'payment' && doc.date
+          ? Math.max(0, Math.floor(((referenceClock - doc.date.getTime()) / 86_400_000) * 10) / 10)
+          : 0;
+      const suspectedFakeProof = doc.type === 'payment' && ageDays >= missingBankLineDays;
       items.push(
         this.item(runId, 'MISSING', doc.type, doc.id, {
           documentNo: doc.no,
@@ -965,6 +1399,10 @@ export class ReconciliationService {
           currency: doc.currency,
           expectedDate: doc.date ? doc.date.toISOString() : null,
           reason: 'APPROVED_WITHOUT_BANK_LINE',
+          ageDays,
+          suspectedFakeProof,
+          alertCode: suspectedFakeProof ? 'SUSPECTED_FAKE_PROOF' : null,
+          severity: suspectedFakeProof ? 'CRITICAL' : 'HIGH',
         }),
       );
     }
@@ -1338,10 +1776,67 @@ export class ReconciliationService {
 
   private async ledgerAccountsFor(type: DocType, id: string): Promise<string[]> {
     const transaction = await this.prisma.ledgerTransaction.findFirst({
-      where: { refType: type, refId: id },
+      where:
+        type === 'payment'
+          ? { refType: { in: [...PAYMENT_LEDGER_REF_TYPES] }, refId: id }
+          : { refType: type, refId: id },
       select: { entries: { select: { account: { select: { code: true } } } } },
     });
     return transaction?.entries.map((entry) => entry.account.code) ?? [];
+  }
+
+  private async financeAdminIds(): Promise<string[]> {
+    const roles = await this.prisma.userRole.findMany({
+      where: { role: { in: [...FINANCE_ROLES] } },
+      select: { userId: true },
+    });
+    return [...new Set(roles.map((row) => row.userId))];
+  }
+
+  private async notifyReversedDocument(doc: DocRef, reason: string): Promise<void> {
+    if (doc.type === 'payment' && doc.userId) {
+      await this.notifications.emit('payment.approval_reversed', doc.userId, {
+        paymentNo: doc.no,
+        amount: doc.amount.toFixed(2),
+        currency: doc.currency,
+        reason,
+      });
+      return;
+    }
+    if (doc.type === 'withdrawal' && doc.userId) {
+      await this.notifications.emit('withdrawal.approval_reversed', doc.userId, {
+        withdrawalNo: doc.no,
+        amount: doc.amount.toFixed(2),
+        currency: doc.currency,
+        reason,
+      });
+      return;
+    }
+    if (doc.type === 'payout') {
+      const payout = await this.prisma.payout.findUnique({
+        where: { id: doc.id },
+        select: { payeeType: true, payeeId: true },
+      });
+      if (!payout) return;
+      let recipients: string[] = [];
+      if (payout.payeeType === 'supplier') {
+        const accounts = await this.prisma.supplierAccount.findMany({
+          where: { supplierId: payout.payeeId },
+          select: { userId: true },
+        });
+        recipients = accounts.map((row) => row.userId);
+      } else if (payout.payeeType !== 'cvc') {
+        recipients = [payout.payeeId];
+      }
+      for (const userId of [...new Set(recipients)]) {
+        await this.notifications.emit('payout.approval_reversed', userId, {
+          payoutNo: doc.no,
+          amount: doc.amount.toFixed(2),
+          currency: doc.currency,
+          reason,
+        });
+      }
+    }
   }
 
   private async loadOpenItem(itemId: string) {
@@ -1370,9 +1865,9 @@ export class ReconciliationService {
     return value === 'payment' || value === 'payout' || value === 'withdrawal';
   }
 
-  private async settingNumber(key: string): Promise<number> {
+  private async settingNumber(key: string, fallback = 3): Promise<number> {
     const value = await this.settings.get<number>(key);
-    return typeof value === 'number' && Number.isFinite(value) ? value : 3;
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
   }
 
   private viewLine(line: {

@@ -432,7 +432,10 @@ export class FilesService {
 
 function isProofPurpose(purpose: string | null | undefined): boolean {
   return (
-    purpose === 'payment_proof' || purpose === 'payout_proof' || purpose === 'withdrawal_proof'
+    purpose === 'payment_proof' ||
+    purpose === 'payout_proof' ||
+    purpose === 'withdrawal_proof' ||
+    purpose === 'fx_voucher'
   );
 }
 

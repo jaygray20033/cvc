@@ -6,6 +6,7 @@ export const FILE_PURPOSES = [
   'payment_proof',
   'payout_proof',
   'withdrawal_proof',
+  'fx_voucher',
   'shipping_proof',
   'general',
 ] as const;

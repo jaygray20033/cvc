@@ -570,6 +570,8 @@ model FileObject {
   qcReportMedia              QcReportMedia[]
   // P4.50 funding application supporting documents.
   fundingDocuments           FundingDocument[]
+  // P5.14 international / CNY settlement vouchers.
+  intlSettlementFiles        InternationalSettlementFile[]
 
   @@index([ownerType, ownerId, createdAt])
   @@index([sha256])
@@ -3517,6 +3519,14 @@ model Payment {
   secondApprovedAt       DateTime?
   verificationChecklist  Json?
   lastSlaRemindedAt      DateTime?
+  // P5.15 / P5.16: special-case tracking, suspected fake-proof alert marker,
+  // and reversal audit trail.
+  exceptionCode          String?          @db.VarChar(64)
+  fakeProofAlertedAt     DateTime?
+  reversedAt             DateTime?
+  reversedById           String?          @db.VarChar(64)
+  reversalReason         String?          @db.VarChar(500)
+  reversalLedgerTxId     String?          @db.VarChar(64)
   note                   String?          @db.VarChar(500)
   createdAt              DateTime         @default(now())
   updatedAt              DateTime         @updatedAt
@@ -3549,6 +3559,8 @@ model PaymentProof {
   amount         Decimal?    @db.Decimal(18, 2)
   transferredAt  DateTime?
   senderBank     String?     @db.VarChar(100)
+  // P5.16: optional sender account holder name to detect third-party transfers.
+  senderName     String?     @db.VarChar(191)
   transactionRef String?     @db.VarChar(100)
   uploadedById   String?
   uploadedBy     User?       @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
@@ -3963,18 +3975,114 @@ enum ExchangeRateSource {
   AUTO
 }
 
+enum ExchangeRateStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model ExchangeRate {
-  id          String             @id @default(cuid())
-  baseCode    String             @db.VarChar(3) // e.g. CNY
-  quoteCode   String             @db.VarChar(3) // e.g. VND
-  rate        Decimal            @db.Decimal(18, 8)
-  effectiveAt DateTime
-  source      ExchangeRateSource @default(MANUAL)
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
+  id              String             @id @default(cuid())
+  baseCode        String             @db.VarChar(3) // e.g. CNY
+  quoteCode       String             @db.VarChar(3) // e.g. VND
+  rate            Decimal            @db.Decimal(18, 8)
+  effectiveAt     DateTime
+  source          ExchangeRateSource @default(MANUAL)
+  // P5.14: manual FX rate entry + two-person approval trail (default APPROVED
+  // keeps bootstrap seed rows active; manual admin entries start as PENDING).
+  status          ExchangeRateStatus @default(APPROVED)
+  createdById     String?            @db.VarChar(64)
+  enteredAt       DateTime           @default(now())
+  approvedById    String?            @db.VarChar(64)
+  approvedAt      DateTime?
+  rejectedById    String?            @db.VarChar(64)
+  rejectedAt      DateTime?
+  rejectionReason String?            @db.VarChar(500)
+  note            String?            @db.VarChar(500)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  settlements InternationalSettlement[]
 
   @@unique([baseCode, quoteCode, effectiveAt])
+  @@index([baseCode, quoteCode, status, effectiveAt])
   @@map("exchange_rates")
+}
+
+enum InternationalSettlementDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum InternationalSettlementStatus {
+  PENDING_APPROVAL
+  RECONCILED
+  REJECTED
+  CANCELLED
+}
+
+// P5.14 — manual international / CNY settlement (cross-border transfers happen
+// outside the platform; CVC records voucher images/PDFs, approved locked rate,
+// dual-currency amounts + fees, manual reconciliation, and balanced ledger posts
+// per currency).
+model InternationalSettlement {
+  id                      String                           @id @default(cuid())
+  settlementNo            String                           @unique @db.VarChar(32) // CVC-FX-...
+  direction               InternationalSettlementDirection @default(OUTBOUND)
+  status                  InternationalSettlementStatus    @default(PENDING_APPROVAL)
+  baseCurrency            String                           @default("CNY") @db.VarChar(3)
+  quoteCurrency           String                           @default("VND") @db.VarChar(3)
+  foreignAmount           Decimal                          @db.Decimal(18, 2)
+  quoteAmount             Decimal                          @db.Decimal(18, 2)
+  feeAmount               Decimal                          @default(0) @db.Decimal(18, 2)
+  feeCurrency             String                           @default("VND") @db.VarChar(3)
+  exchangeRateId          String
+  exchangeRate            ExchangeRate                     @relation(fields: [exchangeRateId], references: [id], onDelete: Restrict)
+  lockedRate              Decimal                          @db.Decimal(18, 8)
+  externalRef             String                           @unique @db.VarChar(100)
+  orderId                 String?                          @db.VarChar(64)
+  campaignId              String?                          @db.VarChar(64)
+  supplierId              String?                          @db.VarChar(64)
+  counterpartyName        String?                          @db.VarChar(191)
+  transferredAt           DateTime
+  createdById             String                           @db.VarChar(64)
+  reconciledById          String?                          @db.VarChar(64)
+  reconciledAt            DateTime?
+  reconciliationChecklist Json?
+  reconciliationNote      String?                          @db.VarChar(500)
+  rejectedById            String?                          @db.VarChar(64)
+  rejectedAt              DateTime?
+  rejectionReason         String?                          @db.VarChar(500)
+  baseLedgerTxId          String?                          @db.VarChar(64)
+  quoteLedgerTxId         String?                          @db.VarChar(64)
+  note                    String?                          @db.VarChar(500)
+  createdAt               DateTime                         @default(now())
+  updatedAt               DateTime                         @updatedAt
+
+  files InternationalSettlementFile[]
+
+  @@index([status, createdAt])
+  @@index([orderId])
+  @@index([campaignId])
+  @@index([supplierId])
+  @@map("international_settlements")
+}
+
+model InternationalSettlementFile {
+  id           String                  @id @default(cuid())
+  settlementId String
+  settlement   InternationalSettlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  fileObjectId String?
+  fileObject   FileObject?             @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+  sha256       String                  @unique @db.VarChar(64)
+  kind         String                  @default("REMITTANCE_SLIP") @db.VarChar(32)
+  mime         String                  @db.VarChar(100)
+  sizeBytes    Int
+  uploadedById String?                 @db.VarChar(64)
+  createdAt    DateTime                @default(now())
+
+  @@index([settlementId])
+  @@map("international_settlement_files")
 }
 
 // ---------------------------------------------------------------------------

@@ -1457,4 +1457,137 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       emailText: `Có ${String(data.count ?? 1)} yêu cầu rút tiền quá hạn SLA (${String(data.slaHours ?? 24)} giờ): ${String(data.withdrawalNos ?? '')}.`,
     }),
   },
+  // P5.14 — manual FX rates & CNY / international settlements.
+  'fx.rate_pending_approval': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Tỷ giá chốt nhập tay chờ duyệt',
+      body: `Tỷ giá ${String(data.baseCode ?? 'CNY')}/${String(data.quoteCode ?? 'VND')} = ${String(data.rate ?? '')} đang chờ admin tài chính thứ hai duyệt.`,
+      emailSubject: `CVC — [BẮT BUỘC] Duyệt tỷ giá chốt ${String(data.baseCode ?? 'CNY')}/${String(data.quoteCode ?? 'VND')}`,
+      emailHtml: `<p>Tỷ giá nhập tay <strong>${String(data.baseCode ?? 'CNY')}/${String(data.quoteCode ?? 'VND')} = ${String(data.rate ?? '')}</strong> (hiệu lực từ ${String(data.effectiveAt ?? '')}) vừa được tạo. Vui lòng đăng nhập bằng tài khoản admin tài chính thứ hai để kiểm tra và duyệt.</p>`,
+      emailText: `Tỷ giá ${String(data.baseCode ?? 'CNY')}/${String(data.quoteCode ?? 'VND')} = ${String(data.rate ?? '')} đang chờ duyệt.`,
+    }),
+  },
+  'fx.rate_approved': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Tỷ giá chốt đã được duyệt',
+      body: `Tỷ giá ${String(data.baseCode ?? 'CNY')}/${String(data.quoteCode ?? 'VND')} = ${String(data.rate ?? '')} đã được duyệt và sẵn sàng cho giao dịch quốc tế.`,
+      emailSubject: `CVC — Tỷ giá ${String(data.baseCode ?? 'CNY')}/${String(data.quoteCode ?? 'VND')} đã được duyệt`,
+      emailHtml: `<p>Tỷ giá chốt <strong>${String(data.baseCode ?? 'CNY')}/${String(data.quoteCode ?? 'VND')} = ${String(data.rate ?? '')}</strong> đã được duyệt.</p>`,
+      emailText: `Tỷ giá ${String(data.baseCode ?? 'CNY')}/${String(data.quoteCode ?? 'VND')} = ${String(data.rate ?? '')} đã được duyệt.`,
+    }),
+  },
+  'fx.rate_rejected': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Tỷ giá nhập tay bị từ chối',
+      body: `Tỷ giá ${String(data.baseCode ?? 'CNY')}/${String(data.quoteCode ?? 'VND')} = ${String(data.rate ?? '')} bị từ chối: ${String(data.reason ?? '')}.`,
+      emailSubject: `CVC — Tỷ giá ${String(data.baseCode ?? 'CNY')}/${String(data.quoteCode ?? 'VND')} bị từ chối`,
+      emailText: `Tỷ giá ${String(data.baseCode ?? 'CNY')}/${String(data.quoteCode ?? 'VND')} bị từ chối: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  'fx.settlement_reconciled': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Đã đối chiếu và hạch toán giao dịch quốc tế/CNY',
+      body: `Chứng từ ${String(data.settlementNo ?? '')}: ${String(data.foreignAmount ?? '')} ${String(data.baseCurrency ?? 'CNY')} ↔ ${String(data.quoteAmount ?? '')} ${String(data.quoteCurrency ?? 'VND')} (tỷ giá ${String(data.lockedRate ?? '')}) đã được ghi sổ cái cân bằng hai đồng tiền.`,
+      emailSubject: `CVC — Đã đối chiếu giao dịch quốc tế ${String(data.settlementNo ?? '')}`,
+      emailHtml: `<p>Giao dịch quốc tế <strong>${String(data.settlementNo ?? '')}</strong> (${String(data.foreignAmount ?? '')} ${String(data.baseCurrency ?? 'CNY')} ↔ ${String(data.quoteAmount ?? '')} ${String(data.quoteCurrency ?? 'VND')}, tỷ giá chốt <strong>${String(data.lockedRate ?? '')}</strong>) đã được đối chiếu và ghi sổ cái cân bằng theo từng đồng tiền.</p>`,
+      emailText: `Đã đối chiếu giao dịch quốc tế ${String(data.settlementNo ?? '')}: ${String(data.foreignAmount ?? '')} ${String(data.baseCurrency ?? 'CNY')} ↔ ${String(data.quoteAmount ?? '')} ${String(data.quoteCurrency ?? 'VND')}.`,
+    }),
+  },
+  // P5.15 — bank statement upload reminder, suspected fake proof alert, and daily discrepancy report.
+  'reconciliation.statement_upload_reminder': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Nhắc hằng ngày: cần tải sao kê ngân hàng lên hệ thống',
+      body: data.lastImportedAt
+        ? `Sao kê gần nhất được tải lúc ${String(data.lastImportedAt)} (quá ${String(data.staleHours ?? 24)} giờ). Vui lòng tải sao kê mới để đối soát.`
+        : 'Chưa có sao kê ngân hàng nào được tải lên gần đây. Vui lòng tải sao kê hôm nay để đối soát.',
+      emailSubject: 'CVC — Nhắc tải sao kê ngân hàng hằng ngày',
+      emailHtml: `<p>${data.lastImportedAt ? `Sao kê ngân hàng gần nhất được tải lên lúc <strong>${String(data.lastImportedAt)}</strong> (đã quá ${String(data.staleHours ?? 24)} giờ).` : 'Hệ thống chưa nhận được bản sao kê ngân hàng mới.'} Vui lòng xuất CSV/Excel sao kê từ ngân hàng và tải lên CVC để đối soát.</p>`,
+      emailText: 'Nhắc hằng ngày: vui lòng tải sao kê ngân hàng mới lên CVC để đối soát.',
+    }),
+  },
+  'reconciliation.fake_proof_alert': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'CẢNH BÁO ĐỎ: Minh chứng đã duyệt nhưng không có tiền về sao kê (nghi ảnh giả)',
+      body: `Phát hiện ${String(data.count ?? 1)} thanh toán đã duyệt quá ${String(data.days ?? 2)} ngày nhưng KHÔNG có dòng tiền về trên sao kê: ${String(data.paymentNos ?? '')}. Kiểm tra và đảo bút toán ngay nếu là ảnh giả!`,
+      emailSubject: 'CVC — [KHẨN] Cảnh báo minh chứng đã duyệt không có tiền về (nghi ảnh giả)',
+      emailHtml: `<p><strong>CẢNH BÁO KHẨN:</strong> Hệ thống phát hiện <strong>${String(data.count ?? 1)}</strong> khoản thanh toán đã được duyệt quá <strong>${String(data.days ?? 2)} ngày</strong> nhưng vẫn chưa khớp bất kỳ dòng tiền vào nào trên sao kê ngân hàng: <strong>${String(data.paymentNos ?? '')}</strong>.</p><p>Vui lòng kiểm tra ngay theo Runbook O10/P5.16 (mục Ảnh giả / Duyệt nhầm) và thực hiện đảo bút toán nếu không có tiền thực về.</p>`,
+      emailText: `CẢNH BÁO ĐỎ: ${String(data.count ?? 1)} thanh toán đã duyệt quá ${String(data.days ?? 2)} ngày không có tiền về sao kê: ${String(data.paymentNos ?? '')}.`,
+    }),
+  },
+  'reconciliation.daily_discrepancy_report': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Báo cáo đối soát lệch sao kê hằng ngày',
+      body: `Tổng dòng lệch đang mở: ${String(data.openItems ?? 0)} (không thấy tiền/nghi giả: ${String(data.missing ?? 0)}, sai số tiền: ${String(data.mismatch ?? 0)}, trùng: ${String(data.duplicate ?? 0)}, sai mã: ${String(data.wrongReference ?? 0)}, chưa có chứng từ: ${String(data.unmatched ?? 0)}).`,
+      emailSubject: `CVC — Báo cáo đối soát sao kê hằng ngày (${String(data.openItems ?? 0)} dòng lệch)`,
+      emailHtml: `<p>Báo cáo tổng hợp đối soát sao kê ngân hàng hằng ngày:</p><ul><li>Tổng dòng lệch đang mở: <strong>${String(data.openItems ?? 0)}</strong></li><li>Đã duyệt nhưng không thấy tiền về (MISSING): <strong>${String(data.missing ?? 0)}</strong> (nghi ảnh giả quá hạn: <strong>${String(data.suspectedFakeCount ?? 0)}</strong>)</li><li>Sai số tiền (MISMATCH): <strong>${String(data.mismatch ?? 0)}</strong></li><li>Chuyển trùng (DUPLICATE): <strong>${String(data.duplicate ?? 0)}</strong></li><li>Sai nội dung tham chiếu (WRONG_REFERENCE): <strong>${String(data.wrongReference ?? 0)}</strong></li><li>Tiền về chưa có chứng từ (UNMATCHED): <strong>${String(data.unmatched ?? 0)}</strong></li></ul>`,
+      emailText: `Báo cáo đối soát hằng ngày: ${String(data.openItems ?? 0)} dòng lệch (MISSING=${String(data.missing ?? 0)}, MISMATCH=${String(data.mismatch ?? 0)}, DUPLICATE=${String(data.duplicate ?? 0)}, WRONG_REFERENCE=${String(data.wrongReference ?? 0)}, UNMATCHED=${String(data.unmatched ?? 0)}).`,
+    }),
+  },
+  // P5.16 — special cases: mistaken approval reversal, late submission reopen, duplicate credit.
+  'payment.approval_reversed': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Thông báo điều chỉnh / hủy kết quả duyệt thanh toán',
+      body: `Thanh toán ${String(data.paymentNo ?? '')} (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) đã được đảo bút toán do duyệt nhầm / không khớp sao kê. Lý do: ${String(data.reason ?? '')}.`,
+      emailSubject: `CVC — Thông báo đảo kết quả duyệt thanh toán ${String(data.paymentNo ?? '')}`,
+      emailHtml: `<p>Kết quả duyệt trước đó của thanh toán <strong>${String(data.paymentNo ?? '')}</strong> (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) đã được điều chỉnh bằng bút toán đảo. Lý do: <strong>${String(data.reason ?? '')}</strong>. Vui lòng kiểm tra lại chứng từ hoặc liên hệ hỗ trợ CVC.</p>`,
+      emailText: `Thanh toán ${String(data.paymentNo ?? '')} đã được đảo bút toán: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  'payout.approval_reversed': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Thông báo điều chỉnh lệnh chi tiền',
+      body: `Khoản chi ${String(data.payoutNo ?? '')} (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) đã được đảo bút toán đối soát: ${String(data.reason ?? '')}.`,
+      emailSubject: `CVC — Thông báo điều chỉnh khoản chi ${String(data.payoutNo ?? '')}`,
+      emailText: `Khoản chi ${String(data.payoutNo ?? '')} đã được đảo bút toán: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  'withdrawal.approval_reversed': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Thông báo điều chỉnh yêu cầu rút tiền',
+      body: `Yêu cầu rút tiền ${String(data.withdrawalNo ?? '')} (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) đã được đảo bút toán đối soát: ${String(data.reason ?? '')}.`,
+      emailSubject: `CVC — Thông báo điều chỉnh yêu cầu rút tiền ${String(data.withdrawalNo ?? '')}`,
+      emailText: `Yêu cầu rút tiền ${String(data.withdrawalNo ?? '')} đã được đảo bút toán: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  'payment.reopened_for_late_proof': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Yêu cầu thanh toán đã được gia hạn để nộp minh chứng trễ',
+      body: `Thanh toán ${String(data.paymentNo ?? '')} (mã ${String(data.referenceCode ?? '')}) đã được mở lại đến ${String(data.dueAt ?? '')}. Vui lòng tải ảnh minh chứng chuyển khoản lên ngay.`,
+      emailSubject: `CVC — Đã gia hạn nộp minh chứng cho ${String(data.paymentNo ?? '')}`,
+      emailHtml: `<p>Yêu cầu thanh toán <strong>${String(data.paymentNo ?? '')}</strong> (mã tham chiếu <strong>${String(data.referenceCode ?? '')}</strong>) đã được CVC mở lại đến <strong>${String(data.dueAt ?? '')}</strong> để bạn nộp ảnh minh chứng chuyển khoản trễ hạn.</p>`,
+      emailText: `Thanh toán ${String(data.paymentNo ?? '')} đã được gia hạn đến ${String(data.dueAt ?? '')} để nộp minh chứng.`,
+    }),
+  },
+  'payment.duplicate_credited': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Đã ghi nhận khoản chuyển khoản trùng vào số dư của bạn',
+      body: `Khoản chuyển trùng ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')} (tham chiếu ${String(data.documentNo ?? '')}) đã được đối soát và ghi có vào tài khoản ví của bạn để rút hoặc hoàn trả.`,
+      emailSubject: 'CVC — Đã ghi nhận khoản chuyển khoản trùng',
+      emailHtml: `<p>CVC đã đối soát sao kê và ghi nhận khoản chuyển khoản trùng <strong>${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}</strong> (gắn với chứng từ <strong>${String(data.documentNo ?? '')}</strong>) vào số dư của bạn. Bạn có thể tạo yêu cầu rút tiền hoặc liên hệ CVC để hoàn trả thủ công.</p>`,
+      emailText: `Khoản chuyển trùng ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')} đã được ghi nhận vào số dư ví của bạn.`,
+    }),
+  },
 };

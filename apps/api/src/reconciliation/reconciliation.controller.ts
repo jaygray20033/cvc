@@ -28,6 +28,8 @@ import {
   reconciliationReportSchema,
   type RefundExcessInput,
   refundExcessSchema,
+  type ResolveDuplicateItemInput,
+  resolveDuplicateItemSchema,
   type ReverseReconciliationItemInput,
   reverseReconciliationItemSchema,
   type RunReconciliationInput,
@@ -42,6 +44,15 @@ import { ReconciliationService } from './reconciliation.service';
 @Controller('admin/reconciliation')
 export class ReconciliationController {
   constructor(private readonly reconciliation: ReconciliationService) {}
+
+  @Get('alerts')
+  @ApiOperation({
+    summary:
+      'Cảnh báo đối soát: nhắc tải sao kê, nghi ngờ ảnh giả quá N ngày không tiền về, tổng hợp dòng lệch',
+  })
+  alerts() {
+    return this.reconciliation.getAlerts();
+  }
 
   @Post('runs')
   @HttpCode(HttpStatus.CREATED)
@@ -126,5 +137,16 @@ export class ReconciliationController {
     @Body(new ZodValidationPipe(refundExcessSchema)) dto: RefundExcessInput,
   ) {
     return this.reconciliation.refundExcess(user, id, dto);
+  }
+
+  @Post('items/:id/resolve-duplicate')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Xử lý dòng chuyển khoản trùng: ghi có phần chuyển trùng vào ví khách' })
+  resolveDuplicate(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(resolveDuplicateItemSchema)) dto: ResolveDuplicateItemInput,
+  ) {
+    return this.reconciliation.resolveDuplicate(user, id, dto);
   }
 }

@@ -56,10 +56,18 @@ export interface ListLedgerTransactionsQuery {
   page: number;
   limit: number;
   type?: LedgerTransactionType;
+  currency?: string;
   refType?: string;
   refId?: string;
   from?: Date;
   to?: Date;
+}
+
+export interface CurrencyTrialBalance {
+  currency: string;
+  debitTotal: string;
+  creditTotal: string;
+  balanced: boolean;
 }
 
 const CURRENCY_RE = /^[A-Z]{3}$/;
@@ -267,32 +275,77 @@ export class LedgerService {
     });
   }
 
-  async trialBalance(): Promise<{
+  async trialBalance(filterCurrency?: string): Promise<{
     debitTotal: string;
     creditTotal: string;
     balanced: boolean;
+    byCurrency: CurrencyTrialBalance[];
   }> {
-    const sums = await this.prismaClient.ledgerEntry.groupBy({
-      by: ['side'],
-      _sum: { amount: true },
-    });
-    let debit = new Prisma.Decimal(0);
-    let credit = new Prisma.Decimal(0);
+    const normalizedFilter = filterCurrency?.trim().toUpperCase();
+    const [accounts, sums] = await Promise.all([
+      this.prismaClient.ledgerAccount.findMany({
+        where: normalizedFilter ? { currency: normalizedFilter } : undefined,
+        select: { id: true, currency: true },
+      }),
+      this.prismaClient.ledgerEntry.groupBy({
+        by: ['accountId', 'side'],
+        where: normalizedFilter ? { account: { currency: normalizedFilter } } : undefined,
+        _sum: { amount: true },
+      }),
+    ]);
+
+    const currencyByAccount = new Map(accounts.map((a) => [a.id, a.currency]));
+    const buckets = new Map<string, { debit: Prisma.Decimal; credit: Prisma.Decimal }>();
+    let totalDebit = new Prisma.Decimal(0);
+    let totalCredit = new Prisma.Decimal(0);
+
     for (const row of sums) {
+      const currency = currencyByAccount.get(row.accountId) ?? normalizedFilter ?? 'VND';
+      const bucket = buckets.get(currency) ?? {
+        debit: new Prisma.Decimal(0),
+        credit: new Prisma.Decimal(0),
+      };
       const amount = row._sum.amount ?? new Prisma.Decimal(0);
-      if (row.side === 'DEBIT') debit = debit.plus(amount);
-      else credit = credit.plus(amount);
+      if (row.side === 'DEBIT') {
+        bucket.debit = bucket.debit.plus(amount);
+        totalDebit = totalDebit.plus(amount);
+      } else {
+        bucket.credit = bucket.credit.plus(amount);
+        totalCredit = totalCredit.plus(amount);
+      }
+      buckets.set(currency, bucket);
     }
+
+    if (normalizedFilter && !buckets.has(normalizedFilter)) {
+      buckets.set(normalizedFilter, {
+        debit: new Prisma.Decimal(0),
+        credit: new Prisma.Decimal(0),
+      });
+    }
+
+    const byCurrency: CurrencyTrialBalance[] = [...buckets.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([currency, b]) => ({
+        currency,
+        debitTotal: b.debit.toFixed(2),
+        creditTotal: b.credit.toFixed(2),
+        balanced: b.debit.equals(b.credit),
+      }));
+
+    const balanced = byCurrency.every((item) => item.balanced) && totalDebit.equals(totalCredit);
+
     return {
-      debitTotal: debit.toFixed(2),
-      creditTotal: credit.toFixed(2),
-      balanced: debit.equals(credit),
+      debitTotal: totalDebit.toFixed(2),
+      creditTotal: totalCredit.toFixed(2),
+      balanced,
+      byCurrency,
     };
   }
 
   async listTransactions(query: ListLedgerTransactionsQuery) {
     const where: Prisma.LedgerTransactionWhereInput = {};
     if (query.type) where.type = query.type;
+    if (query.currency) where.currency = query.currency;
     if (query.refType) where.refType = query.refType;
     if (query.refId) where.refId = query.refId;
     if (query.from || query.to) {

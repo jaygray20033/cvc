@@ -13,8 +13,12 @@ import {
   listAdminPaymentsSchema,
   RejectPaymentInput,
   rejectPaymentSchema,
+  type ReopenExpiredPaymentInput,
+  reopenExpiredPaymentSchema,
   RequestMorePaymentInput,
   requestMorePaymentSchema,
+  type ReverseApprovedPaymentInput,
+  reverseApprovedPaymentSchema,
 } from './payments.dto';
 import { PaymentsService } from './payments.service';
 
@@ -75,5 +79,32 @@ export class AdminPaymentsController {
     @Body(new ZodValidationPipe(requestMorePaymentSchema)) body: RequestMorePaymentInput,
   ) {
     return this.payments.requestMore(admin, id, body);
+  }
+
+  @Post(':id/reopen-expired')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Gia hạn / mở lại yêu cầu thanh toán đã hết hạn khi khách nộp minh chứng trễ (P5.16)',
+  })
+  reopenExpired(
+    @CurrentUser() admin: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(reopenExpiredPaymentSchema)) body: ReopenExpiredPaymentInput,
+  ) {
+    return this.payments.reopenExpired(admin, id, body);
+  }
+
+  @Post(':id/reverse')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Đảo kết quả duyệt thanh toán nhầm / ảnh giả phát hiện sau duyệt: ghi bút toán đảo + thông báo khách (P5.16)',
+  })
+  reverse(
+    @CurrentUser() admin: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(reverseApprovedPaymentSchema)) body: ReverseApprovedPaymentInput,
+  ) {
+    return this.payments.reverseApproval(admin, id, body);
   }
 }

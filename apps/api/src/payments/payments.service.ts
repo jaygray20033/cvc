@@ -22,12 +22,14 @@ import { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { ConservationService } from '../common/ledger/conservation.service';
 import { LedgerService } from '../common/ledger/ledger.service';
+import { holderNameMatches } from '../common/utils/validators';
 import { FILE_MIME_TYPES, isImageMime } from '../files/files.dto';
 import { FilesService } from '../files/files.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
+import { WalletService } from '../wallet/wallet.service';
 import type {
   ApprovePaymentInput,
   CreateOrderPaymentInput,
@@ -36,7 +38,9 @@ import type {
   PaymentQrQueryInput,
   PaymentVerificationChecklistInput,
   RejectPaymentInput,
+  ReopenExpiredPaymentInput,
   RequestMorePaymentInput,
+  ReverseApprovedPaymentInput,
   SubmitPaymentProofInput,
 } from './payments.dto';
 import { ReceivingAccountsService } from './receiving-accounts.service';
@@ -52,6 +56,7 @@ const ORDER_NOT_FOUND = 'Đơn hàng không tồn tại.';
 const ACTIVE_STATUSES: PaymentStatus[] = ['AWAITING_PROOF', 'PROOF_SUBMITTED'];
 const SUBMITTABLE_STATUSES: PaymentStatus[] = ['AWAITING_PROOF', 'PROOF_SUBMITTED', 'REJECTED'];
 const PAID_STATUSES: PaymentStatus[] = ['CONFIRMED', 'APPROVED', 'PARTIAL'];
+const PAYMENT_LEDGER_REF_TYPES = ['payment', 'participation_payment', 'retail_deposit'] as const;
 const ALLOWED_PROOF_MIMES = new Set<string>(FILE_MIME_TYPES);
 
 const PAYMENT_INCLUDE = Prisma.validator<Prisma.PaymentInclude>()({
@@ -129,6 +134,7 @@ export class PaymentsService {
     private readonly receivingAccounts: ReceivingAccountsService,
     private readonly vietQr: VietQrService,
     private readonly files: FilesService,
+    private readonly wallet: WalletService,
     private readonly audit: AuditService,
   ) {}
 
@@ -582,6 +588,7 @@ export class PaymentsService {
             amount: input.amount,
             transferredAt: input.transferredAt,
             senderBank: input.senderBank,
+            senderName: input.senderName ?? null,
             transactionRef: input.transactionRef,
             note: input.note ?? null,
             uploadedById: actor.sub,
@@ -621,6 +628,7 @@ export class PaymentsService {
                 amount: input.amount,
                 transactionRef: input.transactionRef,
                 senderBank: input.senderBank,
+                senderName: input.senderName ?? null,
                 transferredAt: input.transferredAt.toISOString(),
               },
             },
@@ -729,6 +737,16 @@ export class PaymentsService {
       latestProof.transferredAt.getTime() <= now.getTime() + 10 * 60_000 &&
       latestProof.transferredAt.getTime() >= fresh.createdAt.getTime() - 24 * 3_600_000,
     );
+    const profileNames = [
+      fresh.user.profile?.displayName,
+      fresh.user.profile?.representativeName,
+    ].filter((name): name is string => Boolean(name && name.trim().length > 0));
+    const senderMatchesPayerProfile = latestProof?.senderName
+      ? profileNames.length > 0
+        ? holderNameMatches(latestProof.senderName, profileNames)
+        : null
+      : null;
+    const thirdPartySender = senderMatchesPayerProfile === false;
 
     return {
       ...this.view(fresh, context.order, 'staff'),
@@ -769,6 +787,9 @@ export class PaymentsService {
         ),
         validTransferTime,
         uniqueProofImage: true,
+        senderName: latestProof?.senderName ?? null,
+        senderMatchesPayerProfile,
+        thirdPartySender,
         bankStatementMatch,
       },
       proofs,
@@ -1156,6 +1177,7 @@ export class PaymentsService {
           firstApprovedAmount: null,
           secondApprovedById: null,
           secondApprovedAt: null,
+          exceptionCode: input.exceptionCode ?? payment.exceptionCode,
           note: input.reason,
         },
       });
@@ -1169,7 +1191,12 @@ export class PaymentsService {
             type: 'payment.rejected',
             actorId: actor.sub,
             message: `Từ chối minh chứng thanh toán: ${input.reason}`,
-            data: { paymentId: payment.id, paymentNo: payment.paymentNo, reason: input.reason },
+            data: {
+              paymentId: payment.id,
+              paymentNo: payment.paymentNo,
+              reason: input.reason,
+              exceptionCode: input.exceptionCode ?? null,
+            },
           },
         });
       }
@@ -1187,6 +1214,7 @@ export class PaymentsService {
         purposeType: payment.purposeType,
         purposeId: payment.purposeId,
         reason: input.reason,
+        exceptionCode: input.exceptionCode ?? null,
       },
     });
 
@@ -1282,6 +1310,294 @@ export class PaymentsService {
       reason: input.reason,
     });
     return this.view(updated, context.order, 'staff');
+  }
+
+  // POST /admin/payments/:id/reopen-expired (P5.16) — customer transferred money
+  // after or near deadline and submitted proof late; admin reopens the expired
+  // payment request for a bounded window so the payer can attach their proof.
+  async reopenExpired(actor: AccessPayload, paymentId: string, input: ReopenExpiredPaymentInput) {
+    const initial = await this.loadAdminPayment(paymentId);
+    const payment = await this.expireOne(initial, true);
+    if (payment.status !== 'EXPIRED') {
+      throw this.conflict(
+        'PAYMENT_NOT_EXPIRED',
+        'Chỉ mở lại được yêu cầu thanh toán đang ở trạng thái Hết hạn (EXPIRED).',
+      );
+    }
+
+    if (payment.purposeType && payment.purposeId) {
+      const superseding = await this.prisma.payment.findFirst({
+        where: {
+          purposeType: payment.purposeType,
+          purposeId: payment.purposeId,
+          kind: payment.kind,
+          id: { not: payment.id },
+          status: { in: [...ACTIVE_STATUSES, ...PAID_STATUSES] },
+        },
+        select: { id: true, paymentNo: true, status: true },
+      });
+      if (superseding) {
+        throw this.conflict(
+          'PAYMENT_ALREADY_SUPERSEDED',
+          `Đã có yêu cầu thanh toán mới (${superseding.paymentNo}, ${superseding.status}) cho cùng hạng mục; không mở lại yêu cầu cũ.`,
+        );
+      }
+    }
+
+    const context = await this.loadPaymentContext(payment);
+    const now = new Date();
+    const newDueAt = new Date(now.getTime() + input.extendHours * 3_600_000);
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.payment.updateMany({
+        where: { id: payment.id, status: 'EXPIRED' },
+        data: {
+          status: 'AWAITING_PROOF',
+          dueAt: newDueAt,
+          expiredAt: null,
+          exceptionCode: 'LATE_REOPENED',
+          note: input.reason,
+        },
+      });
+      if (changed.count === 0) {
+        throw this.conflict('INVALID_PAYMENT_STATE', 'Yêu cầu vừa thay đổi trạng thái.');
+      }
+      if (context.order) {
+        await tx.orderEvent.create({
+          data: {
+            orderId: context.order.id,
+            type: 'payment.reopened_expired',
+            actorId: actor.sub,
+            message: `Đã mở lại yêu cầu thanh toán quá hạn thêm ${input.extendHours} giờ: ${input.reason}`,
+            data: {
+              paymentId: payment.id,
+              paymentNo: payment.paymentNo,
+              extendHours: input.extendHours,
+              dueAt: newDueAt.toISOString(),
+              reason: input.reason,
+            },
+          },
+        });
+      }
+      return tx.payment.findUniqueOrThrow({ where: { id: payment.id }, include: PAYMENT_INCLUDE });
+    });
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'payment.reopened_expired',
+      entityType: 'payment',
+      entityId: payment.id,
+      after: {
+        paymentNo: payment.paymentNo,
+        extendHours: input.extendHours,
+        dueAt: newDueAt.toISOString(),
+        reason: input.reason,
+      },
+    });
+
+    await this.notifications.emit('payment.reopened_for_late_proof', payment.userId, {
+      paymentNo: payment.paymentNo,
+      referenceCode: payment.referenceCode ?? '',
+      dueAt: newDueAt.toISOString(),
+    });
+    return this.view(updated, context.order, 'staff');
+  }
+
+  // POST /admin/payments/:id/reverse (P5.16) — mistaken approval or fake proof
+  // discovered after approval: posts an immutable mirrored ADJUSTMENT ledger
+  // entry, rolls back wallet cache & follow-up/slot state, resolves any open
+  // reconciliation item on this payment, and sends a mandatory notification.
+  async reverseApproval(
+    actor: AccessPayload,
+    paymentId: string,
+    input: ReverseApprovedPaymentInput,
+  ) {
+    const payment = await this.loadAdminPayment(paymentId);
+    if (!PAID_STATUSES.includes(payment.status)) {
+      throw this.conflict(
+        'PAYMENT_NOT_APPROVED',
+        'Chỉ đảo bút toán được cho khoản thanh toán đã duyệt (APPROVED / PARTIAL / CONFIRMED).',
+      );
+    }
+
+    const context = await this.loadPaymentContext(payment);
+    const now = new Date();
+    const payerWalletOwnerId = context.order?.buyerId ?? payment.userId;
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const original = await tx.ledgerTransaction.findFirst({
+        where: {
+          refType: { in: [...PAYMENT_LEDGER_REF_TYPES] },
+          refId: payment.id,
+        },
+        include: { entries: { include: { account: true } } },
+      });
+      if (!original) {
+        throw this.conflict(
+          'PAYMENT_NO_LEDGER_ENTRY',
+          'Không tìm thấy bút toán sổ cái gốc của thanh toán này để đảo.',
+        );
+      }
+
+      const walletRow = await tx.wallet.findUnique({
+        where: { userId: payerWalletOwnerId },
+        select: { balance: true, heldBalance: true },
+      });
+      if (walletRow && walletRow.balance.minus(walletRow.heldBalance).lt(payment.amount)) {
+        throw this.conflict(
+          'WALLET_INSUFFICIENT_FOR_REVERSAL',
+          'Số dư khả dụng trong ví người dùng không đủ để đảo bút toán tự động (đã phát sinh rút/chi). Vui lòng đóng băng ví và xử lý thủ công theo Runbook.',
+        );
+      }
+
+      const posted = await this.ledger.post(tx, {
+        type: 'ADJUSTMENT',
+        refType: 'reversal',
+        refId: original.id,
+        currency: original.currency,
+        createdById: actor.sub,
+        note: `Đảo bút toán duyệt nhầm (${payment.paymentNo}): ${input.reason}`,
+        idempotencyKey: `reversal:${original.id}`,
+        lines: original.entries.map((entry) => ({
+          accountCode: entry.account.code,
+          accountName: entry.account.name,
+          accountType: entry.account.type,
+          side: entry.side === 'DEBIT' ? 'CREDIT' : 'DEBIT',
+          amount: entry.amount,
+          note: `Đảo ${entry.id}`,
+        })),
+      });
+
+      const changed = await tx.payment.updateMany({
+        where: { id: payment.id, status: payment.status },
+        data: {
+          status: 'REJECTED',
+          exceptionCode: 'APPROVAL_REVERSED',
+          reversedAt: now,
+          reversedById: actor.sub,
+          reversalReason: input.reason,
+          reversalLedgerTxId: posted.transactionId,
+          note: `Đảo duyệt nhầm: ${input.reason}`.slice(0, 500),
+        },
+      });
+      if (changed.count === 0) {
+        throw this.conflict('INVALID_PAYMENT_STATE', 'Thanh toán vừa thay đổi trạng thái.');
+      }
+
+      if (payment.purposeType && payment.purposeId) {
+        await tx.payment.updateMany({
+          where: {
+            purposeType: payment.purposeType,
+            purposeId: payment.purposeId,
+            id: { not: payment.id },
+            status: 'AWAITING_PROOF',
+            note: { contains: payment.paymentNo },
+          },
+          data: {
+            status: 'EXPIRED',
+            expiredAt: now,
+            note: `Hủy tự động do đảo thanh toán gốc ${payment.paymentNo}`.slice(0, 500),
+          },
+        });
+
+        if (payment.purposeType === 'participation') {
+          const part = await tx.participation.findUnique({
+            where: { id: payment.purposeId },
+            select: { id: true, amountPaid: true, status: true },
+          });
+          if (part) {
+            const nextPaid = Prisma.Decimal.max(
+              new Prisma.Decimal(0),
+              part.amountPaid.minus(payment.amount),
+            );
+            await tx.participation.update({
+              where: { id: part.id },
+              data: {
+                amountPaid: nextPaid,
+                ...(part.status === 'ACTIVE' ? { status: 'PENDING_PAYMENT', paidAt: null } : {}),
+              },
+            });
+          }
+        } else if (payment.purposeType === 'retail_registration') {
+          await tx.retailRegistration.updateMany({
+            where: { id: payment.purposeId, status: 'ACTIVE' },
+            data: { status: 'PENDING_DEPOSIT', depositPaidAt: null, activatedAt: null },
+          });
+        }
+      }
+
+      await tx.reconciliationItem.updateMany({
+        where: { refType: 'payment', refId: payment.id, status: 'OPEN' },
+        data: { status: 'RESOLVED', resolvedById: actor.sub, resolvedAt: now },
+      });
+
+      if (context.order) {
+        await tx.orderEvent.create({
+          data: {
+            orderId: context.order.id,
+            type: 'payment.reversed',
+            actorId: actor.sub,
+            message: `Đảo kết quả duyệt thanh toán ${payment.paymentNo}: ${input.reason}`,
+            data: {
+              paymentId: payment.id,
+              paymentNo: payment.paymentNo,
+              amount: payment.amount.toString(),
+              originalLedgerTxId: original.id,
+              reversalLedgerTxId: posted.transactionId,
+              reason: input.reason,
+            },
+          },
+        });
+      }
+
+      return {
+        originalTransactionId: original.id,
+        reversalTransactionId: posted.transactionId,
+        alreadyReversed: posted.alreadyPosted,
+      };
+    });
+
+    await this.wallet.syncCache(payerWalletOwnerId);
+    if (payment.userId !== payerWalletOwnerId) {
+      await this.wallet.syncCache(payment.userId);
+    }
+    await this.conservation.runAfter('payment.reverse');
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'payment.reversed',
+      entityType: 'payment',
+      entityId: payment.id,
+      after: {
+        paymentNo: payment.paymentNo,
+        amount: payment.amount.toString(),
+        currency: payment.currency,
+        reason: input.reason,
+        ...result,
+      },
+    });
+
+    await this.notifications.emit('payment.approval_reversed', payerWalletOwnerId, {
+      paymentNo: payment.paymentNo,
+      amount: payment.amount.toFixed(2),
+      currency: payment.currency,
+      reason: input.reason,
+    });
+    if (context.order) {
+      this.emitRealtime(context.order.id, {
+        paymentId: payment.id,
+        status: 'REJECTED',
+        reversed: true,
+      });
+    }
+
+    const saved = await this.loadAdminPayment(payment.id);
+    return {
+      payment: this.view(saved, context.order, 'staff'),
+      ...result,
+    };
   }
 
   // GET /admin/payments — finance queue with SLA, red overdue indicator, and 2-layer status.
@@ -2362,6 +2678,16 @@ export class PaymentsService {
           payment.approvalCount === 1,
       },
       verificationChecklist: payment.verificationChecklist,
+      exceptionCode: payment.exceptionCode,
+      fakeProofAlertedAt: payment.fakeProofAlertedAt,
+      reversal: payment.reversedAt
+        ? {
+            reversedAt: payment.reversedAt,
+            reversedById: payment.reversedById,
+            reversalReason: payment.reversalReason,
+            reversalLedgerTxId: payment.reversalLedgerTxId,
+          }
+        : null,
       note: payment.note,
       receivingAccount: {
         id: payment.receivingAccount.id,
@@ -2436,6 +2762,7 @@ export class PaymentsService {
         amount: proof.amount,
         transferredAt: proof.transferredAt,
         senderBank: proof.senderBank,
+        senderName: proof.senderName,
         transactionRef: proof.transactionRef,
         note: proof.note,
         uploadedById: proof.uploadedById,

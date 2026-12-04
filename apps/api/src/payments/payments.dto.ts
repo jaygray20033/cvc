@@ -29,6 +29,7 @@ export const submitPaymentProofSchema = z
       message: 'Thời điểm chuyển khoản không hợp lệ (không được ở tương lai).',
     }),
     senderBank: z.string().trim().min(2).max(100),
+    senderName: z.string().trim().min(2).max(191).optional(),
     transactionRef: z.string().trim().min(3).max(100),
     note: z.string().trim().max(255).optional(),
   })
@@ -73,8 +74,16 @@ export const approvePaymentSchema = z.object({
 });
 export type ApprovePaymentInput = z.infer<typeof approvePaymentSchema>;
 
+export const paymentExceptionCodes = [
+  'FAKE_OR_EDITED_PROOF',
+  'THIRD_PARTY_UNVERIFIED',
+  'WRONG_REFERENCE',
+  'OTHER',
+] as const;
+
 export const rejectPaymentSchema = z.object({
   reason: z.string().trim().min(3).max(500),
+  exceptionCode: z.enum(paymentExceptionCodes).optional(),
 });
 export type RejectPaymentInput = z.infer<typeof rejectPaymentSchema>;
 
@@ -82,6 +91,17 @@ export const requestMorePaymentSchema = z.object({
   reason: z.string().trim().min(3).max(500),
 });
 export type RequestMorePaymentInput = z.infer<typeof requestMorePaymentSchema>;
+
+export const reopenExpiredPaymentSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+  extendHours: z.coerce.number().int().min(1).max(168).default(24),
+});
+export type ReopenExpiredPaymentInput = z.infer<typeof reopenExpiredPaymentSchema>;
+
+export const reverseApprovedPaymentSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+});
+export type ReverseApprovedPaymentInput = z.infer<typeof reverseApprovedPaymentSchema>;
 
 export const paymentStatuses = [
   'AWAITING_PROOF',

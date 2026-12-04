@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { LedgerModule } from '../common/ledger/ledger.module';
 import { FilesModule } from '../files/files.module';
+import { WalletModule } from '../wallet/wallet.module';
 import { AdminPaymentsController } from './admin-payments.controller';
 import {
   MyPaymentsController,
@@ -19,7 +20,7 @@ import { VietQrService } from './vietqr.service';
 // P4.19 / P5.9 / P5.10 / P5.11 — manual P2P payments, receiving accounts
 // (two-layer admin_super approval), server-side VietQR, and immutable 1..N proofs.
 @Module({
-  imports: [LedgerModule, FilesModule],
+  imports: [LedgerModule, FilesModule, WalletModule],
   controllers: [
     OrderPaymentsController,
     MyPaymentsController,

@@ -7,7 +7,12 @@ import { type AccessPayload, CurrentUser } from '../decorators/current-user.deco
 import { Roles } from '../decorators/roles.decorator';
 import { ZodValidationPipe } from '../pipes/zod-validation.pipe';
 import { ConservationService } from './conservation.service';
-import { type ListLedgerTransactionsInput, listLedgerTransactionsSchema } from './ledger.dto';
+import {
+  type LedgerTrialBalanceQueryInput,
+  ledgerTrialBalanceQuerySchema,
+  type ListLedgerTransactionsInput,
+  listLedgerTransactionsSchema,
+} from './ledger.dto';
 import { LedgerService } from './ledger.service';
 
 // P4.23/P4.25 — read-only finance view over the immutable ledger plus the
@@ -30,9 +35,12 @@ export class AdminLedgerController {
   }
 
   @Get('trial-balance')
-  @ApiOperation({ summary: 'Tổng nợ/có toàn hệ thống + cờ cân bằng' })
-  trialBalance() {
-    return this.ledger.trialBalance();
+  @ApiOperation({ summary: 'Tổng nợ/có toàn hệ thống và theo từng đồng tiền (?currency=CNY|VND)' })
+  trialBalance(
+    @Query(new ZodValidationPipe(ledgerTrialBalanceQuerySchema))
+    query: LedgerTrialBalanceQueryInput,
+  ) {
+    return this.ledger.trialBalance(query.currency);
   }
 
   @Get('transactions')

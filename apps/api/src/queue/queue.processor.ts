@@ -128,7 +128,12 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
           'shipping.remind-stale': () => this.remindStaleShipments(),
           'payouts.auto-confirm': () => this.autoConfirmPayouts(),
           'money.conservation': () => this.runConservation(),
+          // P4.27: daily nudge for open bank-statement discrepancies.
           'reconcile.daily-remind': () => this.remindReconciliation(),
+          // P5.15: daily statement upload reminder, fake-proof scan, and discrepancy report.
+          'reconcile.remind-upload': () => this.remindStatementUpload(),
+          'reconcile.fake-proof-scan': () => this.scanSuspectedFakeProofs(),
+          'reconcile.daily-report': () => this.sendDailyReconciliationReport(),
           // P4.32: signed slots past the payment deadline return their allowance.
           'participations.expire': () => this.expireParticipations(),
           // P4.33: lots whose registration deadline passed get closed.
@@ -244,6 +249,23 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
       'reconcile.daily-remind',
       {},
       { repeat: { pattern: '0 8 * * *' }, jobId: 'cron-reconcile-daily-remind' },
+    );
+    // P5.15: remind finance to upload daily bank statement, scan suspected fake
+    // proofs (> N days without bank line), and email daily discrepancy summary.
+    await cron.add(
+      'reconcile.daily-report',
+      {},
+      { repeat: { pattern: '15 8 * * *' }, jobId: 'cron-reconcile-daily-report' },
+    );
+    await cron.add(
+      'reconcile.remind-upload',
+      {},
+      { repeat: { pattern: '30 8 * * *' }, jobId: 'cron-reconcile-remind-upload' },
+    );
+    await cron.add(
+      'reconcile.fake-proof-scan',
+      {},
+      { repeat: { pattern: '0 9 * * *' }, jobId: 'cron-reconcile-fake-proof-scan' },
     );
     // P4.32: release allowances of slots that were never paid.
     await cron.add(
@@ -364,6 +386,27 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
   private async remindReconciliation(): Promise<unknown> {
     return this.lock.withLock('reconcile-daily-remind', 10 * 60 * 1000, () =>
       this.reconciliation.dailyReminder(),
+    );
+  }
+
+  // P5.15: remind finance when no bank statement was uploaded in the past N hours.
+  private async remindStatementUpload(): Promise<unknown> {
+    return this.lock.withLock('reconcile-remind-upload', 10 * 60 * 1000, () =>
+      this.reconciliation.remindStatementUpload(),
+    );
+  }
+
+  // P5.15: detect approved proofs older than N days with zero bank statement lines.
+  private async scanSuspectedFakeProofs(): Promise<unknown> {
+    return this.lock.withLock('reconcile-fake-proof-scan', 10 * 60 * 1000, () =>
+      this.reconciliation.scanSuspectedFakeProofs(),
+    );
+  }
+
+  // P5.15: daily discrepancy report (in-app + email) for finance admins.
+  private async sendDailyReconciliationReport(): Promise<unknown> {
+    return this.lock.withLock('reconcile-daily-report', 10 * 60 * 1000, () =>
+      this.reconciliation.sendDailyDiscrepancyReport(),
     );
   }
 

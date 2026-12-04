@@ -15,6 +15,12 @@ export const ledgerTransactionTypes = [
 export const listLedgerTransactionsSchema = z
   .object({
     type: z.enum(ledgerTransactionTypes).optional(),
+    currency: z
+      .string()
+      .trim()
+      .length(3)
+      .transform((v) => v.toUpperCase())
+      .optional(),
     refType: z.string().trim().max(32).optional(),
     refId: z.string().trim().max(64).optional(),
     from: z.coerce.date().optional(),
@@ -28,3 +34,13 @@ export const listLedgerTransactionsSchema = z
   });
 
 export type ListLedgerTransactionsInput = z.infer<typeof listLedgerTransactionsSchema>;
+
+export const ledgerTrialBalanceQuerySchema = z.object({
+  currency: z
+    .string()
+    .trim()
+    .length(3)
+    .transform((v) => v.toUpperCase())
+    .optional(),
+});
+export type LedgerTrialBalanceQueryInput = z.infer<typeof ledgerTrialBalanceQuerySchema>;

@@ -150,6 +150,19 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     defaultValue: 3,
     description: 'Số ngày lệch tối đa khi gợi ý khớp sao kê ngân hàng với chứng từ.',
   },
+  // P5.15: daily bank statement upload reminder & suspected fake proof detection window.
+  'reconciliation.statementStaleHours': {
+    schema: z.number().int().min(1).max(720),
+    defaultValue: 24,
+    description:
+      'Số giờ tối đa kể từ lần nhập sao kê gần nhất trước khi nhắc admin tài chính tải sao kê mới (P5.15).',
+  },
+  'reconciliation.missingBankLineDays': {
+    schema: z.number().int().min(1).max(60),
+    defaultValue: 2,
+    description:
+      'Số ngày sau khi duyệt minh chứng thanh toán mà chưa có tiền về sao kê thì cảnh báo nghi ảnh giả (P5.15).',
+  },
   'campaigns.minUnitsPerParticipant': {
     schema: z.number().int().min(1).max(1_000_000),
     defaultValue: 1,

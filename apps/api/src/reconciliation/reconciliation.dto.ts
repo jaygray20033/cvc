@@ -60,6 +60,11 @@ export const refundExcessSchema = z.object({
 });
 export type RefundExcessInput = z.infer<typeof refundExcessSchema>;
 
+export const resolveDuplicateItemSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
+});
+export type ResolveDuplicateItemInput = z.infer<typeof resolveDuplicateItemSchema>;
+
 export const reconciliationReportSchema = z.object({
   format: z.enum(['csv', 'json']).default('csv'),
 });

@@ -31,7 +31,17 @@ export interface ConservationReport {
   source: string;
   status: ConservationRunStatus;
   checkedAt: string;
-  ledger: { balanced: boolean; debitTotal: string; creditTotal: string };
+  ledger: {
+    balanced: boolean;
+    debitTotal: string;
+    creditTotal: string;
+    byCurrency?: Array<{
+      currency: string;
+      debitTotal: string;
+      creditTotal: string;
+      balanced: boolean;
+    }>;
+  };
   wallets: { checked: number; mismatches: WalletMismatch[]; uncachedAccounts: number };
   cash: { moneyIn: string; moneyOut: string; cashHeld: string; negative: boolean };
   alerted: boolean;
@@ -68,6 +78,7 @@ export class ConservationService {
         balanced: ledger.balanced,
         debitTotal: ledger.debitTotal,
         creditTotal: ledger.creditTotal,
+        byCurrency: ledger.byCurrency,
       },
       wallets: walletResult,
       cash,
@@ -166,22 +177,51 @@ export class ConservationService {
     }
   }
 
+  // P4.25 / P5.14: verifies debit == credit independently for EVERY currency.
   private async checkTrialBalance() {
-    const sums = await this.prisma.ledgerEntry.groupBy({
-      by: ['side'],
-      _sum: { amount: true },
-    });
+    const [accounts, sums] = await Promise.all([
+      this.prisma.ledgerAccount.findMany({ select: { id: true, currency: true } }),
+      this.prisma.ledgerEntry.groupBy({
+        by: ['accountId', 'side'],
+        _sum: { amount: true },
+      }),
+    ]);
+    const currencyByAccount = new Map(accounts.map((a) => [a.id, a.currency]));
+    const buckets = new Map<string, { debit: Prisma.Decimal; credit: Prisma.Decimal }>();
     let debit = new Prisma.Decimal(0);
     let credit = new Prisma.Decimal(0);
+
     for (const row of sums) {
+      const currency = currencyByAccount.get(row.accountId) ?? 'VND';
+      const bucket = buckets.get(currency) ?? {
+        debit: new Prisma.Decimal(0),
+        credit: new Prisma.Decimal(0),
+      };
       const amount = row._sum.amount ?? new Prisma.Decimal(0);
-      if (row.side === 'DEBIT') debit = debit.plus(amount);
-      else credit = credit.plus(amount);
+      if (row.side === 'DEBIT') {
+        bucket.debit = bucket.debit.plus(amount);
+        debit = debit.plus(amount);
+      } else {
+        bucket.credit = bucket.credit.plus(amount);
+        credit = credit.plus(amount);
+      }
+      buckets.set(currency, bucket);
     }
+
+    const byCurrency = [...buckets.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([currency, b]) => ({
+        currency,
+        debitTotal: b.debit.toFixed(2),
+        creditTotal: b.credit.toFixed(2),
+        balanced: b.debit.equals(b.credit),
+      }));
+
     return {
-      balanced: debit.equals(credit),
+      balanced: byCurrency.every((item) => item.balanced) && debit.equals(credit),
       debitTotal: debit.toFixed(2),
       creditTotal: credit.toFixed(2),
+      byCurrency,
     };
   }
 
