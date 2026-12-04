@@ -59,11 +59,19 @@ export class S3Service {
   }
 
   async exists(bucket: string, key: string): Promise<boolean> {
+    const info = await this.headObject(bucket, key);
+    return info.exists;
+  }
+
+  async headObject(
+    bucket: string,
+    key: string,
+  ): Promise<{ exists: boolean; contentLength: number }> {
     try {
-      await this.client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-      return true;
+      const res = await this.client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+      return { exists: true, contentLength: Number(res.ContentLength ?? 0) };
     } catch {
-      return false;
+      return { exists: false, contentLength: 0 };
     }
   }
 

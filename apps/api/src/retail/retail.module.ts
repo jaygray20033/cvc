@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { LedgerModule } from '../common/ledger/ledger.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { PaymentsModule } from '../payments/payments.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { AdminInventoryOpsController } from './admin-inventory-ops.controller';
 import { AdminRetailController } from './admin-retail.controller';
@@ -30,7 +31,7 @@ import { RetailTransfersController } from './retail-transfers.controller';
 // adjustments/stock counts/restock. P4.44 — retailer settlements. P4.45 —
 // store returns/exchanges.
 @Module({
-  imports: [PrismaModule, NotificationsModule, LedgerModule],
+  imports: [PrismaModule, NotificationsModule, LedgerModule, PaymentsModule],
   controllers: [
     RetailListingsController,
     RetailRegistrationsController,

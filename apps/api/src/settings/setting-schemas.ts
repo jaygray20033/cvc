@@ -50,6 +50,45 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     defaultValue: 3,
     description: 'Số ngày khách phải nộp ảnh minh chứng thanh toán kể từ khi tạo yêu cầu.',
   },
+  // P5.10: optional hour-level override for payment proof deadline (0 = use proofDueDays).
+  'payments.proofDueHours': {
+    schema: z.number().int().min(0).max(1440),
+    defaultValue: 0,
+    description:
+      'Hạn nộp ảnh minh chứng tính theo giờ (0 = dùng payments.proofDueDays; > 0 ưu tiên dùng giá trị giờ này).',
+  },
+  // P5.11: image readability & size/compression guards for payment proof uploads.
+  'payments.proofMinWidth': {
+    schema: z.number().int().min(100).max(4000),
+    defaultValue: 300,
+    description: 'Chiều rộng tối thiểu (px) của ảnh minh chứng thanh toán để đọc rõ chữ.',
+  },
+  'payments.proofMinHeight': {
+    schema: z.number().int().min(100).max(4000),
+    defaultValue: 300,
+    description: 'Chiều cao tối thiểu (px) của ảnh minh chứng thanh toán để đọc rõ chữ.',
+  },
+  'payments.proofMaxImageMb': {
+    schema: z.number().int().min(1).max(50),
+    defaultValue: 5,
+    description: 'Dung lượng tối đa (MB) cho mỗi ảnh minh chứng thanh toán.',
+  },
+  'payments.proofMaxPdfMb': {
+    schema: z.number().int().min(1).max(50),
+    defaultValue: 10,
+    description: 'Dung lượng tối đa (MB) cho tệp PDF minh chứng thanh toán.',
+  },
+  'payments.proofMaxFilesPerSubmission': {
+    schema: z.number().int().min(1).max(20),
+    defaultValue: 5,
+    description: 'Số lượng ảnh/PDF tối đa trong một lần nộp minh chứng thanh toán.',
+  },
+  'payments.proofCompressMaxDimension': {
+    schema: z.number().int().min(800).max(4096),
+    defaultValue: 2400,
+    description:
+      'Cạnh tối đa (px) khi nén ảnh minh chứng trên server nhằm giảm dung lượng nhưng vẫn giữ chữ sắc nét.',
+  },
   'payouts.dualApprovalThreshold': {
     schema: z.number().min(0),
     defaultValue: 50_000_000,

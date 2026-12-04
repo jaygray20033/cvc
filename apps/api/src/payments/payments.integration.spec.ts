@@ -95,8 +95,9 @@ async function cleanup(): Promise<void> {
   await withUnlock(async (tx) => {
     await tx.ledgerEntry.deleteMany({ where: { transactionId: { in: transactionIds } } });
     await tx.ledgerTransaction.deleteMany({ where: { id: { in: transactionIds } } });
+    await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: paymentIds } } });
+    await tx.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
   });
-  await prisma.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
   await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
   await prisma.order.deleteMany({ where: { orderNo: { startsWith: ORDER_PREFIX } } });
   await prisma.fileObject.deleteMany({ where: { s3Key: { startsWith: FILE_PREFIX } } });
@@ -227,7 +228,7 @@ describeDb('Manual P2P payments (P4.19 A)', () => {
     });
     expect(Number(first.amount)).toBe(1_000_000);
     expect(Number(first.requestedAmount)).toBe(1_000_000);
-    expect(first.referenceCode).toMatch(/^PAY[0-9A-F]{12}$/);
+    expect(first.referenceCode).toMatch(/^CVC-P4P-[A-Z0-9-]+-C\d+$/);
     expect(first.transferContent).toBe(first.referenceCode);
     expect(first.receivingAccount).toMatchObject({
       bankName: 'Vietcombank',

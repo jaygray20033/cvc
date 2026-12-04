@@ -6,6 +6,9 @@ import {
   type ParticipationActorRole,
   type ParticipationStatusCode,
   participationTransition,
+  PAYMENT_STATUS_LABELS,
+  RECEIVING_ACCOUNT_WARNING,
+  resolveBankBin,
   Role,
 } from '@cvc/shared';
 import {
@@ -22,6 +25,8 @@ import type { AccessPayload } from '../common/decorators/current-user.decorator'
 import { ConservationService } from '../common/ledger/conservation.service';
 import { LedgerService } from '../common/ledger/ledger.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ReceivingAccountsService } from '../payments/receiving-accounts.service';
+import { VietQrService } from '../payments/vietqr.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
 import {
@@ -50,9 +55,7 @@ const ACTIVE_PAYMENT_STATUSES: PaymentStatus[] = ['AWAITING_PROOF', 'PROOF_SUBMI
 const PAID_PAYMENT_STATUSES: PaymentStatus[] = ['CONFIRMED', 'APPROVED', 'PARTIAL'];
 
 const PAYMENT_INCLUDE = Prisma.validator<Prisma.PaymentInclude>()({
-  receivingAccount: {
-    select: { bankName: true, holderName: true, accountNoLast4: true, bankCode: true },
-  },
+  receivingAccount: true,
   proofs: { orderBy: { createdAt: 'desc' } },
 });
 
@@ -89,6 +92,8 @@ export class ParticipationsService {
     private readonly notifications: NotificationsService,
     private readonly ledger: LedgerService,
     private readonly conservation: ConservationService,
+    private readonly receivingAccounts: ReceivingAccountsService,
+    private readonly vietQr: VietQrService,
   ) {}
 
   // ---------------------------------------------------- contract + sign (P4.32)
@@ -252,11 +257,7 @@ export class ParticipationsService {
     if (remaining.lte(0)) {
       throw this.conflict('PAYMENT_ALREADY_COVERED', 'Lượt tham gia đã được thanh toán đủ.');
     }
-    const receivingAccount = await this.prisma.receivingAccount.findFirst({
-      where: { isActive: true },
-      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
-      select: { id: true },
-    });
+    const receivingAccount = await this.receivingAccounts.resolveActiveForPurpose('PURCHASE');
     if (!receivingAccount) {
       throw this.conflict(
         'NO_RECEIVING_ACCOUNT',
@@ -315,7 +316,7 @@ export class ParticipationsService {
     if (payment.status !== 'AWAITING_PROOF' && payment.status !== 'REJECTED') {
       throw this.conflict('INVALID_PAYMENT_STATE', 'Yêu cầu này không còn nhận minh chứng.');
     }
-    await this.assertProofFile(actor, input);
+    const proofFile = await this.assertProofFile(actor, payment.id, input);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const changed = await tx.payment.updateMany({
@@ -325,17 +326,45 @@ export class ParticipationsService {
       if (changed.count === 0) {
         throw this.conflict('INVALID_PAYMENT_STATE', 'Yêu cầu vừa thay đổi trạng thái.');
       }
-      await tx.paymentProof.create({
+      const existingRef = await tx.paymentProofRef.findUnique({
+        where: { transactionRef: input.transactionRef },
+        select: { paymentId: true },
+      });
+      if (!existingRef) {
+        await tx.paymentProofRef.create({
+          data: { transactionRef: input.transactionRef, paymentId: payment.id },
+        });
+      } else if (existingRef.paymentId !== payment.id) {
+        throw this.conflict(
+          'DUPLICATE_TRANSACTION_REF',
+          'Mã giao dịch đã được dùng cho giao dịch khác.',
+        );
+      }
+      const createdProof = await tx.paymentProof.create({
         data: {
           paymentId: payment.id,
           fileObjectId: input.fileObjectId,
-          sha256: (await this.proofSha256(input.fileObjectId)) as string,
+          sha256: proofFile.sha256,
           amount: input.amount,
           transferredAt: input.transferredAt,
           senderBank: input.senderBank,
           transactionRef: input.transactionRef,
           note: input.note ?? null,
           uploadedById: actor.sub,
+        },
+        select: { id: true },
+      });
+      await tx.paymentProofFile.create({
+        data: {
+          proofId: createdProof.id,
+          paymentId: payment.id,
+          fileObjectId: input.fileObjectId,
+          sha256: proofFile.sha256,
+          mime: proofFile.mime,
+          sizeBytes: proofFile.sizeBytes,
+          width: proofFile.width,
+          height: proofFile.height,
+          sortOrder: 0,
         },
       });
       return tx.payment.findUniqueOrThrow({ where: { id: payment.id }, include: PAYMENT_INCLUDE });
@@ -457,11 +486,7 @@ export class ParticipationsService {
 
       let followUpId: string | null = null;
       if (partial) {
-        const account = await tx.receivingAccount.findFirst({
-          where: { isActive: true },
-          orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
-          select: { id: true },
-        });
+        const account = await this.receivingAccounts.resolveActiveForPurpose('PURCHASE', tx);
         if (!account) {
           throw this.conflict(
             'NO_RECEIVING_ACCOUNT',
@@ -1028,11 +1053,28 @@ export class ParticipationsService {
 
   private async assertProofFile(
     actor: AccessPayload,
+    paymentId: string,
     input: ParticipationProofInput,
-  ): Promise<void> {
+  ): Promise<{
+    sha256: string;
+    mime: string;
+    sizeBytes: number;
+    width: number | null;
+    height: number | null;
+  }> {
     const file = await this.prisma.fileObject.findUnique({
       where: { id: input.fileObjectId },
-      select: { ownerId: true, status: true, scanStatus: true, sha256: true },
+      select: {
+        ownerId: true,
+        status: true,
+        scanStatus: true,
+        sha256: true,
+        detectedMime: true,
+        declaredMime: true,
+        sizeBytes: true,
+        width: true,
+        height: true,
+      },
     });
     if (!file) throw new NotFoundException('Tệp minh chứng không tồn tại.');
     if (file.ownerId !== actor.sub) {
@@ -1044,34 +1086,45 @@ export class ParticipationsService {
     if (!file.sha256) {
       throw this.conflict('PROOF_FILE_UNHASHED', 'Tệp minh chứng thiếu mã băm để chống trùng.');
     }
-    const usedImage = await this.prisma.paymentProof.findFirst({
-      where: { sha256: file.sha256 },
-      select: { id: true },
-    });
-    if (usedImage) {
+    const [usedImage, usedProofFile] = await Promise.all([
+      this.prisma.paymentProof.findFirst({
+        where: { sha256: file.sha256 },
+        select: { id: true },
+      }),
+      this.prisma.paymentProofFile.findFirst({
+        where: { sha256: file.sha256 },
+        select: { id: true },
+      }),
+    ]);
+    if (usedImage || usedProofFile) {
       throw this.conflict(
         'DUPLICATE_PROOF_IMAGE',
         'Ảnh minh chứng này đã được dùng cho giao dịch khác.',
       );
     }
-    const usedRef = await this.prisma.paymentProof.findFirst({
-      where: { transactionRef: input.transactionRef },
-      select: { id: true },
-    });
-    if (usedRef) {
+    const [claimedRef, usedRef] = await Promise.all([
+      this.prisma.paymentProofRef.findUnique({
+        where: { transactionRef: input.transactionRef },
+        select: { paymentId: true },
+      }),
+      this.prisma.paymentProof.findFirst({
+        where: { transactionRef: input.transactionRef, paymentId: { not: paymentId } },
+        select: { id: true },
+      }),
+    ]);
+    if ((claimedRef && claimedRef.paymentId !== paymentId) || usedRef) {
       throw this.conflict(
         'DUPLICATE_TRANSACTION_REF',
         'Mã giao dịch đã được dùng cho giao dịch khác.',
       );
     }
-  }
-
-  private async proofSha256(fileObjectId: string): Promise<string | null> {
-    const file = await this.prisma.fileObject.findUnique({
-      where: { id: fileObjectId },
-      select: { sha256: true },
-    });
-    return file?.sha256 ?? null;
+    return {
+      sha256: file.sha256,
+      mime: file.detectedMime ?? file.declaredMime,
+      sizeBytes: file.sizeBytes,
+      width: file.width,
+      height: file.height,
+    };
   }
 
   // The row lock keeps approve/cancel/close serialized per lot.
@@ -1156,19 +1209,63 @@ export class ParticipationsService {
   }
 
   private paymentView(payment: PaymentWithRelations) {
+    const accountNo = this.receivingAccounts.decryptAccountNoSafe(
+      payment.receivingAccount.accountNoEnc,
+    );
+    const bankBin =
+      payment.receivingAccount.bankBin ??
+      resolveBankBin({
+        bankCode: payment.receivingAccount.bankCode,
+        bankName: payment.receivingAccount.bankName,
+      });
+    const qrResult = this.vietQr.buildForPayment(payment);
+    const isExpired =
+      payment.status === 'EXPIRED' ||
+      (payment.status === 'AWAITING_PROOF' &&
+        Boolean(payment.dueAt && payment.dueAt.getTime() < Date.now()));
     return {
       id: payment.id,
       paymentNo: payment.paymentNo,
       referenceCode: payment.referenceCode,
+      transferContent: payment.referenceCode,
       amount: payment.amount.toString(),
       requestedAmount: payment.requestedAmount?.toString() ?? null,
       currency: payment.currency,
       status: payment.status,
+      statusLabel: PAYMENT_STATUS_LABELS[payment.status] ?? payment.status,
+      isExpired,
+      requiresProof: true,
+      hasProof: payment.proofs.length > 0,
+      canMarkPaid: false,
       dueAt: payment.dueAt,
       proofSubmittedAt: payment.proofSubmittedAt,
-      receivingAccount: payment.receivingAccount,
+      receivingAccount: {
+        bankName: payment.receivingAccount.bankName,
+        holderName: payment.receivingAccount.holderName,
+        accountNo,
+        accountNoLast4: payment.receivingAccount.accountNoLast4,
+        accountNoMasked: `****${payment.receivingAccount.accountNoLast4}`,
+        bankCode: payment.receivingAccount.bankCode,
+        bankBin,
+      },
+      transferInstructions: {
+        bankName: payment.receivingAccount.bankName,
+        bankCode: payment.receivingAccount.bankCode,
+        bankBin,
+        holderName: payment.receivingAccount.holderName,
+        accountNo,
+        accountNoMasked: `****${payment.receivingAccount.accountNoLast4}`,
+        amount: (payment.requestedAmount ?? payment.amount).toString(),
+        currency: payment.currency,
+        transferContent: payment.referenceCode,
+        warning: RECEIVING_ACCOUNT_WARNING,
+        officialSourceOnly: true,
+        expired: isExpired,
+      },
+      vietQr: qrResult.qr,
       proofs: payment.proofs.map((proof) => ({
         id: proof.id,
+        fileObjectId: proof.fileObjectId,
         amount: proof.amount?.toString() ?? null,
         transactionRef: proof.transactionRef,
         senderBank: proof.senderBank,

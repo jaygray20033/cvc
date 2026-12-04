@@ -1245,4 +1245,105 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       ).toUpperCase()}) đã tạo xong. Vào mục báo cáo để tải về.`,
     }),
   },
+  // P5.9 — CVC receiving bank account two-layer approval alerts (mandatory).
+  'receiving_account.change_requested': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Yêu cầu duyệt thay đổi tài khoản nhận tiền',
+      body: `Có đề xuất ${String(data.action ?? 'UPDATE')} tài khoản ${String(data.bankName ?? '')} (${String(data.accountNoMasked ?? '')}) mục đích ${String(data.purpose ?? '')}. Lý do: ${String(data.reason ?? '')}. Cần admin_super thứ hai duyệt.`,
+      emailSubject: 'CVC — [BẮT BUỘC] Duyệt lớp 2 thay đổi tài khoản nhận tiền',
+      emailHtml: `<p>Có đề xuất <strong>${String(data.action ?? 'UPDATE')}</strong> tài khoản nhận tiền <strong>${String(data.bankName ?? '')} (${String(data.accountNoMasked ?? '')})</strong> — mục đích <strong>${String(data.purpose ?? '')}</strong>.</p><p>Lý do: ${String(data.reason ?? '')}</p><p>Vui lòng đăng nhập CVC với quyền <strong>admin_super</strong> để kiểm tra và duyệt lớp 2.</p>`,
+      emailText: `Đề xuất ${String(data.action ?? 'UPDATE')} tài khoản nhận tiền ${String(data.bankName ?? '')} (${String(data.accountNoMasked ?? '')}), lý do: ${String(data.reason ?? '')}. Cần admin_super thứ hai duyệt.`,
+    }),
+  },
+  'receiving_account.change_approved': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Tài khoản nhận tiền CVC đã được cập nhật',
+      body: `Thay đổi (${String(data.action ?? '')}) cho tài khoản ${String(data.bankName ?? '')} (${String(data.accountNoMasked ?? '')}) đã được duyệt lớp 2 (phiên bản v${String(data.version ?? '')}).`,
+      emailSubject: 'CVC — Tài khoản nhận tiền đã được duyệt lớp 2',
+      emailHtml: `<p>Thay đổi (<strong>${String(data.action ?? '')}</strong>) cho tài khoản nhận tiền <strong>${String(data.bankName ?? '')} (${String(data.accountNoMasked ?? '')})</strong> đã được duyệt lớp 2 và có hiệu lực (phiên bản v${String(data.version ?? '')}).</p>`,
+      emailText: `Tài khoản nhận tiền ${String(data.bankName ?? '')} (${String(data.accountNoMasked ?? '')}) đã được duyệt lớp 2 (v${String(data.version ?? '')}).`,
+    }),
+  },
+  'receiving_account.change_rejected': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Yêu cầu thay đổi tài khoản nhận tiền bị từ chối',
+      body: `Đề xuất ${String(data.action ?? '')} (${String(data.changeId ?? '')}) bị từ chối: ${String(data.reason ?? '')}.`,
+      emailSubject: 'CVC — Yêu cầu thay đổi tài khoản nhận tiền bị từ chối',
+      emailHtml: `<p>Đề xuất thay đổi tài khoản nhận tiền <strong>${String(data.changeId ?? '')}</strong> bị từ chối. Lý do: ${String(data.reason ?? '')}.</p>`,
+      emailText: `Đề xuất thay đổi tài khoản nhận tiền bị từ chối: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  // P5.10 / P5.11 — manual bank-transfer proof notifications (mandatory money alerts).
+  'payment.proof_submitted': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: data.isAdditional
+        ? 'Khách nộp bổ sung ảnh minh chứng'
+        : 'Có ảnh minh chứng thanh toán mới',
+      body: `Đơn ${String(data.orderNo ?? '')} · ${String(data.paymentNo ?? '')} (mã ${String(data.referenceCode ?? '')}): ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')} (${String(data.fileCount ?? 1)} tệp).`,
+      emailSubject: `CVC — Minh chứng thanh toán mới ${String(data.paymentNo ?? '')}`,
+      emailHtml: `<p>Khách hàng vừa nộp <strong>${String(data.fileCount ?? 1)}</strong> tệp minh chứng cho thanh toán <strong>${String(data.paymentNo ?? '')}</strong> (mã tham chiếu <strong>${String(data.referenceCode ?? '')}</strong>, số tiền khai báo <strong>${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}</strong>). Vui lòng đối chiếu sao kê và duyệt.</p>`,
+      emailText: `Minh chứng thanh toán ${String(data.paymentNo ?? '')} (mã ${String(data.referenceCode ?? '')}): ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}.`,
+    }),
+  },
+  'payment.approved': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Thanh toán đã được duyệt',
+      body: `Đơn ${String(data.orderNo ?? '')} · ${String(data.paymentNo ?? '')}: CVC đã xác nhận nhận đủ ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}.`,
+      emailSubject: `CVC — Thanh toán ${String(data.paymentNo ?? '')} đã được duyệt`,
+      emailHtml: `<p>CVC đã đối chiếu sao kê và duyệt thanh toán <strong>${String(data.paymentNo ?? '')}</strong> cho đơn <strong>${String(data.orderNo ?? '')}</strong> với số tiền thực nhận <strong>${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}</strong>.</p>`,
+      emailText: `Thanh toán ${String(data.paymentNo ?? '')} đã được duyệt: ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}.`,
+    }),
+  },
+  'payment.partial': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Thanh toán được duyệt một phần',
+      body: `Đơn ${String(data.orderNo ?? '')} · ${String(data.paymentNo ?? '')}: đã nhận ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}, còn thiếu ${String(data.missingAmount ?? '')}.`,
+      emailSubject: `CVC — Thanh toán ${String(data.paymentNo ?? '')} được duyệt một phần`,
+      emailHtml: `<p>CVC đã nhận <strong>${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}</strong> cho thanh toán <strong>${String(data.paymentNo ?? '')}</strong>. Số tiền còn thiếu <strong>${String(data.missingAmount ?? '')} ${String(data.currency ?? 'VND')}</strong> đã được tạo thành yêu cầu bổ sung.</p>`,
+      emailText: `Thanh toán ${String(data.paymentNo ?? '')} duyệt một phần ${String(data.amount ?? '')}, còn thiếu ${String(data.missingAmount ?? '')}.`,
+    }),
+  },
+  'payment.follow_up_created': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Yêu cầu thanh toán phần còn thiếu',
+      body: `Đơn ${String(data.orderNo ?? '')}: vui lòng chuyển khoản bổ sung ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')} và nộp ảnh minh chứng.`,
+      emailSubject: `CVC — Yêu cầu thanh toán bổ sung cho đơn ${String(data.orderNo ?? '')}`,
+      emailHtml: `<p>Đơn <strong>${String(data.orderNo ?? '')}</strong> có yêu cầu thanh toán phần còn thiếu: <strong>${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}</strong>. Vui lòng xem thông tin chuyển khoản và mã VietQR trên CVC.</p>`,
+      emailText: `Đơn ${String(data.orderNo ?? '')} cần thanh toán bổ sung ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}.`,
+    }),
+  },
+  'payment.rejected': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Minh chứng thanh toán bị từ chối',
+      body: `Đơn ${String(data.orderNo ?? '')} · ${String(data.paymentNo ?? '')}: ${String(data.reason ?? '')}. Vui lòng nộp lại minh chứng hợp lệ.`,
+      emailSubject: `CVC — Minh chứng thanh toán ${String(data.paymentNo ?? '')} bị từ chối`,
+      emailHtml: `<p>Minh chứng cho thanh toán <strong>${String(data.paymentNo ?? '')}</strong> bị từ chối. Lý do: ${String(data.reason ?? '')}. Vui lòng kiểm tra và nộp ảnh minh chứng hợp lệ trước hạn.</p>`,
+      emailText: `Minh chứng ${String(data.paymentNo ?? '')} bị từ chối: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  'payment.more_requested': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'CVC yêu cầu bổ sung ảnh minh chứng',
+      body: `Đơn ${String(data.orderNo ?? '')} · ${String(data.paymentNo ?? '')}: ${String(data.reason ?? '')}.`,
+      emailSubject: `CVC — Yêu cầu bổ sung minh chứng ${String(data.paymentNo ?? '')}`,
+      emailHtml: `<p>CVC cần bạn nộp bổ sung ảnh minh chứng cho thanh toán <strong>${String(data.paymentNo ?? '')}</strong>: ${String(data.reason ?? '')}.</p>`,
+      emailText: `Yêu cầu bổ sung minh chứng ${String(data.paymentNo ?? '')}: ${String(data.reason ?? '')}.`,
+    }),
+  },
 };

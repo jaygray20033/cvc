@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { LedgerModule } from '../common/ledger/ledger.module';
 import { FilesModule } from '../files/files.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { PaymentsModule } from '../payments/payments.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { AdminCampaignsController } from './admin-campaigns.controller';
 import { AdminParticipationsController } from './admin-participations.controller';
@@ -30,7 +31,7 @@ import { ParticipationsService } from './participations.service';
 // P4.36 — the 45-day + 3% return program.
 // P4.37 — participant tracking, statements and reconciliation.
 @Module({
-  imports: [PrismaModule, NotificationsModule, LedgerModule, FilesModule],
+  imports: [PrismaModule, NotificationsModule, LedgerModule, FilesModule, PaymentsModule],
   controllers: [
     AdminCampaignsController,
     PublicCampaignsController,

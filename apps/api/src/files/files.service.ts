@@ -19,6 +19,11 @@ import { QueueService } from '../queue/queue.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
 import { isImageMime, type PresignFileInput } from './files.dto';
 import { detectMime } from './magic-bytes';
+import {
+  inspectAndCompressProofImage,
+  type ProofImageMime,
+  ProofImageValidationError,
+} from './proof-image';
 import { VirusScanService } from './virus-scan.service';
 
 // Shared file service (P2.17). Upload is two-phase with presigned PUT, then
@@ -40,13 +45,11 @@ export class FilesService {
 
   // POST /files/presign
   async presign(user: AccessPayload, input: PresignFileInput) {
-    // Runtime limit (P2.22) instead of the static SIZE_LIMITS map.
-    const mbSetting = isImageMime(input.mime) ? 'files.maxImageMb' : 'files.maxPdfMb';
-    const limitMb = await this.settings.get<number>(mbSetting);
+    const limitMb = await this.maxSizeMbFor(input.purpose, input.mime);
     const limit = limitMb * 1024 * 1024;
     if (input.sizeBytes > limit) {
       throw new BadRequestException({
-        code: ErrorCode.BadRequest,
+        code: 'FILE_TOO_LARGE',
         message: `Loại tệp này tối đa ${limitMb}MB.`,
       });
     }
@@ -79,37 +82,119 @@ export class FilesService {
       return { message: 'Tệp đã được xác nhận trước đó.', fileId: file.id };
     }
 
-    const exists = await this.s3.exists(file.bucket, file.s3Key);
-    if (!exists) {
+    const headInfo = await this.s3.headObject(file.bucket, file.s3Key);
+    if (!headInfo.exists) {
       throw new BadRequestException({
         code: ErrorCode.BadRequest,
         message: 'Chưa tìm thấy tệp trên lưu trữ. Vui lòng upload lại.',
       });
     }
 
+    // Verify ACTUAL uploaded byte size (never trust the client-declared sizeBytes).
+    const limitMb = await this.maxSizeMbFor(file.purpose, file.declaredMime);
+    const limitBytes = limitMb * 1024 * 1024;
+    if (headInfo.contentLength <= 0) {
+      await this.s3.deleteObject(file.bucket, file.s3Key).catch(() => undefined);
+      await this.prisma.fileObject.update({
+        where: { id: file.id },
+        data: { status: 'REJECTED' },
+      });
+      throw new BadRequestException({
+        code: 'FILE_EMPTY',
+        message: 'Tệp tải lên rỗng. Vui lòng chọn tệp hợp lệ.',
+      });
+    }
+    if (headInfo.contentLength > limitBytes) {
+      await this.s3.deleteObject(file.bucket, file.s3Key).catch(() => undefined);
+      await this.prisma.fileObject.update({
+        where: { id: file.id },
+        data: { status: 'REJECTED', sizeBytes: headInfo.contentLength },
+      });
+      throw new BadRequestException({
+        code: 'FILE_TOO_LARGE',
+        message: `Dung lượng tệp vượt giới hạn tối đa ${limitMb}MB.`,
+      });
+    }
+
     // Real MIME check (magic bytes of the first 512 bytes).
     const head = await this.s3.getObjectBytes(file.bucket, file.s3Key, 512);
     const detected = detectMime(head);
-    if (detected !== file.declaredMime) {
+    if (detected === 'unknown' || detected !== file.declaredMime) {
       await this.s3.deleteObject(file.bucket, file.s3Key);
       await this.prisma.fileObject.update({
         where: { id: file.id },
         data: { status: 'REJECTED', detectedMime: detected },
       });
       throw new BadRequestException({
-        code: ErrorCode.BadRequest,
+        code: 'FILE_MIME_MISMATCH',
         message: 'Nội dung tệp không khớp định dạng đã khai báo.',
       });
     }
 
-    // sha256 over the first 1MB is enough as a light duplicate/ID signal;
-    // full-hash dedupe lands with the payment-proof flow (P4).
-    const hashBytes = await this.s3.getObjectBytes(file.bucket, file.s3Key, 1024 * 1024);
-    const sha256 = createHash('sha256').update(hashBytes).digest('hex');
+    let sha256: string;
+    let finalSizeBytes = headInfo.contentLength;
+    let originalSizeBytes: number | null = headInfo.contentLength;
+    let width: number | null = null;
+    let height: number | null = null;
+    let compressed = false;
+
+    if (file.purpose === 'payment_proof') {
+      // P5.11: hash the FULL original upload before compression so reusing the
+      // same picture is always caught regardless of file size or re-encoding.
+      const fullBytes = await this.s3.getObjectBuffer(file.bucket, file.s3Key);
+      sha256 = createHash('sha256').update(fullBytes).digest('hex');
+      originalSizeBytes = fullBytes.length;
+
+      if (isImageMime(detected)) {
+        const [minWidth, minHeight, maxDimension] = await Promise.all([
+          this.settings.get<number>('payments.proofMinWidth'),
+          this.settings.get<number>('payments.proofMinHeight'),
+          this.settings.get<number>('payments.proofCompressMaxDimension'),
+        ]);
+        try {
+          const processed = await inspectAndCompressProofImage(
+            fullBytes,
+            detected as ProofImageMime,
+            { minWidth, minHeight, maxDimension },
+          );
+          width = processed.width;
+          height = processed.height;
+          finalSizeBytes = processed.sizeBytes;
+          compressed = processed.compressed;
+          if (processed.buffer !== fullBytes) {
+            await this.s3.uploadObject(file.bucket, file.s3Key, processed.buffer, detected);
+          }
+        } catch (error) {
+          await this.s3.deleteObject(file.bucket, file.s3Key).catch(() => undefined);
+          await this.prisma.fileObject.update({
+            where: { id: file.id },
+            data: { status: 'REJECTED', detectedMime: detected },
+          });
+          if (error instanceof ProofImageValidationError) {
+            throw new BadRequestException({ code: error.code, message: error.message });
+          }
+          throw error;
+        }
+      }
+    } else {
+      // Non-proof files keep the P2.17 1MB prefix hash.
+      const hashBytes = await this.s3.getObjectBytes(file.bucket, file.s3Key, 1024 * 1024);
+      sha256 = createHash('sha256').update(hashBytes).digest('hex');
+    }
 
     await this.prisma.fileObject.update({
       where: { id: file.id },
-      data: { status: 'READY', detectedMime: detected, scanStatus: 'PENDING', sha256 },
+      data: {
+        status: 'READY',
+        detectedMime: detected,
+        sizeBytes: finalSizeBytes,
+        originalSizeBytes,
+        width,
+        height,
+        compressed,
+        scanStatus: 'PENDING',
+        sha256,
+      },
     });
 
     // Post-processing runs through the files queue (P2.19 BullMQ): scan then
@@ -121,7 +206,17 @@ export class FilesService {
       `file-post-${file.id}`,
     );
 
-    return { message: 'Đã xác nhận tệp. Đang quét virus...', fileId: file.id };
+    return {
+      message: 'Đã xác nhận tệp. Đang quét virus...',
+      fileId: file.id,
+      mime: detected,
+      sizeBytes: finalSizeBytes,
+      originalSizeBytes,
+      width,
+      height,
+      compressed,
+      sha256,
+    };
   }
 
   // GET /files/:id — metadata for owner or admin.
@@ -138,6 +233,10 @@ export class FilesService {
       purpose: file.purpose,
       mime: file.detectedMime ?? file.declaredMime,
       sizeBytes: file.sizeBytes,
+      originalSizeBytes: file.originalSizeBytes,
+      width: file.width,
+      height: file.height,
+      compressed: file.compressed,
       status: file.status,
       scanStatus: file.scanStatus,
       hasThumbnail: Boolean(file.thumbnailKey),
@@ -155,19 +254,27 @@ export class FilesService {
     return this.presignReadable(user, file);
   }
 
-  // P4.46/P4.47 — presign a file after the CALLER has already checked that the
-  // viewer may see it (e.g. the photo belongs to a visit/report they can read).
+  // P4.46/P4.47/P5.11 — presign a file after the CALLER has already checked that
+  // the viewer may see it (e.g. a payment proof or inspection photo).
   // The READY + virus-scan gate and the download audit row are still applied.
-  async presignAuthorized(user: AccessPayload, fileId: string) {
+  async presignAuthorized(
+    user: AccessPayload,
+    fileId: string,
+    variant: 'original' | 'thumbnail' = 'original',
+  ) {
     const file = await this.prisma.fileObject.findUnique({ where: { id: fileId } });
     if (!file) {
       throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Không tìm thấy tệp.' });
     }
-    return this.presignReadable(user, file);
+    return this.presignReadable(user, file, variant);
   }
 
   // READY + virus-scan gate shared by every presign route, then the audit row.
-  private async presignReadable(user: AccessPayload, file: FileObject) {
+  private async presignReadable(
+    user: AccessPayload,
+    file: FileObject,
+    variant: 'original' | 'thumbnail' = 'original',
+  ) {
     if (file.status !== 'READY') {
       throw new BadRequestException({
         code: ErrorCode.BadRequest,
@@ -187,7 +294,8 @@ export class FilesService {
         message: 'Tệp không vượt qua kiểm tra an toàn.',
       });
     }
-    const url = await this.s3.presignGet(file.bucket, file.s3Key);
+    const key = variant === 'thumbnail' && file.thumbnailKey ? file.thumbnailKey : file.s3Key;
+    const url = await this.s3.presignGet(file.bucket, key);
     await this.audit.log({
       actorId: user.sub,
       actorRole: user.role,
@@ -195,7 +303,7 @@ export class FilesService {
       entityType: 'file',
       entityId: file.id,
     });
-    return { url, expiresIn: 300 };
+    return { url, expiresIn: 300, variant: key === file.thumbnailKey ? 'thumbnail' : 'original' };
   }
 
   // GET /deal-rooms/:id/attachments/:id/download (P4.13) — members of the
@@ -310,6 +418,15 @@ export class FilesService {
     if (user.role !== 'admin') {
       assertOwned(user.sub, ownerId, 'tệp');
     }
+  }
+
+  private async maxSizeMbFor(purpose: string | null | undefined, mime: string): Promise<number> {
+    if (purpose === 'payment_proof') {
+      return this.settings.get<number>(
+        isImageMime(mime) ? 'payments.proofMaxImageMb' : 'payments.proofMaxPdfMb',
+      );
+    }
+    return this.settings.get<number>(isImageMime(mime) ? 'files.maxImageMb' : 'files.maxPdfMb');
   }
 }
 

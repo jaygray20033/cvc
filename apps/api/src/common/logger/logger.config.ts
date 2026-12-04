@@ -15,18 +15,23 @@ export const redactPaths = [
   'cccdNumber',
   'bankAccount',
   'accountNumber',
+  'accountNo',
+  'accountNoEnc',
   'otp',
   'secret',
   '*.password',
   '*.token',
   '*.cccd',
   '*.bankAccount',
+  '*.accountNo',
+  '*.accountNoEnc',
   '*.otp',
   'user.password',
   'user.cccd',
   'user.bankAccount',
   'body.password',
   'body.cccd',
+  'body.accountNo',
 ];
 
 // JSON logs in prod, pretty in dev. Each request gets an x-request-id.

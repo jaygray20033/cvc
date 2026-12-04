@@ -409,8 +409,10 @@ describeDb('Participant returns, 45 days + 3% (P4.36)', () => {
       await tx.$executeRaw`SET @cvc_ledger_unlocked = 1`;
       await tx.ledgerEntry.deleteMany({ where: { transactionId: { in: transactionIds } } });
       await tx.ledgerTransaction.deleteMany({ where: { id: { in: transactionIds } } });
-      // payout_proofs carry the same immutability trigger.
+      // payout_proofs & payment_proofs carry the same immutability trigger.
       await tx.payoutProof.deleteMany({ where: { payoutId: { in: payoutIds } } });
+      await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: paymentIds } } });
+      await tx.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
       await tx.$executeRaw`SET @cvc_ledger_unlocked = NULL`;
     });
     const accounts = await prisma.ledgerAccount.findMany({
@@ -440,7 +442,6 @@ describeDb('Participant returns, 45 days + 3% (P4.36)', () => {
       select: { id: true },
     });
     await prisma.contract.deleteMany({ where: { id: { in: contracts.map((row) => row.id) } } });
-    await prisma.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
     await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
     await prisma.participation.deleteMany({ where: { campaignId: { in: campaignIds } } });
     await prisma.campaignStageLog.deleteMany({ where: { campaignId: { in: campaignIds } } });

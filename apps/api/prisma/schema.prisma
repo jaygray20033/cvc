@@ -134,12 +134,18 @@ model User {
   qcReportDecisions             QcReport[]              @relation("QcReportDecision")
   ContractParty                 ContractParty[]
 
-  // Money (P3.9).
-  wallet                       Wallet?
-  ledgerTransactionsCreated    LedgerTransaction[]
-  paymentsMade                 Payment[]                 @relation("PaymentPayer")
-  paymentsConfirmed            Payment[]                 @relation("PaymentConfirmer")
-  paymentProofsUploaded        PaymentProof[]
+  // Money (P3.9 / P5.9).
+  wallet                             Wallet?
+  ledgerTransactionsCreated          LedgerTransaction[]
+  receivingAccountsCreated           ReceivingAccount[]              @relation("ReceivingAccountCreator")
+  receivingAccountsUpdated           ReceivingAccount[]              @relation("ReceivingAccountUpdater")
+  receivingAccountChangesRequested   ReceivingAccountChangeRequest[] @relation("ReceivingAccountChangeRequester")
+  receivingAccountChangesApproved    ReceivingAccountChangeRequest[] @relation("ReceivingAccountChangeApprover")
+  receivingAccountChangesRejected    ReceivingAccountChangeRequest[] @relation("ReceivingAccountChangeRejecter")
+  receivingAccountChangesCancelled   ReceivingAccountChangeRequest[] @relation("ReceivingAccountChangeCanceller")
+  paymentsMade                       Payment[]                       @relation("PaymentPayer")
+  paymentsConfirmed                  Payment[]                       @relation("PaymentConfirmer")
+  paymentProofsUploaded              PaymentProof[]
   payoutsApproved              Payout[]                  @relation("PayoutApprover")
   payoutProofsUploaded         PayoutProof[]
   bankStatementImportsUploaded BankStatementImport[]
@@ -521,8 +527,13 @@ model FileObject {
   declaredMime String     @db.VarChar(100)
   // Real MIME from magic bytes; mismatch with declaredMime -> rejected.
   detectedMime String?    @db.VarChar(100)
-  sizeBytes    Int
-  status       FileStatus @default(UPLOADING)
+  sizeBytes         Int
+  // P5.11: original dimensions & size tracking for compressed proof images.
+  originalSizeBytes Int?
+  width             Int?
+  height            Int?
+  compressed        Boolean    @default(false)
+  status            FileStatus @default(UPLOADING)
   // Download requires READY + CLEAN; PENDING blocks download (P2.17 DoD).
   scanStatus   ScanStatus @default(NOT_SCANNED)
   scanAt       DateTime?
@@ -543,8 +554,9 @@ model FileObject {
   signedContracts            Contract[]
   transferReceipts           TransferReceipt[]
   inspectionPhotos           InspectionPhoto[]
-  // P3.9 file references.
+  // P3.9 / P5.11 file references.
   paymentProofs              PaymentProof[]
+  paymentProofFiles          PaymentProofFile[]
   payoutProofs               PayoutProof[]
   // P4.26: manual bank-transfer proof attached to a paid withdrawal.
   withdrawalProofs           Withdrawal[]
@@ -3325,25 +3337,121 @@ model MoneyConservationRun {
   @@map("money_conservation_runs")
 }
 
-// Bank account that receives customer money (CVC's own accounts, D13).
+enum ReceivingAccountPurpose {
+  DEPOSIT
+  PURCHASE
+  FEE
+  OTHER
+}
+
+enum ReceivingAccountChangeAction {
+  CREATE
+  UPDATE
+  TOGGLE_ACTIVE
+}
+
+enum ReceivingAccountChangeStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+// Bank account that receives customer money (CVC's own accounts, D13 / P5.9).
 // Same encryption pattern as BankAccount: enc + last4 + sha256 hash for
-// uniqueness without decryption.
+// uniqueness without decryption. Changes require two-layer admin_super approval.
 model ReceivingAccount {
-  id             String   @id @default(cuid())
-  bankName       String   @db.VarChar(100)
-  holderName     String   @db.VarChar(191)
-  accountNoEnc   String   @db.VarChar(255)
-  accountNoLast4 String   @db.VarChar(4)
-  accountNoHash  String   @unique @db.VarChar(64)
-  bankCode       String?  @db.VarChar(32)
-  isDefault      Boolean  @default(false)
-  isActive       Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id             String                  @id @default(cuid())
+  bankName       String                  @db.VarChar(100)
+  holderName     String                  @db.VarChar(191)
+  accountNoEnc   String                  @db.VarChar(255)
+  accountNoLast4 String                  @db.VarChar(4)
+  accountNoHash  String                  @unique @db.VarChar(64)
+  bankCode       String?                 @db.VarChar(32)
+  // P5.9/P5.10: 6-digit NAPAS BIN for server-side VietQR generation.
+  bankBin        String?                 @db.VarChar(16)
+  purpose        ReceivingAccountPurpose @default(OTHER)
+  branch         String?                 @db.VarChar(191)
+  effectiveFrom  DateTime?
+  effectiveTo    DateTime?
+  note           String?                 @db.VarChar(500)
+  version        Int                     @default(1)
+  isDefault      Boolean                 @default(false)
+  isActive       Boolean                 @default(true)
+  createdById    String?
+  createdBy      User?                   @relation("ReceivingAccountCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById    String?
+  updatedBy      User?                   @relation("ReceivingAccountUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
 
-  payments Payment[]
+  payments       Payment[]
+  changeRequests ReceivingAccountChangeRequest[]
+  histories      ReceivingAccountHistory[]
 
+  @@index([isActive, purpose, isDefault])
   @@map("receiving_accounts")
+}
+
+// P5.9: two-layer approval queue for adding/editing CVC receiving accounts.
+// Only admin_super may propose; a DIFFERENT admin_super must approve before
+// changes touch `receiving_accounts`.
+model ReceivingAccountChangeRequest {
+  id                 String                        @id @default(cuid())
+  action             ReceivingAccountChangeAction
+  receivingAccountId String?
+  receivingAccount   ReceivingAccount?             @relation(fields: [receivingAccountId], references: [id], onDelete: SetNull)
+  status             ReceivingAccountChangeStatus  @default(PENDING_APPROVAL)
+  // Non-sensitive proposed fields (never contains raw accountNo).
+  payload            Json
+  accountNoEnc       String?                       @db.VarChar(255)
+  accountNoLast4     String?                       @db.VarChar(4)
+  accountNoHash      String?                       @db.VarChar(64)
+  reason             String                        @db.VarChar(500)
+  requestedById      String?
+  requestedBy        User?                         @relation("ReceivingAccountChangeRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  requestedAt        DateTime                      @default(now())
+  approvedById       String?
+  approvedBy         User?                         @relation("ReceivingAccountChangeApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt         DateTime?
+  rejectedById       String?
+  rejectedBy         User?                         @relation("ReceivingAccountChangeRejecter", fields: [rejectedById], references: [id], onDelete: SetNull)
+  rejectedAt         DateTime?
+  rejectionReason    String?                       @db.VarChar(500)
+  cancelledById      String?
+  cancelledBy        User?                         @relation("ReceivingAccountChangeCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  cancelledAt        DateTime?
+  appliedAt          DateTime?
+  createdAt          DateTime                      @default(now())
+  updatedAt          DateTime                      @updatedAt
+
+  histories ReceivingAccountHistory[]
+
+  @@index([status, createdAt])
+  @@index([receivingAccountId, status])
+  @@index([accountNoHash])
+  @@map("receiving_account_change_requests")
+}
+
+// P5.9: append-only change history for every approved ReceivingAccount change.
+model ReceivingAccountHistory {
+  id                 String                         @id @default(cuid())
+  receivingAccountId String
+  receivingAccount   ReceivingAccount               @relation(fields: [receivingAccountId], references: [id], onDelete: Cascade)
+  changeRequestId    String?
+  changeRequest      ReceivingAccountChangeRequest? @relation(fields: [changeRequestId], references: [id], onDelete: SetNull)
+  action             ReceivingAccountChangeAction
+  version            Int
+  beforeSnapshot     Json?
+  afterSnapshot      Json
+  reason             String?                        @db.VarChar(500)
+  requestedById      String?                        @db.VarChar(64)
+  approvedById       String?                        @db.VarChar(64)
+  createdAt          DateTime                       @default(now())
+
+  @@index([receivingAccountId, version])
+  @@index([receivingAccountId, createdAt])
+  @@map("receiving_account_histories")
 }
 
 // P4.19 manual P2P flow: AWAITING_PROOF → PROOF_SUBMITTED → APPROVED |
@@ -3403,6 +3511,8 @@ model Payment {
   updatedAt          DateTime         @updatedAt
 
   proofs         PaymentProof[]
+  proofFiles     PaymentProofFile[]
+  proofRefs      PaymentProofRef[]
   statementLines BankStatementLine[]
 
   @@index([userId, status])
@@ -3421,20 +3531,61 @@ model PaymentProof {
   // SHA-256 of the uploaded proof image: blocks reusing the same picture
   // across payments (checked in service; hash kept for dedupe).
   sha256         String      @db.VarChar(64)
-  // P4.19: what the customer declares about the transfer.
+  // P4.19/P5.11: what the customer declares about the transfer.
+  // Cross-payment transactionRef uniqueness is enforced via `payment_proof_refs`
+  // so supplementary proof submissions on the SAME payment can cite the same ref.
   amount         Decimal?    @db.Decimal(18, 2)
   transferredAt  DateTime?
   senderBank     String?     @db.VarChar(100)
-  transactionRef String?     @unique @db.VarChar(100)
+  transactionRef String?     @db.VarChar(100)
   uploadedById   String?
   uploadedBy     User?       @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   note           String?     @db.VarChar(255)
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
 
+  files PaymentProofFile[]
+
   @@unique([paymentId, sha256])
   @@index([sha256])
+  @@index([transactionRef])
   @@map("payment_proofs")
+}
+
+// P5.11: 1..N images/PDFs attached to one PaymentProof submission.
+// Global unique sha256 + DB triggers guarantee no image reuse and immutability.
+model PaymentProofFile {
+  id           String      @id @default(cuid())
+  proofId      String
+  proof        PaymentProof @relation(fields: [proofId], references: [id], onDelete: Cascade)
+  paymentId    String
+  payment      Payment     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  fileObjectId String?
+  fileObject   FileObject? @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+  sha256       String      @unique @db.VarChar(64)
+  mime         String      @db.VarChar(100)
+  sizeBytes    Int
+  width        Int?
+  height       Int?
+  sortOrder    Int         @default(0)
+  createdAt    DateTime    @default(now())
+
+  @@index([proofId, sortOrder])
+  @@index([paymentId])
+  @@map("payment_proof_files")
+}
+
+// P5.11: atomic cross-payment lock for bank transactionRef values.
+// Two distinct Payments cannot claim the same transactionRef, while the same
+// Payment can append additional proof records (nộp thêm tạo bản ghi mới).
+model PaymentProofRef {
+  transactionRef String   @id @db.VarChar(100)
+  paymentId      String
+  payment        Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+
+  @@index([paymentId])
+  @@map("payment_proof_refs")
 }
 
 enum PayoutStatus {

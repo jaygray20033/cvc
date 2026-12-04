@@ -445,6 +445,8 @@ describeDb('Participant overview and reconciliation (P4.37)', () => {
       await tx.ledgerEntry.deleteMany({ where: { transactionId: { in: transactionIds } } });
       await tx.ledgerTransaction.deleteMany({ where: { id: { in: transactionIds } } });
       await tx.payoutProof.deleteMany({ where: { payoutId: { in: payoutIds } } });
+      await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: paymentIds } } });
+      await tx.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
       await tx.$executeRaw`SET @cvc_ledger_unlocked = NULL`;
     });
     const accounts = await prisma.ledgerAccount.findMany({
@@ -476,7 +478,6 @@ describeDb('Participant overview and reconciliation (P4.37)', () => {
       select: { id: true },
     });
     await prisma.contract.deleteMany({ where: { id: { in: contracts.map((row) => row.id) } } });
-    await prisma.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
     await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
     await prisma.participation.deleteMany({ where: { campaignId: { in: campaignIds } } });
     await prisma.campaignStageLog.deleteMany({ where: { campaignId: { in: campaignIds } } });

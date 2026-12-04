@@ -78,7 +78,7 @@ interface Suggestion {
   score: number;
 }
 
-const REFERENCE_RE = /\b(?:CVC-(?:PAY|PO|WD)-[A-Z0-9]+|(?:PAY|PO|WD)[0-9A-F]{6,})\b/gi;
+const REFERENCE_RE = /\b(?:CVC-[A-Z0-9]+(?:-[A-Z0-9]+)+|(?:PAY|PAR|RTL|PO|WD)[0-9A-F]{6,})\b/gi;
 
 function extractReferences(text: string): string[] {
   const found = new Set<string>();

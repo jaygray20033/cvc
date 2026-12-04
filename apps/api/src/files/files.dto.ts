@@ -32,7 +32,7 @@ export const presignFileSchema = z.object({
     .number()
     .int()
     .positive()
-    .max(10 * 1024 * 1024),
+    .max(50 * 1024 * 1024),
 });
 export type PresignFileInput = z.infer<typeof presignFileSchema>;
 
