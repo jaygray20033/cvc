@@ -422,11 +422,65 @@ export class ParticipationsService {
     const payable = this.payableAmount(participation);
     const now = new Date();
     const paymentDueDays = await this.paymentDueDays();
+    const thresholdNumber = await this.settings.get<number>('payments.dualApprovalThreshold');
+    const threshold = new Prisma.Decimal(thresholdNumber);
+    const needsTwoLayers =
+      payment.requiresSecondApproval ||
+      (threshold.gt(0) && Prisma.Decimal.max(requested, received).gte(threshold));
+
+    if (needsTwoLayers && payment.approvalCount === 0) {
+      const changed = await this.prisma.payment.updateMany({
+        where: { id: payment.id, status: 'PROOF_SUBMITTED', approvalCount: 0 },
+        data: {
+          requiresSecondApproval: true,
+          approvalCount: 1,
+          firstApprovedById: actor.sub,
+          firstApprovedAt: now,
+          firstApprovedAmount: received,
+          note: input.note ?? payment.note,
+        },
+      });
+      if (changed.count === 0) {
+        throw this.conflict('INVALID_PAYMENT_STATE', 'Yêu cầu vừa được xử lý bởi người khác.');
+      }
+      await this.notifyAdmins('payment.second_approval_needed', {
+        paymentNo: payment.paymentNo,
+        referenceCode: payment.referenceCode,
+        amount: received.toString(),
+        currency: payment.currency,
+      });
+      const fresh = await this.loadParticipation(participationId);
+      return {
+        participationId,
+        status: fresh.status,
+        amountPaid: fresh.amountPaid.toString(),
+        ledgerTransactionId: null,
+        followUpPaymentId: null,
+        awaitingSecondApproval: true,
+      };
+    }
+
+    if (needsTwoLayers && payment.approvalCount === 1) {
+      if (payment.firstApprovedById === actor.sub) {
+        throw this.conflict(
+          'PAYMENT_SECOND_APPROVER_REQUIRED',
+          'Khoản thanh toán trên ngưỡng bắt buộc hai admin tài chính khác nhau duyệt hai lớp.',
+        );
+      }
+      if (payment.firstApprovedAmount && !received.eq(payment.firstApprovedAmount)) {
+        throw this.conflict(
+          'APPROVAL_AMOUNT_MISMATCH',
+          `Số tiền duyệt lớp 2 (${received}) không khớp với số tiền lớp 1 (${payment.firstApprovedAmount}).`,
+        );
+      }
+    }
+
+    const expectedApprovalCount = needsTwoLayers ? 1 : 0;
 
     const result = await this.prisma.$transaction(async (tx) => {
       await this.lockCampaign(tx, participation.campaignId);
       const changed = await tx.payment.updateMany({
-        where: { id: payment.id, status: 'PROOF_SUBMITTED' },
+        where: { id: payment.id, status: 'PROOF_SUBMITTED', approvalCount: expectedApprovalCount },
         data: {
           status: partial ? 'PARTIAL' : 'APPROVED',
           amount: received,
@@ -434,6 +488,15 @@ export class ParticipationsService {
           confirmedById: actor.sub,
           confirmedAt: now,
           receivedAt: payment.proofs[0]?.transferredAt ?? now,
+          requiresSecondApproval: needsTwoLayers,
+          approvalCount: needsTwoLayers ? 2 : 1,
+          ...(needsTwoLayers
+            ? { secondApprovedById: actor.sub, secondApprovedAt: now }
+            : {
+                firstApprovedById: actor.sub,
+                firstApprovedAt: now,
+                firstApprovedAmount: received,
+              }),
           note: input.note ?? payment.note,
         },
       });
@@ -586,6 +649,13 @@ export class ParticipationsService {
         status: 'REJECTED',
         confirmedById: actor.sub,
         confirmedAt: new Date(),
+        requiresSecondApproval: false,
+        approvalCount: 0,
+        firstApprovedById: null,
+        firstApprovedAt: null,
+        firstApprovedAmount: null,
+        secondApprovedById: null,
+        secondApprovedAt: null,
         note: input.reason,
       },
     });

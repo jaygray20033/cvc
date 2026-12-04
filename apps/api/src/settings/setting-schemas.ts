@@ -89,15 +89,35 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     description:
       'Cạnh tối đa (px) khi nén ảnh minh chứng trên server nhằm giảm dung lượng nhưng vẫn giữ chữ sắc nét.',
   },
+  // P5.12: finance proof review SLA & two-layer approval threshold.
+  'payments.dualApprovalThreshold': {
+    schema: z.number().min(0),
+    defaultValue: 50_000_000,
+    description:
+      'Ngưỡng tiền (theo currency của payment) cần hai admin tài chính khác nhau duyệt hai lớp trước khi ghi sổ cái (P5.12).',
+  },
+  'payments.reviewSlaHours': {
+    schema: z.number().int().min(1).max(720),
+    defaultValue: 4,
+    description:
+      'SLA (giờ) xử lý hàng đợi duyệt minh chứng thanh toán kể từ lúc khách nộp ảnh; quá hạn hiển thị đỏ và nhắc admin (P5.12).',
+  },
   'payouts.dualApprovalThreshold': {
     schema: z.number().min(0),
     defaultValue: 50_000_000,
-    description: 'Ngưỡng tiền (theo currency của payout) cần duyệt hai lớp trước khi chi NCC.',
+    description: 'Ngưỡng tiền (theo currency của payout) cần duyệt hai lớp trước khi chi tiền.',
   },
   'payouts.autoConfirmDays': {
     schema: z.number().int().min(1).max(90),
     defaultValue: 7,
-    description: 'Số ngày sau khi chi mà NCC không xác nhận thì hệ thống tự xác nhận.',
+    description: 'Số ngày sau khi chi mà bên nhận không xác nhận thì hệ thống tự xác nhận.',
+  },
+  // P5.13: overdue manual disbursement SLA reminder threshold.
+  'payouts.disbursementSlaHours': {
+    schema: z.number().int().min(1).max(720),
+    defaultValue: 24,
+    description:
+      'SLA (giờ) cho các khoản chi/rút tiền chờ duyệt hoặc chờ chuyển khoản thủ công trước khi nhắc admin tài chính (P5.13).',
   },
   'shipping.staleAfterDays': {
     schema: z.number().int().min(1).max(60),

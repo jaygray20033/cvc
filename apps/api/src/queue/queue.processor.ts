@@ -20,6 +20,7 @@ import { ReportHubService } from '../reports/report-hub.service';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { ShowroomService } from '../showroom/showroom.service';
 import { SourcingRequestsService } from '../sourcing/sourcing-requests.service';
+import { WithdrawalsService } from '../withdrawals/withdrawals.service';
 import { DistributedLockService } from './distributed-lock.service';
 import { DEAD_LETTER_QUEUE, QUEUE_NAMES, type QueueName } from './queue.constants';
 import { QueueService } from './queue.service';
@@ -56,6 +57,7 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly campaignReturns: CampaignReturnsService,
     private readonly showroom: ShowroomService,
     private readonly reportHub: ReportHubService,
+    private readonly withdrawals: WithdrawalsService,
     config: ConfigService,
   ) {
     this.connection = new Redis(config.get<string>('redis.url', 'redis://localhost:6379'), {
@@ -140,6 +142,8 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
           // P5.5: nudge parties that have not signed, then expire stale contracts.
           'contracts.remind': () => this.remindContracts(),
           'contracts.expire': () => this.expireContracts(),
+          // P5.12 / P5.13: overdue finance review & manual disbursement SLA reminders.
+          'disbursements.remind-overdue': () => this.remindOverdueFinanceQueues(),
         };
       default:
         return {};
@@ -283,6 +287,11 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
       {},
       { repeat: { pattern: '*/15 * * * *' }, jobId: 'cron-contracts-expire' },
     );
+    await cron.add(
+      'disbursements.remind-overdue',
+      {},
+      { repeat: { pattern: '0 * * * *' }, jobId: 'cron-disbursements-remind-overdue' },
+    );
   }
 
   // KYC SLA sweep: log pending submissions older than the SLA (manual ops).
@@ -333,11 +342,15 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  // P4.20: auto-confirm completed payouts after the configured days.
+  // P4.20 / P5.13: auto-confirm completed payouts & withdrawals after the configured days.
   private async autoConfirmPayouts(): Promise<unknown> {
-    return this.lock.withLock('payouts-auto-confirm', 10 * 60 * 1000, () =>
-      this.payouts.autoConfirm(),
-    );
+    return this.lock.withLock('payouts-auto-confirm', 10 * 60 * 1000, async () => {
+      const [payouts, withdrawals] = await Promise.all([
+        this.payouts.autoConfirm(),
+        this.withdrawals.autoConfirm(),
+      ]);
+      return { payouts: payouts.confirmed, withdrawals: withdrawals.confirmed };
+    });
   }
 
   // P4.25: periodic conservation check (ledger + wallet caches + cash).
@@ -400,6 +413,22 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
   // P5.5: EXPIRED contracts return their owner (order/participation/retail).
   private async expireContracts(): Promise<unknown> {
     return this.lock.withLock('contracts-expire', 10 * 60 * 1000, () => this.contracts.expireDue());
+  }
+
+  // P5.12 / P5.13: remind finance admins on overdue payment reviews, payouts & withdrawals.
+  private async remindOverdueFinanceQueues(): Promise<unknown> {
+    return this.lock.withLock('disbursements-remind-overdue', 10 * 60 * 1000, async () => {
+      const [payments, payouts, withdrawals] = await Promise.all([
+        this.payments.remindOverdueReviews(),
+        this.payouts.remindOverdue(),
+        this.withdrawals.remindOverdue(),
+      ]);
+      return {
+        paymentsReminded: payments.reminded,
+        payoutsReminded: payouts.reminded,
+        withdrawalsReminded: withdrawals.reminded,
+      };
+    });
   }
 
   async onModuleDestroy(): Promise<void> {

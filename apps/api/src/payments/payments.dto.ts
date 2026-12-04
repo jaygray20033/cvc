@@ -53,9 +53,22 @@ export const proofFileDownloadQuerySchema = z.object({
 });
 export type ProofFileDownloadQueryInput = z.infer<typeof proofFileDownloadQuerySchema>;
 
+export const paymentVerificationChecklistSchema = z.object({
+  correctReceivingAccount: z.boolean(),
+  correctAmount: z.boolean(),
+  correctReference: z.boolean(),
+  validTransferTime: z.boolean(),
+  uniqueProofImage: z.boolean(),
+  settledInBankStatement: z.boolean(),
+});
+export type PaymentVerificationChecklistInput = z.infer<typeof paymentVerificationChecklistSchema>;
+
 export const approvePaymentSchema = z.object({
   // Admin enters the amount actually seen on the bank statement.
   receivedAmount: moneyAmount,
+  // P5.12: 6-item reconciliation checklist (optional for legacy API callers,
+  // strictly validated whenever supplied by the finance review workbench).
+  checklist: paymentVerificationChecklistSchema.optional(),
   note: z.string().trim().max(500).optional(),
 });
 export type ApprovePaymentInput = z.infer<typeof approvePaymentSchema>;
@@ -80,9 +93,19 @@ export const paymentStatuses = [
   'CONFIRMED',
 ] as const;
 
+const booleanQueryParam = z.preprocess((value) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (value === true || value === 'true' || value === '1') return true;
+  if (value === false || value === 'false' || value === '0') return false;
+  return value;
+}, z.boolean().optional());
+
 export const listAdminPaymentsSchema = z.object({
   status: z.enum(paymentStatuses).optional(),
+  purposeType: z.enum(['order', 'participation', 'retail_registration', 'fee']).optional(),
   orderId: z.string().cuid().optional(),
+  overdueOnly: booleanQueryParam,
+  awaitingSecondApproval: booleanQueryParam,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });

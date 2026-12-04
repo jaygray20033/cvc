@@ -18,6 +18,7 @@ import {
 } from '@nestjs/common';
 import { type OrderPaymentKind, type PaymentStatus, Prisma } from '@prisma/client';
 
+import { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { ConservationService } from '../common/ledger/conservation.service';
 import { LedgerService } from '../common/ledger/ledger.service';
@@ -30,8 +31,10 @@ import { SystemSettingsService } from '../settings/system-settings.service';
 import type {
   ApprovePaymentInput,
   CreateOrderPaymentInput,
+  ListAdminPaymentsInput,
   ListMyPaymentsInput,
   PaymentQrQueryInput,
+  PaymentVerificationChecklistInput,
   RejectPaymentInput,
   RequestMorePaymentInput,
   SubmitPaymentProofInput,
@@ -79,8 +82,23 @@ const PAYMENT_INCLUDE = Prisma.validator<Prisma.PaymentInclude>()({
       },
     },
   },
-  user: { select: { id: true, email: true } },
+  user: {
+    select: {
+      id: true,
+      email: true,
+      profile: { select: { displayName: true, representativeName: true } },
+    },
+  },
 });
+
+const CHECKLIST_TEMPLATE = [
+  { key: 'correctReceivingAccount', label: 'Đúng tài khoản nhận tiền của CVC' },
+  { key: 'correctAmount', label: 'Đúng số tiền chuyển khoản' },
+  { key: 'correctReference', label: 'Đúng nội dung / mã tham chiếu chuyển khoản' },
+  { key: 'validTransferTime', label: 'Thời điểm chuyển khoản hợp lệ' },
+  { key: 'uniqueProofImage', label: 'Ảnh minh chứng không trùng lặp / không chỉnh sửa' },
+  { key: 'settledInBankStatement', label: 'Tiền đã về trong sao kê ngân hàng' },
+] as const;
 
 const ORDER_SELECT = {
   id: true,
@@ -111,6 +129,7 @@ export class PaymentsService {
     private readonly receivingAccounts: ReceivingAccountsService,
     private readonly vietQr: VietQrService,
     private readonly files: FilesService,
+    private readonly audit: AuditService,
   ) {}
 
   // POST /orders/:id/payments
@@ -368,6 +387,12 @@ export class PaymentsService {
         'Yêu cầu này không còn nhận minh chứng thanh toán.',
       );
     }
+    if (payment.status === 'PROOF_SUBMITTED' && payment.approvalCount > 0) {
+      throw this.conflict(
+        'PAYMENT_UNDER_REVIEW',
+        'Minh chứng đang trong quá trình duyệt hai lớp; không thể nộp chèn thêm ảnh.',
+      );
+    }
 
     const fileIds = collectProofFileIds(input);
     const [maxFiles, maxImageMb, maxPdfMb] = await Promise.all([
@@ -445,36 +470,64 @@ export class PaymentsService {
     }
 
     const hashes = [...batchHashes];
-    const [usedLegacyProof, usedProofFile] = await Promise.all([
-      this.prisma.paymentProof.findFirst({
-        where: { sha256: { in: hashes } },
-        select: { id: true, paymentId: true },
-      }),
-      this.prisma.paymentProofFile.findFirst({
-        where: { sha256: { in: hashes } },
-        select: { id: true, paymentId: true },
-      }),
-    ]);
-    if (usedLegacyProof || usedProofFile) {
+    const [usedLegacyProof, usedProofFile, usedPayoutProof, usedWithdrawalProof] =
+      await Promise.all([
+        this.prisma.paymentProof.findFirst({
+          where: { sha256: { in: hashes } },
+          select: { id: true, paymentId: true },
+        }),
+        this.prisma.paymentProofFile.findFirst({
+          where: { sha256: { in: hashes } },
+          select: { id: true, paymentId: true },
+        }),
+        this.prisma.payoutProof.findFirst({
+          where: { sha256: { in: hashes } },
+          select: { id: true },
+        }),
+        this.prisma.withdrawal.findFirst({
+          where: { proofSha256: { in: hashes } },
+          select: { id: true },
+        }),
+      ]);
+    if (usedLegacyProof || usedProofFile || usedPayoutProof || usedWithdrawalProof) {
       throw this.conflict(
         'DUPLICATE_PROOF_IMAGE',
         'Ảnh minh chứng này đã được dùng cho một giao dịch khác hoặc đã nộp trước đó.',
       );
     }
 
-    // Cross-payment transactionRef lock: another payment CANNOT reuse the same ref,
-    // while appending an additional proof record to THIS payment with the same ref is allowed.
-    const [claimedRef, legacyOtherRef] = await Promise.all([
-      this.prisma.paymentProofRef.findUnique({
-        where: { transactionRef: input.transactionRef },
-        select: { paymentId: true },
-      }),
-      this.prisma.paymentProof.findFirst({
-        where: { transactionRef: input.transactionRef, paymentId: { not: payment.id } },
-        select: { id: true },
-      }),
-    ]);
-    if ((claimedRef && claimedRef.paymentId !== payment.id) || legacyOtherRef) {
+    // Cross-payment & cross-disbursement transactionRef lock: another payment or payout
+    // CANNOT reuse the same ref, while appending an additional proof record to THIS payment is allowed.
+    const [claimedRef, legacyOtherRef, usedPayoutRef, usedPayoutProofRef, usedWithdrawalRef] =
+      await Promise.all([
+        this.prisma.paymentProofRef.findUnique({
+          where: { transactionRef: input.transactionRef },
+          select: { paymentId: true },
+        }),
+        this.prisma.paymentProof.findFirst({
+          where: { transactionRef: input.transactionRef, paymentId: { not: payment.id } },
+          select: { id: true },
+        }),
+        this.prisma.payout.findUnique({
+          where: { transactionRef: input.transactionRef },
+          select: { id: true },
+        }),
+        this.prisma.payoutProof.findFirst({
+          where: { transactionRef: input.transactionRef },
+          select: { id: true },
+        }),
+        this.prisma.withdrawal.findUnique({
+          where: { transactionRef: input.transactionRef },
+          select: { id: true },
+        }),
+      ]);
+    if (
+      (claimedRef && claimedRef.paymentId !== payment.id) ||
+      legacyOtherRef ||
+      usedPayoutRef ||
+      usedPayoutProofRef ||
+      usedWithdrawalRef
+    ) {
       throw this.conflict(
         'DUPLICATE_TRANSACTION_REF',
         'Mã giao dịch đã được dùng cho giao dịch khác.',
@@ -489,8 +542,17 @@ export class PaymentsService {
     try {
       updated = await this.prisma.$transaction(async (tx) => {
         const changed = await tx.payment.updateMany({
-          where: { id: payment.id, status: { in: SUBMITTABLE_STATUSES } },
-          data: { status: 'PROOF_SUBMITTED', proofSubmittedAt: now },
+          where: { id: payment.id, status: { in: SUBMITTABLE_STATUSES }, approvalCount: 0 },
+          data: {
+            status: 'PROOF_SUBMITTED',
+            proofSubmittedAt: now,
+            requiresSecondApproval: false,
+            firstApprovedById: null,
+            firstApprovedAt: null,
+            firstApprovedAmount: null,
+            secondApprovedById: null,
+            secondApprovedAt: null,
+          },
         });
         if (changed.count === 0) {
           throw this.conflict('INVALID_PAYMENT_STATE', 'Yêu cầu vừa thay đổi trạng thái.');
@@ -612,12 +674,114 @@ export class PaymentsService {
     return this.view(updated, order, role);
   }
 
-  // POST /admin/payments/:id/approve — records the amount seen in the bank.
+  // GET /admin/payments/:id — finance review workbench (zoomable proof + request context + checklist).
+  async detailForAdmin(actor: AccessPayload, paymentId: string) {
+    const initial = await this.loadAdminPayment(paymentId);
+    const fresh = await this.expireOne(initial);
+    const now = new Date();
+    const [slaHours, thresholdNumber] = await Promise.all([
+      this.settings.get<number>('payments.reviewSlaHours'),
+      this.settings.get<number>('payments.dualApprovalThreshold'),
+    ]);
+    const context = await this.loadPaymentContext(fresh);
+    const requested = new Prisma.Decimal(fresh.requestedAmount ?? fresh.amount);
+    const latestProof = fresh.proofs[0] ?? null;
+    const latestDeclared = latestProof?.amount ? new Prisma.Decimal(latestProof.amount) : requested;
+    const threshold = new Prisma.Decimal(thresholdNumber);
+    const dualRequired =
+      fresh.requiresSecondApproval ||
+      (threshold.gt(0) && Prisma.Decimal.max(requested, latestDeclared).gte(threshold));
+    const awaitingSecondApproval =
+      fresh.status === 'PROOF_SUBMITTED' &&
+      fresh.requiresSecondApproval &&
+      fresh.approvalCount === 1;
+
+    // Presign zoomable & thumbnail URLs for every READY + CLEAN proof attachment.
+    const baseProofs = this.proofViews(fresh);
+    const proofs = await Promise.all(
+      baseProofs.map(async (proof) => {
+        const enrichedFiles = await Promise.all(
+          proof.files.map(async (item) => {
+            let zoomUrl: string | null = null;
+            let thumbnailUrl: string | null = null;
+            if (item.fileObjectId && item.scanStatus === 'CLEAN') {
+              const orig = await this.files
+                .presignAuthorized(actor, item.fileObjectId, 'original')
+                .catch(() => null);
+              zoomUrl = orig?.url ?? null;
+              if (item.hasThumbnail) {
+                const thumb = await this.files
+                  .presignAuthorized(actor, item.fileObjectId, 'thumbnail')
+                  .catch(() => null);
+                thumbnailUrl = thumb?.url ?? null;
+              }
+            }
+            return { ...item, zoomUrl, thumbnailUrl: thumbnailUrl ?? zoomUrl };
+          }),
+        );
+        return { ...proof, files: enrichedFiles, zoomUrl: enrichedFiles[0]?.zoomUrl ?? null };
+      }),
+    );
+
+    const bankStatementMatch = await this.lookupBankStatementMatch(fresh);
+    const validTransferTime = Boolean(
+      latestProof?.transferredAt &&
+      latestProof.transferredAt.getTime() <= now.getTime() + 10 * 60_000 &&
+      latestProof.transferredAt.getTime() >= fresh.createdAt.getTime() - 24 * 3_600_000,
+    );
+
+    return {
+      ...this.view(fresh, context.order, 'staff'),
+      payer: fresh.user,
+      context: {
+        order: context.order
+          ? {
+              id: context.order.id,
+              orderNo: context.order.orderNo,
+              status: context.order.status,
+              totalAmount: context.order.totalAmount,
+              depositAmount: context.order.depositAmount,
+              currency: context.order.currency,
+            }
+          : null,
+        participation: context.participation,
+        retailRegistration: context.retailRegistration,
+      },
+      reviewSla: this.computeReviewSla(fresh, slaHours, now),
+      dualApproval: {
+        threshold: threshold.toString(),
+        required: dualRequired,
+        approvalCount: fresh.approvalCount,
+        awaitingSecondApproval,
+        firstApprovedById: fresh.firstApprovedById,
+        firstApprovedAt: fresh.firstApprovedAt,
+        firstApprovedAmount: fresh.firstApprovedAmount,
+        secondApprovedById: fresh.secondApprovedById,
+        secondApprovedAt: fresh.secondApprovedAt,
+        canCurrentAdminApprove:
+          fresh.status === 'PROOF_SUBMITTED' &&
+          !(awaitingSecondApproval && fresh.firstApprovedById === actor.sub),
+      },
+      checklistTemplate: CHECKLIST_TEMPLATE,
+      autoVerification: {
+        declaredAmountMatchesRequested: Boolean(
+          latestProof?.amount && new Prisma.Decimal(latestProof.amount).eq(requested),
+        ),
+        validTransferTime,
+        uniqueProofImage: true,
+        bankStatementMatch,
+      },
+      proofs,
+    };
+  }
+
+  // POST /admin/payments/:id/approve — records the amount seen in the bank,
+  // enforces the 6-item checklist & 2-layer approval above threshold, and
+  // posts to the ledger idempotently once final approval completes.
   async approve(actor: AccessPayload, paymentId: string, input: ApprovePaymentInput) {
-    const payment = await this.loadOrderPayment(paymentId);
-    const order = await this.loadOrder(payment.purposeId ?? '');
-    await this.expireOne(payment);
-    const fresh = await this.loadOrderPayment(paymentId);
+    const initial = await this.loadAdminPayment(paymentId);
+    await this.expireOne(initial);
+    const fresh = await this.loadAdminPayment(paymentId);
     if (fresh.status !== 'PROOF_SUBMITTED') {
       throw this.conflict(
         'INVALID_PAYMENT_STATE',
@@ -631,22 +795,180 @@ export class PaymentsService {
 
     const received = new Prisma.Decimal(input.receivedAmount);
     const requested = new Prisma.Decimal(fresh.requestedAmount ?? fresh.amount);
+    if (
+      (fresh.purposeType === 'participation' || fresh.purposeType === 'retail_registration') &&
+      received.gt(requested)
+    ) {
+      throw new BadRequestException({
+        code: 'RECEIVED_ABOVE_REQUESTED',
+        message: `Số tiền nhận (${received}) lớn hơn số cần thanh toán (${requested}).`,
+      });
+    }
+
     const partial = received.lt(requested);
-    const missing = requested.minus(received);
+    const missing = partial ? requested.minus(received) : new Prisma.Decimal(0);
+    this.assertChecklistComplete(input.checklist, partial);
+
+    const now = new Date();
+    const checklistRecord = input.checklist
+      ? {
+          source: 'manual_checklist',
+          items: input.checklist,
+          checkedById: actor.sub,
+          checkedAt: now.toISOString(),
+        }
+      : {
+          source: 'api_direct',
+          checkedById: actor.sub,
+          checkedAt: now.toISOString(),
+        };
+
+    const thresholdNumber = await this.settings.get<number>('payments.dualApprovalThreshold');
+    const threshold = new Prisma.Decimal(thresholdNumber);
+    const needsTwoLayers =
+      fresh.requiresSecondApproval ||
+      (threshold.gt(0) && Prisma.Decimal.max(requested, received).gte(threshold));
+
+    // Layer 1 of two-layer approval: record first approver, do NOT post ledger yet.
+    if (needsTwoLayers && fresh.approvalCount === 0) {
+      const context = await this.loadPaymentContext(fresh);
+      const changed = await this.prisma.payment.updateMany({
+        where: { id: fresh.id, status: 'PROOF_SUBMITTED', approvalCount: 0 },
+        data: {
+          requiresSecondApproval: true,
+          approvalCount: 1,
+          firstApprovedById: actor.sub,
+          firstApprovedAt: now,
+          firstApprovedAmount: received,
+          verificationChecklist: { layer1: checklistRecord } as Prisma.InputJsonValue,
+          note: input.note ?? fresh.note,
+        },
+      });
+      if (changed.count === 0) {
+        throw this.conflict('INVALID_PAYMENT_STATE', 'Yêu cầu vừa được xử lý bởi người khác.');
+      }
+
+      await this.audit.log({
+        actorId: actor.sub,
+        actorRole: actor.role,
+        action: 'payment.approved_layer1',
+        entityType: 'payment',
+        entityId: fresh.id,
+        after: {
+          paymentNo: fresh.paymentNo,
+          purposeType: fresh.purposeType,
+          purposeId: fresh.purposeId,
+          receivedAmount: received.toString(),
+          threshold: threshold.toString(),
+          checklist: checklistRecord,
+        },
+      });
+
+      await this.notifyAdmins(
+        'payment.second_approval_needed',
+        {
+          paymentNo: fresh.paymentNo,
+          referenceCode: fresh.referenceCode,
+          amount: received.toString(),
+          currency: fresh.currency,
+        },
+        actor.sub,
+      );
+
+      const savedLayer1 = await this.loadAdminPayment(fresh.id);
+      return {
+        payment: this.view(savedLayer1, context.order, 'staff'),
+        followUp: null,
+        ledgerTransactionId: null,
+        awaitingSecondApproval: true,
+      };
+    }
+
+    if (needsTwoLayers && fresh.approvalCount === 1) {
+      if (fresh.firstApprovedById === actor.sub) {
+        throw this.conflict(
+          'PAYMENT_SECOND_APPROVER_REQUIRED',
+          'Khoản thanh toán trên ngưỡng bắt buộc hai admin tài chính khác nhau duyệt hai lớp.',
+        );
+      }
+      if (fresh.firstApprovedAmount && !received.eq(fresh.firstApprovedAmount)) {
+        throw this.conflict(
+          'APPROVAL_AMOUNT_MISMATCH',
+          `Số tiền duyệt lớp 2 (${received}) không khớp với số tiền đã xác nhận ở lớp 1 (${fresh.firstApprovedAmount}).`,
+        );
+      }
+    }
+
     const latestProof = proofs[0];
-    const receivedAt = latestProof.transferredAt ?? new Date();
-    const followUpDueAt = await this.computeProofDueAt();
+    const receivedAt = latestProof.transferredAt ?? now;
+    const followUpDueAt = await this.computeProofDueAt(now);
+    const existingChecklist =
+      fresh.verificationChecklist &&
+      typeof fresh.verificationChecklist === 'object' &&
+      !Array.isArray(fresh.verificationChecklist)
+        ? (fresh.verificationChecklist as Record<string, unknown>)
+        : {};
+    const mergedChecklist = needsTwoLayers
+      ? { ...existingChecklist, layer2: checklistRecord }
+      : { layer1: checklistRecord };
+
+    if (fresh.purposeType === 'participation') {
+      return this.finalizeParticipationApproval(actor, fresh, {
+        received,
+        requested,
+        partial,
+        missing,
+        now,
+        receivedAt,
+        needsTwoLayers,
+        mergedChecklist,
+        checklistRecord,
+        note: input.note,
+      });
+    }
+    if (fresh.purposeType === 'retail_registration') {
+      return this.finalizeRetailDepositApproval(actor, fresh, {
+        received,
+        requested,
+        partial,
+        missing,
+        now,
+        receivedAt,
+        needsTwoLayers,
+        mergedChecklist,
+        checklistRecord,
+        note: input.note,
+      });
+    }
+
+    // Default: order payment ('order')
+    const order = await this.loadOrder(fresh.purposeId ?? '');
+    const expectedApprovalCount = needsTwoLayers ? 1 : 0;
 
     const result = await this.prisma.$transaction(async (tx) => {
       const changed = await tx.payment.updateMany({
-        where: { id: fresh.id, status: 'PROOF_SUBMITTED' },
+        where: {
+          id: fresh.id,
+          status: 'PROOF_SUBMITTED',
+          approvalCount: expectedApprovalCount,
+        },
         data: {
           status: partial ? 'PARTIAL' : 'APPROVED',
           amount: received,
           approvedAmount: received,
           confirmedById: actor.sub,
-          confirmedAt: new Date(),
+          confirmedAt: now,
           receivedAt,
+          requiresSecondApproval: needsTwoLayers,
+          approvalCount: needsTwoLayers ? 2 : 1,
+          ...(needsTwoLayers
+            ? { secondApprovedById: actor.sub, secondApprovedAt: now }
+            : {
+                firstApprovedById: actor.sub,
+                firstApprovedAt: now,
+                firstApprovedAmount: received,
+              }),
+          verificationChecklist: mergedChecklist as Prisma.InputJsonValue,
           note: input.note ?? fresh.note,
         },
       });
@@ -661,6 +983,7 @@ export class PaymentsService {
         currency: fresh.currency,
         createdById: actor.sub,
         note: `Duyệt thanh toán ${fresh.paymentNo}`,
+        idempotencyKey: `payment:${fresh.id}`,
         lines: [
           {
             accountCode: 'CVC-BANK',
@@ -681,6 +1004,10 @@ export class PaymentsService {
       if (ledger.alreadyPosted) {
         throw this.conflict('PAYMENT_ALREADY_POSTED', 'Thanh toán này đã được ghi sổ cái.');
       }
+      await tx.wallet.updateMany({
+        where: { userId: order.buyerId },
+        data: { balance: { increment: received } },
+      });
 
       let followUpId: string | null = null;
       if (partial) {
@@ -747,6 +1074,27 @@ export class PaymentsService {
     // P4.25: verify money conservation after the approval commits.
     await this.conservation.runAfter('payment.approve');
 
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: partial ? 'payment.partial_approved' : 'payment.approved',
+      entityType: 'payment',
+      entityId: fresh.id,
+      after: {
+        paymentNo: fresh.paymentNo,
+        purposeType: 'order',
+        purposeId: order.id,
+        receivedAmount: received.toString(),
+        requestedAmount: requested.toString(),
+        partial,
+        approvalCount: needsTwoLayers ? 2 : 1,
+        firstApprovedById: needsTwoLayers ? fresh.firstApprovedById : actor.sub,
+        secondApprovedById: needsTwoLayers ? actor.sub : null,
+        ledgerTransactionId: result.ledgerTransactionId,
+        checklist: checklistRecord,
+      },
+    });
+
     await this.notifications.emit(partial ? 'payment.partial' : 'payment.approved', order.buyerId, {
       orderNo: order.orderNo,
       paymentNo: fresh.paymentNo,
@@ -767,7 +1115,7 @@ export class PaymentsService {
       amount: received.toString(),
     });
 
-    const saved = await this.loadOrderPayment(fresh.id);
+    const saved = await this.loadAdminPayment(fresh.id);
     const followUp = result.followUpId
       ? await this.prisma.payment.findUniqueOrThrow({
           where: { id: result.followUpId },
@@ -782,117 +1130,361 @@ export class PaymentsService {
       payment: this.view(saved, order, 'staff'),
       followUp: followUp ? this.view(followUp, order, 'staff') : null,
       ledgerTransactionId: result.ledgerTransactionId,
+      awaitingSecondApproval: false,
     };
   }
 
   // POST /admin/payments/:id/reject
   async reject(actor: AccessPayload, paymentId: string, input: RejectPaymentInput) {
-    const payment = await this.loadOrderPayment(paymentId);
-    const order = await this.loadOrder(payment.purposeId ?? '');
+    const payment = await this.loadAdminPayment(paymentId);
+    const context = await this.loadPaymentContext(payment);
     if (payment.status !== 'PROOF_SUBMITTED') {
       throw this.conflict('INVALID_PAYMENT_STATE', 'Chỉ từ chối được yêu cầu đã có minh chứng.');
     }
+    const now = new Date();
     const updated = await this.prisma.$transaction(async (tx) => {
       const changed = await tx.payment.updateMany({
         where: { id: payment.id, status: 'PROOF_SUBMITTED' },
-        data: { status: 'REJECTED', confirmedById: actor.sub, note: input.reason },
+        data: {
+          status: 'REJECTED',
+          confirmedById: actor.sub,
+          confirmedAt: now,
+          requiresSecondApproval: false,
+          approvalCount: 0,
+          firstApprovedById: null,
+          firstApprovedAt: null,
+          firstApprovedAmount: null,
+          secondApprovedById: null,
+          secondApprovedAt: null,
+          note: input.reason,
+        },
       });
       if (changed.count === 0) {
         throw this.conflict('INVALID_PAYMENT_STATE', 'Yêu cầu vừa được xử lý bởi người khác.');
       }
-      await tx.orderEvent.create({
-        data: {
-          orderId: order.id,
-          type: 'payment.rejected',
-          actorId: actor.sub,
-          message: `Từ chối minh chứng thanh toán: ${input.reason}`,
-          data: { paymentId: payment.id, paymentNo: payment.paymentNo, reason: input.reason },
-        },
-      });
+      if (context.order) {
+        await tx.orderEvent.create({
+          data: {
+            orderId: context.order.id,
+            type: 'payment.rejected',
+            actorId: actor.sub,
+            message: `Từ chối minh chứng thanh toán: ${input.reason}`,
+            data: { paymentId: payment.id, paymentNo: payment.paymentNo, reason: input.reason },
+          },
+        });
+      }
       return tx.payment.findUniqueOrThrow({ where: { id: payment.id }, include: PAYMENT_INCLUDE });
     });
-    await this.notifications.emit('payment.rejected', order.buyerId, {
-      orderNo: order.orderNo,
-      paymentNo: payment.paymentNo,
-      reason: input.reason,
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'payment.rejected',
+      entityType: 'payment',
+      entityId: payment.id,
+      after: {
+        paymentNo: payment.paymentNo,
+        purposeType: payment.purposeType,
+        purposeId: payment.purposeId,
+        reason: input.reason,
+      },
     });
-    this.emitRealtime(order.id, { paymentId: payment.id, status: 'REJECTED' });
-    return this.view(updated, order, 'staff');
+
+    if (context.order) {
+      await this.notifications.emit('payment.rejected', context.order.buyerId, {
+        orderNo: context.order.orderNo,
+        paymentNo: payment.paymentNo,
+        reason: input.reason,
+      });
+      this.emitRealtime(context.order.id, { paymentId: payment.id, status: 'REJECTED' });
+    } else if (context.participation) {
+      await this.notifications.emit('participation.payment_rejected', payment.userId, {
+        campaignName: context.participation.campaignName,
+        reason: input.reason,
+      });
+    } else if (context.retailRegistration) {
+      await this.notifications.emit('retail.deposit_rejected', payment.userId, {
+        productName: context.retailRegistration.productName,
+        reason: input.reason,
+      });
+    } else {
+      await this.notifications.emit('payment.rejected', payment.userId, {
+        orderNo: payment.purposeId ?? '',
+        paymentNo: payment.paymentNo,
+        reason: input.reason,
+      });
+    }
+    return this.view(updated, context.order, 'staff');
   }
 
   // POST /admin/payments/:id/request-more
   async requestMore(actor: AccessPayload, paymentId: string, input: RequestMorePaymentInput) {
-    const payment = await this.loadOrderPayment(paymentId);
-    const order = await this.loadOrder(payment.purposeId ?? '');
+    const payment = await this.loadAdminPayment(paymentId);
+    const context = await this.loadPaymentContext(payment);
     if (!['PROOF_SUBMITTED', 'AWAITING_PROOF'].includes(payment.status)) {
       throw this.conflict('INVALID_PAYMENT_STATE', 'Yêu cầu này không thể yêu cầu bổ sung.');
     }
     const updated = await this.prisma.$transaction(async (tx) => {
       const changed = await tx.payment.updateMany({
         where: { id: payment.id, status: payment.status },
-        data: { status: 'AWAITING_PROOF', proofSubmittedAt: null, note: input.reason },
+        data: {
+          status: 'AWAITING_PROOF',
+          proofSubmittedAt: null,
+          requiresSecondApproval: false,
+          approvalCount: 0,
+          firstApprovedById: null,
+          firstApprovedAt: null,
+          firstApprovedAmount: null,
+          secondApprovedById: null,
+          secondApprovedAt: null,
+          note: input.reason,
+        },
       });
       if (changed.count === 0) {
         throw this.conflict('INVALID_PAYMENT_STATE', 'Yêu cầu vừa thay đổi trạng thái.');
       }
-      await tx.orderEvent.create({
-        data: {
-          orderId: order.id,
-          type: 'payment.more_requested',
-          actorId: actor.sub,
-          message: `Yêu cầu bổ sung minh chứng: ${input.reason}`,
-          data: { paymentId: payment.id, paymentNo: payment.paymentNo, reason: input.reason },
-        },
-      });
+      if (context.order) {
+        await tx.orderEvent.create({
+          data: {
+            orderId: context.order.id,
+            type: 'payment.more_requested',
+            actorId: actor.sub,
+            message: `Yêu cầu bổ sung minh chứng: ${input.reason}`,
+            data: { paymentId: payment.id, paymentNo: payment.paymentNo, reason: input.reason },
+          },
+        });
+      }
       return tx.payment.findUniqueOrThrow({ where: { id: payment.id }, include: PAYMENT_INCLUDE });
     });
-    await this.notifications.emit('payment.more_requested', order.buyerId, {
-      orderNo: order.orderNo,
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'payment.more_requested',
+      entityType: 'payment',
+      entityId: payment.id,
+      after: {
+        paymentNo: payment.paymentNo,
+        purposeType: payment.purposeType,
+        purposeId: payment.purposeId,
+        reason: input.reason,
+      },
+    });
+
+    await this.notifications.emit('payment.more_requested', payment.userId, {
+      orderNo:
+        context.order?.orderNo ??
+        context.participation?.campaignName ??
+        context.retailRegistration?.registrationNo ??
+        payment.purposeId ??
+        '',
       paymentNo: payment.paymentNo,
       reason: input.reason,
     });
-    return this.view(updated, order, 'staff');
+    return this.view(updated, context.order, 'staff');
   }
 
-  // GET /admin/payments — finance queue, newest proofs first.
-  async listForAdmin(query: { status?: string; orderId?: string; page: number; limit: number }) {
+  // GET /admin/payments — finance queue with SLA, red overdue indicator, and 2-layer status.
+  async listForAdmin(query: ListAdminPaymentsInput) {
     await this.expireDue();
-    const where: Prisma.PaymentWhereInput = {};
-    if (query.status) where.status = query.status as PaymentStatus;
+    const now = new Date();
+    const slaHours = await this.settings.get<number>('payments.reviewSlaHours');
+    const overdueCutoff = new Date(now.getTime() - slaHours * 3_600_000);
+
+    const andConditions: Prisma.PaymentWhereInput[] = [];
+    if (query.status) andConditions.push({ status: query.status as PaymentStatus });
+    if (query.purposeType) andConditions.push({ purposeType: query.purposeType });
     if (query.orderId) {
-      where.purposeType = 'order';
-      where.purposeId = query.orderId;
+      andConditions.push({ purposeType: 'order', purposeId: query.orderId });
     }
-    const [total, rows] = await this.prisma.$transaction([
-      this.prisma.payment.count({ where }),
-      this.prisma.payment.findMany({
-        where,
-        orderBy: [{ proofSubmittedAt: 'desc' }, { createdAt: 'desc' }],
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-        include: PAYMENT_INCLUDE,
-      }),
+    if (query.overdueOnly) {
+      if (!query.status) andConditions.push({ status: 'PROOF_SUBMITTED' });
+      andConditions.push({
+        OR: [
+          { proofSubmittedAt: { lt: overdueCutoff } },
+          { proofSubmittedAt: null, createdAt: { lt: overdueCutoff } },
+        ],
+      });
+    }
+    if (query.awaitingSecondApproval) {
+      andConditions.push({
+        status: 'PROOF_SUBMITTED',
+        requiresSecondApproval: true,
+        approvalCount: 1,
+      });
+    }
+    const where: Prisma.PaymentWhereInput = andConditions.length > 0 ? { AND: andConditions } : {};
+
+    const overdueWhere: Prisma.PaymentWhereInput = {
+      status: 'PROOF_SUBMITTED',
+      OR: [
+        { proofSubmittedAt: { lt: overdueCutoff } },
+        { proofSubmittedAt: null, createdAt: { lt: overdueCutoff } },
+      ],
+    };
+
+    const [total, rows, overdueCount, awaitingSecondApprovalCount, pendingReviewCount] =
+      await this.prisma.$transaction([
+        this.prisma.payment.count({ where }),
+        this.prisma.payment.findMany({
+          where,
+          orderBy: [{ proofSubmittedAt: 'asc' }, { createdAt: 'desc' }],
+          skip: (query.page - 1) * query.limit,
+          take: query.limit,
+          include: PAYMENT_INCLUDE,
+        }),
+        this.prisma.payment.count({ where: overdueWhere }),
+        this.prisma.payment.count({
+          where: { status: 'PROOF_SUBMITTED', requiresSecondApproval: true, approvalCount: 1 },
+        }),
+        this.prisma.payment.count({ where: { status: 'PROOF_SUBMITTED' } }),
+      ]);
+
+    const orderIds = [
+      ...new Set(
+        rows
+          .filter((row) => row.purposeType === 'order' && row.purposeId)
+          .map((row) => row.purposeId as string),
+      ),
+    ];
+    const participationIds = [
+      ...new Set(
+        rows
+          .filter((row) => row.purposeType === 'participation' && row.purposeId)
+          .map((row) => row.purposeId as string),
+      ),
+    ];
+    const retailIds = [
+      ...new Set(
+        rows
+          .filter((row) => row.purposeType === 'retail_registration' && row.purposeId)
+          .map((row) => row.purposeId as string),
+      ),
+    ];
+
+    const [orders, participations, retailRegs] = await Promise.all([
+      orderIds.length > 0
+        ? this.prisma.order.findMany({
+            where: { id: { in: orderIds } },
+            select: { id: true, orderNo: true, status: true },
+          })
+        : Promise.resolve([]),
+      participationIds.length > 0
+        ? this.prisma.participation.findMany({
+            where: { id: { in: participationIds } },
+            select: {
+              id: true,
+              status: true,
+              unitsBought: true,
+              campaign: { select: { id: true, name: true, stage: true } },
+            },
+          })
+        : Promise.resolve([]),
+      retailIds.length > 0
+        ? this.prisma.retailRegistration.findMany({
+            where: { id: { in: retailIds } },
+            select: {
+              id: true,
+              registrationNo: true,
+              status: true,
+              quantity: true,
+              listing: { select: { product: { select: { name: true } } } },
+              store: { select: { id: true, name: true } },
+            },
+          })
+        : Promise.resolve([]),
     ]);
-    const orderIds = [...new Set(rows.map((row) => row.purposeId).filter(Boolean))] as string[];
-    const orders = await this.prisma.order.findMany({
-      where: { id: { in: orderIds } },
-      select: { id: true, orderNo: true, status: true },
-    });
-    const byId = new Map(orders.map((order) => [order.id, order]));
+
+    const orderById = new Map(orders.map((order) => [order.id, order]));
+    const participationById = new Map(participations.map((row) => [row.id, row]));
+    const retailById = new Map(retailRegs.map((row) => [row.id, row]));
+
     return {
       items: rows.map((row) => {
-        const order = byId.get(row.purposeId ?? '') ?? null;
+        const order = orderById.get(row.purposeId ?? '') ?? null;
+        const participation = participationById.get(row.purposeId ?? '') ?? null;
+        const retail = retailById.get(row.purposeId ?? '') ?? null;
         return {
           ...this.baseView(row),
           order: order ? { id: order.id, orderNo: order.orderNo, status: order.status } : null,
+          participation: participation
+            ? {
+                id: participation.id,
+                status: participation.status,
+                unitsBought: participation.unitsBought,
+                campaignId: participation.campaign.id,
+                campaignName: participation.campaign.name,
+                campaignStage: participation.campaign.stage,
+              }
+            : null,
+          retailRegistration: retail
+            ? {
+                id: retail.id,
+                registrationNo: retail.registrationNo,
+                status: retail.status,
+                quantity: retail.quantity,
+                productName: retail.listing.product.name,
+                storeName: retail.store.name,
+              }
+            : null,
           payer: row.user,
+          reviewSla: this.computeReviewSla(row, slaHours, now),
           proofs: this.proofViews(row),
         };
       }),
+      summary: {
+        pendingReviewCount,
+        overdueCount,
+        awaitingSecondApprovalCount,
+        slaHours,
+      },
       page: query.page,
       limit: query.limit,
       total,
     };
+  }
+
+  // Cron sweep: remind finance admins when PROOF_SUBMITTED items breach reviewSlaHours.
+  async remindOverdueReviews(now = new Date()): Promise<{ reminded: number }> {
+    const slaHours = await this.settings.get<number>('payments.reviewSlaHours');
+    const cutoff = new Date(now.getTime() - slaHours * 3_600_000);
+    const cooldown = new Date(now.getTime() - 12 * 3_600_000);
+
+    const overdue = await this.prisma.payment.findMany({
+      where: {
+        status: 'PROOF_SUBMITTED',
+        AND: [
+          {
+            OR: [
+              { proofSubmittedAt: { lt: cutoff } },
+              { proofSubmittedAt: null, createdAt: { lt: cutoff } },
+            ],
+          },
+          {
+            OR: [{ lastSlaRemindedAt: null }, { lastSlaRemindedAt: { lt: cooldown } }],
+          },
+        ],
+      },
+      select: { id: true, paymentNo: true },
+      orderBy: { proofSubmittedAt: 'asc' },
+      take: 50,
+    });
+    if (overdue.length === 0) return { reminded: 0 };
+
+    await this.prisma.payment.updateMany({
+      where: { id: { in: overdue.map((row) => row.id) } },
+      data: { lastSlaRemindedAt: now },
+    });
+    await this.notifyAdmins('payment.review_overdue', {
+      count: overdue.length,
+      slaHours,
+      paymentNos: overdue
+        .slice(0, 10)
+        .map((row) => row.paymentNo)
+        .join(', '),
+    });
+    this.logger.log({ reminded: overdue.length, slaHours }, 'overdue payment reviews reminded');
+    return { reminded: overdue.length };
   }
 
   // ------------------------------------------------------------- expiration
@@ -957,6 +1549,17 @@ export class PaymentsService {
     throw new NotFoundException(PAYMENT_NOT_FOUND);
   }
 
+  private async loadAdminPayment(paymentId: string): Promise<PaymentWithRelations> {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: PAYMENT_INCLUDE,
+    });
+    if (!payment) {
+      throw new NotFoundException(PAYMENT_NOT_FOUND);
+    }
+    return payment;
+  }
+
   private async loadOrderPayment(paymentId: string): Promise<PaymentWithRelations> {
     const payment = await this.prisma.payment.findUnique({
       where: { id: paymentId },
@@ -966,6 +1569,576 @@ export class PaymentsService {
       throw new NotFoundException(PAYMENT_NOT_FOUND);
     }
     return payment;
+  }
+
+  private async loadPaymentContext(payment: PaymentWithRelations): Promise<{
+    order: OrderRef | null;
+    participation: {
+      id: string;
+      status: string;
+      unitsBought: number;
+      campaignId: string;
+      campaignName: string;
+      campaignStage: string;
+    } | null;
+    retailRegistration: {
+      id: string;
+      registrationNo: string;
+      status: string;
+      quantity: number;
+      productName: string;
+      storeName: string;
+    } | null;
+  }> {
+    if (payment.purposeType === 'order') {
+      const order = await this.loadOrder(payment.purposeId ?? '');
+      return { order, participation: null, retailRegistration: null };
+    }
+    if (payment.purposeType === 'participation' && payment.purposeId) {
+      const row = await this.prisma.participation.findUnique({
+        where: { id: payment.purposeId },
+        select: {
+          id: true,
+          status: true,
+          unitsBought: true,
+          campaign: { select: { id: true, name: true, stage: true } },
+        },
+      });
+      return {
+        order: null,
+        participation: row
+          ? {
+              id: row.id,
+              status: row.status,
+              unitsBought: row.unitsBought,
+              campaignId: row.campaign.id,
+              campaignName: row.campaign.name,
+              campaignStage: row.campaign.stage,
+            }
+          : null,
+        retailRegistration: null,
+      };
+    }
+    if (payment.purposeType === 'retail_registration' && payment.purposeId) {
+      const row = await this.prisma.retailRegistration.findUnique({
+        where: { id: payment.purposeId },
+        select: {
+          id: true,
+          registrationNo: true,
+          status: true,
+          quantity: true,
+          listing: { select: { product: { select: { name: true } } } },
+          store: { select: { name: true } },
+        },
+      });
+      return {
+        order: null,
+        participation: null,
+        retailRegistration: row
+          ? {
+              id: row.id,
+              registrationNo: row.registrationNo,
+              status: row.status,
+              quantity: row.quantity,
+              productName: row.listing.product.name,
+              storeName: row.store.name,
+            }
+          : null,
+      };
+    }
+    return { order: null, participation: null, retailRegistration: null };
+  }
+
+  private assertChecklistComplete(
+    checklist: PaymentVerificationChecklistInput | undefined,
+    partial: boolean,
+  ): void {
+    if (!checklist) return;
+    const missingItems: string[] = [];
+    if (!checklist.correctReceivingAccount) missingItems.push('correctReceivingAccount');
+    if (!partial && !checklist.correctAmount) missingItems.push('correctAmount');
+    if (!checklist.correctReference) missingItems.push('correctReference');
+    if (!checklist.validTransferTime) missingItems.push('validTransferTime');
+    if (!checklist.uniqueProofImage) missingItems.push('uniqueProofImage');
+    if (!checklist.settledInBankStatement) missingItems.push('settledInBankStatement');
+    if (missingItems.length > 0) {
+      throw new BadRequestException({
+        code: 'CHECKLIST_INCOMPLETE',
+        message: `Cần xác nhận đầy đủ checklist đối chiếu trước khi duyệt (thiếu: ${missingItems.join(', ')}).`,
+        details: { missingItems },
+      });
+    }
+  }
+
+  private computeReviewSla(payment: PaymentWithRelations, slaHours: number, now: Date) {
+    const anchor = payment.proofSubmittedAt ?? payment.createdAt;
+    const slaDueAt = new Date(anchor.getTime() + slaHours * 3_600_000);
+    const isPendingReview = payment.status === 'PROOF_SUBMITTED';
+    const diffMs = now.getTime() - slaDueAt.getTime();
+    const isOverdue = isPendingReview && diffMs > 0;
+    return {
+      slaHours,
+      anchorAt: anchor,
+      slaDueAt,
+      isOverdue,
+      overdueMinutes: isOverdue ? Math.ceil(diffMs / 60_000) : 0,
+      remainingMinutes: isPendingReview && diffMs < 0 ? Math.ceil(-diffMs / 60_000) : 0,
+      highlight: isOverdue
+        ? ('danger' as const)
+        : isPendingReview
+          ? ('warning' as const)
+          : ('normal' as const),
+      overdueColor: isOverdue ? ('red' as const) : null,
+    };
+  }
+
+  private async lookupBankStatementMatch(payment: PaymentWithRelations) {
+    const orFilters: Prisma.BankStatementLineWhereInput[] = [{ matchedPaymentId: payment.id }];
+    if (payment.referenceCode) {
+      orFilters.push({
+        amount: { gt: 0 },
+        OR: [
+          { reference: payment.referenceCode },
+          { description: { contains: payment.referenceCode } },
+        ],
+      });
+    }
+    const line = await this.prisma.bankStatementLine.findFirst({
+      where: { OR: orFilters },
+      orderBy: [{ matchedPaymentId: 'desc' }, { transactionDate: 'desc' }],
+      select: {
+        id: true,
+        status: true,
+        amount: true,
+        transactionDate: true,
+        description: true,
+        reference: true,
+        matchedPaymentId: true,
+      },
+    });
+    if (!line) {
+      return {
+        matched: false,
+        lineId: null,
+        status: null,
+        amount: null,
+        transactionDate: null,
+        description: null,
+      };
+    }
+    return {
+      matched: true,
+      lineId: line.id,
+      status: line.status,
+      amount: line.amount.toString(),
+      transactionDate: line.transactionDate,
+      description: line.description,
+    };
+  }
+
+  private async finalizeParticipationApproval(
+    actor: AccessPayload,
+    fresh: PaymentWithRelations,
+    params: {
+      received: Prisma.Decimal;
+      requested: Prisma.Decimal;
+      partial: boolean;
+      missing: Prisma.Decimal;
+      now: Date;
+      receivedAt: Date;
+      needsTwoLayers: boolean;
+      mergedChecklist: Record<string, unknown>;
+      checklistRecord: Record<string, unknown>;
+      note?: string;
+    },
+  ) {
+    const participation = await this.prisma.participation.findUnique({
+      where: { id: fresh.purposeId ?? '' },
+      include: { campaign: true },
+    });
+    if (!participation) throw new NotFoundException('Lượt tham gia lô không tồn tại.');
+    if (participation.status !== 'PENDING_PAYMENT') {
+      throw this.conflict('INVALID_PARTICIPATION_STATE', 'Lượt tham gia không chờ thanh toán.');
+    }
+
+    const payable = new Prisma.Decimal(participation.campaign.costPrice).times(
+      participation.unitsBought,
+    );
+    const paymentDueDays = (await this.settings.get<number>('campaigns.paymentDueDays')) || 3;
+    const expectedApprovalCount = params.needsTwoLayers ? 1 : 0;
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM campaigns WHERE id = ${participation.campaignId} AND deletedAt IS NULL FOR UPDATE
+      `;
+      const changed = await tx.payment.updateMany({
+        where: {
+          id: fresh.id,
+          status: 'PROOF_SUBMITTED',
+          approvalCount: expectedApprovalCount,
+        },
+        data: {
+          status: params.partial ? 'PARTIAL' : 'APPROVED',
+          amount: params.received,
+          approvedAmount: params.received,
+          confirmedById: actor.sub,
+          confirmedAt: params.now,
+          receivedAt: params.receivedAt,
+          requiresSecondApproval: params.needsTwoLayers,
+          approvalCount: params.needsTwoLayers ? 2 : 1,
+          ...(params.needsTwoLayers
+            ? { secondApprovedById: actor.sub, secondApprovedAt: params.now }
+            : {
+                firstApprovedById: actor.sub,
+                firstApprovedAt: params.now,
+                firstApprovedAmount: params.received,
+              }),
+          verificationChecklist: params.mergedChecklist as Prisma.InputJsonValue,
+          note: params.note ?? fresh.note,
+        },
+      });
+      if (changed.count === 0) {
+        throw this.conflict('INVALID_PAYMENT_STATE', 'Yêu cầu vừa được xử lý bởi người khác.');
+      }
+
+      const ledger = await this.ledger.post(tx, {
+        type: 'PAYMENT',
+        refType: 'participation_payment',
+        refId: fresh.id,
+        currency: fresh.currency,
+        createdById: actor.sub,
+        note: `Duyệt thanh toán tham gia lô ${fresh.paymentNo}`,
+        idempotencyKey: `participation-payment:${fresh.id}`,
+        lines: [
+          {
+            accountCode: 'CVC-BANK',
+            accountName: 'Tiền gửi ngân hàng CVC',
+            accountType: 'ASSET',
+            side: 'DEBIT',
+            amount: params.received,
+          },
+          {
+            accountCode: `CUS-${participation.userId}`,
+            accountName: `Người tham gia lô ${participation.userId}`,
+            accountType: 'LIABILITY',
+            side: 'CREDIT',
+            amount: params.received,
+          },
+        ],
+      });
+      if (ledger.alreadyPosted) {
+        throw this.conflict('PAYMENT_ALREADY_POSTED', 'Khoản này đã được ghi sổ cái.');
+      }
+      await tx.wallet.updateMany({
+        where: { userId: participation.userId },
+        data: { balance: { increment: params.received } },
+      });
+
+      const totalPaid = participation.amountPaid.plus(params.received);
+      const activated = !params.partial && !totalPaid.lt(payable);
+      const slot = await tx.participation.updateMany({
+        where: { id: participation.id, status: participation.status },
+        data: {
+          amountPaid: totalPaid,
+          ...(activated ? { status: 'ACTIVE' as const, paidAt: params.now } : {}),
+        },
+      });
+      if (slot.count === 0) {
+        throw this.conflict('PARTICIPATION_CHANGED', 'Lượt tham gia vừa thay đổi trạng thái.');
+      }
+
+      let followUpId: string | null = null;
+      if (params.partial) {
+        const account = await this.receivingAccounts.resolveActiveForPurpose('PURCHASE', tx);
+        if (!account) {
+          throw this.conflict(
+            'NO_RECEIVING_ACCOUNT',
+            'Chưa có tài khoản nhận tiền đang hoạt động.',
+          );
+        }
+        const followUp = await tx.payment.create({
+          data: {
+            paymentNo: await this.uniqueValue('paymentNo', () => `CVC-PAY-${hex(6)}`, tx),
+            userId: participation.userId,
+            purposeType: 'participation',
+            purposeId: participation.id,
+            kind: 'DEPOSIT',
+            amount: params.missing,
+            requestedAmount: params.missing,
+            referenceCode: await this.uniqueGenericReference('PAR', tx),
+            receivingAccountId: account.id,
+            currency: fresh.currency,
+            status: 'AWAITING_PROOF',
+            dueAt: new Date(params.now.getTime() + paymentDueDays * 86_400_000),
+            note: `Phần còn thiếu của ${fresh.paymentNo}`,
+          },
+          select: { id: true },
+        });
+        followUpId = followUp.id;
+      }
+
+      await tx.campaignStageLog.create({
+        data: {
+          campaignId: participation.campaignId,
+          stage: participation.campaign.stage,
+          actorId: actor.sub,
+          note: `Duyệt thanh toán ${params.received} VND cho ${participation.unitsBought} đơn vị${
+            params.partial ? ` (còn thiếu ${params.missing}).` : ', lượt tham gia đã kích hoạt.'
+          }`,
+        },
+      });
+      return { ledgerTransactionId: ledger.transactionId, followUpId, activated };
+    });
+
+    await this.conservation.runAfter('participation_payment.approve');
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: params.partial ? 'payment.partial_approved' : 'payment.approved',
+      entityType: 'payment',
+      entityId: fresh.id,
+      after: {
+        paymentNo: fresh.paymentNo,
+        purposeType: 'participation',
+        purposeId: participation.id,
+        receivedAmount: params.received.toString(),
+        requestedAmount: params.requested.toString(),
+        partial: params.partial,
+        activated: result.activated,
+        approvalCount: params.needsTwoLayers ? 2 : 1,
+        firstApprovedById: params.needsTwoLayers ? fresh.firstApprovedById : actor.sub,
+        secondApprovedById: params.needsTwoLayers ? actor.sub : null,
+        ledgerTransactionId: result.ledgerTransactionId,
+        checklist: params.checklistRecord,
+      },
+    });
+    await this.notifications.emit('participation.paid', participation.userId, {
+      campaignName: participation.campaign.name,
+      amountPaid: params.received.toString(),
+      status: result.activated ? 'ACTIVE' : 'PENDING_PAYMENT',
+    });
+    if (result.followUpId) {
+      await this.notifications.emit('participation.payment_follow_up', participation.userId, {
+        campaignName: participation.campaign.name,
+        missingAmount: params.missing.toString(),
+      });
+    }
+
+    const saved = await this.loadAdminPayment(fresh.id);
+    const followUp = result.followUpId
+      ? await this.prisma.payment.findUniqueOrThrow({
+          where: { id: result.followUpId },
+          include: PAYMENT_INCLUDE,
+        })
+      : null;
+    return {
+      payment: this.view(saved, null, 'staff'),
+      followUp: followUp ? this.view(followUp, null, 'staff') : null,
+      ledgerTransactionId: result.ledgerTransactionId,
+      awaitingSecondApproval: false,
+      participationStatus: result.activated ? 'ACTIVE' : 'PENDING_PAYMENT',
+    };
+  }
+
+  private async finalizeRetailDepositApproval(
+    actor: AccessPayload,
+    fresh: PaymentWithRelations,
+    params: {
+      received: Prisma.Decimal;
+      requested: Prisma.Decimal;
+      partial: boolean;
+      missing: Prisma.Decimal;
+      now: Date;
+      receivedAt: Date;
+      needsTwoLayers: boolean;
+      mergedChecklist: Record<string, unknown>;
+      checklistRecord: Record<string, unknown>;
+      note?: string;
+    },
+  ) {
+    const registration = await this.prisma.retailRegistration.findUnique({
+      where: { id: fresh.purposeId ?? '' },
+      include: {
+        listing: { include: { product: { select: { name: true } } } },
+        store: { select: { name: true } },
+      },
+    });
+    if (!registration) throw new NotFoundException('Đăng ký nhận bán không tồn tại.');
+    if (registration.status !== 'PENDING_DEPOSIT') {
+      throw this.conflict('RETAIL_NOT_AWAITING_DEPOSIT', 'Đăng ký không ở trạng thái chờ đặt cọc.');
+    }
+
+    const followUpDueAt = await this.computeProofDueAt(params.now);
+    const expectedApprovalCount = params.needsTwoLayers ? 1 : 0;
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.payment.updateMany({
+        where: {
+          id: fresh.id,
+          status: 'PROOF_SUBMITTED',
+          approvalCount: expectedApprovalCount,
+        },
+        data: {
+          status: params.partial ? 'PARTIAL' : 'APPROVED',
+          amount: params.received,
+          approvedAmount: params.received,
+          confirmedById: actor.sub,
+          confirmedAt: params.now,
+          receivedAt: params.receivedAt,
+          requiresSecondApproval: params.needsTwoLayers,
+          approvalCount: params.needsTwoLayers ? 2 : 1,
+          ...(params.needsTwoLayers
+            ? { secondApprovedById: actor.sub, secondApprovedAt: params.now }
+            : {
+                firstApprovedById: actor.sub,
+                firstApprovedAt: params.now,
+                firstApprovedAmount: params.received,
+              }),
+          verificationChecklist: params.mergedChecklist as Prisma.InputJsonValue,
+          note: params.note ?? fresh.note,
+        },
+      });
+      if (changed.count === 0) {
+        throw this.conflict('INVALID_PAYMENT_STATE', 'Yêu cầu vừa được xử lý bởi người khác.');
+      }
+
+      const ledger = await this.ledger.post(tx, {
+        type: 'PAYMENT',
+        refType: 'retail_deposit',
+        refId: fresh.id,
+        currency: fresh.currency,
+        createdById: actor.sub,
+        note: `Duyệt đặt cọc nhận bán ${registration.registrationNo}`,
+        idempotencyKey: `retail-deposit:${fresh.id}`,
+        lines: [
+          {
+            accountCode: 'CVC-BANK',
+            accountName: 'Tiền gửi ngân hàng CVC',
+            accountType: 'ASSET',
+            side: 'DEBIT',
+            amount: params.received,
+          },
+          {
+            accountCode: `CUS-${registration.userId}`,
+            accountName: `Điểm bán nhận hàng ${registration.userId}`,
+            accountType: 'LIABILITY',
+            side: 'CREDIT',
+            amount: params.received,
+          },
+        ],
+      });
+      if (ledger.alreadyPosted) {
+        throw this.conflict('PAYMENT_ALREADY_POSTED', 'Khoản đặt cọc này đã được ghi sổ cái.');
+      }
+      await tx.wallet.updateMany({
+        where: { userId: registration.userId },
+        data: { balance: { increment: params.received } },
+      });
+
+      let followUpId: string | null = null;
+      if (params.partial) {
+        const account = await this.receivingAccounts.resolveActiveForPurpose('DEPOSIT', tx);
+        if (!account) {
+          throw this.conflict(
+            'NO_RECEIVING_ACCOUNT',
+            'Chưa có tài khoản nhận tiền đang hoạt động.',
+          );
+        }
+        const followUp = await tx.payment.create({
+          data: {
+            paymentNo: await this.uniqueValue('paymentNo', () => `CVC-PAY-${hex(6)}`, tx),
+            userId: registration.userId,
+            purposeType: 'retail_registration',
+            purposeId: registration.id,
+            kind: 'DEPOSIT',
+            amount: params.missing,
+            requestedAmount: params.missing,
+            referenceCode: await this.uniqueGenericReference('RTL', tx),
+            receivingAccountId: account.id,
+            currency: fresh.currency,
+            status: 'AWAITING_PROOF',
+            dueAt: followUpDueAt,
+            note: `Phần đặt cọc còn thiếu của ${fresh.paymentNo}`,
+          },
+          select: { id: true },
+        });
+        followUpId = followUp.id;
+      } else {
+        const activated = await tx.retailRegistration.updateMany({
+          where: { id: registration.id, status: 'PENDING_DEPOSIT' },
+          data: { status: 'ACTIVE', depositPaidAt: params.now, activatedAt: params.now },
+        });
+        if (activated.count === 0) {
+          throw this.conflict('RETAIL_CHANGED', 'Đăng ký vừa thay đổi trạng thái.');
+        }
+      }
+      return { ledgerTransactionId: ledger.transactionId, followUpId };
+    });
+
+    await this.conservation.runAfter('retail_deposit.approve');
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: params.partial ? 'payment.partial_approved' : 'payment.approved',
+      entityType: 'payment',
+      entityId: fresh.id,
+      after: {
+        paymentNo: fresh.paymentNo,
+        purposeType: 'retail_registration',
+        purposeId: registration.id,
+        receivedAmount: params.received.toString(),
+        requestedAmount: params.requested.toString(),
+        partial: params.partial,
+        approvalCount: params.needsTwoLayers ? 2 : 1,
+        firstApprovedById: params.needsTwoLayers ? fresh.firstApprovedById : actor.sub,
+        secondApprovedById: params.needsTwoLayers ? actor.sub : null,
+        ledgerTransactionId: result.ledgerTransactionId,
+        checklist: params.checklistRecord,
+      },
+    });
+    await this.notifications.emit('retail.deposit_approved', registration.userId, {
+      productName: registration.listing.product.name,
+      storeName: registration.store.name,
+      amountPaid: params.received.toString(),
+      status: params.partial ? 'PENDING_DEPOSIT' : 'ACTIVE',
+    });
+    if (result.followUpId) {
+      await this.notifications.emit('retail.deposit_follow_up', registration.userId, {
+        productName: registration.listing.product.name,
+        missingAmount: params.missing.toString(),
+      });
+    }
+
+    const saved = await this.loadAdminPayment(fresh.id);
+    const followUp = result.followUpId
+      ? await this.prisma.payment.findUniqueOrThrow({
+          where: { id: result.followUpId },
+          include: PAYMENT_INCLUDE,
+        })
+      : null;
+    return {
+      payment: this.view(saved, null, 'staff'),
+      followUp: followUp ? this.view(followUp, null, 'staff') : null,
+      ledgerTransactionId: result.ledgerTransactionId,
+      awaitingSecondApproval: false,
+      registrationStatus: params.partial ? 'PENDING_DEPOSIT' : 'ACTIVE',
+    };
+  }
+
+  private async uniqueGenericReference(
+    prefix: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<string> {
+    const client = tx ?? this.prisma;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const code = `${prefix}${hex(6)}`;
+      const exists = await client.payment.findUnique({
+        where: { referenceCode: code },
+        select: { id: true },
+      });
+      if (!exists) return code;
+    }
+    throw this.conflict('REFERENCE_GENERATION_FAILED', 'Không tạo được mã tham chiếu, thử lại.');
   }
 
   private async loadOrder(orderId: string): Promise<OrderRef> {
@@ -1119,7 +2292,8 @@ export class PaymentsService {
     const canSubmit =
       (role === 'buyer' || role === 'payer') &&
       !isExpired &&
-      SUBMITTABLE_STATUSES.includes(payment.status);
+      SUBMITTABLE_STATUSES.includes(payment.status) &&
+      !(payment.status === 'PROOF_SUBMITTED' && payment.approvalCount > 0);
 
     return {
       ...this.baseView(payment),
@@ -1174,6 +2348,20 @@ export class PaymentsService {
       expiredAt: payment.expiredAt,
       receivedAt: payment.receivedAt,
       confirmedAt: payment.confirmedAt,
+      approval: {
+        requiresSecondApproval: payment.requiresSecondApproval,
+        approvalCount: payment.approvalCount,
+        firstApprovedById: payment.firstApprovedById,
+        firstApprovedAt: payment.firstApprovedAt,
+        firstApprovedAmount: payment.firstApprovedAmount,
+        secondApprovedById: payment.secondApprovedById,
+        secondApprovedAt: payment.secondApprovedAt,
+        awaitingSecondApproval:
+          payment.status === 'PROOF_SUBMITTED' &&
+          payment.requiresSecondApproval &&
+          payment.approvalCount === 1,
+      },
+      verificationChecklist: payment.verificationChecklist,
       note: payment.note,
       receivingAccount: {
         id: payment.receivingAccount.id,
@@ -1256,7 +2444,11 @@ export class PaymentsService {
     });
   }
 
-  private async notifyAdmins(event: string, data: Record<string, unknown>): Promise<void> {
+  private async notifyAdmins(
+    event: string,
+    data: Record<string, unknown>,
+    excludeUserId?: string,
+  ): Promise<void> {
     let rows = await this.prisma.userRole.findMany({
       where: { role: { in: ['admin_finance', 'admin_super'] } },
       select: { userId: true },
@@ -1268,6 +2460,7 @@ export class PaymentsService {
       });
     }
     const ids = new Set(rows.map((row) => row.userId));
+    if (excludeUserId && ids.size > 1) ids.delete(excludeUserId);
     for (const userId of ids) await this.notifications.emit(event, userId, data);
   }
 

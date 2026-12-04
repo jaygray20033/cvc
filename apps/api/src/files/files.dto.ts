@@ -1,7 +1,14 @@
 import { z } from 'zod';
 
 // Purposes gate which file types are allowed (extend as modules land).
-export const FILE_PURPOSES = ['kyc', 'payment_proof', 'shipping_proof', 'general'] as const;
+export const FILE_PURPOSES = [
+  'kyc',
+  'payment_proof',
+  'payout_proof',
+  'withdrawal_proof',
+  'shipping_proof',
+  'general',
+] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
 export const FILE_MIME_TYPES = [

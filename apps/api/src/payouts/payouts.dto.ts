@@ -20,6 +20,35 @@ export const createSupplierPayoutSchema = z.object({
 });
 export type CreateSupplierPayoutInput = z.infer<typeof createSupplierPayoutSchema>;
 
+export const payoutPayeeTypes = ['supplier', 'buyer', 'participant', 'retailer'] as const;
+export type PayoutPayeeTypeInput = (typeof payoutPayeeTypes)[number];
+
+export const payoutPurposeTypes = [
+  'order',
+  'order_refund',
+  'participation_refund',
+  'retail_refund',
+  'claim_refund',
+  'return_request',
+  'settlement',
+  'other',
+] as const;
+export type PayoutPurposeTypeInput = (typeof payoutPurposeTypes)[number];
+
+// P5.13: unified manual disbursement creation (supplier payout, customer/participant/retailer refund).
+export const createManualPayoutSchema = z.object({
+  payeeType: z.enum(payoutPayeeTypes),
+  payeeId: z.string().trim().min(1).max(64),
+  bankAccountId: z.string().cuid(),
+  amount: moneyAmount,
+  currency: z.string().trim().length(3).default('VND'),
+  purposeType: z.enum(payoutPurposeTypes),
+  purposeId: z.string().trim().min(1).max(64),
+  reason: z.string().trim().min(3).max(500),
+  note: z.string().trim().max(500).optional(),
+});
+export type CreateManualPayoutInput = z.infer<typeof createManualPayoutSchema>;
+
 export const approvePayoutSchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
@@ -53,10 +82,27 @@ export const payoutStatuses = [
   'CANCELLED',
 ] as const;
 
+const booleanQueryParam = z.preprocess((value) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (value === true || value === 'true' || value === '1') return true;
+  if (value === false || value === 'false' || value === '0') return false;
+  return value;
+}, z.boolean().optional());
+
 export const listPayoutsSchema = z.object({
   status: z.enum(payoutStatuses).optional(),
+  payeeType: z.enum(payoutPayeeTypes).optional(),
+  purposeType: z.enum(payoutPurposeTypes).optional(),
   orderId: z.string().cuid().optional(),
+  overdueOnly: booleanQueryParam,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 export type ListPayoutsInput = z.infer<typeof listPayoutsSchema>;
+
+export const listMyPayoutsSchema = z.object({
+  status: z.enum(payoutStatuses).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type ListMyPayoutsInput = z.infer<typeof listMyPayoutsSchema>;

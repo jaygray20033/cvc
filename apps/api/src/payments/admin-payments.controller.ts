@@ -28,9 +28,20 @@ export class AdminPaymentsController {
   constructor(private readonly payments: PaymentsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Hàng đợi thanh toán (?status=PROOF_SUBMITTED|...) ' })
+  @ApiOperation({
+    summary: 'Hàng đợi duyệt minh chứng tài chính (SLA, quá hạn tô đỏ, lọc chờ duyệt lớp 2)',
+  })
   list(@Query(new ZodValidationPipe(listAdminPaymentsSchema)) query: ListAdminPaymentsInput) {
     return this.payments.listForAdmin(query);
+  }
+
+  @Get(':id')
+  @ApiOperation({
+    summary:
+      'Chi tiết đối chiếu minh chứng cạnh thông tin yêu cầu (ảnh phóng to, checklist 6 mục, gợi ý sao kê)',
+  })
+  detail(@CurrentUser() admin: AccessPayload, @Param('id') id: string) {
+    return this.payments.detailForAdmin(admin, id);
   }
 
   @Post(':id/approve')

@@ -1346,4 +1346,115 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       emailText: `Yêu cầu bổ sung minh chứng ${String(data.paymentNo ?? '')}: ${String(data.reason ?? '')}.`,
     }),
   },
+  // P5.12 — finance proof review two-layer approval & SLA overdue reminders.
+  'payment.second_approval_needed': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Cần duyệt lớp 2 minh chứng thanh toán',
+      body: `Thanh toán ${String(data.paymentNo ?? '')} (mã ${String(data.referenceCode ?? '')}) số tiền ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')} đã qua lớp 1, cần admin tài chính khác duyệt lớp 2.`,
+      emailSubject: `CVC — [BẮT BUỘC] Duyệt lớp 2 thanh toán ${String(data.paymentNo ?? '')}`,
+      emailHtml: `<p>Thanh toán <strong>${String(data.paymentNo ?? '')}</strong> (mã tham chiếu <strong>${String(data.referenceCode ?? '')}</strong>) với số tiền thực nhận đề xuất <strong>${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}</strong> đã được duyệt lớp 1. Cần một admin tài chính khác kiểm tra và duyệt lớp 2 để ghi sổ cái.</p>`,
+      emailText: `Thanh toán ${String(data.paymentNo ?? '')} (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) cần duyệt lớp 2.`,
+    }),
+  },
+  'payment.review_overdue': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Cảnh báo quá hạn SLA duyệt minh chứng thanh toán',
+      body: `Có ${String(data.count ?? 1)} minh chứng thanh toán đang chờ duyệt quá hạn SLA (${String(data.slaHours ?? 4)} giờ). Vui lòng kiểm tra hàng đợi tài chính.`,
+      emailSubject: 'CVC — Cảnh báo minh chứng thanh toán chờ duyệt quá hạn SLA',
+      emailHtml: `<p>Hiện có <strong>${String(data.count ?? 1)}</strong> yêu cầu thanh toán đã nộp minh chứng quá hạn SLA (<strong>${String(data.slaHours ?? 4)} giờ</strong>): ${String(data.paymentNos ?? '')}. Vui lòng vào hàng đợi tài chính để đối chiếu và xử lý.</p>`,
+      emailText: `Có ${String(data.count ?? 1)} minh chứng thanh toán quá hạn SLA (${String(data.slaHours ?? 4)} giờ): ${String(data.paymentNos ?? '')}.`,
+    }),
+  },
+  // P5.13 — unified manual disbursements (supplier payout, refund, return, withdrawal).
+  'payout.requested': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Khoản chi thủ công mới chờ duyệt',
+      body: `Khoản chi ${String(data.payoutNo ?? '')} (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) đang chờ duyệt. Mã tham chiếu: ${String(data.referenceCode ?? '')}.`,
+    }),
+  },
+  'payout.approval_pending': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Khoản chi cần duyệt lớp 2',
+      body: `Khoản chi ${String(data.payoutNo ?? '')} (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) đã được duyệt lớp 1, cần admin tài chính khác duyệt tiếp.`,
+      emailSubject: `CVC — [BẮT BUỘC] Duyệt lớp 2 khoản chi ${String(data.payoutNo ?? '')}`,
+      emailHtml: `<p>Khoản chi <strong>${String(data.payoutNo ?? '')}</strong> (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) đã được duyệt lớp 1. Vui lòng đăng nhập bằng tài khoản admin tài chính thứ hai để duyệt lớp 2.</p>`,
+      emailText: `Khoản chi ${String(data.payoutNo ?? '')} (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) cần duyệt lớp 2.`,
+    }),
+  },
+  'payout.approved': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Khoản chi đã được duyệt',
+      body: `Khoản chi ${String(data.payoutNo ?? '')} (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) đã được duyệt và đang chờ chuyển khoản.`,
+      emailSubject: `CVC — Khoản chi ${String(data.payoutNo ?? '')} đã được duyệt`,
+      emailHtml: `<p>Khoản chi <strong>${String(data.payoutNo ?? '')}</strong> với số tiền <strong>${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}</strong> đã được duyệt. CVC sẽ chuyển khoản thủ công và đính kèm ảnh minh chứng chi.</p>`,
+      emailText: `Khoản chi ${String(data.payoutNo ?? '')} (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) đã được duyệt.`,
+    }),
+  },
+  'payout.rejected': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Khoản chi bị từ chối',
+      body: `Khoản chi ${String(data.payoutNo ?? '')} bị từ chối: ${String(data.reason ?? '')}.`,
+      emailSubject: `CVC — Khoản chi ${String(data.payoutNo ?? '')} bị từ chối`,
+      emailHtml: `<p>Khoản chi <strong>${String(data.payoutNo ?? '')}</strong> bị từ chối. Lý do: ${String(data.reason ?? '')}.</p>`,
+      emailText: `Khoản chi ${String(data.payoutNo ?? '')} bị từ chối: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  'payout.paid': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'CVC đã chuyển khoản chi tiền',
+      body: `Khoản chi ${String(data.payoutNo ?? '')} (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) đã được chuyển khoản (mã giao dịch ${String(data.transactionRef ?? '')}). Bạn có thể xem ảnh minh chứng chi và xác nhận đã nhận tiền.`,
+      emailSubject: `CVC — Đã chuyển khoản ${String(data.payoutNo ?? '')}`,
+      emailHtml: `<p>CVC đã chuyển khoản <strong>${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}</strong> cho khoản chi <strong>${String(data.payoutNo ?? '')}</strong> (mã giao dịch <strong>${String(data.transactionRef ?? '')}</strong>). Vui lòng mở CVC để xem ảnh minh chứng chi và xác nhận đã nhận tiền.</p>`,
+      emailText: `Đã chuyển khoản ${String(data.payoutNo ?? '')}: ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')} (mã GD ${String(data.transactionRef ?? '')}).`,
+    }),
+  },
+  'payout.confirmed': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Bên nhận đã xác nhận nhận tiền',
+      body: `Khoản chi ${String(data.payoutNo ?? '')} đã được xác nhận nhận tiền${data.auto ? ' tự động sau thời hạn chờ' : ''}.`,
+    }),
+  },
+  'payout.overdue_reminder': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Nhắc việc: có khoản chờ chi quá hạn SLA',
+      body: `Hiện có ${String(data.count ?? 1)} khoản chi thủ công đang chờ duyệt/chờ chuyển khoản quá ${String(data.slaHours ?? 24)} giờ: ${String(data.payoutNos ?? '')}.`,
+      emailSubject: 'CVC — Cảnh báo các khoản chờ chi thủ công quá hạn SLA',
+      emailHtml: `<p>Hiện có <strong>${String(data.count ?? 1)}</strong> khoản chi thủ công quá hạn SLA (<strong>${String(data.slaHours ?? 24)} giờ</strong>): ${String(data.payoutNos ?? '')}. Vui lòng kiểm tra và xử lý kịp thời.</p>`,
+      emailText: `Có ${String(data.count ?? 1)} khoản chờ chi quá hạn SLA (${String(data.slaHours ?? 24)} giờ): ${String(data.payoutNos ?? '')}.`,
+    }),
+  },
+  'withdrawal.confirmed': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Đã xác nhận nhận tiền rút',
+      body: `Yêu cầu rút tiền ${String(data.withdrawalNo ?? '')} đã được xác nhận hoàn tất${data.auto ? ' tự động' : ''}.`,
+    }),
+  },
+  'withdrawal.overdue_reminder': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Nhắc việc: yêu cầu rút tiền chờ chi quá hạn SLA',
+      body: `Hiện có ${String(data.count ?? 1)} yêu cầu rút tiền đang chờ duyệt/chờ chi quá ${String(data.slaHours ?? 24)} giờ: ${String(data.withdrawalNos ?? '')}.`,
+      emailSubject: 'CVC — Cảnh báo yêu cầu rút tiền chờ chi quá hạn SLA',
+      emailHtml: `<p>Hiện có <strong>${String(data.count ?? 1)}</strong> yêu cầu rút tiền quá hạn SLA (<strong>${String(data.slaHours ?? 24)} giờ</strong>): ${String(data.withdrawalNos ?? '')}. Vui lòng kiểm tra và chuyển khoản thủ công.</p>`,
+      emailText: `Có ${String(data.count ?? 1)} yêu cầu rút tiền quá hạn SLA (${String(data.slaHours ?? 24)} giờ): ${String(data.withdrawalNos ?? '')}.`,
+    }),
+  },
 };

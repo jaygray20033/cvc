@@ -40,6 +40,7 @@ export type RejectReturnInput = z.infer<typeof rejectReturnSchema>;
 export const completeReturnSchema = z.object({
   fileObjectId: z.string().cuid(),
   transactionRef: z.string().trim().min(3).max(100),
+  bankAccountId: z.string().cuid().optional(),
   paidAt: z.coerce.date().optional(),
   note: z.string().trim().max(500).optional(),
 });

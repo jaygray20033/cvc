@@ -66,6 +66,12 @@ export class MyReturnsController {
     return this.returns.detail(user, id);
   }
 
+  @Get('returns/:id/proof')
+  @ApiOperation({ summary: 'Link tải ảnh minh chứng chi tiền hoàn trả hàng (P5.13)' })
+  proof(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
+    return this.returns.proofUrl(user, id);
+  }
+
   @RequireIdempotency()
   @HttpCode(HttpStatus.OK)
   @Post('returns/:id/cancel')

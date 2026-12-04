@@ -9,6 +9,8 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
   ApprovePayoutInput,
   approvePayoutSchema,
+  CreateManualPayoutInput,
+  createManualPayoutSchema,
   CreateSupplierPayoutInput,
   createSupplierPayoutSchema,
   ListPayoutsInput,
@@ -39,10 +41,28 @@ export class AdminPayoutsController {
     return this.payouts.createForOrder(admin, id, body);
   }
 
+  @Post('payouts')
+  @ApiOperation({
+    summary:
+      'Tạo lệnh chi thủ công thống nhất (trả NCC, hoàn tiền đơn/lô/nhận bán/khiếu nại; khóa chống trùng)',
+  })
+  createManual(
+    @CurrentUser() admin: AccessPayload,
+    @Body(new ZodValidationPipe(createManualPayoutSchema)) body: CreateManualPayoutInput,
+  ) {
+    return this.payouts.createManual(admin, body);
+  }
+
   @Get('payouts')
-  @ApiOperation({ summary: 'Hàng đợi lệnh chi NCC (?status=...) ' })
+  @ApiOperation({ summary: 'Hàng đợi lệnh chi thủ công (SLA, lọc quá hạn, loại người nhận)' })
   list(@Query(new ZodValidationPipe(listPayoutsSchema)) query: ListPayoutsInput) {
     return this.payouts.listForAdmin(query);
+  }
+
+  @Get('payouts/:id')
+  @ApiOperation({ summary: 'Chi tiết lệnh chi cho admin tài chính + ảnh minh chứng chi' })
+  detail(@CurrentUser() admin: AccessPayload, @Param('id') id: string) {
+    return this.payouts.detailForAdmin(admin, id);
   }
 
   @Post('payouts/:id/approve')

@@ -8,6 +8,8 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
   type CancelWithdrawalInput,
   cancelWithdrawalSchema,
+  type ConfirmWithdrawalReceivedInput,
+  confirmWithdrawalReceivedSchema,
   type CreateWithdrawalInput,
   createWithdrawalSchema,
   type ListWithdrawalsInput,
@@ -51,7 +53,19 @@ export class WithdrawalsController {
   @Get(':id/proof')
   @ApiOperation({ summary: 'Link tải ảnh minh chứng chi (chỉ khi đã chi)' })
   proof(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
-    return this.withdrawals.proofUrl(user.sub, id);
+    return this.withdrawals.proofUrl(user.sub, id, user.role);
+  }
+
+  @Post(':id/confirm-received')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Người rút tiền xác nhận đã nhận tiền chuyển khoản' })
+  confirmReceived(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(confirmWithdrawalReceivedSchema))
+    body: ConfirmWithdrawalReceivedInput,
+  ) {
+    return this.withdrawals.confirmReceived(user, id, body);
   }
 
   @Post(':id/cancel')

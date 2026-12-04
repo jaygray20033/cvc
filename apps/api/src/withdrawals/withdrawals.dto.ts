@@ -51,8 +51,21 @@ export const markWithdrawalPaidSchema = z.object({
 });
 export type MarkWithdrawalPaidInput = z.infer<typeof markWithdrawalPaidSchema>;
 
+export const confirmWithdrawalReceivedSchema = z.object({
+  note: z.string().trim().max(500).optional(),
+});
+export type ConfirmWithdrawalReceivedInput = z.infer<typeof confirmWithdrawalReceivedSchema>;
+
+const booleanQueryParam = z.preprocess((value) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (value === true || value === 'true' || value === '1') return true;
+  if (value === false || value === 'false' || value === '0') return false;
+  return value;
+}, z.boolean().optional());
+
 export const listWithdrawalsSchema = z.object({
   status: z.enum(withdrawalStatuses).optional(),
+  overdueOnly: booleanQueryParam,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });

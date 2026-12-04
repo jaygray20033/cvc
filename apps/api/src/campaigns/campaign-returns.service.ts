@@ -26,6 +26,8 @@ import { Prisma, ReturnRequestStatus } from '@prisma/client';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { ConservationService } from '../common/ledger/conservation.service';
 import { type LedgerLine, LedgerService } from '../common/ledger/ledger.service';
+import { holderNameMatches } from '../common/utils/validators';
+import { FilesService } from '../files/files.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CampaignGoodsService } from './campaign-goods.service';
@@ -179,6 +181,7 @@ export class CampaignReturnsService {
     private readonly ledger: LedgerService,
     private readonly conservation: ConservationService,
     private readonly goods: CampaignGoodsService,
+    private readonly files: FilesService,
   ) {}
 
   // ----------------------------------------- GET /me/participations/:id/return-eligibility
@@ -426,9 +429,12 @@ export class CampaignReturnsService {
       );
     }
     const file = await this.loadProofFile(actor, input.fileObjectId);
-    await this.assertRefFree(input.transactionRef);
+    await this.assertProofAndRefFree(file.sha256 as string, input.transactionRef);
     const paidAt = input.paidAt ?? new Date();
     const payeeId = this.mustUser(request);
+    if (input.bankAccountId) {
+      await this.assertVerifiedPayeeBank(payeeId, input.bankAccountId);
+    }
     // Stored refundAmount is the payout, i.e. value + bonus already minus fee.
     const fee = this.toNumber(request.shippingFee);
 
@@ -444,6 +450,7 @@ export class CampaignReturnsService {
           payoutNo: `CVC-PO-${this.hex()}`,
           payeeType: 'participant',
           payeeId,
+          bankAccountId: input.bankAccountId ?? null,
           amount: new Prisma.Decimal(request.refundAmount),
           currency: request.currency,
           status: 'COMPLETED',
@@ -455,8 +462,8 @@ export class CampaignReturnsService {
           approvedAt: paidAt,
           paidById: actor.sub,
           paidAt,
-          confirmedById: actor.sub,
-          confirmedAt: paidAt,
+          confirmedById: null,
+          confirmedAt: null,
           note: input.note ?? `Hoàn tiền hàng trả lại ${returnId}`,
         },
         select: { id: true },
@@ -524,6 +531,10 @@ export class CampaignReturnsService {
       if (ledger.alreadyPosted) {
         throw this.conflict('RETURN_ALREADY_POSTED', 'Yêu cầu hoàn này đã ghi sổ cái.');
       }
+      await tx.wallet.updateMany({
+        where: { userId: payeeId },
+        data: { balance: { decrement: new Prisma.Decimal(request.goodsValue) } },
+      });
 
       await this.goods.takeBack(tx, {
         campaignId: request.campaignId,
@@ -558,6 +569,39 @@ export class CampaignReturnsService {
     await this.conservation.runAfter('campaign-return.refunded');
     this.logger.log({ returnId, ...result }, 'return refunded');
     return this.detail(actor, returnId);
+  }
+
+  // GET /me/returns/:id/proof — participant (or staff) downloads disbursement proof image (P5.13).
+  async proofUrl(actor: AccessPayload, returnId: string) {
+    const request = await this.loadRequest(returnId);
+    const ownerId = this.mustUser(request);
+    if (actor.sub !== ownerId && actor.role !== Role.Admin && actor.role !== Role.Sales) {
+      throw new NotFoundException(NOT_FOUND);
+    }
+    if (request.status !== 'REFUNDED' || !request.payoutId) {
+      throw this.conflict(
+        'RETURN_PROOF_NOT_AVAILABLE',
+        'Yêu cầu hoàn hàng chưa có ảnh minh chứng chi tiền.',
+      );
+    }
+    const proof = await this.prisma.payoutProof.findFirst({
+      where: { payoutId: request.payoutId },
+      orderBy: { createdAt: 'desc' },
+      select: { fileObjectId: true, transactionRef: true },
+    });
+    if (!proof?.fileObjectId) {
+      throw this.conflict(
+        'RETURN_PROOF_NOT_AVAILABLE',
+        'Chưa tìm thấy tệp minh chứng chi cho yêu cầu hoàn hàng này.',
+      );
+    }
+    const signed = await this.files.presignAuthorized(actor, proof.fileObjectId, 'original');
+    return {
+      url: signed.url,
+      expiresIn: signed.expiresIn,
+      payoutId: request.payoutId,
+      transactionRef: proof.transactionRef,
+    };
   }
 
   // ----------------------------------------------------------- daily suggester
@@ -1066,17 +1110,69 @@ export class CampaignReturnsService {
     return file;
   }
 
-  // The same bank reference may never pay out twice (mirrors P4.20).
-  private async assertRefFree(transactionRef: string): Promise<void> {
-    const [payout, proof] = await Promise.all([
+  // The same proof image or bank reference may never pay out twice (P5.13).
+  private async assertProofAndRefFree(sha256: string, transactionRef: string): Promise<void> {
+    const [
+      payout,
+      proof,
+      withdrawalRef,
+      paymentRef,
+      payoutImage,
+      withdrawalImage,
+      paymentImage,
+      paymentFileImage,
+    ] = await Promise.all([
       this.prisma.payout.findFirst({ where: { transactionRef }, select: { id: true } }),
       this.prisma.payoutProof.findFirst({ where: { transactionRef }, select: { id: true } }),
+      this.prisma.withdrawal.findFirst({ where: { transactionRef }, select: { id: true } }),
+      this.prisma.paymentProofRef.findUnique({
+        where: { transactionRef },
+        select: { transactionRef: true },
+      }),
+      this.prisma.payoutProof.findFirst({ where: { sha256 }, select: { id: true } }),
+      this.prisma.withdrawal.findFirst({ where: { proofSha256: sha256 }, select: { id: true } }),
+      this.prisma.paymentProof.findFirst({ where: { sha256 }, select: { id: true } }),
+      this.prisma.paymentProofFile.findFirst({ where: { sha256 }, select: { id: true } }),
     ]);
-    if (payout || proof) {
+    if (payoutImage || withdrawalImage || paymentImage || paymentFileImage) {
+      throw this.conflict(
+        'DUPLICATE_PROOF_IMAGE',
+        'Ảnh minh chứng chi này đã được dùng cho một giao dịch khác.',
+      );
+    }
+    if (payout || proof || withdrawalRef || paymentRef) {
       throw this.conflict(
         'DUPLICATE_TRANSACTION_REF',
         'Mã giao dịch đã được dùng cho một lệnh chi khác.',
       );
+    }
+  }
+
+  private async assertVerifiedPayeeBank(userId: string, bankAccountId: string): Promise<void> {
+    const [account, profile] = await Promise.all([
+      this.prisma.bankAccount.findUnique({
+        where: { id: bankAccountId },
+        select: { id: true, userId: true, holderName: true },
+      }),
+      this.prisma.profile.findUnique({
+        where: { userId },
+        select: { displayName: true, representativeName: true },
+      }),
+    ]);
+    if (!account || account.userId !== userId) {
+      throw new BadRequestException({
+        code: 'PAYOUT_BANK_ACCOUNT_NOT_VERIFIED',
+        message: 'Tài khoản nhận tiền không thuộc hồ sơ người tham gia.',
+      });
+    }
+    const candidates = [profile?.displayName, profile?.representativeName].filter(
+      (value): value is string => Boolean(value && value.trim().length > 0),
+    );
+    if (candidates.length > 0 && !holderNameMatches(account.holderName, candidates)) {
+      throw new BadRequestException({
+        code: 'PAYOUT_HOLDER_MISMATCH',
+        message: 'Tên chủ tài khoản không khớp hồ sơ người tham gia đã xác minh.',
+      });
     }
   }
 

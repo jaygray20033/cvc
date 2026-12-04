@@ -10,9 +10,11 @@ import {
 } from '@nestjs/common';
 import { Prisma, type WithdrawalStatus } from '@prisma/client';
 
+import { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { ConservationService } from '../common/ledger/conservation.service';
 import { S3Service } from '../common/storage/s3.service';
+import { holderNameMatches } from '../common/utils/validators';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
@@ -20,6 +22,7 @@ import { WalletService } from '../wallet/wallet.service';
 import type {
   ApproveWithdrawalInput,
   CancelWithdrawalInput,
+  ConfirmWithdrawalReceivedInput,
   CreateWithdrawalInput,
   ListWithdrawalsInput,
   MarkWithdrawalPaidInput,
@@ -60,6 +63,7 @@ export class WithdrawalsService {
     private readonly wallet: WalletService,
     private readonly conservation: ConservationService,
     private readonly s3: S3Service,
+    private readonly audit: AuditService,
   ) {}
 
   // POST /me/withdrawals — KYC FULL + own verified bank account, then hold.
@@ -188,7 +192,7 @@ export class WithdrawalsService {
   // GET /me/withdrawals/:id/proof — the payer is an admin, so the normal
   // owner-only /files download route cannot serve the user. Presign here after
   // checking the withdrawal belongs to the caller and is fully paid.
-  async proofUrl(userId: string, withdrawalId: string) {
+  async proofUrl(userId: string, withdrawalId: string, actorRole = 'buyer') {
     const withdrawal = await this.load(withdrawalId);
     if (withdrawal.wallet.userId !== userId) throw this.notFound();
     const file = withdrawal.proofFileObject;
@@ -210,7 +214,56 @@ export class WithdrawalsService {
       );
     }
     const url = await this.s3.presignGet(file.bucket, file.s3Key);
+    await this.audit.log({
+      actorId: userId,
+      actorRole,
+      action: 'file.downloaded',
+      entityType: 'file',
+      entityId: file.id,
+    });
     return { url, expiresIn: 300 };
+  }
+
+  // POST /me/withdrawals/:id/confirm-received — payee confirms receipt of transferred funds.
+  async confirmReceived(
+    actor: AccessPayload,
+    withdrawalId: string,
+    input: ConfirmWithdrawalReceivedInput,
+  ) {
+    const withdrawal = await this.load(withdrawalId);
+    if (withdrawal.wallet.userId !== actor.sub) throw this.notFound();
+    if (withdrawal.status !== 'COMPLETED') {
+      throw this.conflict('WITHDRAWAL_NOT_PAID', 'Yêu cầu rút tiền chưa được chuyển khoản.');
+    }
+    if (withdrawal.confirmedAt) {
+      return { ...this.view(withdrawal), alreadyConfirmed: true };
+    }
+    const now = new Date();
+    const changed = await this.prisma.withdrawal.updateMany({
+      where: { id: withdrawal.id, confirmedAt: null },
+      data: {
+        confirmedById: actor.sub,
+        confirmedAt: now,
+        ...(input.note ? { note: input.note } : {}),
+      },
+    });
+    const updated = await this.load(withdrawal.id);
+    if (changed.count > 0) {
+      await this.audit.log({
+        actorId: actor.sub,
+        actorRole: actor.role,
+        action: 'withdrawal.confirmed',
+        entityType: 'withdrawal',
+        entityId: withdrawal.id,
+        after: { withdrawalNo: withdrawal.withdrawalNo },
+      });
+      await this.notifyAdmins('withdrawal.confirmed', {
+        withdrawalNo: updated.withdrawalNo,
+        amount: updated.amount.toString(),
+        currency: updated.currency,
+      });
+    }
+    return { ...this.view(updated), alreadyConfirmed: changed.count === 0 };
   }
 
   // POST /me/withdrawals/:id/cancel — the user may cancel before the transfer.
@@ -261,10 +314,19 @@ export class WithdrawalsService {
   }
 
   async listForAdmin(query: ListWithdrawalsInput) {
-    const where: Prisma.WithdrawalWhereInput = query.status
-      ? { status: query.status as WithdrawalStatus }
-      : {};
-    const [total, rows] = await Promise.all([
+    const now = new Date();
+    const slaHours = (await this.settingNumber('payouts.disbursementSlaHours')) || 24;
+    const overdueCutoff = new Date(now.getTime() - slaHours * 3_600_000);
+
+    const andConditions: Prisma.WithdrawalWhereInput[] = [];
+    if (query.status) andConditions.push({ status: query.status as WithdrawalStatus });
+    if (query.overdueOnly) {
+      andConditions.push(this.overdueWhereClause(overdueCutoff, query.status as WithdrawalStatus));
+    }
+    const where: Prisma.WithdrawalWhereInput =
+      andConditions.length > 0 ? { AND: andConditions } : {};
+
+    const [total, rows, overdueCount] = await Promise.all([
       this.prisma.withdrawal.count({ where }),
       this.prisma.withdrawal.findMany({
         where,
@@ -273,9 +335,14 @@ export class WithdrawalsService {
         skip: (query.page - 1) * query.limit,
         take: query.limit,
       }),
+      this.prisma.withdrawal.count({ where: this.overdueWhereClause(overdueCutoff) }),
     ]);
     return {
-      items: rows.map((row) => this.view(row)),
+      items: rows.map((row) => ({
+        ...this.view(row),
+        sla: this.computeSla(row, slaHours, now),
+      })),
+      summary: { overdueCount, slaHours },
       total,
       page: query.page,
       limit: query.limit,
@@ -510,6 +577,109 @@ export class WithdrawalsService {
     };
   }
 
+  // Cron sweep: auto-confirm completed withdrawals after payouts.autoConfirmDays.
+  async autoConfirm(now = new Date()): Promise<{ confirmed: number }> {
+    const days = (await this.settingNumber('payouts.autoConfirmDays')) || 7;
+    const cutoff = new Date(now.getTime() - days * 86_400_000);
+    const result = await this.prisma.withdrawal.updateMany({
+      where: {
+        status: 'COMPLETED',
+        confirmedAt: null,
+        paidAt: { lt: cutoff },
+      },
+      data: {
+        confirmedById: 'SYSTEM',
+        confirmedAt: now,
+      },
+    });
+    return { confirmed: result.count };
+  }
+
+  // P5.13 cron sweep: remind finance admins when PENDING/APPROVED withdrawals breach SLA.
+  async remindOverdue(now = new Date()): Promise<{ reminded: number }> {
+    const slaHours = (await this.settingNumber('payouts.disbursementSlaHours')) || 24;
+    const cutoff = new Date(now.getTime() - slaHours * 3_600_000);
+    const cooldown = new Date(now.getTime() - 24 * 3_600_000);
+
+    const overdue = await this.prisma.withdrawal.findMany({
+      where: {
+        AND: [
+          this.overdueWhereClause(cutoff),
+          {
+            OR: [{ lastOverdueRemindedAt: null }, { lastOverdueRemindedAt: { lt: cooldown } }],
+          },
+        ],
+      },
+      select: { id: true, withdrawalNo: true },
+      orderBy: { createdAt: 'asc' },
+      take: 50,
+    });
+    if (overdue.length === 0) return { reminded: 0 };
+
+    await this.prisma.withdrawal.updateMany({
+      where: { id: { in: overdue.map((row) => row.id) } },
+      data: { lastOverdueRemindedAt: now },
+    });
+    await this.notifyAdmins('withdrawal.overdue_reminder', {
+      count: overdue.length,
+      slaHours,
+      withdrawalNos: overdue
+        .slice(0, 10)
+        .map((row) => row.withdrawalNo)
+        .join(', '),
+    });
+    this.logger.log({ reminded: overdue.length, slaHours }, 'overdue withdrawals reminded');
+    return { reminded: overdue.length };
+  }
+
+  private overdueWhereClause(
+    cutoff: Date,
+    explicitStatus?: WithdrawalStatus,
+  ): Prisma.WithdrawalWhereInput {
+    if (explicitStatus === 'PENDING') {
+      return { status: 'PENDING', createdAt: { lt: cutoff } };
+    }
+    if (explicitStatus === 'APPROVED') {
+      return {
+        status: 'APPROVED',
+        OR: [{ approvedAt: { lt: cutoff } }, { approvedAt: null, createdAt: { lt: cutoff } }],
+      };
+    }
+    return {
+      OR: [
+        { status: 'PENDING', createdAt: { lt: cutoff } },
+        {
+          status: 'APPROVED',
+          OR: [{ approvedAt: { lt: cutoff } }, { approvedAt: null, createdAt: { lt: cutoff } }],
+        },
+      ],
+    };
+  }
+
+  private computeSla(withdrawal: WithdrawalRow, slaHours: number, now: Date) {
+    const isOpen = withdrawal.status === 'PENDING' || withdrawal.status === 'APPROVED';
+    const anchor =
+      withdrawal.status === 'APPROVED'
+        ? (withdrawal.approvedAt ?? withdrawal.createdAt)
+        : withdrawal.createdAt;
+    const slaDueAt = new Date(anchor.getTime() + slaHours * 3_600_000);
+    const diffMs = now.getTime() - slaDueAt.getTime();
+    const isOverdue = isOpen && diffMs > 0;
+    return {
+      slaHours,
+      anchorAt: anchor,
+      slaDueAt,
+      isOverdue,
+      overdueMinutes: isOverdue ? Math.ceil(diffMs / 60_000) : 0,
+      remainingMinutes: isOpen && diffMs < 0 ? Math.ceil(-diffMs / 60_000) : 0,
+      highlight: isOverdue
+        ? ('danger' as const)
+        : isOpen
+          ? ('warning' as const)
+          : ('normal' as const),
+    };
+  }
+
   private async load(withdrawalId: string): Promise<WithdrawalRow> {
     const withdrawal = await this.prisma.withdrawal.findUnique({
       where: { id: withdrawalId },
@@ -520,16 +690,22 @@ export class WithdrawalsService {
   }
 
   private async bankAccountFor(userId: string, bankAccountId: string) {
-    const account = await this.prisma.bankAccount.findUnique({
-      where: { id: bankAccountId },
-      select: {
-        id: true,
-        userId: true,
-        bankName: true,
-        holderName: true,
-        accountNoLast4: true,
-      },
-    });
+    const [account, profile] = await Promise.all([
+      this.prisma.bankAccount.findUnique({
+        where: { id: bankAccountId },
+        select: {
+          id: true,
+          userId: true,
+          bankName: true,
+          holderName: true,
+          accountNoLast4: true,
+        },
+      }),
+      this.prisma.profile.findUnique({
+        where: { userId },
+        select: { displayName: true, representativeName: true },
+      }),
+    ]);
     if (!account) {
       throw this.conflict(
         'WITHDRAWAL_BANK_ACCOUNT_REQUIRED',
@@ -541,6 +717,18 @@ export class WithdrawalsService {
         code: 'WITHDRAWAL_BANK_ACCOUNT_NOT_OWNED',
         message: 'Tài khoản nhận tiền không thuộc hồ sơ của bạn.',
       });
+    }
+    // P5.13: when a verified profile exists, bank holder name must match it.
+    if (profile) {
+      const candidates = [profile.displayName, profile.representativeName].filter(
+        (value): value is string => Boolean(value && value.trim().length > 0),
+      );
+      if (candidates.length > 0 && !holderNameMatches(account.holderName, candidates)) {
+        throw this.badRequest(
+          'PAYOUT_HOLDER_MISMATCH',
+          'Tên chủ tài khoản không khớp hồ sơ người nhận đã xác minh.',
+        );
+      }
     }
     return { ...account, currency: 'VND' };
   }
@@ -568,7 +756,17 @@ export class WithdrawalsService {
     transactionRef: string,
     sha256: string,
   ): Promise<void> {
-    const [usedImage, usedRef, payoutRef, payoutProofRef, payoutImage] = await Promise.all([
+    const [
+      usedImage,
+      usedRef,
+      payoutRef,
+      payoutProofRef,
+      payoutImage,
+      paymentImage,
+      paymentFileImage,
+      paymentRef,
+      paymentProofRef,
+    ] = await Promise.all([
       this.prisma.withdrawal.findFirst({
         where: { proofSha256: sha256, id: { not: withdrawalId } },
         select: { id: true },
@@ -580,14 +778,21 @@ export class WithdrawalsService {
       this.prisma.payout.findFirst({ where: { transactionRef }, select: { id: true } }),
       this.prisma.payoutProof.findFirst({ where: { transactionRef }, select: { id: true } }),
       this.prisma.payoutProof.findFirst({ where: { sha256 }, select: { id: true } }),
+      this.prisma.paymentProof.findFirst({ where: { sha256 }, select: { id: true } }),
+      this.prisma.paymentProofFile.findFirst({ where: { sha256 }, select: { id: true } }),
+      this.prisma.paymentProofRef.findUnique({
+        where: { transactionRef },
+        select: { transactionRef: true },
+      }),
+      this.prisma.paymentProof.findFirst({ where: { transactionRef }, select: { id: true } }),
     ]);
-    if (usedImage || payoutImage) {
+    if (usedImage || payoutImage || paymentImage || paymentFileImage) {
       throw this.conflict(
         'DUPLICATE_PROOF_IMAGE',
         'Ảnh minh chứng chi này đã được dùng cho giao dịch khác.',
       );
     }
-    if (usedRef || payoutRef || payoutProofRef) {
+    if (usedRef || payoutRef || payoutProofRef || paymentRef || paymentProofRef) {
       throw this.conflict(
         'DUPLICATE_TRANSACTION_REF',
         'Mã giao dịch đã được dùng cho giao dịch khác.',
@@ -628,6 +833,8 @@ export class WithdrawalsService {
       paidById: withdrawal.paidById,
       paidAt: withdrawal.paidAt,
       transactionRef: withdrawal.transactionRef,
+      confirmedById: withdrawal.confirmedById,
+      confirmedAt: withdrawal.confirmedAt,
       proof: withdrawal.proofFileObjectId
         ? {
             fileObjectId: withdrawal.proofFileObjectId,

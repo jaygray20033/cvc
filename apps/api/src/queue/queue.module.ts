@@ -11,6 +11,7 @@ import { ReportsModule } from '../reports/reports.module';
 import { ShipmentsModule } from '../shipments/shipments.module';
 import { ShowroomModule } from '../showroom/showroom.module';
 import { SourcingModule } from '../sourcing/sourcing.module';
+import { WithdrawalsModule } from '../withdrawals/withdrawals.module';
 import { DistributedLockService } from './distributed-lock.service';
 import { JobsAdminController } from './jobs-admin.controller';
 import { QueueProcessor } from './queue.processor';
@@ -34,6 +35,7 @@ import { QueueService } from './queue.service';
     ContractsModule,
     ShowroomModule,
     ReportsModule,
+    WithdrawalsModule,
   ],
   controllers: [JobsAdminController],
   providers: [QueueService, DistributedLockService, QueueProcessor],

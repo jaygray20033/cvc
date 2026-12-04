@@ -3502,13 +3502,24 @@ model Payment {
   expiredAt          DateTime?
   currency           String           @default("VND") @db.VarChar(3)
   status             PaymentStatus    @default(PENDING)
-  confirmedById      String?
-  confirmedBy        User?            @relation("PaymentConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
-  receivedAt         DateTime? // when the bank transfer was made
-  confirmedAt        DateTime?
-  note               String?          @db.VarChar(500)
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
+  confirmedById          String?
+  confirmedBy            User?            @relation("PaymentConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
+  receivedAt             DateTime? // when the bank transfer was made
+  confirmedAt            DateTime?
+  // P5.12: two-layer finance approval above threshold, 6-item reconciliation
+  // checklist, and SLA reminder tracking.
+  requiresSecondApproval Boolean          @default(false)
+  approvalCount          Int              @default(0)
+  firstApprovedById      String?          @db.VarChar(64)
+  firstApprovedAt        DateTime?
+  firstApprovedAmount    Decimal?         @db.Decimal(18, 2)
+  secondApprovedById     String?          @db.VarChar(64)
+  secondApprovedAt       DateTime?
+  verificationChecklist  Json?
+  lastSlaRemindedAt      DateTime?
+  note                   String?          @db.VarChar(500)
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
 
   proofs         PaymentProof[]
   proofFiles     PaymentProofFile[]
@@ -3518,6 +3529,7 @@ model Payment {
   @@index([userId, status])
   @@index([purposeType, purposeId])
   @@index([status, createdAt])
+  @@index([status, proofSubmittedAt])
   @@index([dueAt])
   @@map("payments")
 }
@@ -3618,6 +3630,7 @@ model Payout {
   requiresSecondApproval Boolean      @default(false)
   approvalCount          Int          @default(0)
   firstApprovedById      String?      @db.VarChar(64)
+  firstApprovedAt        DateTime?
   secondApprovedById     String?      @db.VarChar(64)
   secondApprovedAt       DateTime?
   approvedById           String?
@@ -3629,6 +3642,7 @@ model Payout {
   transactionRef         String?      @unique @db.VarChar(100)
   confirmedById          String?      @db.VarChar(64)
   confirmedAt            DateTime?
+  lastOverdueRemindedAt  DateTime?
   note                   String?      @db.VarChar(500)
   createdAt              DateTime     @default(now())
   updatedAt              DateTime     @updatedAt
@@ -3660,6 +3674,8 @@ model PayoutProof {
   updatedAt      DateTime    @updatedAt
 
   @@unique([payoutId, sha256])
+  @@index([sha256])
+  @@index([transactionRef])
   @@map("payout_proofs")
 }
 
@@ -3774,6 +3790,9 @@ model Withdrawal {
   proofFileObjectId      String?
   proofFileObject        FileObject?      @relation(fields: [proofFileObjectId], references: [id], onDelete: SetNull)
   proofSha256            String?          @db.VarChar(64)
+  confirmedById          String?          @db.VarChar(64)
+  confirmedAt            DateTime?
+  lastOverdueRemindedAt  DateTime?
   processedAt            DateTime?
   note                   String?          @db.VarChar(500)
   createdAt              DateTime         @default(now())
@@ -3784,6 +3803,7 @@ model Withdrawal {
   @@index([walletId, status])
   @@index([status, createdAt])
   @@index([proofFileObjectId])
+  @@index([proofSha256])
   @@map("withdrawals")
 }
 

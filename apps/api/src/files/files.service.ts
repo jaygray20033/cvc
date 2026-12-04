@@ -138,8 +138,8 @@ export class FilesService {
     let height: number | null = null;
     let compressed = false;
 
-    if (file.purpose === 'payment_proof') {
-      // P5.11: hash the FULL original upload before compression so reusing the
+    if (isProofPurpose(file.purpose)) {
+      // P5.11/P5.13: hash the FULL original upload before compression so reusing the
       // same picture is always caught regardless of file size or re-encoding.
       const fullBytes = await this.s3.getObjectBuffer(file.bucket, file.s3Key);
       sha256 = createHash('sha256').update(fullBytes).digest('hex');
@@ -421,13 +421,19 @@ export class FilesService {
   }
 
   private async maxSizeMbFor(purpose: string | null | undefined, mime: string): Promise<number> {
-    if (purpose === 'payment_proof') {
+    if (isProofPurpose(purpose)) {
       return this.settings.get<number>(
         isImageMime(mime) ? 'payments.proofMaxImageMb' : 'payments.proofMaxPdfMb',
       );
     }
     return this.settings.get<number>(isImageMime(mime) ? 'files.maxImageMb' : 'files.maxPdfMb');
   }
+}
+
+function isProofPurpose(purpose: string | null | undefined): boolean {
+  return (
+    purpose === 'payment_proof' || purpose === 'payout_proof' || purpose === 'withdrawal_proof'
+  );
 }
 
 function randomKey(): string {
