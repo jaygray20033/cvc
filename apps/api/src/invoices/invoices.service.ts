@@ -233,7 +233,14 @@ export class InvoicesService {
       },
     });
 
-    await this.deliverInvoiceEmail(created, context.recipientUserId, context.recipientEmail);
+    await this.deliverInvoiceEmail(created, context.recipientUserId, context.recipientEmail).catch(
+      (err) => {
+        this.logger.error(
+          { invoiceId: created.id, err: err instanceof Error ? err.message : String(err) },
+          'invoice email enqueue failed (invoice preserved)',
+        );
+      },
+    );
     const reloaded = await this.prisma.invoice.findUniqueOrThrow({
       where: { id: created.id },
       include: INVOICE_INCLUDE,
@@ -386,7 +393,12 @@ export class InvoicesService {
       },
     });
 
-    await this.deliverAdjustmentEmail(parent, child);
+    await this.deliverAdjustmentEmail(parent, child).catch((err) => {
+      this.logger.error(
+        { invoiceId: child.id, err: err instanceof Error ? err.message : String(err) },
+        'invoice adjustment email enqueue failed (invoice preserved)',
+      );
+    });
     const reloaded = await this.prisma.invoice.findUniqueOrThrow({
       where: { id: child.id },
       include: INVOICE_INCLUDE,

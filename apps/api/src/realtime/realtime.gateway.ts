@@ -24,6 +24,7 @@ import { RealtimeService } from './realtime.service';
 export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(RealtimeGateway.name);
   private adapterPub: Redis | null = null;
+  private adapterSub: Redis | null = null;
 
   @WebSocketServer()
   server: IoServer | undefined;
@@ -40,15 +41,28 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     // every other process.
     const url = this.config.get<string>('redis.url', 'redis://localhost:6379');
     this.adapterPub = new Redis(url, { maxRetriesPerRequest: 2 });
-    const sub = this.adapterPub.duplicate();
-    this.server.adapter(createAdapter(this.adapterPub, sub));
+    this.adapterSub = this.adapterPub.duplicate();
+    this.server.adapter(createAdapter(this.adapterPub, this.adapterSub));
     this.realtime.setServer(this.server);
     this.logger.log('realtime gateway ready (/ws)');
   }
 
-  // Release the adapter's pub/sub connections on shutdown.
-  async onModuleDestroy(): Promise<void> {
-    if (this.adapterPub) await this.adapterPub.quit().catch(() => undefined);
+  // Detach RealtimeService before HTTP/WS teardown so late notifications no-op.
+  onModuleDestroy(): void {
+    this.realtime.setServer(null);
+  }
+
+  // Quit Redis pub/sub clients in onApplicationShutdown — AFTER Nest's
+  // SocketModule.close() finishes RedisAdapter.close() (`punsubscribe`).
+  async onApplicationShutdown(): Promise<void> {
+    if (this.adapterSub) {
+      await this.adapterSub.quit().catch(() => undefined);
+      this.adapterSub = null;
+    }
+    if (this.adapterPub) {
+      await this.adapterPub.quit().catch(() => undefined);
+      this.adapterPub = null;
+    }
   }
 
   handleConnection(client: Socket): void {

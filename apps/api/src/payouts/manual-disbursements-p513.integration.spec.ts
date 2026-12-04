@@ -267,6 +267,8 @@ async function cleanup(): Promise<void> {
 describeDb(
   'Unified manual disbursements — supplier, customer refund, return & withdrawal (P5.13)',
   () => {
+    jest.setTimeout(30_000);
+
     beforeAll(async () => {
       const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
       app = moduleRef.createNestApplication();

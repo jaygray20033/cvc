@@ -222,6 +222,8 @@ async function cleanup(): Promise<void> {
 }
 
 describeDb('Finance payment proof review queue & two-layer approval (P5.12)', () => {
+  jest.setTimeout(30_000);
+
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();

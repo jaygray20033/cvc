@@ -1,0 +1,226 @@
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+
+import { Icon } from '@/components/icons/Icon';
+import {
+  Avatar,
+  Badge,
+  Breadcrumb,
+  type BreadcrumbItem,
+  Button,
+  Drawer,
+  IconButton,
+} from '@/components/ui';
+import { useAuth } from '@/features/auth/AuthContext';
+import { usePosOutbox } from '@/features/pos/hooks';
+import { cn } from '@/lib/cn';
+
+import { Logo } from './Logo';
+import { ACCOUNT_NAV_ITEMS, getRoleNavItems, roleHomePath } from './role-nav';
+import { RoleSwitcher } from './RoleSwitcher';
+import { ThemeAndLocaleControls } from './ThemeAndLocaleControls';
+
+export function AppLayout() {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { me, activeRole, signOut } = useAuth();
+  const { isOnline, pendingCount, syncing, syncNow } = usePosOutbox();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const navItems = useMemo(() => getRoleNavItems(activeRole), [activeRole]);
+  const allItems = useMemo(() => [...navItems, ...ACCOUNT_NAV_ITEMS], [navItems]);
+
+  const currentNav = allItems.find((item) => location.pathname.startsWith(item.to));
+  const breadcrumbs = useMemo(() => {
+    const rootLabel = activeRole ? t(`roles.${activeRole}`) : t('nav.dashboard');
+    const items: BreadcrumbItem[] = [{ label: rootLabel, to: roleHomePath(activeRole) }];
+    if (currentNav && currentNav.to !== roleHomePath(activeRole)) {
+      items.push({ label: t(currentNav.labelKey) });
+    }
+    return items;
+  }, [activeRole, currentNav, t]);
+
+  const mobileQuickItems = navItems.slice(0, 4);
+
+  const handleLogout = async () => {
+    await signOut();
+    navigate('/login', { replace: true });
+  };
+
+  const renderSidebarLinks = (onSelect?: () => void) => (
+    <div className="flex flex-col gap-6">
+      <div>
+        <div className="mb-2 px-3 text-[10px] font-bold tracking-widest uppercase text-muted">
+          {activeRole ? t(`roles.${activeRole}`) : t('nav.dashboard')}
+        </div>
+        <div className="space-y-1">
+          {navItems.map((item) => (
+            <NavLink
+              key={item.key}
+              to={item.to}
+              onClick={onSelect}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center gap-3 rounded-md px-3 py-2.5 text-xs font-medium transition-colors',
+                  isActive
+                    ? 'bg-mint font-bold text-teal'
+                    : 'text-muted hover:bg-surface-alt hover:text-ink',
+                )
+              }
+            >
+              <Icon name={item.icon} size={17} />
+              <span>{t(item.labelKey)}</span>
+            </NavLink>
+          ))}
+        </div>
+      </div>
+
+      <div className="border-t border-line pt-4">
+        <div className="space-y-1">
+          {ACCOUNT_NAV_ITEMS.map((item) => (
+            <NavLink
+              key={item.key}
+              to={item.to}
+              onClick={onSelect}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center gap-3 rounded-md px-3 py-2 text-xs font-medium transition-colors',
+                  isActive
+                    ? 'bg-mint font-bold text-teal'
+                    : 'text-muted hover:bg-surface-alt hover:text-ink',
+                )
+              }
+            >
+              <Icon name={item.icon} size={17} />
+              <span>{t(item.labelKey)}</span>
+            </NavLink>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-bg text-ink">
+      <a href="#main-content" className="skip-link">
+        {t('common.skipToContent')}
+      </a>
+
+      <header className="sticky top-0 z-30 border-b border-line bg-surface">
+        <div className="flex h-[68px] items-center justify-between gap-3 px-4 lg:px-6">
+          <div className="flex items-center gap-3">
+            <IconButton
+              icon="menu"
+              aria-label={t('nav.openMenu')}
+              className="lg:hidden"
+              onClick={() => setDrawerOpen(true)}
+            />
+            <Logo to={roleHomePath(activeRole)} />
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {!isOnline ? (
+              <Badge tone="orange">
+                <Icon name="wifiOff" size={13} />
+                {t('common.offline')}
+              </Badge>
+            ) : null}
+
+            {pendingCount > 0 ? (
+              <Button
+                variant="soft"
+                size="sm"
+                icon="refresh"
+                loading={syncing}
+                onClick={() => void syncNow()}
+              >
+                {t('pos.pendingBanner', { count: pendingCount })}
+              </Button>
+            ) : null}
+
+            <RoleSwitcher />
+            <ThemeAndLocaleControls />
+
+            {me ? (
+              <div className="hidden items-center gap-2 border-l border-line pl-3 md:flex">
+                <Avatar name={me.email} size="sm" />
+                <span className="max-w-[160px] truncate text-xs font-medium text-ink">
+                  {me.email}
+                </span>
+              </div>
+            ) : null}
+
+            <IconButton
+              icon="logout"
+              aria-label={t('nav.logout')}
+              onClick={() => void handleLogout()}
+            />
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto grid max-w-[1680px] grid-cols-1 lg:grid-cols-[244px_minmax(0,1fr)]">
+        <aside
+          aria-label={t('nav.sidebarAria')}
+          className="hidden h-[calc(100vh-68px)] sticky top-[68px] overflow-y-auto border-r border-line bg-surface p-4 lg:block"
+        >
+          {renderSidebarLinks()}
+        </aside>
+
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="min-w-0 px-4 pt-5 pb-24 sm:px-6 lg:px-8 lg:pb-12"
+        >
+          <Breadcrumb items={breadcrumbs} />
+          <Outlet />
+        </main>
+      </div>
+
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title={t('brand.name')}
+        side="left"
+      >
+        {renderSidebarLinks(() => setDrawerOpen(false))}
+      </Drawer>
+
+      {/* F5 — One-handed mobile bottom bar with safe-area padding. */}
+      <nav
+        aria-label={t('nav.mobileAria')}
+        className="pb-safe fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-line bg-surface px-2 pt-2 lg:hidden"
+      >
+        {mobileQuickItems.map((item) => (
+          <NavLink
+            key={item.key}
+            to={item.to}
+            className={({ isActive }) =>
+              cn(
+                'flex min-w-[60px] flex-col items-center gap-1 py-1 text-[10px] font-semibold',
+                isActive ? 'text-teal' : 'text-muted',
+              )
+            }
+          >
+            <Icon name={item.icon} size={18} />
+            <span className="truncate max-w-[72px]">{t(item.labelKey)}</span>
+          </NavLink>
+        ))}
+        <NavLink
+          to="/app/account/profile"
+          className={({ isActive }) =>
+            cn(
+              'flex min-w-[60px] flex-col items-center gap-1 py-1 text-[10px] font-semibold',
+              isActive ? 'text-teal' : 'text-muted',
+            )
+          }
+        >
+          <Icon name="users" size={18} />
+          <span className="truncate max-w-[72px]">{t('nav.accountProfile')}</span>
+        </NavLink>
+      </nav>
+    </div>
+  );
+}

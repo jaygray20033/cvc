@@ -889,6 +889,12 @@ export class ContractsService {
   ) {
     const contract = await this.loadContract(contractId);
     this.assertCanManage(actor, contract);
+    if (isTerminalContractStatus(contract.status)) {
+      throw this.conflict(
+        'CONTRACT_TERMINAL',
+        'Hợp đồng đã kết thúc, không được sửa thông tin bên ký.',
+      );
+    }
     const party = contract.parties.find((row) => row.id === partyId);
     if (!party)
       throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Không tìm thấy bên ký.' });
@@ -1772,6 +1778,89 @@ export class ContractsService {
     return true;
   }
 
+  // P5.8 / B4: advance owner state (participation / retail_registration) once
+  // the Contract reaches SIGNED under either `manual` or `vcontract` driver.
+  private async advanceOwnerOnSigned(
+    contract: Contract & { parties: ContractParty[] },
+    now: Date,
+  ): Promise<void> {
+    if (contract.ownerType === 'participation') {
+      const participation = await this.prisma.participation.findUnique({
+        where: { id: contract.ownerId },
+        include: { campaign: true },
+      });
+      if (!participation || participation.status !== 'PENDING_SIGN') return;
+      const dueDaysRaw = await this.settings.get<number>('campaigns.paymentDueDays');
+      const paymentDueDays = dueDaysRaw && dueDaysRaw > 0 ? dueDaysRaw : 3;
+      const payDueAt = new Date(now.getTime() + paymentDueDays * 86_400_000);
+      const payable = Number(participation.campaign.costPrice) * participation.unitsBought;
+
+      const changed = await this.prisma.participation.updateMany({
+        where: { id: participation.id, status: 'PENDING_SIGN' },
+        data: { status: 'PENDING_PAYMENT', signedAt: now, payDueAt },
+      });
+      if (changed.count > 0) {
+        await this.prisma.campaignStageLog
+          .create({
+            data: {
+              campaignId: participation.campaignId,
+              stage: participation.campaign.stage,
+              actorId: participation.userId,
+              note: `Hợp đồng ${contract.providerRef ?? contract.id} đã ký hoàn tất; mở cửa sổ thanh toán đến ${formatDateVn(payDueAt)}.`,
+            },
+          })
+          .catch(() => undefined);
+        await this.notifications
+          .emit('participation.signed', participation.userId, {
+            campaignName: participation.campaign.name,
+            units: participation.unitsBought,
+            amountPayable: formatVnd(payable),
+            payDueDate: formatDateVn(payDueAt),
+          })
+          .catch(() => undefined);
+      }
+      return;
+    }
+
+    if (contract.ownerType === 'retail_registration') {
+      const registration = await this.prisma.retailRegistration.findUnique({
+        where: { id: contract.ownerId },
+        include: { store: true, listing: { include: { product: true } } },
+      });
+      if (!registration || registration.status !== 'PENDING_SIGN') return;
+      const target = registration.depositRequired ? 'PENDING_DEPOSIT' : 'ACTIVE';
+      const changed = await this.prisma.retailRegistration.updateMany({
+        where: { id: registration.id, status: 'PENDING_SIGN' },
+        data: {
+          status: target,
+          signedAt: now,
+          ...(target === 'ACTIVE' ? { activatedAt: now, depositPaidAt: now } : {}),
+        },
+      });
+      if (changed.count > 0) {
+        await this.audit.log({
+          actorId: 'system',
+          actorRole: 'system',
+          action: 'retail.registration.signed',
+          entityType: 'retail_registration',
+          entityId: registration.id,
+          before: { status: 'PENDING_SIGN' },
+          after: { status: target, contractId: contract.id },
+        });
+        const event =
+          target === 'ACTIVE' ? 'retail.registration_active' : 'retail.registration_signed';
+        await this.notifications
+          .emit(event, registration.userId, {
+            productName: registration.listing.product.name,
+            storeName: registration.store.name,
+            quantity: registration.quantity,
+            depositAmount: registration.depositAmount.toString(),
+          })
+          .catch(() => undefined);
+      }
+    }
+  }
+
   // Owner-specific rollback after the signing window closes. The service is the
   // only place that knows all three owner types.
   private async rollbackOwner(
@@ -1935,6 +2024,7 @@ export class ContractsService {
         after: { status: next, providerStatus: input.providerStatus, source: input.source },
       });
       if (next === 'SIGNED') {
+        await this.advanceOwnerOnSigned(contract, contract.signedAt ?? new Date());
         await this.notifyParties(contract, 'contract.signed', {
           contractId: contract.id,
           contractName: contract.template.title,
@@ -2012,6 +2102,7 @@ export class ContractsService {
         },
       });
       if (status === 'SIGNED') {
+        await this.advanceOwnerOnSigned(contract, contract.signedAt ?? new Date());
         await this.notifyParties(contract, 'contract.signed', {
           contractId: contract.id,
           contractName: contract.template.title,

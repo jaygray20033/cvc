@@ -18,6 +18,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ContractType, PaymentStatus, Prisma } from '@prisma/client';
 
 import {
@@ -134,7 +135,23 @@ export class RetailRegistrationsService {
     private readonly audit: AuditService,
     private readonly receivingAccounts: ReceivingAccountsService,
     private readonly vietQr: VietQrService,
+    private readonly config: ConfigService,
   ) {}
+
+  private assertSimulatedSignAllowed(): void {
+    const nodeEnv = this.config.get<string>('app.nodeEnv', 'development');
+    const enableSimulation = this.config.get<boolean>('app.enableSimulation', false);
+    const allowed =
+      nodeEnv !== 'production' &&
+      process.env.DISABLE_SIMULATED_SIGN !== '1' &&
+      (nodeEnv === 'test' || Boolean(process.env.JEST_WORKER_ID) || enableSimulation);
+    if (!allowed) {
+      throw this.conflict(
+        'SIMULATED_SIGN_DISABLED',
+        'Đường ký nhanh giả lập chỉ cho phép trong môi trường test. Vui lòng thực hiện ký hợp đồng qua ContractProvider.',
+      );
+    }
+  }
 
   // ------------------------------------------------ register (P4.40 create)
 
@@ -345,6 +362,7 @@ export class RetailRegistrationsService {
   // ---------------------------------------------------------------- sign
 
   async sign(actor: AccessPayload, registrationId: string, input: SignRetailRegistrationInput) {
+    this.assertSimulatedSignAllowed();
     const registration = await this.loadRegistration(registrationId);
     if (registration.userId !== actor.sub) {
       throw new ForbiddenException('Chỉ điểm bán đăng ký mới ký thỏa thuận của mình.');

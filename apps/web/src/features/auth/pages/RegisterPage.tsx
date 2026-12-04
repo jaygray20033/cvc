@@ -1,0 +1,159 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
+import { z } from 'zod';
+
+import { Button, Card, Checkbox, FormField, Input, Notice } from '@/components/ui';
+import { ApiClientError } from '@/lib/api-client';
+
+import { authApi } from '../api';
+
+const registerFormSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(8).max(64),
+  phone: z
+    .string()
+    .trim()
+    .optional()
+    .refine((v) => !v || /^\+[0-9]{8,15}$/.test(v)),
+  acceptTerms: z.literal(true),
+});
+
+type RegisterFormValues = z.infer<typeof registerFormSchema>;
+
+export default function RegisterPage() {
+  const { t } = useTranslation();
+  const [doneMessage, setDoneMessage] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<ApiClientError | null>(null);
+
+  const form = useForm<RegisterFormValues>({
+    resolver: zodResolver(registerFormSchema),
+    defaultValues: {
+      email: '',
+      password: '',
+      phone: '',
+      acceptTerms: undefined as unknown as true,
+    },
+  });
+
+  const onSubmit = form.handleSubmit(async (values) => {
+    setServerError(null);
+    try {
+      const res = await authApi.register({
+        email: values.email,
+        password: values.password,
+        phone: values.phone?.trim() ? values.phone.trim() : undefined,
+      });
+      setDoneMessage(res.message);
+    } catch (err) {
+      setServerError(
+        err instanceof ApiClientError
+          ? err
+          : new ApiClientError({
+              status: 500,
+              code: 'REGISTER_ERROR',
+              message: t('errors.unexpectedError'),
+            }),
+      );
+    }
+  });
+
+  if (doneMessage) {
+    return (
+      <Card>
+        <Notice variant="info" title={t('auth.registerSuccessTitle')}>
+          <p className="mb-3">{doneMessage}</p>
+          <Link to="/login">
+            <Button size="sm" iconRight="arrow">
+              {t('nav.login')}
+            </Button>
+          </Link>
+        </Notice>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <h1 className="text-xl font-extrabold">{t('auth.registerTitle')}</h1>
+      <p className="mt-1 mb-5 text-xs text-muted">{t('auth.registerSubtitle')}</p>
+
+      {serverError ? (
+        <Notice variant="danger" className="mb-4">
+          {serverError.message}
+        </Notice>
+      ) : null}
+
+      <form onSubmit={(e) => void onSubmit(e)} className="space-y-4" noValidate>
+        <FormField
+          label={t('auth.emailLabel')}
+          required
+          error={form.formState.errors.email ? t('common.required') : undefined}
+        >
+          {(props) => (
+            <Input
+              {...props}
+              {...form.register('email')}
+              type="email"
+              autoComplete="email"
+              placeholder={t('auth.emailPlaceholder')}
+            />
+          )}
+        </FormField>
+
+        <FormField
+          label={t('auth.passwordLabel')}
+          required
+          error={form.formState.errors.password ? t('auth.passwordPlaceholder') : undefined}
+        >
+          {(props) => (
+            <Input
+              {...props}
+              {...form.register('password')}
+              type="password"
+              passwordToggle
+              autoComplete="new-password"
+              placeholder={t('auth.passwordPlaceholder')}
+            />
+          )}
+        </FormField>
+
+        <FormField
+          label={t('auth.phoneLabel')}
+          error={form.formState.errors.phone ? t('auth.phonePlaceholder') : undefined}
+        >
+          {(props) => (
+            <Input
+              {...props}
+              {...form.register('phone')}
+              type="tel"
+              placeholder={t('auth.phonePlaceholder')}
+            />
+          )}
+        </FormField>
+
+        <div>
+          <Checkbox {...form.register('acceptTerms')} label={t('auth.acceptTermsLabel')} />
+          {form.formState.errors.acceptTerms ? (
+            <p role="alert" className="mt-1 text-xs font-medium text-danger">
+              {t('auth.acceptTermsError')}
+            </p>
+          ) : null}
+        </div>
+
+        <Button type="submit" fullWidth loading={form.formState.isSubmitting} iconRight="arrow">
+          {t('auth.registerAction')}
+        </Button>
+      </form>
+
+      <p className="mt-5 border-t border-line pt-4 text-center text-xs text-muted">
+        {t('auth.haveAccount')}{' '}
+        <Link to="/login" className="font-bold text-teal hover:underline">
+          {t('nav.login')}
+        </Link>
+      </p>
+    </Card>
+  );
+}

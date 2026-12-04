@@ -19,6 +19,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ContractType, type PaymentStatus, Prisma } from '@prisma/client';
 
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
@@ -88,6 +89,7 @@ export class ParticipationsService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
     private readonly settings: SystemSettingsService,
     private readonly notifications: NotificationsService,
     private readonly ledger: LedgerService,
@@ -95,6 +97,23 @@ export class ParticipationsService {
     private readonly receivingAccounts: ReceivingAccountsService,
     private readonly vietQr: VietQrService,
   ) {}
+
+  // P5.8 / DoD Phase 5: 1-click instant sign is strictly limited to test / simulation
+  // environments; production & standard runtime require signing via ContractProvider.
+  private assertSimulatedSignAllowed(): void {
+    const nodeEnv = this.config.get<string>('app.nodeEnv', 'development');
+    const enableSimulation = this.config.get<boolean>('app.enableSimulation', false);
+    const allowed =
+      nodeEnv !== 'production' &&
+      process.env.DISABLE_SIMULATED_SIGN !== '1' &&
+      (nodeEnv === 'test' || Boolean(process.env.JEST_WORKER_ID) || enableSimulation);
+    if (!allowed) {
+      throw this.conflict(
+        'SIMULATED_SIGN_DISABLED',
+        'Đường ký nhanh giả lập chỉ cho phép trong môi trường test. Vui lòng thực hiện ký hợp đồng qua ContractProvider.',
+      );
+    }
+  }
 
   // ---------------------------------------------------- contract + sign (P4.32)
 
@@ -124,8 +143,9 @@ export class ParticipationsService {
     };
   }
 
-  // POST /participations/:id/sign — buyer accepts the terms; payment window starts.
+  // POST /participations/:id/sign — test/simulation instant sign shortcut (P5.8).
   async sign(actor: AccessPayload, participationId: string, input: SignParticipationInput) {
+    this.assertSimulatedSignAllowed();
     const participation = await this.loadParticipation(participationId);
     if (participation.userId !== actor.sub) {
       throw new ForbiddenException('Chỉ người tham gia mới ký thỏa thuận của mình.');

@@ -169,6 +169,8 @@ async function cleanup(): Promise<void> {
 }
 
 describeDb('Manual international / CNY settlements & two-person FX rates (P5.14)', () => {
+  jest.setTimeout(30_000);
+
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();

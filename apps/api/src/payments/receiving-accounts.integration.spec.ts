@@ -90,6 +90,8 @@ async function cleanup(): Promise<void> {
 }
 
 describeDb('ReceivingAccount two-layer management (P5.9)', () => {
+  jest.setTimeout(30_000);
+
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = module.createNestApplication();

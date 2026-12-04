@@ -148,15 +148,22 @@ export class NotificationsService {
     const mandatory = Boolean(template.mandatory);
     const rendered = template.render(data);
     if (!rendered.emailSubject) return;
-    await this.mail.send({
-      to: email,
-      subject: rendered.emailSubject,
-      html: rendered.emailHtml ?? `<p>${rendered.body}</p>`,
-      text: rendered.emailText ?? rendered.body,
-      event,
-      mandatory,
-      category: mandatory ? 'MANDATORY' : 'OPTIONAL',
-    });
+    try {
+      await this.mail.send({
+        to: email,
+        subject: rendered.emailSubject,
+        html: rendered.emailHtml ?? `<p>${rendered.body}</p>`,
+        text: rendered.emailText ?? rendered.body,
+        event,
+        mandatory,
+        category: mandatory ? 'MANDATORY' : 'OPTIONAL',
+      });
+    } catch (error) {
+      this.logger.error(
+        { email, event, err: error instanceof Error ? error.message : String(error) },
+        'external notification email failed',
+      );
+    }
   }
 
   // GET /notifications — own list with unread count.

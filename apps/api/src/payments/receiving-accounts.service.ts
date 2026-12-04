@@ -944,11 +944,15 @@ export class ReceivingAccountsService {
     data: Record<string, unknown>,
   ): Promise<void> {
     const rows = await this.prisma.userRole.findMany({
-      where: { role: 'admin_super', userId: { not: requesterId } },
+      where: {
+        role: 'admin_super',
+        userId: { not: requesterId },
+        user: { status: 'ACTIVE' },
+      },
       select: { userId: true },
     });
     const ids = new Set(rows.map((row) => row.userId));
-    for (const userId of ids) await this.notifications.emit(event, userId, data);
+    await Promise.all([...ids].map((userId) => this.notifications.emit(event, userId, data)));
   }
 
   private async notifyFinanceAndSuperAdmins(
@@ -956,11 +960,14 @@ export class ReceivingAccountsService {
     data: Record<string, unknown>,
   ): Promise<void> {
     const rows = await this.prisma.userRole.findMany({
-      where: { role: { in: ['admin_super', 'admin_finance'] } },
+      where: {
+        role: { in: ['admin_super', 'admin_finance'] },
+        user: { status: 'ACTIVE' },
+      },
       select: { userId: true },
     });
     const ids = new Set(rows.map((row) => row.userId));
-    for (const userId of ids) await this.notifications.emit(event, userId, data);
+    await Promise.all([...ids].map((userId) => this.notifications.emit(event, userId, data)));
   }
 
   private conflict(code: string, message: string): ConflictException {

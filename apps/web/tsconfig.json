@@ -10,8 +10,10 @@
     "declaration": false,
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
+    "types": ["vitest/globals", "@testing-library/jest-dom"],
     "baseUrl": "./",
     "paths": {
+      "@/*": ["./src/*"],
       "@cvc/shared": ["../../packages/shared/src/index.ts"]
     }
   },

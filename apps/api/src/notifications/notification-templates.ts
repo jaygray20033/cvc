@@ -24,6 +24,7 @@ export interface NotificationTemplate {
 export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   'kyc.status_changed': {
     channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => {
       const status = String(data.status ?? 'PENDING');
       const reason = data.reason ? String(data.reason) : undefined;
@@ -78,6 +79,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   // P4.32 — sign and pay flow for a participation.
   'participation.signed': {
     channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Đã ký thỏa thuận tham gia lô',
       body: `Thanh toán ${String(data.amountPayable ?? '')} VND cho ${String(data.units ?? '')} đơn vị lô "${String(data.campaignName ?? '')}" trước ${String(data.payDueDate ?? '')}.`,

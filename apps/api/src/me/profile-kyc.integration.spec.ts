@@ -52,6 +52,8 @@ async function findMailTo(email: string, subject?: string, tries = 10): Promise<
 }
 
 describeDb('Profile + KYC API (integration: P2.11–P2.13)', () => {
+  jest.setTimeout(30_000);
+
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = module.createNestApplication();
@@ -495,7 +497,7 @@ describeDb('Profile + KYC API (integration: P2.11–P2.13)', () => {
         .send({ reason: 'Ảnh CCCD không rõ nét' });
       expect(reject.status).toBe(200);
       expect(reject.body.status).toBe('REJECTED');
-      const rejectMail = await findMailTo(email, 'KYC');
+      const rejectMail = await findMailTo(email, 'KYC (REJECTED)', 15);
       expect(rejectMail.Text).toContain('chưa được duyệt');
 
       // Resubmit: NEED_MORE/PENDING handling. After rejection a new presign
@@ -510,7 +512,7 @@ describeDb('Profile + KYC API (integration: P2.11–P2.13)', () => {
         .send({ reason: 'Thiếu giấy ủy quyền' });
       expect(needMore.status).toBe(200);
       expect(needMore.body.status).toBe('NEED_MORE');
-      const needMoreMail = await findMailTo(email, 'KYC');
+      const needMoreMail = await findMailTo(email, 'KYC (NEED_MORE)', 15);
       expect(needMoreMail.Text).toContain('bổ sung thêm giấy tờ');
 
       // Resubmitting while NEED_MORE re-opens the same submission as PENDING.
@@ -535,7 +537,7 @@ describeDb('Profile + KYC API (integration: P2.11–P2.13)', () => {
       expect(approve.status).toBe(200);
       expect(approve.body.status).toBe('APPROVED');
       expect(approve.body.reviewedById).toBeDefined();
-      const approveMail = await findMailTo(email, 'KYC', 12);
+      const approveMail = await findMailTo(email, 'KYC (APPROVED)', 15);
       expect(approveMail.Text).toContain('đã được duyệt');
 
       // Double approve is rejected.

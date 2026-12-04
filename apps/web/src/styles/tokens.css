@@ -1,0 +1,74 @@
+/* F2 + F11 — CVC Design Tokens (ported from demo styles.css, tuned for >=4.5:1 WCAG AA contrast & dark mode). */
+:root {
+  --color-navy: #0b1b3d;
+  --color-navy-soft: #152b59;
+  /* #0a7a70 achieves 5.14:1 contrast with #ffffff (WCAG AA normal text) while preserving CVC's signature teal. */
+  --color-teal: #0a7a70;
+  --color-teal-accent: #0d9488;
+  --color-teal-hover: #08655d;
+  --color-mint: #e7f6f1;
+  --color-mint-strong: #ccece2;
+  --color-ink: #182b46;
+  /* #516072 achieves 6.45:1 contrast on #ffffff and 5.95:1 on #f7f9fc. */
+  --color-muted: #516072;
+  --color-line: #dce4ee;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f2f6fa;
+  --color-bg: #f7f9fc;
+
+  --color-warning: #92400e;
+  --color-warning-bg: #fff8e9;
+  --color-warning-border: #f3dfad;
+
+  --color-danger: #b42332;
+  --color-danger-bg: #fff1f2;
+  --color-danger-border: #f5ccd1;
+
+  --color-info: #1d4ed8;
+  --color-info-bg: #eff6ff;
+  --color-info-border: #bfdbfe;
+
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+
+  --shadow-card: 0 3px 10px rgba(18, 37, 61, 0.04);
+  --shadow-elevated: 0 12px 36px rgba(18, 37, 61, 0.08);
+  --shadow-modal: 0 25px 80px rgba(5, 25, 50, 0.24);
+
+  --topbar-height: 72px;
+  --sidebar-width: 244px;
+}
+
+[data-theme='dark'] {
+  --color-navy: #0f2552;
+  --color-navy-soft: #1a356e;
+  --color-teal: #2dd4bf;
+  --color-teal-accent: #14b8a6;
+  --color-teal-hover: #5eead4;
+  --color-mint: #123331;
+  --color-mint-strong: #1a4946;
+  --color-ink: #edf2f7;
+  --color-muted: #a8b6c8;
+  --color-line: #27364b;
+  --color-surface: #121d2f;
+  --color-surface-alt: #18263d;
+  --color-bg: #0b1320;
+
+  --color-warning: #fcd34d;
+  --color-warning-bg: #2e220c;
+  --color-warning-border: #5c4314;
+
+  --color-danger: #fda4af;
+  --color-danger-bg: #321319;
+  --color-danger-border: #63222e;
+
+  --color-info: #93c5fd;
+  --color-info-bg: #122342;
+  --color-info-border: #23437a;
+
+  --shadow-card: 0 4px 12px rgba(0, 0, 0, 0.25);
+  --shadow-elevated: 0 14px 38px rgba(0, 0, 0, 0.42);
+  --shadow-modal: 0 25px 80px rgba(0, 0, 0, 0.65);
+}

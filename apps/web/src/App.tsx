@@ -1,12 +1,16 @@
-import { Role } from '@cvc/shared';
+import '@/lib/i18n';
 
-// Scaffold landing page; real UI lands in Phase 6.
+import { BrowserRouter } from 'react-router-dom';
+
+import { AppProviders } from '@/app/providers';
+import { AppRouter } from '@/app/router';
+
 export function App() {
   return (
-    <main className="app">
-      <h1>CVC</h1>
-      <p>Project scaffold — Phase 1.</p>
-      <small>{Object.values(Role).length} roles wired from @cvc/shared</small>
-    </main>
+    <BrowserRouter>
+      <AppProviders>
+        <AppRouter />
+      </AppProviders>
+    </BrowserRouter>
   );
 }

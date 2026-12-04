@@ -1,0 +1,63 @@
+// F4 — SVG stroke paths ported from demo `app.js` (`iconPaths`) + UI/Auth/POS additions.
+export const ICON_PATHS = {
+  arrow: 'M5 12h14m-6-6 6 6-6 6',
+  arrowLeft: 'M19 12H5m6 6-6-6 6-6',
+  box: 'm3 7 9-5 9 5v10l-9 5-9-5V7Zm0 0 9 5 9-5M12 12v10M7.5 4.5l9 5',
+  search: 'm21 21-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
+  grid: 'M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z',
+  store: 'M3 10v11h18V10M2 10l2-7h16l2 7M3 10q3 4 6 0 3 4 6 0 3 4 6 0M9 21v-7h6v7',
+  factory: 'M3 21V8l6 4V8l6 4V3h4v18ZM7 17h1m4 0h1m4 0h1',
+  truck:
+    'M1 3h14v13H1zM15 8h4l3 5v3h-7M7 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0m13 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+  chart: 'M3 3v18h18M7 16l4-5 4 2 5-8',
+  users:
+    'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0m4-4a4 4 0 0 1 0 8',
+  check: 'm5 12 4 4L19 6',
+  shield: 'M12 2 3 6v6q0 7 9 10 9-3 9-10V6ZM8 12l3 3 5-6',
+  globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18',
+  scan: 'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5M7 7h3v3H7zm7 0h3v3h-3zM7 14h3v3H7zm7 0h3v3h-3z',
+  wallet: 'M3 5h17v15H3zM3 5V3h14v2M15 10h7v6h-7z',
+  file: 'M14 2H4v20h16V8ZM14 2v6h6M8 13h8M8 17h6',
+  bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',
+  message: 'M21 11a9 9 0 0 1-9 9H3l2-5a9 9 0 1 1 16-4M8 10h8m-8 4h5',
+  heart: 'M20 4q-5-3-8 3-3-6-8-3-6 5 8 16Q26 9 20 4',
+  refresh: 'M20 7a9 9 0 1 0 1 8M20 2v6h-6',
+  home: 'm3 10 9-8 9 8v11H3ZM9 21v-8h6v8',
+  play: 'm8 4 13 8L8 20Z',
+  settings:
+    'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2',
+  calendar: 'M4 5h16v16H4zM8 2v6m8-6v6M4 10h16',
+  plus: 'M12 5v14M5 12h14',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',
+  upload: 'M12 15V3m-5 5 5-5 5 5M4 17v4h16v-4',
+  close: 'm6 6 12 12M18 6 6 18',
+  link: 'm10 14 4-4M8 16l-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0m2 1 2-2a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0',
+  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2',
+  building: 'M3 21h18M5 21V3h14v18M9 7h1m4 0h1M9 11h1m4 0h1M9 15h1m4 0h1M10 21v-3h4v3',
+  camera: 'M3 6h5l2-3h4l2 3h5v15H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+  logout: 'M9 3H3v18h6m6-14 5 5-5 5M8 12h12',
+  lock: 'M5 11h14v10H5zM8 11V7a4 4 0 1 1 8 0v4',
+  key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8Zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4',
+  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+  eyeOff:
+    'M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.5 10.5 0 0 1 12 5c6.5 0 10 7 10 7a18.2 18.2 0 0 1-4 5.2M6.2 6.2C3.8 8 2 12 2 12s3.5 7 10 7a10.6 10.6 0 0 0 5.8-1.7',
+  alert:
+    'M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z',
+  info: 'M12 16v-4m0-4h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  trash: 'M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14',
+  edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  chevronDown: 'm6 9 6 6 6-6',
+  chevronUp: 'm18 15-6-6-6 6',
+  chevronRight: 'm9 18 6-6-6-6',
+  chevronLeft: 'm15 18-6-6 6-6',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z',
+  wifiOff:
+    'm1 1 22 22M16.7 11.1A10.9 10.9 0 0 1 19 12.6M5 12.6a10.9 10.9 0 0 1 5.2-2.7M10.7 5.1A16 16 0 0 1 22.6 9M1.4 9a16 16 0 0 1 4.7-2.9M8.5 16.4a5 5 0 0 1 7 0M12 20h.01',
+  smartphone: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm5 16h.01',
+  idCard: 'M3 5h18v14H3zM7 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-1.5 6a3 3 0 0 1 5 0M13 10h5m-5 4h4',
+} as const;
+
+export type IconName = keyof typeof ICON_PATHS;
