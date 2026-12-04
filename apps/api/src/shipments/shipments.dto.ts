@@ -22,6 +22,7 @@ export const updateShipmentSchema = z
     shippedAt: z.coerce.date().optional(),
     expectedAt: z.coerce.date().optional(),
     deliveredAt: z.coerce.date().optional(),
+    proofFileObjectId: z.string().cuid().nullable().optional(),
     status: z.enum(['PREPARING', 'IN_TRANSIT', 'DELIVERED', 'RETURNED']).optional(),
   })
   .refine((value) => Object.values(value).some((item) => item !== undefined), {

@@ -4,6 +4,7 @@ import { CampaignsModule } from '../campaigns/campaigns.module';
 import { LedgerModule } from '../common/ledger/ledger.module';
 import { ContractsModule } from '../contracts/contracts.module';
 import { FilesModule } from '../files/files.module';
+import { InvoicesModule } from '../invoices/invoices.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { PayoutsModule } from '../payouts/payouts.module';
 import { ReconciliationModule } from '../reconciliation/reconciliation.module';
@@ -25,6 +26,7 @@ import { QueueService } from './queue.service';
 @Module({
   imports: [
     FilesModule,
+    InvoicesModule,
     SourcingModule,
     PaymentsModule,
     ShipmentsModule,

@@ -28,6 +28,7 @@ import { FilesModule } from './files/files.module';
 import { FundingModule } from './funding/funding.module';
 import { FxModule } from './fx/fx.module';
 import { InspectionModule } from './inspection/inspection.module';
+import { InvoicesModule } from './invoices/invoices.module';
 import { KycModule } from './kyc/kyc.module';
 import { MeModule } from './me/me.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -91,6 +92,7 @@ import { WithdrawalsModule } from './withdrawals/withdrawals.module';
     FilesModule,
     FundingModule,
     FxModule,
+    InvoicesModule,
     NotificationsModule,
     QueueModule,
     RealtimeModule,

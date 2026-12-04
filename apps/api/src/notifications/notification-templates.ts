@@ -1658,4 +1658,38 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       emailText: `Cảnh báo hạn mức SMTP ngày ${String(data.dayKey ?? '')}: đã gửi ${String(data.sentToday ?? 0)}/${String(data.dailyLimit ?? 450)} email.`,
     }),
   },
+  // P5.20 — manual e-invoice issuance, adjustment/replacement/cancellation, and accountant unbilled reminders.
+  'invoice.issued': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: `Hóa đơn điện tử ${String(data.serialNo ?? '')}-${String(data.externalInvoiceNo ?? '')}`,
+      body: `CVC đã phát hành hóa đơn điện tử ký hiệu ${String(data.serialNo ?? '')} số ${String(data.externalInvoiceNo ?? '')} (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}).${data.lookupCode ? ` Mã tra cứu: ${String(data.lookupCode)}.` : ''}`,
+      emailSubject: `CVC — Hóa đơn điện tử ${String(data.serialNo ?? '')}-${String(data.externalInvoiceNo ?? '')}`,
+      emailHtml: `<p>CVC xin gửi thông tin hóa đơn điện tử đã phát hành:</p><ul><li><strong>Ký hiệu / Số hóa đơn:</strong> ${String(data.serialNo ?? '')} - ${String(data.externalInvoiceNo ?? '')} (Mã nội bộ: ${String(data.invoiceNo ?? '')})</li><li><strong>Người mua:</strong> ${String(data.buyerName ?? '')}${data.buyerTaxCode ? ` (MST: ${String(data.buyerTaxCode)})` : ''}</li><li><strong>Tổng tiền:</strong> ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}</li>${data.lookupCode ? `<li><strong>Mã tra cứu:</strong> <code>${String(data.lookupCode)}</code></li>` : ''}${data.lookupUrl ? `<li><strong>Tra cứu trực tuyến:</strong> <a href="${String(data.lookupUrl)}">${String(data.lookupUrl)}</a></li>` : ''}${data.portalUrl ? `<li><strong>Tải PDF/XML trên CVC:</strong> <a href="${String(data.portalUrl)}">${String(data.portalUrl)}</a></li>` : ''}</ul>`,
+      emailText: `CVC đã phát hành hóa đơn điện tử ${String(data.serialNo ?? '')}-${String(data.externalInvoiceNo ?? '')}, số tiền ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}.${data.lookupCode ? ` Mã tra cứu: ${String(data.lookupCode)}.` : ''}${data.lookupUrl ? ` Link tra cứu: ${String(data.lookupUrl)}.` : ''}`,
+    }),
+  },
+  'invoice.updated': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: `Thông báo ${String(data.actionLabel ?? 'cập nhật')} hóa đơn điện tử`,
+      body: `Hóa đơn gốc ${String(data.parentDisplayNo ?? '')} đã được ${String(data.actionLabel ?? 'điều chỉnh')}${data.newDisplayNo ? ` bằng hóa đơn ${String(data.newDisplayNo)}` : ''}. Lý do: ${String(data.reason ?? '')}.`,
+      emailSubject: `CVC — Thông báo ${String(data.actionLabel ?? 'cập nhật')} hóa đơn ${String(data.parentDisplayNo ?? '')}`,
+      emailHtml: `<p>Hóa đơn điện tử <strong>${String(data.parentDisplayNo ?? '')}</strong> đã được <strong>${String(data.actionLabel ?? 'điều chỉnh')}</strong>${data.newDisplayNo ? ` bằng bản ghi mới <strong>${String(data.newDisplayNo)}</strong>` : ''}.</p><p><strong>Lý do:</strong> ${String(data.reason ?? '')}</p>${data.lookupUrl ? `<p>Link tra cứu: <a href="${String(data.lookupUrl)}">${String(data.lookupUrl)}</a></p>` : ''}`,
+      emailText: `Hóa đơn ${String(data.parentDisplayNo ?? '')} đã được ${String(data.actionLabel ?? 'điều chỉnh')}${data.newDisplayNo ? ` bằng ${String(data.newDisplayNo)}` : ''}. Lý do: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  'invoice.unbilled_reminder': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Nhắc kế toán: còn khoản đã thu chưa xuất hóa đơn',
+      body: `Hiện còn ${String(data.unbilledCount ?? 0)} khoản thu (${String(data.paymentsCount ?? 0)} thanh toán, ${String(data.settlementsCount ?? 0)} đối soát) chưa ghi nhận hóa đơn hoặc đánh dấu miễn xuất.`,
+      emailSubject: `CVC — Nhắc kế toán: ${String(data.unbilledCount ?? 0)} khoản thu chưa có hóa đơn`,
+      emailHtml: `<p>Hệ thống ghi nhận còn <strong>${String(data.unbilledCount ?? 0)}</strong> khoản đã thu (${String(data.paymentsCount ?? 0)} thanh toán, ${String(data.settlementsCount ?? 0)} kỳ đối soát) chưa có hóa đơn điện tử hoặc đánh dấu "không xuất".</p><p>Vui lòng vào hàng đợi Hóa đơn của Admin Tài chính để ghi nhận số hóa đơn hoặc đánh dấu lý do không xuất.</p>`,
+      emailText: `Còn ${String(data.unbilledCount ?? 0)} khoản đã thu chưa ghi nhận hóa đơn điện tử trên CVC.`,
+    }),
+  },
 };

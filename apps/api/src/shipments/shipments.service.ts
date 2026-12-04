@@ -2,6 +2,7 @@ import { Role, SHIPPING_STOP_SUGGESTIONS } from '@cvc/shared';
 import {
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -9,6 +10,7 @@ import {
 import { Prisma } from '@prisma/client';
 
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
+import { FilesService } from '../files/files.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -20,6 +22,7 @@ import type {
   CreateShipmentInput,
   UpdateShipmentInput,
 } from './shipments.dto';
+import { SHIPPING_PROVIDER, type ShippingProvider } from './shipping-provider';
 
 // P4.19 C/D — carriers are external and entered by hand (D13). Supplier
 // accounts enter factory→carrier milestones, sales/admin handle international,
@@ -54,11 +57,18 @@ export class ShipmentsService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly files: FilesService,
     private readonly notifications: NotificationsService,
     private readonly realtime: RealtimeService,
     private readonly orders: OrdersService,
     private readonly settings: SystemSettingsService,
+    @Inject(SHIPPING_PROVIDER) private readonly shippingProvider: ShippingProvider,
   ) {}
+
+  // GET /shipments/presets — manual carrier templates + shippingStops + sampleStops (P5.21).
+  getPresets() {
+    return this.shippingProvider.listPresets();
+  }
 
   // POST /orders/:id/shipments
   async create(actor: AccessPayload, orderId: string, input: CreateShipmentInput) {
@@ -78,6 +88,12 @@ export class ShipmentsService {
       await this.assertFile(actor, input.proofFileObjectId);
     }
 
+    const resolvedTrackingUrl = this.shippingProvider.buildTrackingUrl(
+      input.carrier,
+      input.trackingNo,
+      input.trackingUrl ?? null,
+    );
+
     const shipment = await this.prisma.$transaction(async (tx) => {
       const created = await tx.shipment.create({
         data: {
@@ -85,7 +101,7 @@ export class ShipmentsService {
           createdById: actor.sub,
           carrier: input.carrier,
           trackingNo: input.trackingNo,
-          trackingUrl: input.trackingUrl ?? null,
+          trackingUrl: resolvedTrackingUrl,
           shippedAt: input.shippedAt ?? null,
           expectedAt: input.expectedAt ?? null,
           proofFileObjectId: input.proofFileObjectId ?? null,
@@ -103,7 +119,7 @@ export class ShipmentsService {
             shipmentId: created.id,
             carrier: input.carrier,
             trackingNo: input.trackingNo,
-            trackingUrl: input.trackingUrl ?? null,
+            trackingUrl: resolvedTrackingUrl,
             expectedAt: input.expectedAt?.toISOString() ?? null,
           },
         },
@@ -130,6 +146,22 @@ export class ShipmentsService {
     }
     this.assertStatusMove(shipment.status, input.status);
 
+    if (input.proofFileObjectId) {
+      await this.assertFile(actor, input.proofFileObjectId);
+    }
+    const nextCarrier = input.carrier ?? shipment.carrier;
+    const nextTrackingNo = input.trackingNo ?? shipment.trackingNo;
+    const nextTrackingUrl =
+      input.trackingUrl !== undefined
+        ? input.trackingUrl
+        : input.carrier !== undefined || input.trackingNo !== undefined
+          ? this.shippingProvider.buildTrackingUrl(
+              nextCarrier,
+              nextTrackingNo,
+              shipment.trackingUrl,
+            )
+          : undefined;
+
     const deliveredAt =
       input.status === 'DELIVERED' ? (input.deliveredAt ?? new Date()) : input.deliveredAt;
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -138,10 +170,13 @@ export class ShipmentsService {
         data: {
           ...(input.carrier !== undefined ? { carrier: input.carrier } : {}),
           ...(input.trackingNo !== undefined ? { trackingNo: input.trackingNo } : {}),
-          ...(input.trackingUrl !== undefined ? { trackingUrl: input.trackingUrl } : {}),
+          ...(nextTrackingUrl !== undefined ? { trackingUrl: nextTrackingUrl } : {}),
           ...(input.shippedAt !== undefined ? { shippedAt: input.shippedAt } : {}),
           ...(input.expectedAt !== undefined ? { expectedAt: input.expectedAt } : {}),
           ...(deliveredAt !== undefined ? { deliveredAt } : {}),
+          ...(input.proofFileObjectId !== undefined
+            ? { proofFileObjectId: input.proofFileObjectId }
+            : {}),
           ...(input.status !== undefined ? { status: input.status } : {}),
         },
       });
@@ -285,6 +320,17 @@ export class ShipmentsService {
     const role = await this.resolveRole(shipment.order, actor);
     if (!role) throw new NotFoundException(SHIPMENT_NOT_FOUND);
     return { ...this.view(shipment, role), stopSuggestions: SHIPPING_STOP_SUGGESTIONS };
+  }
+
+  // GET /shipments/:id/proof — presigned receipt photo for buyer/supplier/staff (anti-IDOR 404).
+  async downloadProof(actor: AccessPayload, shipmentId: string) {
+    const shipment = await this.loadShipment(shipmentId);
+    const role = await this.resolveRole(shipment.order, actor);
+    if (!role) throw new NotFoundException(SHIPMENT_NOT_FOUND);
+    if (!shipment.proofFileObjectId) {
+      throw new NotFoundException('Vận đơn này chưa đính kèm ảnh phiếu gửi.');
+    }
+    return this.files.presignAuthorized(actor, shipment.proofFileObjectId);
   }
 
   // POST /orders/:id/confirm-receipt — buyer confirms; reuses P4.16.
@@ -454,6 +500,10 @@ export class ShipmentsService {
       trackingNo: shipment.trackingNo,
       trackingUrl: shipment.trackingUrl,
       proofFileObjectId: shipment.proofFileObjectId,
+      hasProof: Boolean(shipment.proofFileObjectId),
+      proofDownloadPath: shipment.proofFileObjectId
+        ? `/api/v1/shipments/${shipment.id}/proof`
+        : null,
       shippedAt: shipment.shippedAt,
       expectedAt: shipment.expectedAt,
       deliveredAt: shipment.deliveredAt,

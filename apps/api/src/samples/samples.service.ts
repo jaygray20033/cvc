@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 
 import {
+  resolveCarrierTrackingUrl,
+  SAMPLE_STOP_SUGGESTIONS,
   SAMPLE_TRANSITION_ACTORS,
   SAMPLE_TRANSITIONS,
   type SampleActorRole,
@@ -175,7 +177,11 @@ export class SamplesService {
       orderBy: { createdAt: 'desc' },
       include: SAMPLE_INCLUDE,
     });
-    return { orderId, items: samples.map((sample) => this.view(sample, role)) };
+    return {
+      orderId,
+      items: samples.map((sample) => this.view(sample, role)),
+      stopSuggestions: SAMPLE_STOP_SUGGESTIONS,
+    };
   }
 
   // GET /samples/:id
@@ -183,7 +189,7 @@ export class SamplesService {
     const sample = await this.loadSample(sampleId);
     const role = await this.readRole(sample.order, actor);
     if (!role) throw new NotFoundException(SAMPLE_NOT_FOUND);
-    return this.view(sample, role);
+    return { ...this.view(sample, role), stopSuggestions: SAMPLE_STOP_SUGGESTIONS };
   }
 
   // POST /samples/:id/upload — supplier uploads the actual sample photo.
@@ -244,6 +250,11 @@ export class SamplesService {
     const role = await this.requireRole(sample, actor);
     this.assertEdge(sample, 'SENT', role);
     const shippedAt = input.shippedAt ?? new Date();
+    const resolvedTrackingUrl = resolveCarrierTrackingUrl(
+      input.carrier,
+      input.trackingNo,
+      input.trackingUrl ?? null,
+    );
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const changed = await tx.sample.updateMany({
@@ -252,7 +263,7 @@ export class SamplesService {
           status: 'SENT',
           carrier: input.carrier,
           trackingNo: input.trackingNo,
-          trackingUrl: input.trackingUrl ?? null,
+          trackingUrl: resolvedTrackingUrl,
           shippedAt,
         },
       });
@@ -278,7 +289,7 @@ export class SamplesService {
             sampleId: sample.id,
             carrier: input.carrier,
             trackingNo: input.trackingNo,
-            trackingUrl: input.trackingUrl ?? null,
+            trackingUrl: resolvedTrackingUrl,
           },
         },
       });

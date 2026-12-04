@@ -59,10 +59,24 @@ export class OrderShipmentsController {
 export class ShipmentsController {
   constructor(private readonly shipments: ShipmentsService) {}
 
+  @Get('presets')
+  @ApiOperation({
+    summary: 'Danh sách hãng vận chuyển gợi ý + mốc gợi ý shippingStops / sampleStops (P5.21)',
+  })
+  presets() {
+    return this.shipments.getPresets();
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Chi tiết vận đơn + timeline' })
   detail(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
     return this.shipments.detail(user, id);
+  }
+
+  @Get(':id/proof')
+  @ApiOperation({ summary: 'Tải ảnh phiếu gửi vận đơn (presigned URL cho khách/NCC/sales)' })
+  downloadProof(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
+    return this.shipments.downloadProof(user, id);
   }
 
   @Put(':id')

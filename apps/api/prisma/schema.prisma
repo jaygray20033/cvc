@@ -181,6 +181,10 @@ model User {
   publishedSourcingCases       SourcingCase[]            @relation("SourcingCasePublisher")
   shipmentsCreated             Shipment[]                @relation("ShipmentCreator")
   productionReportsMade        ProductionReport[]        @relation("ProductionReportAuthor")
+  // P5.20 / P5.22 — manual invoices, exemptions & manual Deal Room translations.
+  manualTranslations           Translation[]             @relation("ManualTranslationAuthor")
+  invoicesCreated              Invoice[]                 @relation("InvoiceCreator")
+  invoiceExemptionsMarked      InvoiceExemption[]        @relation("InvoiceExemptionMarker")
 
   @@map("users")
 }
@@ -533,6 +537,10 @@ model FileObject {
   width             Int?
   height            Int?
   compressed        Boolean    @default(false)
+  // P5.23: public/private bucket separation, responsive avif/webp variants, SSE marker.
+  isPublic          Boolean    @default(false)
+  variants          Json?
+  sseAlgorithm      String?    @db.VarChar(32)
   status            FileStatus @default(UPLOADING)
   // Download requires READY + CLEAN; PENDING blocks download (P2.17 DoD).
   scanStatus   ScanStatus @default(NOT_SCANNED)
@@ -562,6 +570,7 @@ model FileObject {
   withdrawalProofs           Withdrawal[]
   productionReportMedia      ProductionReportMedia[]
   invoices                   Invoice[]
+  invoiceXmls                Invoice[]                   @relation("InvoiceXmlFile")
   // P4.22 claim evidence photos/videos.
   claimEvidence              ClaimEvidence[]
   // P4.34 campaign progress media.
@@ -1727,19 +1736,24 @@ model MessageAttachment {
   @@map("message_attachments")
 }
 
-// Per-language translation of a room message (P3.4).
+// Per-language translation of a room message (P3.4, P4.14, P5.22 / B3).
 model Translation {
   id        String   @id @default(cuid())
   messageId String
   message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
   lang      String   @db.VarChar(8)
   text      String   @db.VarChar(4000)
-  // google | human | ...
+  // P5.22 / B3: 'manual' (entered by sender/sales) | 'auto' (provider).
+  source    String   @default("manual") @db.VarChar(16)
+  authorId  String?
+  author    User?    @relation("ManualTranslationAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  // manual | stub | claude | ...
   provider  String   @default("manual") @db.VarChar(32)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([messageId, lang])
+  @@index([authorId])
   @@map("translations")
 }
 
@@ -3990,28 +4004,86 @@ enum InvoiceStatus {
   ISSUED
   PAID
   CANCELLED
+  REPLACED
+  ADJUSTED
+}
+
+enum InvoiceKind {
+  ORIGINAL
+  ADJUSTMENT
+  REPLACEMENT
+  CANCELLATION
 }
 
 model Invoice {
-  id           String        @id @default(cuid())
-  invoiceNo    String        @unique @db.VarChar(32) // CVC-INV-...
-  ownerType    String        @db.VarChar(32)
-  ownerId      String        @db.VarChar(64)
-  orderId      String?
-  order        Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  amount       Decimal       @db.Decimal(18, 2)
-  currency     String        @default("VND") @db.VarChar(3)
-  status       InvoiceStatus @default(DRAFT)
-  issuedAt     DateTime?
-  fileObjectId String?
-  fileObject   FileObject?   @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
-  note         String?       @db.VarChar(500)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id                String        @id @default(cuid())
+  invoiceNo         String        @unique @db.VarChar(64) // CVC-INV-...
+  // P5.20: manual e-invoice recorded from external tax portal (`INVOICE_PROVIDER=manual`).
+  provider          String        @default("manual") @db.VarChar(32)
+  kind              InvoiceKind   @default(ORIGINAL)
+  serialNo          String?       @db.VarChar(32)
+  externalInvoiceNo String?       @db.VarChar(64)
+  lookupCode        String?       @db.VarChar(100)
+  lookupUrl         String?       @db.VarChar(500)
+  buyerName         String?       @db.VarChar(191)
+  buyerTaxCode      String?       @db.VarChar(32)
+  buyerAddress      String?       @db.VarChar(300)
+  buyerEmail        String?       @db.VarChar(191)
+  ownerType         String        @db.VarChar(32)
+  ownerId           String        @db.VarChar(64)
+  orderId           String?
+  order             Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  paymentId         String?       @db.VarChar(64)
+  settlementId      String?       @db.VarChar(64)
+  subtotalAmount    Decimal?      @db.Decimal(18, 2)
+  taxRate           Decimal?      @db.Decimal(5, 2)
+  taxAmount         Decimal?      @db.Decimal(18, 2)
+  amount            Decimal       @db.Decimal(18, 2)
+  currency          String        @default("VND") @db.VarChar(3)
+  status            InvoiceStatus @default(DRAFT)
+  issuedAt          DateTime?
+  fileObjectId      String?
+  fileObject        FileObject?   @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+  xmlFileObjectId   String?
+  xmlFileObject     FileObject?   @relation("InvoiceXmlFile", fields: [xmlFileObjectId], references: [id], onDelete: SetNull)
+  // P5.20: cancel/adjust/replace appends a NEW row pointing to parentInvoiceId;
+  // old invoice numbers/amounts are never overwritten.
+  parentInvoiceId   String?
+  parentInvoice     Invoice?      @relation("InvoiceHistory", fields: [parentInvoiceId], references: [id], onDelete: SetNull)
+  childInvoices     Invoice[]     @relation("InvoiceHistory")
+  reason            String?       @db.VarChar(500)
+  emailedAt         DateTime?
+  createdById       String?
+  createdBy         User?         @relation("InvoiceCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  note              String?       @db.VarChar(500)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
+  @@unique([serialNo, externalInvoiceNo])
   @@index([ownerType, ownerId])
   @@index([status])
+  @@index([paymentId])
+  @@index([settlementId])
+  @@index([parentInvoiceId])
+  @@index([createdById])
   @@map("invoices")
+}
+
+// P5.20 — Marks a collected item (payment/settlement) as "không xuất hóa đơn"
+// with a mandatory reason so accountants have 100% coverage of collected fees.
+model InvoiceExemption {
+  id         String   @id @default(cuid())
+  sourceType String   @db.VarChar(32)
+  sourceId   String   @db.VarChar(64)
+  reason     String   @db.VarChar(500)
+  markedById String?
+  markedBy   User?    @relation("InvoiceExemptionMarker", fields: [markedById], references: [id], onDelete: SetNull)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([sourceType, sourceId])
+  @@index([markedById])
+  @@map("invoice_exemptions")
 }
 
 enum ExchangeRateSource {

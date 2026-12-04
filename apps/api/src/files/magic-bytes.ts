@@ -2,7 +2,7 @@
 // file service accepts are recognized here; anything else is 'unknown'.
 
 export type DetectedMime =
-  'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf' | 'unknown';
+  'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf' | 'application/xml' | 'unknown';
 
 export function detectMime(bytes: Buffer): DetectedMime {
   // JPEG: FF D8 FF
@@ -30,6 +30,17 @@ export function detectMime(bytes: Buffer): DetectedMime {
   // PDF: %PDF
   if (bytes.subarray(0, 4).toString('ascii') === '%PDF') {
     return 'application/pdf';
+  }
+  // XML (P5.20 e-invoice XML): optional UTF-8 BOM (EF BB BF) + leading whitespace + <?xml
+  if (bytes.length >= 5) {
+    const start =
+      bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+        ? bytes.subarray(3, 64)
+        : bytes.subarray(0, 64);
+    const prefix = start.toString('utf8').trimStart();
+    if (prefix.startsWith('<?xml')) {
+      return 'application/xml';
+    }
   }
   return 'unknown';
 }

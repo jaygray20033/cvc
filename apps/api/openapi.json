@@ -1093,6 +1093,62 @@
         ]
       }
     },
+    "/files/public/{id}": {
+      "get": {
+        "operationId": "FilesController_servePublicOriginal",
+        "summary": "Phục vụ ảnh công khai trong cvc-public (chặn tuyệt đối cvc-private)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/files/public/{id}/{variant}": {
+      "get": {
+        "operationId": "FilesController_servePublicVariant",
+        "summary": "Phục vụ biến thể ảnh công khai (thumb | sm.webp | sm.avif | md.* | lg.*)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "variant",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "files"
+        ]
+      }
+    },
     "/files/{id}/confirm": {
       "post": {
         "operationId": "FilesController_confirm",
@@ -1162,6 +1218,36 @@
         },
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/admin/storage/status": {
+      "get": {
+        "operationId": "StorageAdminController_status",
+        "summary": "Trạng thái bucket công khai/riêng tư và vòng đời tệp (P5.23)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/storage/cleanup-stale": {
+      "post": {
+        "operationId": "StorageAdminController_cleanupStale",
+        "summary": "Dọn ngay các tệp UPLOADING bị bỏ dở quá hạn (P5.23)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
         ]
       }
     },
@@ -1671,6 +1757,198 @@
         },
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/admin/invoices": {
+      "post": {
+        "operationId": "AdminInvoicesController_create",
+        "summary": "Ghi nhận hóa đơn điện tử xuất thủ công gắn với khoản thu và gửi email cho khách",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      },
+      "get": {
+        "operationId": "AdminInvoicesController_list",
+        "summary": "Danh sách hóa đơn điện tử đã ghi nhận",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/invoices/unbilled": {
+      "get": {
+        "operationId": "AdminInvoicesController_unbilled",
+        "summary": "Hàng đợi khoản đã thu chưa có hóa đơn (hoặc đã đánh dấu không xuất)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/invoices/exemptions": {
+      "post": {
+        "operationId": "AdminInvoicesController_markExemption",
+        "summary": "Đánh dấu khoản thu \"không xuất hóa đơn\" kèm lý do",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/invoices/export": {
+      "get": {
+        "operationId": "AdminInvoicesController_exportRegister",
+        "summary": "Xuất sổ hóa đơn điện tử & khoản chưa xuất (xlsx/csv/json)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/invoices/{id}": {
+      "get": {
+        "operationId": "AdminInvoicesController_detail",
+        "summary": "Chi tiết hóa đơn + chuỗi lịch sử điều chỉnh/thay thế/hủy",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/invoices/{id}/adjust": {
+      "post": {
+        "operationId": "AdminInvoicesController_adjust",
+        "summary": "Hủy / điều chỉnh / thay thế hóa đơn bằng bản ghi mới kèm lý do (không sửa bản cũ)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/me/invoices": {
+      "get": {
+        "operationId": "MyInvoicesController_listMine",
+        "summary": "Danh sách hóa đơn điện tử của tôi",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "invoices"
+        ]
+      }
+    },
+    "/invoices/{id}": {
+      "get": {
+        "operationId": "InvoicesController_detail",
+        "summary": "Xem chi tiết hóa đơn điện tử (chủ sở hữu hoặc admin tài chính)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "invoices"
+        ]
+      }
+    },
+    "/invoices/{id}/files/{fileKind}/download": {
+      "get": {
+        "operationId": "InvoicesController_downloadFile",
+        "summary": "Lấy link presigned tải PDF hoặc XML hóa đơn điện tử",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileKind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "invoices"
         ]
       }
     },
@@ -2871,6 +3149,21 @@
         ]
       }
     },
+    "/shipments/presets": {
+      "get": {
+        "operationId": "ShipmentsController_presets",
+        "summary": "Danh sách hãng vận chuyển gợi ý + mốc gợi ý shippingStops / sampleStops (P5.21)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "shipments"
+        ]
+      }
+    },
     "/shipments/{id}": {
       "get": {
         "operationId": "ShipmentsController_detail",
@@ -2897,6 +3190,30 @@
       "put": {
         "operationId": "ShipmentsController_update",
         "summary": "NCC/sales cập nhật hãng, mã vận đơn, link, ngày dự kiến/trạng thái",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "shipments"
+        ]
+      }
+    },
+    "/shipments/{id}/proof": {
+      "get": {
+        "operationId": "ShipmentsController_downloadProof",
+        "summary": "Tải ảnh phiếu gửi vận đơn (presigned URL cho khách/NCC/sales)",
         "parameters": [
           {
             "name": "id",
@@ -8089,10 +8406,66 @@
         ]
       }
     },
+    "/messages/{id}/translations": {
+      "get": {
+        "operationId": "MessagesController_list",
+        "summary": "Danh sách các bản dịch (dịch tay / tự động) của một tin nhắn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "messages"
+        ]
+      }
+    },
+    "/messages/{id}/translations/{lang}": {
+      "put": {
+        "operationId": "MessagesController_upsertManual",
+        "summary": "Người gửi hoặc sales CVC nhập bản dịch tay cho tin nhắn (nhãn \"Bản dịch do <tên> nhập\", luôn giữ bản gốc)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "messages"
+        ]
+      }
+    },
     "/messages/{id}/translate": {
       "post": {
         "operationId": "MessagesController_translate",
-        "summary": "Dịch tin nhắn sang ngôn ngữ đích (cache theo tin+ngôn ngữ)",
+        "summary": "Dịch tự động tin nhắn (chỉ hoạt động khi bật translate.provider; mặc định off trả 409)",
         "parameters": [
           {
             "name": "id",

@@ -8,6 +8,9 @@ export const FILE_PURPOSES = [
   'withdrawal_proof',
   'fx_voucher',
   'shipping_proof',
+  'invoice_doc',
+  'product_image',
+  'banner_image',
   'general',
 ] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
@@ -17,6 +20,7 @@ export const FILE_MIME_TYPES = [
   'image/png',
   'image/webp',
   'application/pdf',
+  'application/xml',
 ] as const;
 
 // Size limits per type (P2.17 defaults; overridden at runtime by the
@@ -26,6 +30,7 @@ export const SIZE_LIMITS: Record<string, number> = {
   'image/png': 5 * 1024 * 1024,
   'image/webp': 5 * 1024 * 1024,
   'application/pdf': 10 * 1024 * 1024,
+  'application/xml': 5 * 1024 * 1024,
 };
 
 // True when the declared MIME is an image kind (drives the MB setting).
@@ -33,15 +38,28 @@ export function isImageMime(mime: string): boolean {
   return mime.startsWith('image/');
 }
 
-export const presignFileSchema = z.object({
-  purpose: z.enum(FILE_PURPOSES).default('general'),
-  mime: z.enum(FILE_MIME_TYPES),
-  sizeBytes: z
-    .number()
-    .int()
-    .positive()
-    .max(50 * 1024 * 1024),
-});
+export const presignFileSchema = z
+  .object({
+    purpose: z.enum(FILE_PURPOSES).default('general'),
+    mime: z.enum(FILE_MIME_TYPES),
+    sizeBytes: z
+      .number()
+      .int()
+      .positive()
+      .max(50 * 1024 * 1024),
+  })
+  .refine((input) => input.mime !== 'application/xml' || input.purpose === 'invoice_doc', {
+    message: 'Định dạng XML chỉ được phép tải lên cho chứng từ hóa đơn điện tử (invoice_doc).',
+    path: ['mime'],
+  })
+  .refine(
+    (input) =>
+      !['product_image', 'banner_image'].includes(input.purpose) || isImageMime(input.mime),
+    {
+      message: 'Ảnh sản phẩm / banner đối tác phải thuộc định dạng ảnh (JPEG/PNG/WebP).',
+      path: ['mime'],
+    },
+  );
 export type PresignFileInput = z.infer<typeof presignFileSchema>;
 
 export class PresignFileDto {

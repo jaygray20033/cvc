@@ -30,6 +30,15 @@ const envSchema = z
       .enum(['true', 'false'])
       .default('true')
       .transform((value) => value === 'true'),
+    // P5.23: Nginx public-media base path/URL for cvc-public responsive variants,
+    // optional S3 server-side encryption header, and off-host backup encryption key.
+    S3_PUBLIC_BASE_URL: z.string().trim().optional().default('/public-media'),
+    S3_SSE_ENABLED: z
+      .enum(['true', 'false'])
+      .optional()
+      .default('false')
+      .transform((value) => value === 'true'),
+    STORAGE_BACKUP_KEY: z.string().optional().default(''),
 
     // P5.19 / B2 — Transactional SMTP mail (`MAIL_*` primary; legacy `SMTP_*` /
     // `EMAIL_FROM` accepted as fallback during transition so existing deployments
@@ -61,11 +70,15 @@ const envSchema = z
       .optional()
       .transform((value) => (value === undefined ? undefined : value === 'true')),
 
-    // P5.17 / P5.18 (D13): SMS/ZNS are permanently removed; eKYC is manual photo
-    // review (`manual` adapter seam kept for Backlog).
+    // P5.17 / P5.18 / P5.20 / P5.21 / P5.22 (D13): SMS/ZNS are permanently removed;
+    // eKYC, e-invoice, and shipping default to `manual`, and auto-translation defaults
+    // to `off` (manual translation in Deal Room). Adapter interfaces remain for Backlog.
     EKYC_PROVIDER: z.enum(['manual']).default('manual'),
-    TRANSLATION_PROVIDER_KEY: z.string().optional().default(''),
+    INVOICE_PROVIDER: z.enum(['manual']).default('manual'),
     INVOICE_PROVIDER_KEY: z.string().optional().default(''),
+    SHIPPING_PROVIDER: z.enum(['manual']).default('manual'),
+    TRANSLATE_PROVIDER: z.enum(['off', 'stub']).default('off'),
+    TRANSLATION_PROVIDER_KEY: z.string().optional().default(''),
 
     // P5.1/P5.3 — e-contract adapter. `manual` stays the default until the
     // vContract account is renewed, cpCode/IP are registered and UAT passes.

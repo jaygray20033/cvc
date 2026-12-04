@@ -15,6 +15,7 @@ import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { RedisService } from '../redis/redis.service';
+import { SystemSettingsService } from '../settings/system-settings.service';
 import type {
   ListDealRoomMessagesInput,
   MarkDealRoomReadInput,
@@ -22,6 +23,7 @@ import type {
 } from './deal-rooms.dto';
 import { DealRoomsService } from './deal-rooms.service';
 import { sanitizeMessageBody } from './messages.sanitize';
+import { formatTranslationLabel } from './translations.service';
 
 // P4.13 — Deal Room chat. Text is sanitized on write, attachments must be the
 // sender's READY files, reads are tracked per member, and every page reuses
@@ -49,6 +51,18 @@ const MESSAGE_INCLUDE = {
     },
     orderBy: { sortIndex: 'asc' as const },
   },
+  translations: {
+    orderBy: { lang: 'asc' as const },
+    include: {
+      author: {
+        select: {
+          id: true,
+          email: true,
+          profile: { select: { displayName: true } },
+        },
+      },
+    },
+  },
   reads: { select: { userId: true } },
 } satisfies Prisma.MessageInclude;
 
@@ -64,6 +78,7 @@ export class DealRoomMessagesService {
     private readonly files: FilesService,
     private readonly realtime: RealtimeService,
     private readonly redis: RedisService,
+    private readonly settings: SystemSettingsService,
   ) {}
 
   // GET /deal-rooms/:id/messages?cursor=&limit=
@@ -98,8 +113,14 @@ export class DealRoomMessagesService {
     // the oldest message for the next (older) page.
     page.reverse();
 
+    const activeProvider = (await this.settings.get<string>('translate.provider')) ?? 'off';
+
     return {
       roomId,
+      translationConfig: {
+        provider: activeProvider,
+        autoTranslateEnabled: activeProvider !== 'off',
+      },
       messages: page.map((row) => this.mapMessage(row, actor.sub, roomId)),
       nextCursor: hasMore ? page[0].id : null,
     };
@@ -272,6 +293,21 @@ export class DealRoomMessagesService {
           ? `/api/v1/deal-rooms/${roomId}/attachments/${attachment.id}/download`
           : null,
       })),
+      translations: row.translations.map((t) => {
+        const meta = formatTranslationLabel(t);
+        return {
+          id: t.id,
+          lang: t.lang,
+          text: t.text,
+          source: t.source,
+          provider: t.provider,
+          autoTranslated: meta.autoTranslated,
+          authorId: t.authorId,
+          authorName: meta.authorName,
+          label: meta.label,
+          updatedAt: t.updatedAt,
+        };
+      }),
       readCount: row.reads.length,
       readByMe: row.reads.some((read) => read.userId === viewerId),
       createdAt: row.createdAt,

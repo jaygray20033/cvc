@@ -145,10 +145,12 @@ describeDb('Message translation (P4.14)', () => {
     await prisma.supplierAccount.create({
       data: { userId: supplierUser.id, supplierId, isPrimary: true },
     });
+    await settings.set('translate.provider', 'stub', { sub: admin.id, role: 'admin' });
     await settings.set('translate.dailyLimit', 100, { sub: admin.id, role: 'admin' });
   }, 90_000);
 
   afterAll(async () => {
+    await settings.set('translate.provider', 'off', { sub: admin.id, role: 'admin' });
     await settings.set('translate.dailyLimit', 100, { sub: admin.id, role: 'admin' });
     await cleanup();
     await app.close();

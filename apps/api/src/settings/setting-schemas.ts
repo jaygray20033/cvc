@@ -25,6 +25,13 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     defaultValue: 10,
     description: 'Dung lượng tối đa (MB) cho tệp PDF.',
   },
+  // P5.23: lifecycle cleanup window for abandoned UPLOADING file rows/objects.
+  'files.staleUploadHours': {
+    schema: z.number().int().min(1).max(720),
+    defaultValue: 24,
+    description:
+      'Số giờ giữ bản ghi/tệp UPLOADING chưa confirm trước khi job vòng đời tự động dọn sạch (P5.23).',
+  },
   'notifications.emailEnabled': {
     schema: z.boolean(),
     defaultValue: true,
@@ -53,6 +60,14 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     schema: z.number().int().min(2).max(10),
     defaultValue: 2,
     description: 'Độ dài tối thiểu của truy vấn tìm kiếm.',
+  },
+  // P5.22 / B3: Deal Room auto-translation provider ('off' by default so UI hides
+  // the auto-translate button and only manual translations are used until an API key lands).
+  'translate.provider': {
+    schema: z.enum(['off', 'stub']),
+    defaultValue: process.env.TRANSLATE_PROVIDER === 'stub' ? 'stub' : 'off',
+    description:
+      'Nhà cung cấp dịch tin nhắn tự động trong Deal Room (off = tắt dịch tự động, chỉ nhập bản dịch tay; stub = bộ dịch nội bộ kiểm thử).',
   },
   'translate.dailyLimit': {
     schema: z.number().int().min(0).max(100_000),

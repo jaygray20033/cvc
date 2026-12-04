@@ -37,15 +37,23 @@ export const markDealRoomReadSchema = z.object({
 });
 export type MarkDealRoomReadInput = z.infer<typeof markDealRoomReadSchema>;
 
-// P4.14 — POST /messages/:id/translate?lang=vi|zh|en|zh-CN...
+// P4.14 / P5.22 — POST /messages/:id/translate?lang=vi|zh|en|zh-CN...
+// and PUT /messages/:id/translations/:lang (manual translation).
+export const langCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z]{2}(-[a-zA-Z]{2})?$/, 'Mã ngôn ngữ phải dạng vi, en hoặc zh-CN.')
+  .transform((value) => value.toLowerCase());
+
 export const translateMessageQuerySchema = z.object({
-  lang: z
-    .string()
-    .trim()
-    .regex(/^[a-zA-Z]{2}(-[a-zA-Z]{2})?$/, 'Mã ngôn ngữ phải dạng vi, en hoặc zh-CN.')
-    .transform((value) => value.toLowerCase()),
+  lang: langCodeSchema,
 });
 export type TranslateMessageQueryInput = z.infer<typeof translateMessageQuerySchema>;
+
+export const upsertManualTranslationSchema = z.object({
+  text: z.string().trim().min(1, 'Nội dung bản dịch không được để trống.').max(4000),
+});
+export type UpsertManualTranslationInput = z.infer<typeof upsertManualTranslationSchema>;
 
 // P4.15 — price offers. Amounts are decimal money; the currency defaults to
 // the order currency and must match it when provided.

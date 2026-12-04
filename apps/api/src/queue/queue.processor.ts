@@ -11,6 +11,7 @@ import { ConservationService } from '../common/ledger/conservation.service';
 import { type MailQueueJobPayload, MailService } from '../common/mail/mail.service';
 import { ContractsService } from '../contracts/contracts.service';
 import { FilesService } from '../files/files.service';
+import { InvoicesService } from '../invoices/invoices.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PayoutsService } from '../payouts/payouts.service';
@@ -46,6 +47,7 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly mail: MailService,
     private readonly notifications: NotificationsService,
     private readonly files: FilesService,
+    private readonly invoices: InvoicesService,
     private readonly contracts: ContractsService,
     private readonly redis: RedisService,
     private readonly sourcing: SourcingRequestsService,
@@ -161,6 +163,10 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
           'contracts.expire': () => this.expireContracts(),
           // P5.12 / P5.13: overdue finance review & manual disbursement SLA reminders.
           'disbursements.remind-overdue': () => this.remindOverdueFinanceQueues(),
+          // P5.20: daily nudge for collected fees/payments without an invoice or exemption.
+          'invoices.remind-unbilled': () => this.remindUnbilledInvoices(),
+          // P5.23: daily lifecycle sweep removing abandoned UPLOADING files/objects.
+          'files.cleanup-stale': () => this.cleanupStaleUploads(),
         };
       default:
         return {};
@@ -334,6 +340,16 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
       {},
       { repeat: { pattern: '0 * * * *' }, jobId: 'cron-disbursements-remind-overdue' },
     );
+    await cron.add(
+      'invoices.remind-unbilled',
+      {},
+      { repeat: { pattern: '0 9 * * *' }, jobId: 'cron-invoices-remind-unbilled' },
+    );
+    await cron.add(
+      'files.cleanup-stale',
+      {},
+      { repeat: { pattern: '0 3 * * *' }, jobId: 'cron-files-cleanup-stale' },
+    );
   }
 
   // KYC SLA sweep: log pending submissions older than the SLA (manual ops).
@@ -492,6 +508,20 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
         withdrawalsReminded: withdrawals.reminded,
       };
     });
+  }
+
+  // P5.20: remind finance admins when collected payments/settlements lack invoices.
+  private async remindUnbilledInvoices(): Promise<unknown> {
+    return this.lock.withLock('invoices-remind-unbilled', 10 * 60 * 1000, () =>
+      this.invoices.remindUnbilled(),
+    );
+  }
+
+  // P5.23: lifecycle cleanup of abandoned UPLOADING files past TTL.
+  private async cleanupStaleUploads(): Promise<unknown> {
+    return this.lock.withLock('files-cleanup-stale', 10 * 60 * 1000, () =>
+      this.files.cleanupStaleUploads(),
+    );
   }
 
   async onModuleDestroy(): Promise<void> {

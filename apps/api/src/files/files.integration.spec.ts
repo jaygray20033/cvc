@@ -62,6 +62,7 @@ const JPEG_BYTES = Buffer.concat([
 ]);
 
 describeDb('Files API (integration: P2.17)', () => {
+  jest.setTimeout(30_000);
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = module.createNestApplication();

@@ -1,5 +1,9 @@
+import { Role } from '@cvc/shared';
 import {
   BadGatewayException,
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Inject,
@@ -7,19 +11,58 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { RedisService } from '../redis/redis.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
+import type { UpsertManualTranslationInput } from './deal-rooms.dto';
 import { DealRoomsService } from './deal-rooms.service';
 import { sanitizeMessageBody } from './messages.sanitize';
 import { TRANSLATION_PROVIDER, type TranslationProvider } from './translation.provider';
 
-// P4.14 — message translation. Results are cached per (messageId, lang), so a
-// repeated request never calls the provider again. New translations consume a
-// per-user daily quota from Redis; the limit is an admin setting. The reply
-// always carries the original text plus `autoTranslated` for the UI label.
+const TRANSLATION_INCLUDE = Prisma.validator<Prisma.TranslationInclude>()({
+  author: {
+    select: {
+      id: true,
+      email: true,
+      profile: { select: { displayName: true } },
+    },
+  },
+});
+
+type TranslationRow = Prisma.TranslationGetPayload<{ include: typeof TRANSLATION_INCLUDE }>;
+
+export function formatTranslationLabel(row: {
+  source: string;
+  provider: string;
+  author?: { email: string; profile?: { displayName: string | null } | null } | null;
+}): { authorName: string | null; label: string; autoTranslated: boolean } {
+  const isManual = row.source === 'manual' || row.provider === 'manual' || row.provider === 'human';
+  if (isManual) {
+    const authorName =
+      row.author?.profile?.displayName?.trim() || row.author?.email || 'nhân sự CVC';
+    return {
+      authorName,
+      label: `Bản dịch do ${authorName} nhập`,
+      autoTranslated: false,
+    };
+  }
+  return {
+    authorName: null,
+    label: 'Bản dịch tự động',
+    autoTranslated: true,
+  };
+}
+
+// P4.14 + P5.22 (Phase 5B-B3) — Deal Room message translations.
+// Default `translate.provider = 'off'`: auto-translation is disabled (UI hides
+// the auto-translate button and zero outbound provider calls happen); message
+// senders or CVC sales/admin in the room enter manual translations via
+// `PUT /messages/:id/translations/:lang` while always keeping the original text.
+// When `translate.provider` is switched on, P4.14 cache + per-user daily quota apply.
 @Injectable()
 export class TranslationsService {
   private readonly logger = new Logger(TranslationsService.name);
@@ -29,9 +72,113 @@ export class TranslationsService {
     private readonly rooms: DealRoomsService,
     private readonly settings: SystemSettingsService,
     private readonly redis: RedisService,
+    private readonly realtime: RealtimeService,
     @Inject(TRANSLATION_PROVIDER) private readonly provider: TranslationProvider,
   ) {}
 
+  async getTranslationConfig() {
+    const activeProvider = (await this.settings.get<string>('translate.provider')) ?? 'off';
+    return {
+      provider: activeProvider,
+      autoTranslateEnabled: activeProvider !== 'off',
+    };
+  }
+
+  // GET /messages/:id/translations
+  async listForMessage(actor: AccessPayload, messageId: string) {
+    const message = await this.prisma.message.findUnique({
+      where: { id: messageId },
+      select: { id: true, roomId: true, body: true },
+    });
+    if (!message) throw new NotFoundException('Tin nhắn không tồn tại.');
+    await this.rooms.assertMember(actor, message.roomId);
+
+    const [rows, config] = await Promise.all([
+      this.prisma.translation.findMany({
+        where: { messageId },
+        orderBy: { lang: 'asc' },
+        include: TRANSLATION_INCLUDE,
+      }),
+      this.getTranslationConfig(),
+    ]);
+
+    return {
+      messageId: message.id,
+      originalText: message.body,
+      translationConfig: config,
+      items: rows.map((row) => this.build(message.body, row, true)),
+    };
+  }
+
+  // PUT /messages/:id/translations/:lang — manual translation by sender or CVC sales/admin.
+  async upsertManual(
+    actor: AccessPayload,
+    messageId: string,
+    lang: string,
+    input: UpsertManualTranslationInput,
+  ) {
+    const message = await this.prisma.message.findUnique({
+      where: { id: messageId },
+      select: { id: true, roomId: true, senderId: true, body: true },
+    });
+    if (!message) throw new NotFoundException('Tin nhắn không tồn tại.');
+    // Non-members always get 404 (anti-IDOR).
+    await this.rooms.assertMember(actor, message.roomId);
+
+    // Inside the room: only the message sender OR CVC sales/admin may write a manual translation.
+    const isSender = Boolean(message.senderId && message.senderId === actor.sub);
+    let isSalesOrAdmin = actor.role === Role.Sales || actor.role === Role.Admin;
+    if (!isSender && !isSalesOrAdmin) {
+      const membership = await this.prisma.dealRoomMember.findUnique({
+        where: { roomId_userId: { roomId: message.roomId, userId: actor.sub } },
+        select: { role: true },
+      });
+      if (membership?.role === 'sales' || membership?.role === 'admin') {
+        isSalesOrAdmin = true;
+      }
+    }
+    if (!isSender && !isSalesOrAdmin) {
+      throw new ForbiddenException({
+        code: 'MANUAL_TRANSLATION_FORBIDDEN',
+        message:
+          'Chỉ người gửi tin nhắn hoặc nhân viên kinh doanh (sales) CVC trong phòng mới được nhập bản dịch tay.',
+      });
+    }
+
+    const sanitized = sanitizeMessageBody(input.text).slice(0, 4000);
+    if (!sanitized) {
+      throw new BadRequestException('Nội dung bản dịch không hợp lệ.');
+    }
+
+    const row = await this.prisma.translation.upsert({
+      where: { messageId_lang: { messageId, lang } },
+      create: {
+        messageId,
+        lang,
+        text: sanitized,
+        source: 'manual',
+        provider: 'manual',
+        authorId: actor.sub,
+      },
+      update: {
+        text: sanitized,
+        source: 'manual',
+        provider: 'manual',
+        authorId: actor.sub,
+      },
+      include: TRANSLATION_INCLUDE,
+    });
+
+    const view = this.build(message.body, row, false);
+    this.realtime.toDealRoom(message.roomId, 'message.translated', view);
+    this.logger.log(
+      { messageId, roomId: message.roomId, lang, actor: actor.sub },
+      'manual message translation saved',
+    );
+    return view;
+  }
+
+  // POST /messages/:id/translate?lang=... — auto-translate (disabled by default when provider='off').
   async translate(actor: AccessPayload, messageId: string, lang: string) {
     const message = await this.prisma.message.findUnique({
       where: { id: messageId },
@@ -41,9 +188,21 @@ export class TranslationsService {
     // Same room policy as chat: outsiders get 404.
     await this.rooms.assertMember(actor, message.roomId);
 
+    // P5.22 / B3: when `translate.provider` is 'off', NEVER call any external
+    // provider or spend quota.
+    const config = await this.getTranslationConfig();
+    if (!config.autoTranslateEnabled) {
+      throw new ConflictException({
+        code: 'TRANSLATION_PROVIDER_OFF',
+        message:
+          'Dịch tự động hiện đang tắt (translate.provider=off). Người gửi hoặc sales CVC có thể nhập bản dịch tay.',
+      });
+    }
+
     // DoD: cached translation is reused without spending quota.
     const cached = await this.prisma.translation.findUnique({
       where: { messageId_lang: { messageId, lang } },
+      include: TRANSLATION_INCLUDE,
     });
     if (cached) return this.build(message.body, cached, true);
 
@@ -86,8 +245,16 @@ export class TranslationsService {
     // Concurrent requests race on the unique key; upsert keeps one row.
     const row = await this.prisma.translation.upsert({
       where: { messageId_lang: { messageId, lang } },
-      create: { messageId, lang, text, provider: this.provider.name },
+      create: {
+        messageId,
+        lang,
+        text,
+        source: 'auto',
+        provider: this.provider.name,
+        authorId: null,
+      },
       update: {},
+      include: TRANSLATION_INCLUDE,
     });
     this.logger.log(
       { messageId, lang, actor: actor.sub, provider: this.provider.name },
@@ -96,21 +263,22 @@ export class TranslationsService {
     return this.build(message.body, row, false);
   }
 
-  private build(
-    originalText: string,
-    row: { messageId: string; lang: string; text: string; provider: string; createdAt: Date },
-    cached: boolean,
-  ) {
+  private build(originalText: string, row: TranslationRow, cached: boolean) {
+    const meta = formatTranslationLabel(row);
     return {
       messageId: row.messageId,
       lang: row.lang,
       originalText,
       text: row.text,
+      source: row.source,
       provider: row.provider,
-      // UI shows the "dịch tự động" badge from this flag.
-      autoTranslated: row.provider !== 'human',
+      autoTranslated: meta.autoTranslated,
+      authorId: row.authorId,
+      authorName: meta.authorName,
+      label: meta.label,
       cached,
       createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
     };
   }
 

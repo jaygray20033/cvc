@@ -47,6 +47,20 @@ export default (env: Env) => ({
     accessKey: env.S3_ACCESS_KEY,
     secretKey: env.S3_SECRET_KEY,
     forcePathStyle: env.S3_FORCE_PATH_STYLE,
+    publicBaseUrl: (env.S3_PUBLIC_BASE_URL || '/public-media').replace(/\/+$/, ''),
+    sseEnabled: env.S3_SSE_ENABLED,
+    backupKey: env.STORAGE_BACKUP_KEY || env.ENCRYPTION_KEY,
+  },
+  invoice: {
+    provider: env.INVOICE_PROVIDER,
+    providerKey: env.INVOICE_PROVIDER_KEY,
+  },
+  shipping: {
+    provider: env.SHIPPING_PROVIDER,
+  },
+  translate: {
+    provider: env.TRANSLATE_PROVIDER,
+    providerKey: env.TRANSLATION_PROVIDER_KEY,
   },
   mail: (() => {
     const host = env.MAIL_HOST || env.SMTP_HOST;
