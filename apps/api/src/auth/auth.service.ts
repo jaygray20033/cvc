@@ -247,6 +247,11 @@ export class AuthService {
     try {
       await this.mail.send({
         to: input.email,
+        userId: user.id,
+        event: 'auth.otp',
+        category: 'OTP',
+        mandatory: true,
+        sensitive: true,
         subject: 'CVC – Mã OTP đăng nhập',
         html: otpHtml(code, AUTH_LIMITS.otpTtlMinutes),
         text: otpText(code, AUTH_LIMITS.otpTtlMinutes),
@@ -549,6 +554,11 @@ export class AuthService {
     const resetUrl = `${this.appUrl()}/reset-password?token=${token}`;
     await this.mail.send({
       to: user.email,
+      userId: user.id,
+      event: 'auth.password_reset',
+      category: 'SECURITY',
+      mandatory: true,
+      sensitive: true,
       subject: 'CVC – Đặt lại mật khẩu',
       html: resetPasswordHtml(resetUrl, AUTH_LIMITS.resetTtlMinutes),
       text: resetPasswordText(resetUrl, AUTH_LIMITS.resetTtlMinutes),
@@ -826,6 +836,11 @@ export class AuthService {
     const verifyUrl = `${this.appUrl()}/verify-email?token=${token}`;
     await this.mail.send({
       to: email,
+      userId,
+      event: 'auth.verify_email',
+      category: 'SECURITY',
+      mandatory: true,
+      sensitive: true,
       subject: 'CVC – Xác minh email',
       html: verifyEmailHtml(verifyUrl, AUTH_LIMITS.verifyEmailTtlHours),
       text: verifyEmailText(verifyUrl, AUTH_LIMITS.verifyEmailTtlHours),
@@ -835,6 +850,9 @@ export class AuthService {
   private async sendPasswordChangedNotice(email: string): Promise<void> {
     await this.mail.send({
       to: email,
+      event: 'auth.password_changed',
+      category: 'SECURITY',
+      mandatory: true,
       subject: 'CVC – Mật khẩu của bạn đã được thay đổi',
       html: passwordChangedHtml(new Date().toISOString()),
       text: passwordChangedText(new Date().toISOString()),

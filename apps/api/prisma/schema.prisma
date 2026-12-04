@@ -598,15 +598,59 @@ model NotificationPreference {
   id        String   @id @default(cuid())
   userId    String   @unique
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  // Channel opt-outs; mandatory events (security/money) ignore these.
+  // P5.18 / B1: only in-app + email channels exist; mandatory events (OTP,
+  // security, money, signing, claims, 45-day returns) always ignore opt-outs.
   email     Boolean  @default(true)
   inApp     Boolean  @default(true)
-  sms       Boolean  @default(false)
-  zns       Boolean  @default(false)
-  push      Boolean  @default(false)
   updatedAt DateTime @updatedAt
 
   @@map("notification_preferences")
+}
+
+enum EmailDeliveryCategory {
+  OTP
+  SECURITY
+  MANDATORY
+  OPTIONAL
+}
+
+enum EmailDeliveryStatus {
+  QUEUED
+  DEFERRED
+  SENT
+  FAILED
+}
+
+// P5.19 — transactional SMTP delivery log & failed-email queue for admin.
+// Sensitive emails (OTP / verification / password-reset tokens) set
+// `sensitive = true` and NEVER persist `bodyHtml` or `bodyText`.
+model EmailDeliveryLog {
+  id           String                @id @default(cuid())
+  userId       String?               @db.VarChar(64)
+  toEmail      String                @db.VarChar(191)
+  subject      String                @db.VarChar(255)
+  event        String?               @db.VarChar(64)
+  category     EmailDeliveryCategory @default(OPTIONAL)
+  mandatory    Boolean               @default(false)
+  sensitive    Boolean               @default(false)
+  status       EmailDeliveryStatus   @default(QUEUED)
+  attempts     Int                   @default(0)
+  lastError    String?               @db.VarChar(500)
+  messageId    String?               @db.VarChar(191)
+  jobId        String?               @db.VarChar(100)
+  bodyHtml     String?               @db.MediumText
+  bodyText     String?               @db.Text
+  scheduledFor DateTime?
+  sentAt       DateTime?
+  failedAt     DateTime?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  @@index([status, createdAt])
+  @@index([toEmail, createdAt])
+  @@index([category, status])
+  @@index([sentAt])
+  @@map("email_delivery_logs")
 }
 
 // ---------------------------------------------------------------------------

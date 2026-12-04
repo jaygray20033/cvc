@@ -28,7 +28,26 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
   'notifications.emailEnabled': {
     schema: z.boolean(),
     defaultValue: true,
-    description: 'Bật/tắt toàn cục kênh email của engine thông báo.',
+    description: 'Bật/tắt toàn cục kênh email không bắt buộc của engine thông báo.',
+  },
+  // P5.19: Gmail SMTP daily quota, warning ratio, and per-minute burst limit.
+  'mail.dailyLimit': {
+    schema: z.number().int().min(1).max(1_000_000),
+    defaultValue: 450,
+    description:
+      'Hạn mức email gửi mỗi ngày qua SMTP (Gmail cá nhân ~500/ngày). Chạm ngưỡng thì thông báo không bắt buộc tự hoãn sang ngày mai; OTP/bảo mật/tiền/ký vẫn ưu tiên gửi ngay.',
+  },
+  'mail.dailyWarnRatio': {
+    schema: z.number().min(0.1).max(1),
+    defaultValue: 0.8,
+    description:
+      'Tỷ lệ chạm hạn mức email/ngày để phát cảnh báo sớm cho admin (mặc định 0.8 = 80%).',
+  },
+  'mail.perMinuteLimit': {
+    schema: z.number().int().min(1).max(10_000),
+    defaultValue: 60,
+    description:
+      'Số lượng email không bắt buộc tối đa mỗi phút; vượt ngưỡng thì hoãn sang phút kế tiếp để tránh bị SMTP chặn tốc độ.',
   },
   'search.minQueryLength': {
     schema: z.number().int().min(2).max(10),

@@ -2,19 +2,28 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
+import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
+import { renderUnsubscribeConfirmationHtml } from '../common/mail/mail.templates';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
-import { UpdatePreferencesDto } from './notifications.dto';
+import {
+  type UnsubscribeQueryInput,
+  unsubscribeQuerySchema,
+  UpdatePreferencesDto,
+} from './notifications.dto';
 import { NotificationsService } from './notifications.service';
 
 @ApiTags('notifications')
@@ -49,7 +58,7 @@ export class NotificationsController {
 
   @Roles()
   @Get('me/notification-preferences')
-  @ApiOperation({ summary: 'Xem tuỳ chọn kênh thông báo' })
+  @ApiOperation({ summary: 'Xem tùy chọn kênh thông báo (chỉ in-app & email — P5.18)' })
   getPreferences(@CurrentUser() user: AccessPayload) {
     return this.notifications.getPreferences(user.sub);
   }
@@ -57,11 +66,44 @@ export class NotificationsController {
   @Roles()
   @Put('me/notification-preferences')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Bật/tắt kênh thông báo (bảo mật/tiền vẫn gửi bắt buộc)' })
+  @ApiOperation({
+    summary: 'Bật/tắt kênh thông báo in-app / email (bảo mật & tiền luôn gửi bắt buộc)',
+  })
   updatePreferences(
     @CurrentUser() user: AccessPayload,
     @Body(new ZodValidationPipe(UpdatePreferencesDto.schema)) dto: UpdatePreferencesDto,
   ) {
     return this.notifications.updatePreferences(user.sub, dto);
+  }
+
+  @Public()
+  @Get('notifications/unsubscribe')
+  @ApiOperation({ summary: 'Tắt thông báo email không bắt buộc bằng liên kết ký token (P5.19)' })
+  async unsubscribeViaGet(
+    @Query(new ZodValidationPipe(unsubscribeQuerySchema)) query: UnsubscribeQueryInput,
+    @Headers('accept') accept: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.notifications.unsubscribeEmailByToken(query.token);
+    if (accept && accept.includes('text/html') && !accept.includes('application/json')) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return renderUnsubscribeConfirmationHtml();
+    }
+    return result;
+  }
+
+  @Public()
+  @Post('notifications/unsubscribe')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'One-click hủy nhận email không bắt buộc bằng token (P5.19)' })
+  unsubscribeViaPost(
+    @Query('token') queryToken: string | undefined,
+    @Body() body: { token?: string } | undefined,
+  ) {
+    const parsed = unsubscribeQuerySchema.safeParse({ token: body?.token ?? queryToken ?? '' });
+    if (!parsed.success) {
+      return this.notifications.unsubscribeEmailByToken('');
+    }
+    return this.notifications.unsubscribeEmailByToken(parsed.data.token);
   }
 }

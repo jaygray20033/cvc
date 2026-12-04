@@ -1,5 +1,24 @@
 import type { Env } from './env.validation';
 
+// P5.19 / B2: ensure the sender display name is always branded as CVC even if
+// an operator supplies a bare address or a legacy project display name.
+export function normalizeCvcMailFrom(rawFrom: string): string {
+  const trimmed = rawFrom.trim();
+  const angleMatch = /^([^<]*)<([^>]+)>$/.exec(trimmed);
+  if (angleMatch) {
+    const rawName = angleMatch[1]
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .trim();
+    const address = angleMatch[2].trim();
+    if (/^cvc\b/i.test(rawName)) {
+      return `${rawName} <${address}>`;
+    }
+    return `CVC <${address}>`;
+  }
+  return `CVC <${trimmed}>`;
+}
+
 // Structured config grouped by concern; read via ConfigService.get('app.port') etc.
 export default (env: Env) => ({
   app: {
@@ -29,18 +48,28 @@ export default (env: Env) => ({
     secretKey: env.S3_SECRET_KEY,
     forcePathStyle: env.S3_FORCE_PATH_STYLE,
   },
-  mail: {
-    host: env.SMTP_HOST,
-    port: env.SMTP_PORT,
-    user: env.SMTP_USER,
-    pass: env.SMTP_PASS,
-    from: env.EMAIL_FROM,
-  },
+  mail: (() => {
+    const host = env.MAIL_HOST || env.SMTP_HOST;
+    const defaultPort = env.NODE_ENV === 'production' ? 465 : 1025;
+    const port = env.MAIL_PORT ?? env.SMTP_PORT ?? defaultPort;
+    const user = env.MAIL_USER || env.SMTP_USER;
+    const pass = env.MAIL_PASS || env.SMTP_PASS;
+    const from = normalizeCvcMailFrom(env.MAIL_FROM || env.EMAIL_FROM);
+    return {
+      host,
+      port,
+      secure: port === 465,
+      user,
+      pass,
+      from,
+    };
+  })(),
   password: {
     // Breach check (HIBP) defaults on in production only.
     breachCheck: env.PASSWORD_BREACH_CHECK ?? env.NODE_ENV === 'production',
   },
   kyc: {
+    provider: env.EKYC_PROVIDER,
     slaHours: env.KYC_SLA_HOURS,
     cccdHashSalt: env.KYC_CCCD_HASH_SALT,
   },

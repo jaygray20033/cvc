@@ -1,10 +1,11 @@
-// eKYC provider seam (P2.14, D13). Manual photo review is the shipped flow;
-// this interface is kept so an automated eKYC vendor can be plugged in later
-// (Backlog) without touching the KYC service. There is intentionally NO
-// implementation yet — nothing provides this token at runtime.
+import { Injectable } from '@nestjs/common';
 
-// Result a provider returns after checking a document + a selfie against a
-// declared identity.
+// eKYC provider seam (P2.14 / P5.17, D13). Manual photo review (`CCCD_FRONT`,
+// `CCCD_BACK`, `PORTRAIT` + eye-match 5-item checklist) is the shipped flow;
+// this interface + `ManualEkycProvider` keep the adapter boundary clean so an
+// automated eKYC vendor can be plugged in later (Backlog) without touching
+// `KycService`.
+
 export interface EkycMatchResult {
   /** OCR'd name from the id document, if the provider returns it. */
   documentName?: string;
@@ -19,14 +20,14 @@ export interface EkycMatchResult {
 }
 
 export interface EkycProvider {
-  /** Stable id of the vendor, e.g. "cmcd", "misa-ekyc". */
+  /** Stable id of the driver/vendor, e.g. "manual", "vnpt-ekyc", "fpt-ekyc". */
   readonly name: string;
 
-  /** Whether this provider is configured/enabled in the current environment. */
+  /** Whether automated verification is active in the current environment. */
   isConfigured(): boolean;
 
-  /** Verify one KYC submission automatically. Callers fall back to manual
-   *  review when this throws or returns `passed: false`. */
+  /** Verify one KYC submission automatically. Callers route to the manual
+   *  admin review queue when this returns `passed: false` or throws. */
   verify(input: {
     userId: string;
     documentImageUrls: string[];
@@ -36,5 +37,21 @@ export interface EkycProvider {
   }): Promise<EkycMatchResult>;
 }
 
-// Injection token. A future provider binds it: { provide: EKYC_PROVIDER, useClass: ... }.
+// Injection token. Default binding is `ManualEkycProvider` (P5.17).
 export const EKYC_PROVIDER = Symbol('EKYC_PROVIDER');
+
+@Injectable()
+export class ManualEkycProvider implements EkycProvider {
+  readonly name = 'manual';
+
+  isConfigured(): boolean {
+    return false;
+  }
+
+  async verify(): Promise<EkycMatchResult> {
+    return {
+      passed: false,
+      reason: 'MANUAL_REVIEW_REQUIRED',
+    };
+  }
+}

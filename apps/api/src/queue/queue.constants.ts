@@ -1,6 +1,7 @@
 // Queue names (P2.19). Business modules push work here instead of running
 // it in-process; the dead-letter queue collects jobs that exhausted retries.
 export const QUEUE_NAMES = [
+  'mail',
   'notifications',
   'payments',
   'reconcile',

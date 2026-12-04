@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { KycStatus } from '@prisma/client';
 
@@ -18,6 +18,7 @@ import {
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
+import { EKYC_PROVIDER, type EkycProvider } from './ekyc-provider';
 import type { KycChecklist, PresignUploadInput } from './kyc.dto';
 
 type SubmissionStatus = 'PENDING' | 'NEED_MORE' | 'APPROVED' | 'REJECTED';
@@ -38,6 +39,7 @@ export class KycService {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
     private readonly settings: SystemSettingsService,
+    @Inject(EKYC_PROVIDER) private readonly ekycProvider: EkycProvider,
     config: ConfigService,
   ) {
     this.encryptionKey = config.get<string>('encryption.key', '');
@@ -166,9 +168,13 @@ export class KycService {
     return this.buildDownloadLink(document.id, user.sub, user.role);
   }
 
-  // GET /me/kyc/sla: configured review SLA (hours) shown to the user (P2.14).
+  // GET /me/kyc/sla: configured review SLA (hours) + active eKYC mode (P2.14 / P5.17).
   getSla() {
-    return this.settings.get<number>('kyc.slaHours').then((slaHours) => ({ slaHours }));
+    return this.settings.get<number>('kyc.slaHours').then((slaHours) => ({
+      slaHours,
+      provider: this.ekycProvider.name,
+      manualReviewOnly: !this.ekycProvider.isConfigured(),
+    }));
   }
 
   // PUT /me/kyc/cccd: store the CCCD number on the open submission (encrypted

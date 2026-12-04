@@ -1,7 +1,9 @@
 import {
+  appendUnsubscribeFooterText,
   otpHtml,
   otpText,
   passwordChangedHtml,
+  renderResponsiveEmailLayout,
   resetPasswordHtml,
   verifyEmailHtml,
 } from './mail.templates';
@@ -30,5 +32,34 @@ describe('mail templates', () => {
     const html = passwordChangedHtml('2026-11-13T00:00:00.000Z');
     expect(html).toContain('2026-11-13');
     expect(html).toContain('đăng xuất');
+  });
+
+  it('wraps body in responsive CVC HTML layout with signed unsubscribe link only for optional emails (P5.19)', () => {
+    const optionalHtml = renderResponsiveEmailLayout({
+      title: 'CVC — Thông báo lô hàng',
+      bodyHtml: '<p>Nội dung thử nghiệm</p>',
+      mandatory: false,
+      unsubscribeUrl: 'https://cvc.example/api/v1/notifications/unsubscribe?token=signed123',
+    });
+    expect(optionalHtml).toContain('<!DOCTYPE html>');
+    expect(optionalHtml).toContain('max-width:600px');
+    expect(optionalHtml).toContain('Tắt thông báo email không bắt buộc');
+    expect(optionalHtml).toContain('token=signed123');
+
+    const mandatoryHtml = renderResponsiveEmailLayout({
+      title: 'CVC — Bảo mật',
+      bodyHtml: '<p>Cảnh báo bảo mật</p>',
+      mandatory: true,
+      unsubscribeUrl: 'https://cvc.example/api/v1/notifications/unsubscribe?token=signed123',
+    });
+    expect(mandatoryHtml).toContain('bắt buộc từ hệ thống CVC');
+    expect(mandatoryHtml).not.toContain('token=signed123');
+
+    expect(
+      appendUnsubscribeFooterText('Xin chào', false, 'https://cvc.example/unsub?token=abc'),
+    ).toContain('https://cvc.example/unsub?token=abc');
+    expect(
+      appendUnsubscribeFooterText('Xin chào', true, 'https://cvc.example/unsub?token=abc'),
+    ).toBe('Xin chào');
   });
 });

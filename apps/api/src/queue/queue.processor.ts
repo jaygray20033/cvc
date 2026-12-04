@@ -8,6 +8,7 @@ import { CampaignClosingService } from '../campaigns/campaign-closing.service';
 import { CampaignReturnsService } from '../campaigns/campaign-returns.service';
 import { ParticipationsService } from '../campaigns/participations.service';
 import { ConservationService } from '../common/ledger/conservation.service';
+import { type MailQueueJobPayload, MailService } from '../common/mail/mail.service';
 import { ContractsService } from '../contracts/contracts.service';
 import { FilesService } from '../files/files.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -26,7 +27,7 @@ import { DEAD_LETTER_QUEUE, QUEUE_NAMES, type QueueName } from './queue.constant
 import { QueueService } from './queue.service';
 
 type JobData = Record<string, unknown>;
-type Handler = (data: JobData) => Promise<unknown>;
+type Handler = (data: JobData, job: Job) => Promise<unknown>;
 
 // Queue consumers (P2.19). Workers run in every process that boots AppModule
 // (api + dedicated worker + tests): BullMQ load-balances and at-most-once
@@ -42,6 +43,7 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly queues: QueueService,
     private readonly lock: DistributedLockService,
     private readonly prisma: PrismaService,
+    private readonly mail: MailService,
     private readonly notifications: NotificationsService,
     private readonly files: FilesService,
     private readonly contracts: ContractsService,
@@ -69,6 +71,16 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
   // whose business modules land in P4/P5.
   private handlers(queue: QueueName): Record<string, Handler> {
     switch (queue) {
+      case 'mail':
+        return {
+          // P5.19: queued SMTP delivery with retry/backoff, daily quota & dead-letter.
+          'mail.deliver': (d, job) =>
+            this.mail.processQueuedJob(
+              d as unknown as MailQueueJobPayload,
+              job.attemptsMade,
+              job.opts.attempts ?? 3,
+            ),
+        };
       case 'notifications':
         return {
           // { event, userId, data }
@@ -165,7 +177,7 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
         async (job) => {
           const handler = this.handlers(name)[job.name];
           if (!handler) throw new Error(`No handler for job ${name}/${job.name}`);
-          return handler(job.data as JobData);
+          return handler(job.data as JobData, job);
         },
         { connection: this.connection, concurrency: 5 },
       );
@@ -192,11 +204,19 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     const attempts = job.opts.attempts ?? 1;
     if (job.attemptsMade < attempts) return; // will retry
     try {
+      const rawData = (job.data ?? {}) as Record<string, unknown>;
+      // P5.19: never archive OTP or verification/reset bodies in dead-letter.
+      const safeData =
+        job.name === 'mail.deliver' || queue === 'mail'
+          ? rawData.sensitive === true
+            ? { ...rawData, html: '[REDACTED]', text: '[REDACTED]' }
+            : rawData
+          : rawData;
       await this.queues.getQueue(DEAD_LETTER_QUEUE).add('dead', {
         queue,
         jobId: job.id,
         name: job.name,
-        data: job.data,
+        data: safeData,
         error: err.message,
         failedAt: new Date().toISOString(),
       });

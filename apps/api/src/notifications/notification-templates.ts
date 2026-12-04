@@ -1,8 +1,11 @@
 import { kycStatusHtml, kycStatusText } from '../common/mail/mail.templates';
+import type { NotificationChannelName } from './notification-channel';
 
-// Notification templates (P2.18). Each event defines its channels and
-// whether user opt-outs apply (security/money events are mandatory).
-// New modules register their events here; unknown events fall back generic.
+// Notification templates (P2.18 / P5.18). Only `in_app` and `email` channels
+// exist (SMS/ZNS are intentionally excluded per D13). Critical events (signing,
+// payment proofs, payments/withdrawals, claims, 45-day returns, security) set
+// `mandatory: true` so they ALWAYS send both in-app and email regardless of user
+// opt-outs.
 export interface RenderedNotification {
   title: string;
   body: string;
@@ -12,8 +15,8 @@ export interface RenderedNotification {
 }
 
 export interface NotificationTemplate {
-  channels: Array<'in_app' | 'email' | 'sms' | 'zns' | 'push'>;
-  // Mandatory events ignore NotificationPreference opt-outs (P2.18 DoD).
+  channels: NotificationChannelName[];
+  // Mandatory events ignore NotificationPreference opt-outs (P2.18 / P5.18 DoD).
   mandatory?: boolean;
   render(data: Record<string, unknown>): RenderedNotification;
 }
@@ -85,10 +88,14 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   },
   // Finance queue nudge: a proof is waiting for approval.
   'participation.proof_submitted': {
-    channels: ['in_app'],
+    channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Cần duyệt minh chứng thanh toán lô',
       body: `Minh chứng ${String(data.amount ?? '')} VND cho ${String(data.contractNo ?? '')} (mã ${String(data.referenceCode ?? '')}).`,
+      emailSubject: `CVC — Cần duyệt minh chứng thanh toán lô ${String(data.referenceCode ?? '')}`,
+      emailHtml: `<p>Có minh chứng thanh toán lô <strong>${String(data.amount ?? '')} VND</strong> cho <strong>${String(data.contractNo ?? '')}</strong> (mã tham chiếu <strong>${String(data.referenceCode ?? '')}</strong>) đang chờ admin tài chính đối chiếu.</p>`,
+      emailText: `Cần duyệt minh chứng thanh toán lô ${String(data.amount ?? '')} VND (mã ${String(data.referenceCode ?? '')}).`,
     }),
   },
   'participation.paid': {
@@ -124,6 +131,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   },
   'participation.payment_rejected': {
     channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Minh chứng thanh toán bị từ chối',
       body: `Lô "${String(data.campaignName ?? '')}": ${String(data.reason ?? '')}. Vui lòng nộp minh chứng khác trước hạn.`,
@@ -217,9 +225,10 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       emailText: `${String(data.items ?? '')} đơn vị lô "${String(data.campaignName ?? '')}" đã vào bán giùm tại ${String(data.storeName ?? '')}.`,
     }),
   },
-  // P4.36 — the 45-day + 3% return program.
+  // P4.36 / P5.18 — the 45-day + 3% return program (mandatory in-app + email).
   'participation.return_requested': {
     channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Đã nhận yêu cầu hoàn hàng',
       body: `Yêu cầu hoàn lô "${String(data.campaignName ?? '')}" đang chờ kiểm hàng. Giá trị tạm tính: ${String(data.amount ?? '0')} VND.`,
@@ -250,6 +259,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   },
   'participation.return_approved': {
     channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Yêu cầu hoàn đã duyệt',
       body: `Lô "${String(data.campaignName ?? '')}" được duyệt hoàn ${String(data.amount ?? '0')} VND (gồm 3% hỗ trợ).`,
@@ -260,6 +270,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   },
   'participation.return_rejected': {
     channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Yêu cầu hoàn bị từ chối',
       body: `Yêu cầu hoàn lô "${String(data.campaignName ?? '')}" không được duyệt: ${String(data.reason ?? '')}.`,
@@ -270,6 +281,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   },
   'participation.return_refunded': {
     channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Đã hoàn tiền hàng trả lại',
       body: `Đã chuyển ${String(data.amount ?? '0')} VND cho yêu cầu hoàn lô "${String(data.campaignName ?? '')}" (Uỷ nhiệm chi ${String(data.transactionRef ?? '')}).`,
@@ -495,21 +507,29 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   // P4.22 — claims. Copy never mentions supplier cost; it only references the
   // claim number, ordered/missing quantities and the refund amount.
   'claim.filed': {
-    channels: ['in_app'],
+    channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Khiếu nại mới',
       body: `Đơn ${String(data.orderNo ?? '')} · ${String(data.claimNo ?? '')}: ${String(
         data.type ?? '',
       )}, giá trị ${String(data.amount ?? '')} ${String(data.currency ?? '')}.`,
+      emailSubject: `CVC — Khiếu nại mới ${String(data.claimNo ?? '')}`,
+      emailHtml: `<p>Đơn <strong>${String(data.orderNo ?? '')}</strong> vừa phát sinh khiếu nại <strong>${String(data.claimNo ?? '')}</strong> (${String(data.type ?? '')}), giá trị <strong>${String(data.amount ?? '')} ${String(data.currency ?? '')}</strong>. Vui lòng đăng nhập CVC để xem chứng cứ và xử lý.</p>`,
+      emailText: `Khiếu nại mới ${String(data.claimNo ?? '')} trên đơn ${String(data.orderNo ?? '')}: ${String(data.amount ?? '')} ${String(data.currency ?? '')}.`,
     }),
   },
   'claim.proposed': {
-    channels: ['in_app'],
+    channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'CVC đã đề xuất phương án xử lý',
       body: `Khiếu nại ${String(data.claimNo ?? '')}: ${String(
         data.kind ?? '',
       )}${data.amount ? ` — ${String(data.amount)} ${String(data.currency ?? '')}` : ''}. Vào đơn để chọn phương án.`,
+      emailSubject: `CVC — Đề xuất xử lý khiếu nại ${String(data.claimNo ?? '')}`,
+      emailHtml: `<p>Khiếu nại <strong>${String(data.claimNo ?? '')}</strong> đã có phương án đề xuất: <strong>${String(data.kind ?? '')}</strong>${data.amount ? ` (${String(data.amount)} ${String(data.currency ?? '')})` : ''}. Vui lòng vào CVC để xem chi tiết và xác nhận.</p>`,
+      emailText: `Khiếu nại ${String(data.claimNo ?? '')} có phương án đề xuất: ${String(data.kind ?? '')}.`,
     }),
   },
   'claim.resolution_chosen': {
@@ -552,12 +572,16 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     }),
   },
   'claim.refund_executed': {
-    channels: ['in_app'],
+    channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'CVC đã hoàn tiền khiếu nại',
       body: `Khiếu nại ${String(data.claimNo ?? '')}: ${String(data.amount ?? '')} ${String(
         data.currency ?? '',
       )}. Vui lòng xác nhận đã nhận.`,
+      emailSubject: `CVC — Đã hoàn tiền khiếu nại ${String(data.claimNo ?? '')}`,
+      emailHtml: `<p>CVC đã thực hiện hoàn tiền <strong>${String(data.amount ?? '')} ${String(data.currency ?? '')}</strong> cho khiếu nại <strong>${String(data.claimNo ?? '')}</strong>. Vui lòng kiểm tra và xác nhận trên CVC.</p>`,
+      emailText: `Đã hoàn tiền khiếu nại ${String(data.claimNo ?? '')}: ${String(data.amount ?? '')} ${String(data.currency ?? '')}.`,
     }),
   },
   'claim.refund_confirmed': {
@@ -568,19 +592,27 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     }),
   },
   'claim.closed': {
-    channels: ['in_app'],
+    channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Khiếu nại đã kết luận',
       body: `Khiếu nại ${String(data.claimNo ?? '')} đã đóng (${String(data.decision ?? '')}).`,
+      emailSubject: `CVC — Kết luận khiếu nại ${String(data.claimNo ?? '')}`,
+      emailHtml: `<p>Khiếu nại <strong>${String(data.claimNo ?? '')}</strong> đã được kết luận và đóng: <strong>${String(data.decision ?? '')}</strong>.</p>`,
+      emailText: `Khiếu nại ${String(data.claimNo ?? '')} đã đóng (${String(data.decision ?? '')}).`,
     }),
   },
   'claim.rejected': {
-    channels: ['in_app'],
+    channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Khiếu nại bị từ chối',
       body: `Khiếu nại ${String(data.claimNo ?? '')} không được chấp nhận${
         data.reason ? `: ${String(data.reason)}` : ''
       }.`,
+      emailSubject: `CVC — Khiếu nại ${String(data.claimNo ?? '')} không được chấp nhận`,
+      emailHtml: `<p>Khiếu nại <strong>${String(data.claimNo ?? '')}</strong> không được chấp nhận${data.reason ? `. Lý do: <strong>${String(data.reason)}</strong>` : ''}.</p>`,
+      emailText: `Khiếu nại ${String(data.claimNo ?? '')} bị từ chối${data.reason ? `: ${String(data.reason)}` : ''}.`,
     }),
   },
   'claim.withdrawn': {
@@ -610,30 +642,42 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     }),
   },
   'withdrawal.approved': {
-    channels: ['in_app'],
+    channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Yêu cầu rút tiền đã được duyệt',
       body: `Yêu cầu ${String(data.withdrawalNo ?? '')} rút ${String(data.amount ?? '')} ${
         data.currency ?? ''
       } đã được duyệt. CVC sẽ chuyển khoản thủ công và cập nhật minh chứng.`,
+      emailSubject: `CVC — Yêu cầu rút tiền ${String(data.withdrawalNo ?? '')} đã được duyệt`,
+      emailHtml: `<p>Yêu cầu rút tiền <strong>${String(data.withdrawalNo ?? '')}</strong> (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) đã được duyệt. CVC sẽ chuyển khoản thủ công và gửi ảnh minh chứng chi.</p>`,
+      emailText: `Yêu cầu rút tiền ${String(data.withdrawalNo ?? '')} (${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}) đã được duyệt.`,
     }),
   },
   'withdrawal.rejected': {
-    channels: ['in_app'],
+    channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Yêu cầu rút tiền bị từ chối',
       body: `Yêu cầu ${String(data.withdrawalNo ?? '')} bị từ chối${
         data.reason ? `: ${String(data.reason)}` : ''
       }. Số tiền đã được hoàn về ví khả dụng.`,
+      emailSubject: `CVC — Yêu cầu rút tiền ${String(data.withdrawalNo ?? '')} bị từ chối`,
+      emailHtml: `<p>Yêu cầu rút tiền <strong>${String(data.withdrawalNo ?? '')}</strong> bị từ chối${data.reason ? `: <strong>${String(data.reason)}</strong>` : ''}. Số tiền tạm giữ đã được hoàn lại về số dư khả dụng trong ví của bạn.</p>`,
+      emailText: `Yêu cầu rút tiền ${String(data.withdrawalNo ?? '')} bị từ chối${data.reason ? `: ${String(data.reason)}` : ''}.`,
     }),
   },
   'withdrawal.paid': {
-    channels: ['in_app'],
+    channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'CVC đã chuyển tiền rút',
       body: `Yêu cầu ${String(data.withdrawalNo ?? '')} rút ${String(data.amount ?? '')} ${
         data.currency ?? ''
       } đã được chuyển khoản (mã giao dịch ${String(data.transactionRef ?? '')}).`,
+      emailSubject: `CVC — Đã chuyển khoản yêu cầu rút tiền ${String(data.withdrawalNo ?? '')}`,
+      emailHtml: `<p>CVC đã chuyển khoản <strong>${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}</strong> cho yêu cầu rút tiền <strong>${String(data.withdrawalNo ?? '')}</strong> (mã giao dịch <strong>${String(data.transactionRef ?? '')}</strong>). Vui lòng mở CVC để xem ảnh minh chứng chi và xác nhận.</p>`,
+      emailText: `Đã chuyển khoản rút tiền ${String(data.withdrawalNo ?? '')}: ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')} (mã GD ${String(data.transactionRef ?? '')}).`,
     }),
   },
   'withdrawal.cancelled': {
@@ -649,6 +693,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   // mandatory enough to include email because signing deadlines are legal.
   'contract.sent': {
     channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Hợp đồng đang chờ bạn ký',
       body: `Hợp đồng "${String(data.contractName ?? '')}" (${String(data.contractCode ?? '')}) đã được gửi. Vui lòng ký trước hạn.`,
@@ -659,6 +704,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   },
   'contract.reminder': {
     channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Nhắc ký hợp đồng',
       body: `Hợp đồng "${String(data.contractName ?? '')}" (${String(data.contractCode ?? '')}) vẫn đang chờ chữ ký của bạn. Hạn ký: ${String(data.expiresAt ?? '')}.`,
@@ -715,10 +761,14 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     }),
   },
   'contract.needs_action': {
-    channels: ['in_app'],
+    channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'vContract cần thao tác',
       body: `Hợp đồng "${String(data.contractName ?? '')}" (${String(data.contractCode ?? '')}) cần xử lý: ${String(data.action ?? '')}.`,
+      emailSubject: `CVC — Hợp đồng ${String(data.contractCode ?? '')} cần ký/phê duyệt`,
+      emailHtml: `<p>Hợp đồng <strong>${String(data.contractName ?? '')}</strong> (${String(data.contractCode ?? '')}) đang chờ thao tác: <strong>${String(data.action ?? '')}</strong>.</p>`,
+      emailText: `Hợp đồng "${String(data.contractName ?? '')}" (${String(data.contractCode ?? '')}) cần xử lý: ${String(data.action ?? '')}.`,
     }),
   },
   // P4.39/P4.40 — retail (bán giùm): catalog registration, cooperation
@@ -791,10 +841,14 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     }),
   },
   'retail.deposit_submitted': {
-    channels: ['in_app'],
+    channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Cần duyệt minh chứng đặt cọc nhận bán',
       body: `${String(data.registrationNo ?? '')} · ${String(data.paymentNo ?? '')}: ${String(data.amount ?? '')} VND (mã ${String(data.referenceCode ?? '')}) từ ${String(data.retailerEmail ?? '')}.`,
+      emailSubject: `CVC — Cần duyệt minh chứng đặt cọc ${String(data.registrationNo ?? '')}`,
+      emailHtml: `<p>Đăng ký nhận bán <strong>${String(data.registrationNo ?? '')}</strong> vừa nộp minh chứng đặt cọc <strong>${String(data.amount ?? '')} VND</strong> (mã <strong>${String(data.referenceCode ?? '')}</strong>).</p>`,
+      emailText: `Cần duyệt minh chứng đặt cọc ${String(data.registrationNo ?? '')}: ${String(data.amount ?? '')} VND.`,
     }),
   },
   'retail.deposit_approved': {
@@ -817,6 +871,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   },
   'retail.deposit_rejected': {
     channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'Minh chứng đặt cọc bị từ chối',
       body: `Minh chứng đặt cọc cho "${String(data.productName ?? '')}" bị từ chối: ${String(data.reason ?? '')}. Vui lòng nộp lại.`,
@@ -1338,6 +1393,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   },
   'payment.more_requested': {
     channels: ['in_app', 'email'],
+    mandatory: true,
     render: (data) => ({
       title: 'CVC yêu cầu bổ sung ảnh minh chứng',
       body: `Đơn ${String(data.orderNo ?? '')} · ${String(data.paymentNo ?? '')}: ${String(data.reason ?? '')}.`,
@@ -1588,6 +1644,18 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       emailSubject: 'CVC — Đã ghi nhận khoản chuyển khoản trùng',
       emailHtml: `<p>CVC đã đối soát sao kê và ghi nhận khoản chuyển khoản trùng <strong>${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}</strong> (gắn với chứng từ <strong>${String(data.documentNo ?? '')}</strong>) vào số dư của bạn. Bạn có thể tạo yêu cầu rút tiền hoặc liên hệ CVC để hoàn trả thủ công.</p>`,
       emailText: `Khoản chuyển trùng ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')} đã được ghi nhận vào số dư ví của bạn.`,
+    }),
+  },
+  // P5.19 — daily Gmail SMTP quota warning for operators.
+  'mail.quota_warning': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Cảnh báo: số lượng email gửi trong ngày sắp chạm hạn mức SMTP',
+      body: `Hôm nay (${String(data.dayKey ?? '')}) hệ thống đã gửi ${String(data.sentToday ?? 0)}/${String(data.dailyLimit ?? 450)} email. Các email không bắt buộc sẽ tự động hoãn sang ngày mai khi chạm ngưỡng.`,
+      emailSubject: 'CVC — Cảnh báo hạn mức gửi email SMTP hằng ngày',
+      emailHtml: `<p>Trong ngày <strong>${String(data.dayKey ?? '')}</strong>, hệ thống đã gửi <strong>${String(data.sentToday ?? 0)} / ${String(data.dailyLimit ?? 450)}</strong> email qua SMTP.</p><p>Khi chạm hạn mức ngày, các thông báo không bắt buộc sẽ tự động hoãn sang ngày hôm sau; các email bắt buộc (OTP, bảo mật, tiền, ký hợp đồng, khiếu nại, hoàn 45 ngày) vẫn được ưu tiên gửi ngay.</p>`,
+      emailText: `Cảnh báo hạn mức SMTP ngày ${String(data.dayKey ?? '')}: đã gửi ${String(data.sentToday ?? 0)}/${String(data.dailyLimit ?? 450)} email.`,
     }),
   },
 };
