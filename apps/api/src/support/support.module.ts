@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common';
 
 import { AdminSupportController } from './admin-support.controller';
+import { PublicContactController } from './public-contact.controller';
 import { SupportController } from './support.controller';
 import { SupportService } from './support.service';
 
 // P4.52 — support channel between users and CVC (separate from Deal Room).
 @Module({
-  controllers: [SupportController, AdminSupportController],
+  controllers: [SupportController, AdminSupportController, PublicContactController],
   providers: [SupportService],
   exports: [SupportService],
 })

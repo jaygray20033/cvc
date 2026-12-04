@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Header, Param, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { Public } from '../common/decorators/public.decorator';
@@ -12,6 +12,14 @@ import { PublicCatalogService } from './public-catalog.service';
 @Controller()
 export class PublicCatalogController {
   constructor(private readonly catalog: PublicCatalogService) {}
+
+  @Public()
+  @Get('public/sitemap.xml')
+  @Header('Content-Type', 'application/xml; charset=utf-8')
+  @ApiOperation({ summary: 'Sitemap XML cho các trang công khai và sản phẩm đã xuất bản (F18)' })
+  sitemap() {
+    return this.catalog.sitemapXml();
+  }
 
   @Public()
   @Get('public/products')

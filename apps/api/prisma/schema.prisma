@@ -55,6 +55,9 @@ model User {
   passwordHash    String?    @db.VarChar(255)
   status          UserStatus @default(PENDING_VERIFICATION)
   lastLoginAt     DateTime?
+  // F16 — latest accepted legal terms version & timestamp; full history in TermsConsent.
+  termsVersion    String?    @db.VarChar(32)
+  termsAcceptedAt DateTime?
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
 
@@ -62,6 +65,7 @@ model User {
   verificationTokens VerificationToken[]
   recoveryCodes      RecoveryCode[]
   userRoles          UserRole[]
+  termsConsents      TermsConsent[]
   // TOTP 2FA (P2.5, P3.1): secret lives in its own table (AES-256-GCM).
   totpSecret         TotpSecret?
 
@@ -4452,11 +4456,15 @@ enum SupportTicketPriority {
 }
 
 model SupportTicket {
-  id           String                @id @default(cuid())
-  ticketNo     String                @unique @db.VarChar(32)
-  userId       String
-  user         User                  @relation("SupportTicketOwner", fields: [userId], references: [id], onDelete: Cascade)
-  subject      String                @db.VarChar(200)
+  id             String                @id @default(cuid())
+  ticketNo       String                @unique @db.VarChar(32)
+  // Nullable for anonymous public contact form submissions (F17).
+  userId         String?
+  user           User?                 @relation("SupportTicketOwner", fields: [userId], references: [id], onDelete: Cascade)
+  guestName      String?               @db.VarChar(191)
+  guestEmail     String?               @db.VarChar(191)
+  guestPhone     String?               @db.VarChar(32)
+  subject        String                @db.VarChar(200)
   category     String                @default("OTHER") @db.VarChar(32)
   status       SupportTicketStatus   @default(OPEN)
   priority     SupportTicketPriority @default(NORMAL)
@@ -4593,4 +4601,23 @@ model SourcingCase {
 
   @@index([sourceProductId])
   @@map("sourcing_cases")
+}
+
+// ---------------------------------------------------------------------------
+// F16 — Immutable legal terms consent history per version.
+// ---------------------------------------------------------------------------
+
+model TermsConsent {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version       String   @db.VarChar(32)
+  documentScope String   @default("ALL") @db.VarChar(64)
+  ip            String?  @db.VarChar(64)
+  userAgent     String?  @db.VarChar(500)
+  acceptedAt    DateTime @default(now())
+
+  @@index([userId, version])
+  @@index([version, acceptedAt])
+  @@map("terms_consents")
 }

@@ -57,6 +57,7 @@ export * from './claim-state-machine';
 export * from './fulfillment';
 export * from './goods-split';
 export * from './inventory-state-machines';
+export * from './legal';
 export * from './money';
 export * from './order-state-machine';
 export * from './participation-state-machine';

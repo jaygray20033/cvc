@@ -1,11 +1,13 @@
 import type { Role } from '@cvc/shared';
 import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 
+import type { RequestMeta } from '../auth/auth.constants';
 import { TokenService } from '../auth/token.service';
 import { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { ErrorCode } from '../common/errors/error-codes';
 import { PrismaService } from '../prisma/prisma.service';
+import type { AcceptTermsInput } from './me.dto';
 
 // Profile summary and multi-role handling (P2.9). A user may hold several
 // roles (e.g. participant + retailer); one session has exactly one active
@@ -26,13 +28,22 @@ export class MeService {
     email: string;
     status: string;
     emailVerifiedAt: Date | null;
+    termsVersion: string | null;
+    termsAcceptedAt: Date | null;
     roles: string[];
     activeRole: string;
   }> {
     const [userRow, roleRows, session] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: user.sub },
-        select: { id: true, email: true, status: true, emailVerifiedAt: true },
+        select: {
+          id: true,
+          email: true,
+          status: true,
+          emailVerifiedAt: true,
+          termsVersion: true,
+          termsAcceptedAt: true,
+        },
       }),
       this.prisma.userRole.findMany({
         where: { userId: user.sub },
@@ -54,6 +65,54 @@ export class MeService {
       ...userRow,
       roles: roleRows.map((row) => row.role),
       activeRole: session.activeRole,
+    };
+  }
+
+  async acceptTerms(
+    user: AccessPayload,
+    input: AcceptTermsInput,
+    meta?: RequestMeta,
+  ): Promise<{ termsVersion: string; documentScope: string; acceptedAt: string }> {
+    const acceptedAt = new Date();
+    const documentScope = input.documentScope ?? 'ALL';
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: user.sub },
+        data: {
+          termsVersion: input.termsVersion,
+          termsAcceptedAt: acceptedAt,
+        },
+      }),
+      this.prisma.termsConsent.create({
+        data: {
+          userId: user.sub,
+          version: input.termsVersion,
+          documentScope,
+          ip: meta?.ip,
+          userAgent: meta?.userAgent?.slice(0, 500),
+          acceptedAt,
+        },
+      }),
+    ]);
+    await this.audit.log({
+      actorId: user.sub,
+      actorRole: user.role,
+      action: 'user.terms_accepted',
+      entityType: 'User',
+      entityId: user.sub,
+      after: {
+        termsVersion: input.termsVersion,
+        documentScope,
+        termsAcceptedAt: acceptedAt.toISOString(),
+      },
+      ip: meta?.ip ?? undefined,
+      userAgent: meta?.userAgent ?? undefined,
+      requestId: user.sid,
+    });
+    return {
+      termsVersion: input.termsVersion,
+      documentScope,
+      acceptedAt: acceptedAt.toISOString(),
     };
   }
 

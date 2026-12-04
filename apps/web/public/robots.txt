@@ -1,0 +1,18 @@
+User-agent: *
+Allow: /
+Allow: /market
+Allow: /san-pham/
+Allow: /services
+Allow: /legal
+Allow: /contact
+Allow: /showroom
+
+Disallow: /app/
+Disallow: /admin/
+Disallow: /_styleguide
+Disallow: /verify-email
+Disallow: /reset-password
+Disallow: /api/
+
+Sitemap: https://cvc.vn/sitemap.xml
+Sitemap: https://cvc.vn/api/v1/public/sitemap.xml

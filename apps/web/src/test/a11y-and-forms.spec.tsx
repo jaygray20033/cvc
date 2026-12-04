@@ -56,6 +56,16 @@ describe('Accessibility (axe-core), Keyboard ARIA & Auth/KYC Forms (F3, F6, F11)
   });
 
   it('F11 + F13: PublicLayout + PublicLandingPage passes axe-core with zero serious violations', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ items: [], page: 1, limit: 4, total: 0 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      ),
+    );
     const { container } = renderWithShell(
       <Routes>
         <Route element={<PublicLayout />}>

@@ -18,6 +18,13 @@ import {
 } from '@/features/errors/ErrorPages';
 
 const PublicLandingPage = lazy(() => import('@/features/public/PublicLandingPage'));
+const CatalogPage = lazy(() => import('@/features/public/CatalogPage'));
+const ProductDetailPage = lazy(() => import('@/features/public/ProductDetailPage'));
+const ServicesGuidePage = lazy(() => import('@/features/public/ServicesGuidePage'));
+const LegalPage = lazy(() => import('@/features/public/LegalPage'));
+const ContactAndHelpPage = lazy(() => import('@/features/public/ContactAndHelpPage'));
+const ShowroomPage = lazy(() => import('@/features/public/ShowroomPage'));
+
 const LoginPage = lazy(() => import('@/features/auth/pages/LoginPage'));
 const RegisterPage = lazy(() => import('@/features/auth/pages/RegisterPage'));
 const VerifyEmailPage = lazy(() => import('@/features/auth/pages/VerifyEmailPage'));
@@ -41,15 +48,19 @@ export function AppRouter() {
   return (
     <Suspense fallback={<PageSkeleton />}>
       <Routes>
-        {/* Public shell */}
+        {/* Public shell (F13 – F18) */}
         <Route element={<PublicLayout />}>
           <Route index element={<PublicLandingPage />} />
-          <Route path="market" element={<WorkspaceSectionPage titleKey="nav.market" />} />
-          <Route path="campaigns" element={<WorkspaceSectionPage titleKey="nav.campaigns" />} />
-          <Route
-            path="consignment"
-            element={<WorkspaceSectionPage titleKey="nav.retailCatalog" />}
-          />
+          <Route path="market" element={<CatalogPage />} />
+          <Route path="market/:sku" element={<ProductDetailPage />} />
+          <Route path="san-pham/:slug" element={<ProductDetailPage />} />
+          <Route path="services" element={<ServicesGuidePage />} />
+          <Route path="campaigns" element={<Navigate to="/services?tab=purchasing" replace />} />
+          <Route path="consignment" element={<Navigate to="/services?tab=consignment" replace />} />
+          <Route path="legal" element={<LegalPage />} />
+          <Route path="legal/:doc" element={<LegalPage />} />
+          <Route path="contact" element={<ContactAndHelpPage />} />
+          <Route path="showroom" element={<ShowroomPage />} />
           <Route path="_styleguide" element={<StyleGuidePage />} />
           <Route path="403" element={<ForbiddenPage />} />
           <Route path="500" element={<ServerErrorPage />} />

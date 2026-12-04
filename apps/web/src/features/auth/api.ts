@@ -26,6 +26,8 @@ export interface MeSummary {
   email: string;
   status: string;
   emailVerifiedAt: string | null;
+  termsVersion?: string | null;
+  termsAcceptedAt?: string | null;
   roles: string[];
   activeRole: Role | string;
 }
@@ -40,12 +42,31 @@ export interface SessionInfo {
 }
 
 export const authApi = {
-  register(input: { email: string; password: string; phone?: string }) {
-    return apiRequest<{ message: string }>('/api/v1/auth/register', {
-      method: 'POST',
-      skipAuth: true,
-      body: input,
-    });
+  register(input: {
+    email: string;
+    password: string;
+    phone?: string;
+    acceptTerms?: boolean;
+    termsVersion?: string;
+  }) {
+    return apiRequest<{ message: string; termsVersion?: string; termsAcceptedAt?: string }>(
+      '/api/v1/auth/register',
+      {
+        method: 'POST',
+        skipAuth: true,
+        body: input,
+      },
+    );
+  },
+
+  acceptTerms(input: { termsVersion: string; documentScope?: string }) {
+    return apiRequest<{ termsVersion: string; documentScope: string; acceptedAt: string }>(
+      '/api/v1/me/terms-consent',
+      {
+        method: 'POST',
+        body: input,
+      },
+    );
   },
 
   verifyEmail(token: string) {

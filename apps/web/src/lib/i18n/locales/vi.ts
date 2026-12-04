@@ -317,6 +317,396 @@ export const vi = {
     feedbackHeading: '4. Thông báo, Tiến trình, Thẻ chỉ số & Bảng',
     overlaysHeading: '5. Hộp thoại, Ngăn kéo, Thư viện ảnh & Biểu đồ',
   },
+  publicPages: {
+    nav: {
+      servicesGuide: 'Giới thiệu 3 dịch vụ',
+      showroom: 'Trade Showroom',
+      contact: 'Liên hệ & Hỗ trợ',
+      legal: 'Pháp lý',
+    },
+    footer: {
+      servicesCol: 'Dịch vụ nền tảng',
+      supportCol: 'Hỗ trợ & Trải nghiệm',
+      legalCol: 'Pháp lý & Quy chế',
+      taxAndAddress:
+        'Trụ sở: Khu Thương mại Dịch vụ CVC, TP. Hồ Chí Minh · Email: support@cvc.vn · Hotline: 1900 6868',
+      versionBadge: 'Phiên bản điều khoản hiện hành: v{{version}}',
+      copyright: '© 2026 CVC. Mọi giao dịch thực hiện theo hợp đồng và chứng từ thực tế.',
+    },
+    home: {
+      seoTitle: 'CVC — Tìm nguồn hàng · Mua hộ · Bán giùm',
+      seoDesc:
+        'Nền tảng thương mại kết nối Tìm nguồn hàng B2B, Mua hộ theo số lượng hàng nguyên và Bán giùm tại điểm bán theo thời gian thực.',
+      slideCountAria: 'Dịch vụ {{current}} trên {{total}}',
+      serviceCtaSourcing: 'Khám phá nguồn hàng',
+      serviceCtaPurchasing: 'Xem quy trình Mua hộ',
+      serviceCtaConsignment: 'Tìm hiểu Bán giùm',
+      howEyebrow: 'QUY TRÌNH VẬN HÀNH MINH BẠCH',
+      howTitle: '4 bước chuẩn hóa từ yêu cầu đến đối soát',
+      howSubtitle:
+        'Mọi mốc thương lượng, ký kết, chuyển khoản kèm ảnh minh chứng và phân phối đều được ghi vết kiểm toán.',
+      step1Title: '1. Đăng ký & Xác minh KYC',
+      step1Desc:
+        'Tạo tài khoản, đồng ý điều khoản theo phiên bản và hoàn tất xác minh danh tính để mở khóa giao dịch.',
+      step2Title: '2. Chọn dịch vụ phù hợp',
+      step2Desc:
+        'Gửi yêu cầu tìm nguồn B2B, đăng ký số lượng hàng nguyên ở lô Mua hộ hoặc đăng ký điểm Bán giùm.',
+      step3Title: '3. Ký hợp đồng & Nộp minh chứng',
+      step3Desc:
+        'Ký hợp đồng số/thủ công và chuyển khoản đúng mã tham chiếu VietQR kèm tải ảnh minh chứng.',
+      step4Title: '4. Kiểm định, Giao nhận & Đối soát',
+      step4Desc:
+        'Theo dõi tiến độ QC, vận chuyển, ghi bán POS và đối soát sổ cái minh bạch theo từng kỳ.',
+      featuredTitle: 'Sản phẩm CVC đã triển khai',
+      featuredSubtitle: 'Một số hồ sơ nguồn hàng tiêu biểu đã hoàn tất kiểm định chất lượng.',
+      viewAllCatalog: 'Xem toàn bộ danh mục',
+      partnersTitle: 'Đối tác sản xuất & Vận chuyển đồng hành',
+      partnersSubtitle:
+        'Các đơn vị cung ứng và logistics trong khung hiển thị hiệu lực trên hệ thống.',
+      partnersEmpty: 'Danh sách banner đối tác sẽ hiển thị khi có chương trình tài trợ đang mở.',
+      faqTitle: 'Câu hỏi thường gặp',
+      faqViewAll: 'Mở Trung tâm trợ giúp',
+      faq1Q: 'CVC có cam kết lợi nhuận cố định khi tham gia Mua hộ không?',
+      faq1A:
+        'Không. Mua hộ là hoạt động mua hàng hóa theo số lượng đơn vị nguyên để phân phối thương mại; kết quả phụ thuộc sức mua thực tế, CVC không cam kết lợi nhuận cố định.',
+      faq2Q: 'Vì sao danh mục công khai không hiển thị giá mua và tên nhà máy?',
+      faq2A:
+        'Để bảo vệ bí mật thương mại của khách tìm nguồn và nhà cung cấp, trang công khai chỉ hiển thị thông số kỹ thuật, MOQ và thời gian sản xuất tham khảo.',
+      faq3Q: 'Thanh toán trên CVC được kiểm soát như thế nào?',
+      faq3A:
+        'Mỗi yêu cầu thanh toán có mã tham chiếu riêng và VietQR tới tài khoản nhận chính thức của CVC; tuyệt đối không chuyển vào số tài khoản gửi qua tin nhắn.',
+      faq4Q: 'Điểm bán giùm mất mạng Internet tại quầy thì ghi bán thế nào?',
+      faq4A:
+        'Màn hình POS lưu đơn bán vào hàng đợi ngoại tuyến trên thiết bị và tự động đồng bộ chống trùng ngay khi có kết nối mạng trở lại.',
+      showroomBannerTitle: 'Trải nghiệm mẫu hàng trực tiếp tại CVC Trade Showroom',
+      showroomBannerBody:
+        'Đặt lịch hẹn theo khung giờ còn chỗ để kiểm tra mẫu thực tế và nhận tư vấn trực tiếp từ đội ngũ CVC.',
+      showroomBannerCta: 'Đặt lịch tham quan Showroom',
+    },
+    catalog: {
+      seoTitle: 'Khám phá nguồn hàng & Gian hàng nhà cung cấp | CVC',
+      seoDesc:
+        'Tra cứu danh mục sản phẩm CVC đã triển khai, lọc theo ngành hàng, tìm kiếm không dấu và gửi yêu cầu tìm nguồn.',
+      eyebrow: 'DANH MỤC CÔNG KHAI ĐÃ THẨM ĐỊNH',
+      title: 'Khám phá nguồn hàng CVC',
+      subtitle:
+        'Tra cứu mẫu mã, thông số kỹ thuật và sản lượng tối thiểu (MOQ). Giá xuất xưởng và danh tính nhà máy được bảo mật trong Deal Room.',
+      tabProducts: 'Sản phẩm CVC đã làm',
+      tabSupplierStores: 'Gian hàng nhà cung cấp',
+      partnersLabel: 'Đối tác nhà cung cấp & vận chuyển tài trợ',
+      partnerSupplierBadge: 'Nhà cung cấp',
+      partnerShippingBadge: 'Vận chuyển',
+      searchLabel: 'Tìm kiếm sản phẩm',
+      searchPlaceholder: 'Nhập tên sản phẩm có dấu hoặc không dấu (ví dụ: ao mua)…',
+      searchAction: 'Lọc kết quả',
+      clearFilters: 'Xóa bộ lọc',
+      categoryAll: 'Tất cả danh mục',
+      resultSummary: 'Tìm thấy {{total}} sản phẩm phù hợp',
+      moqBadge: 'MOQ: {{moq}} SP',
+      leadTimeBadge: 'Sản xuất: ~{{days}} ngày',
+      viewDetail: 'Xem thông số',
+      requestSourcingCta: 'Gửi yêu cầu tìm nguồn',
+      privacyNote:
+        'Chính sách bảo mật nguồn hàng: Trang công khai không hiển thị đơn giá mua và thông tin định danh nhà cung cấp.',
+      emptyProductsTitle: 'Không tìm thấy sản phẩm khớp bộ lọc',
+      emptyProductsBody:
+        'Hãy thử từ khóa ngắn hơn (có thể gõ không dấu như "ao mua") hoặc gửi trực tiếp yêu cầu tìm nguồn riêng cho CVC.',
+      storesTabTitle: 'Không gian Gian hàng Nhà cung cấp đã thẩm định',
+      storesTabBody:
+        'Khu vực trưng bày hồ sơ năng lực, chứng chỉ xưởng và nhóm mặt hàng chủ lực của các nhà cung cấp được CVC duyệt công khai (theo lộ trình G9). Giá gốc vẫn được bảo mật và chỉ báo giá trong Deal Room.',
+      storesFeature1Title: 'Hồ sơ xưởng đã kiểm tra thực địa',
+      storesFeature1Desc:
+        'Chỉ các nhà cung cấp hoàn tất thẩm định pháp lý và năng lực sản xuất mới được mở gian hàng.',
+      storesFeature2Title: 'Danh mục mẫu chủ lực không lộ giá vốn',
+      storesFeature2Desc:
+        'Khách tìm nguồn xem năng lực gia công và gửi yêu cầu báo giá trực tiếp qua CVC.',
+      storesBecomeSupplierCta: 'Đăng ký trở thành Nhà cung cấp',
+      detailBack: 'Quay lại danh mục nguồn hàng',
+      detailSpecsHeading: 'Thông số kỹ thuật & Quy cách',
+      detailNoSpecs: 'Thông số chi tiết sẽ được cung cấp theo yêu cầu báo giá cụ thể.',
+      detailSkuLabel: 'Mã tham chiếu CVC',
+      detailCategoryLabel: 'Danh mục ngành hàng',
+      detailMoqLabel: 'Số lượng đặt tối thiểu (MOQ)',
+      detailLeadTimeLabel: 'Thời gian hoàn tất dự kiến',
+      detailLeadTimeFallback: 'Trao đổi theo sản lượng',
+      detailCtaCardTitle: 'Bạn cần đặt sản xuất hoặc tìm nguồn mặt hàng tương tự?',
+      detailCtaCardBody:
+        'Gửi yêu cầu tìm nguồn kèm số lượng mong muốn; đội ngũ CVC sẽ mời báo giá từ các xưởng phù hợp và mở Deal Room thương lượng.',
+      detailNotFoundTitle: 'Không tìm thấy sản phẩm công khai',
+      detailNotFoundBody:
+        'Mã sản phẩm không tồn tại hoặc chưa được xuất bản ra danh mục công khai.',
+    },
+    servicesGuide: {
+      seoTitle: 'Giới thiệu 3 dịch vụ: Tìm nguồn hàng, Mua hộ, Bán giùm | CVC',
+      seoDesc:
+        'Quy trình chi tiết 8 giai đoạn Tìm nguồn hàng, 7 bước Mua hộ, quy trình Bán giùm, khoản hưởng minh họa và cảnh báo rủi ro minh bạch.',
+      eyebrow: 'HƯỚNG DẪN & ĐIỀU KIỆN THAM GIA',
+      title: 'Ba dịch vụ kết nối thương mại trên CVC',
+      subtitle:
+        'Mỗi dịch vụ vận hành trên máy trạng thái rõ ràng, ký hợp đồng theo từng giao dịch và đối soát chứng từ bất biến.',
+      riskNoticeTitle: 'Cảnh báo rủi ro & Nguyên tắc minh bạch bắt buộc',
+      riskNoticeBody:
+        'CVC là nền tảng kết nối và tổ chức vận hành thương mại hàng hóa thực tế, KHÔNG phải kênh huy động vốn hay đầu tư tài chính. CVC không cam kết lợi nhuận cố định; kết quả kinh doanh phụ thuộc sức mua thị trường và điều khoản hợp đồng của từng đơn/lô cụ thể.',
+      sourcingHeading: '1. Dịch vụ Tìm nguồn hàng B2B (8 giai đoạn chuẩn hóa)',
+      sourcingSummary:
+        'Dành cho doanh nghiệp và chủ kinh doanh cần đặt sản xuất OEM/ODM hoặc tìm nguồn sỉ tận xưởng với sự đồng hành kiểm định của CVC.',
+      sourcingStage1: 'Trao đổi & chốt hàng (Deal Room)',
+      sourcingStage2: 'Lấy mẫu & duyệt mẫu thử',
+      sourcingStage3: 'Ký hợp đồng mua bán/dịch vụ',
+      sourcingStage4: 'Đặt cọc qua mã tham chiếu VietQR',
+      sourcingStage5: 'Chờ hàng hoàn tất (Sản xuất & QC)',
+      sourcingStage6: 'Thanh toán phần còn lại',
+      sourcingStage7: 'Vận chuyển & theo dõi hành trình',
+      sourcingStage8: 'Nhận hàng, đối soát & hoàn tất',
+      sourcingCondition:
+        'Điều kiện: Tài khoản Khách tìm nguồn đã xác minh email; hoàn tất KYC trước bước ký hợp đồng và đặt cọc.',
+      sourcingCta: 'Đăng ký làm Khách tìm nguồn',
+      purchasingHeading: '2. Dịch vụ Mua hộ theo lô (7 bước vận hành)',
+      purchasingSummary:
+        'Người tham gia đăng ký mua theo SỐ LƯỢNG ĐƠN VỊ HÀNG NGUYÊN (không chia lẻ cổ phần tiền) trong một lô hàng thương mại để đưa vào hệ thống phân phối.',
+      purchasingStep1: 'Đăng ký số lượng hàng nguyên',
+      purchasingStep2: 'Chốt đợt (đủ ngưỡng tối thiểu hoặc hoàn tiền nếu hủy đợt)',
+      purchasingStep3: 'Sản xuất tại nhà máy',
+      purchasingStep4: 'Kiểm tra chất lượng (QC đạt mới xuất hàng)',
+      purchasingStep5: 'Vận chuyển về kho',
+      purchasingStep6: 'Nhập kho & đối chiếu tồn thực tế',
+      purchasingStep7: 'Phân phối ra điểm bán & đối soát theo kỳ',
+      purchasingCondition:
+        'Điều kiện bắt buộc: Đã duyệt KYC cơ bản (CCCD + chân dung), đọc cảnh báo rủi ro, ký hợp đồng từng lô và chuyển khoản đúng mã tham chiếu. Chính sách hoàn hàng sau 45 ngày (+3% tính trên giá trị phần hàng nguyên còn tồn đủ điều kiện hoàn, không hư hỏng) chỉ áp dụng theo quy định cụ thể ghi trong hợp đồng từng lô.',
+      illustrativeTitle:
+        'Ví dụ minh họa cách tính theo đơn vị hàng (chỉ mang tính minh họa, dự kiến — không cam kết)',
+      illustrativeBody:
+        'Giả sử (minh họa dự kiến, không phải cam kết lợi nhuận): Bạn đăng ký mua 100 sản phẩm nguyên với đơn giá vốn 100.000 ₫/SP (tổng 10.000.000 ₫). Nếu trong kỳ bán ra được 70 SP tại điểm bán, khoản thu phân bổ tính trên 70 SP thực bán trừ phí vận hành công bố của lô đó; 30 SP chưa bán hết có thể nhận hàng vật lý về hoặc yêu cầu xét duyệt hoàn hàng sau 45 ngày nếu đáp ứng đầy đủ điều kiện chất lượng và điều khoản của lô.',
+      purchasingCta: 'Đăng ký vai trò Bên mua hộ',
+      consignmentHeading: '3. Dịch vụ Bán giùm tại điểm bán',
+      consignmentSummary:
+        'Dành cho cửa hàng, siêu thị mini và điểm bán lẻ muốn nhận nguồn hàng đã kiểm định về trưng bày, ghi bán qua POS và hưởng chiết khấu/hoa hồng thực bán.',
+      consignmentStep1: '1. Đăng ký điểm bán & thẩm định mặt bằng thực địa',
+      consignmentStep2: '2. Chọn mặt hàng nhận bán, ký hợp đồng & nộp cọc bảo đảm hàng hóa',
+      consignmentStep3: '3. Nhận hàng phân bổ, quét bán trên POS (hỗ trợ cả khi mất mạng)',
+      consignmentStep4:
+        '4. Đối soát định kỳ tự động, thanh quyết toán phần thu hộ và nhận thù lao điểm bán',
+      consignmentCondition:
+        'Điều kiện: Đã hoàn tất KYC đầy đủ (bao gồm tài khoản ngân hàng chính chủ để đối soát/rút tiền) và được bộ phận Kiểm tra thực địa CVC xác nhận điểm bán.',
+      consignmentCta: 'Đăng ký làm Điểm bán giùm',
+    },
+    legal: {
+      seoTitle: 'Văn bản pháp lý & Điều khoản sử dụng | CVC',
+      seoDesc:
+        'Điều khoản sử dụng, Chính sách bảo mật, Quy chế hoạt động, Chính sách hoàn tiền/khiếu nại và Cảnh báo rủi ro Mua hộ trên CVC.',
+      eyebrow: 'TRUNG TÂM PHÁP LÝ & QUY CHẾ',
+      title: 'Hệ thống văn bản pháp lý CVC',
+      subtitle:
+        'Mọi văn bản được đánh số phiên bản rõ ràng. Khi đăng ký tài khoản hoặc tham gia giao dịch, hệ thống lưu bằng chứng đồng ý theo đúng phiên bản hiệu lực.',
+      versionLabel: 'Phiên bản hiệu lực',
+      effectiveDateLabel: 'Ngày áp dụng',
+      consentProofNote:
+        'Bằng chứng đồng ý điều khoản (mã phiên bản v{{version}}, thời điểm đồng ý, địa chỉ IP và trình duyệt) được lưu bất biến trong hồ sơ kiểm toán.',
+      registerWithConsentCta: 'Đi tới trang Đăng ký & Đồng ý điều khoản',
+      docs: {
+        terms: {
+          tab: 'Điều khoản sử dụng',
+          title: 'Điều khoản sử dụng chung nền tảng CVC',
+          summary:
+            'Quy định quyền, nghĩa vụ tài khoản, xác minh KYC và hiệu lực giao dịch điện tử.',
+          s1Title: '1. Phạm vi áp dụng & Tài khoản',
+          s1Body:
+            'Điều khoản này điều chỉnh việc đăng ký, quản lý tài khoản và sử dụng các phân hệ Tìm nguồn hàng, Mua hộ, Bán giùm trên CVC. Mỗi cá nhân/tổ chức chịu trách nhiệm bảo mật thông tin đăng nhập, mã OTP và thiết bị xác thực hai lớp (2FA).',
+          s2Title: '2. Xác minh danh tính (KYC) & Tài khoản ngân hàng',
+          s2Body:
+            'Các nghiệp vụ ký hợp đồng, nộp tiền tham gia lô, nhận bán giùm và rút tiền yêu cầu hoàn tất KYC theo cấp độ tương ứng. Tài khoản ngân hàng nhận tiền chi trả phải trùng khớp họ tên/pháp nhân trên hồ sơ KYC đã duyệt.',
+          s3Title: '3. Ký hợp đồng & Thanh toán minh chứng',
+          s3Body:
+            'Mọi khoản thu đều đi qua tài khoản ngân hàng nhận tiền chính thức hiển thị trực tiếp trên giao diện hệ thống kèm mã tham chiếu duy nhất. CVC nghiêm cấm nhân viên gửi số tài khoản cá nhân qua tin nhắn chat.',
+        },
+        privacy: {
+          tab: 'Chính sách bảo mật',
+          title: 'Chính sách bảo mật & Bảo vệ dữ liệu cá nhân',
+          summary:
+            'Tuân thủ quy định bảo vệ dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP) và phân tách lưu trữ riêng tư.',
+          s1Title: '1. Dữ liệu thu thập & Mục đích xử lý',
+          s1Body:
+            'CVC chỉ thu thập thông tin liên hệ, hồ sơ KYC (CCCD/ĐKKD), thông tin ngân hàng đối soát và nhật ký giao dịch nhằm thực hiện hợp đồng thương mại, phòng chống gian lận và thực hiện nghĩa vụ kế toán - thuế.',
+          s2Title: '2. Mã hóa & Cô lập tệp riêng tư',
+          s2Body:
+            'Ảnh giấy tờ tùy thân, hợp đồng đã ký và chứng từ chuyển khoản được lưu tại kho đối tượng riêng tư (chặn truy cập công khai), chỉ cấp đường dẫn tạm thời ngắn hạn cho đúng chủ thể có quyền.',
+          s3Title: '3. Quyền của chủ thể dữ liệu',
+          s3Body:
+            'Người dùng có quyền xem, cập nhật hồ sơ, quản lý tùy chọn nhận email thông báo không bắt buộc và gửi yêu cầu hỗ trợ liên quan đến dữ liệu cá nhân qua kênh Ticket.',
+        },
+        operations: {
+          tab: 'Quy chế hoạt động',
+          title: 'Quy chế hoạt động sàn kết nối thương mại CVC',
+          summary: 'Cơ chế phân quyền 7 vai trò, bảo mật nguồn hàng và sổ cái kế toán kép.',
+          s1Title: '1. Nguyên tắc điều phối trung gian minh bạch',
+          s1Body:
+            'CVC vận hành mô hình kết nối có kiểm soát: danh tính nhà cung cấp và đơn giá xuất xưởng được bảo mật khỏi trang công khai để chống cắt cầu và bảo vệ quyền lợi thương mại của các bên.',
+          s2Title: '2. Kiểm định chất lượng (QC) & Thực địa',
+          s2Body:
+            'Đội ngũ Kiểm tra thực địa và QC của CVC thực hiện kiểm hàng trước khi chuyển bước vận chuyển và thẩm định điểm bán trước khi phân bổ hàng Bán giùm.',
+          s3Title: '3. Sổ cái bất biến & Duyệt hai lớp',
+          s3Body:
+            'Mọi bút toán tiền đều được ghi sổ kép bất biến; các khoản thu/chi vượt ngưỡng hoặc thay đổi tài khoản nhận tiền bắt buộc qua hai lớp phê duyệt độc lập.',
+        },
+        refundClaims: {
+          tab: 'Hoàn tiền & Khiếu nại',
+          title: 'Chính sách giải quyết khiếu nại, trả hàng & hoàn tiền',
+          summary: 'Quy trình tiếp nhận bằng chứng, thương lượng phương án và hoàn trả minh bạch.',
+          s1Title: '1. Thời hạn & Bằng chứng khiếu nại',
+          s1Body:
+            'Khi phát hiện hàng giao sai quy cách, thiếu hụt hoặc lỗi chất lượng so với mẫu đã duyệt, bên nhận mở khiếu nại kèm ảnh/video thực tế ngay trên đơn hàng trước khi xác nhận hoàn tất.',
+          s2Title: '2. Các phương án giải quyết',
+          s2Body:
+            'Hệ thống hỗ trợ các phương án minh bạch: giao bù hàng, khấu trừ/bù tiền một phần hoặc trả hàng hoàn tiền theo biên bản đối chiếu giữa các bên và CVC.',
+          s3Title: '3. Phương thức hoàn tiền',
+          s3Body:
+            'Khoản tiền hoàn được ghi nhận trên sổ cái và chi trả về đúng tài khoản ngân hàng đã xác minh kèm ảnh minh chứng chuyển khoản của bộ phận tài chính.',
+        },
+        purchasingRisk: {
+          tab: 'Cảnh báo rủi ro Mua hộ',
+          title: 'Bản công bố & Cảnh báo rủi ro dịch vụ Mua hộ',
+          summary:
+            'Tài liệu bắt buộc đọc kỹ trước khi đăng ký tài khoản và tham gia bất kỳ lô Mua hộ nào.',
+          s1Title: '1. Bản chất giao dịch hàng hóa — Không cam kết lợi nhuận',
+          s1Body:
+            'Tham gia Mua hộ là việc đặt mua số lượng đơn vị hàng hóa nguyên vẹn trong một lô hàng thương mại. Mọi con số doanh thu hoặc khoản hưởng hiển thị trước khi bán chỉ là ước tính dự kiến, hoàn toàn KHÔNG phải cam kết lợi nhuận cố định.',
+          s2Title: '2. Rủi ro thị trường & Tốc độ tiêu thụ',
+          s2Body:
+            'Tốc độ bán ra tại các điểm bán phụ thuộc nhu cầu thị trường, mùa vụ và thị hiếu người tiêu dùng; hàng hóa có thể tiêu thụ chậm hơn dự kiến.',
+          s3Title: '3. Điều kiện áp dụng chính sách hoàn hàng 45 ngày',
+          s3Body:
+            'Quyền yêu cầu hoàn lại phần hàng nguyên chưa bán hết sau 45 ngày (kèm mức hỗ trợ 3% tính riêng trên phần hàng đủ điều kiện hoàn theo cấu hình từng lô) chỉ phát sinh khi hàng còn nguyên tem nhãn, đạt kiểm định kho CVC và đáp ứng đúng điều khoản hợp đồng của lô đó.',
+        },
+        serviceTerms: {
+          tab: 'Điều khoản từng dịch vụ',
+          title: 'Điều khoản chuyên biệt cho Tìm nguồn hàng, Mua hộ & Bán giùm',
+          summary: 'Quy định nghiệp vụ chi tiết áp dụng riêng cho từng nhóm vai trò.',
+          s1Title: '1. Điều khoản riêng dịch vụ Tìm nguồn hàng',
+          s1Body:
+            'Báo giá có thời hạn hiệu lực rõ ràng; đơn hàng chỉ chuyển sang bước sản xuất sau khi hai bên chốt điều khoản (Locked Terms), duyệt mẫu (nếu có), ký hợp đồng và CVC xác nhận khoản đặt cọc.',
+          s2Title: '2. Điều khoản riêng dịch vụ Mua hộ',
+          s2Body:
+            'Số lượng tham gia luôn là số nguyên dương; nếu lô không đạt ngưỡng tối thiểu khi hết hạn đăng ký, toàn bộ khoản tiền đã nộp được hoàn trả đầy đủ theo quy trình hoàn tiền chuẩn.',
+          s3Title: '3. Điều khoản riêng dịch vụ Bán giùm',
+          s3Body:
+            'Điểm bán chịu trách nhiệm bảo quản hàng hóa nhận ký gửi, ghi nhận trung thực từng giao dịch bán lẻ trên POS và thanh toán đầy đủ phần tiền hàng thu hộ theo biên bản đối soát từng kỳ.',
+        },
+      },
+    },
+    contact: {
+      seoTitle: 'Liên hệ & Trung tâm trợ giúp FAQ | CVC',
+      seoDesc:
+        'Gửi yêu cầu liên hệ chống spam tạo mã ticket hỗ trợ trực tiếp và tra cứu câu hỏi thường gặp trên CVC.',
+      eyebrow: 'LIÊN HỆ & TRUNG TÂM TRỢ GIÚP',
+      title: 'Chúng tôi sẵn sàng hỗ trợ bạn',
+      subtitle:
+        'Gửi biểu mẫu bên dưới để hệ thống tự động tạo Ticket hỗ trợ hoặc tra cứu nhanh trong Trung tâm câu hỏi thường gặp.',
+      infoTitle: 'Thông tin liên hệ chính thức',
+      officeLabel: 'Văn phòng & Trade Showroom',
+      officeValue: 'Tầng 3, Tòa nhà Thương mại CVC, Quận 7, TP. Hồ Chí Minh',
+      emailLabel: 'Email hỗ trợ giao dịch',
+      emailValue: 'support@cvc.vn',
+      phoneLabel: 'Tổng đài giờ hành chính',
+      phoneValue: '1900 6868 (08:30 – 17:30, Thứ 2 – Thứ 7)',
+      securityReminder:
+        'Lưu ý an toàn: Nhân viên CVC không bao giờ yêu cầu mật khẩu, mã OTP hoặc đề nghị chuyển tiền vào tài khoản cá nhân.',
+      formTitle: 'Gửi yêu cầu hỗ trợ (tự động mở Ticket)',
+      nameLabel: 'Họ và tên người liên hệ',
+      namePlaceholder: 'Nguyễn Văn An',
+      emailInputLabel: 'Địa chỉ email nhận phản hồi',
+      emailInputPlaceholder: 'ban@doanhnghiep.vn',
+      phoneInputLabel: 'Số điện thoại',
+      phoneInputPlaceholder: '+84901234567',
+      categoryLabel: 'Nhóm vấn đề cần hỗ trợ',
+      catOrder: 'Tìm nguồn hàng & Đơn hàng',
+      catPayment: 'Thanh toán & Đối soát',
+      catAccount: 'Tài khoản & Xác minh KYC',
+      catShipping: 'Vận chuyển & Giao nhận',
+      catOther: 'Tư vấn chung / Khác',
+      subjectLabel: 'Tiêu đề yêu cầu',
+      subjectPlaceholder: 'Ví dụ: Cần tư vấn quy trình đặt mẫu 1.000 túi vải',
+      messageLabel: 'Nội dung chi tiết',
+      messagePlaceholder: 'Mô tả rõ nhu cầu, mã đơn hoặc câu hỏi của bạn (tối thiểu 10 ký tự)…',
+      honeypotLabel: 'Trang web công ty (vui lòng để trống)',
+      submitAction: 'Gửi yêu cầu & Nhận mã Ticket',
+      successTitle: 'Đã tạo Ticket hỗ trợ thành công',
+      successBody:
+        'Mã tra cứu Ticket của bạn là {{ticketNo}}. Bộ phận hỗ trợ CVC sẽ phản hồi qua email đã đăng ký.',
+      sendAnother: 'Gửi yêu cầu khác',
+      faqHeading: 'Trung tâm trợ giúp (FAQ)',
+      faqSearchLabel: 'Tìm nhanh câu hỏi',
+      faqSearchPlaceholder: 'Gõ từ khóa có dấu hoặc không dấu (ví dụ: hoan 45 ngay, vietqr, kyc)…',
+      faqEmpty:
+        'Chưa có câu hỏi khớp từ khóa. Bạn vui lòng gửi biểu mẫu liên hệ phía trên để nhận giải đáp.',
+      faqItems: {
+        q1: 'Làm sao để kiểm tra tài khoản ngân hàng nhận tiền của CVC có chính xác không?',
+        a1: 'Bạn chỉ chuyển khoản theo đúng số tài khoản và mã VietQR hiển thị trực tiếp trong màn hình Thanh toán của đơn hàng trên website CVC. Mọi thay đổi tài khoản nhận tiền của CVC đều qua duyệt hai lớp quản trị.',
+        q2: 'Tôi gõ tìm kiếm không dấu trên trang Khám phá nguồn hàng có ra kết quả không?',
+        a2: 'Có. Bộ máy tìm kiếm công khai chuẩn hóa tiếng Việt bỏ dấu nên bạn gõ "ao mua" vẫn tìm ra đầy đủ các mẫu "Áo mưa" đã xuất bản.',
+        q3: 'Điều kiện hoàn hàng 45 ngày của dịch vụ Mua hộ hoạt động như thế nào?',
+        a3: 'Tùy theo cấu hình hợp đồng từng lô, phần đơn vị hàng nguyên chưa bán hết sau 45 ngày kể từ mốc phân phối và còn nguyên trạng đạt kiểm định kho có thể gửi yêu cầu hoàn hàng kèm mức cộng thêm 3% tính trên phần hàng đủ điều kiện hoàn.',
+        q4: 'Khi nào tôi cần hoàn tất xác minh danh tính KYC?',
+        a4: 'Bạn có thể xem danh mục và tạo tài khoản ngay bằng email, nhưng trước khi ký hợp đồng, tham gia lô Mua hộ, đăng ký điểm Bán giùm hoặc rút tiền, hệ thống yêu cầu KYC được duyệt.',
+        q5: 'Tôi có thể đến xem mẫu hàng thật trước khi đặt sản xuất hoặc nhận bán giùm không?',
+        a5: 'Hoàn toàn được. Bạn mở trang Trade Showroom, chọn ngày và khung giờ còn chỗ để đặt lịch tham quan trực tiếp.',
+        q6: 'Hóa đơn điện tử cho phí dịch vụ CVC được nhận bằng cách nào?',
+        a6: 'Sau khi khoản thu phí dịch vụ được đối soát, kế toán CVC phát hành hóa đơn điện tử và hệ thống tự động gửi email kèm mã tra cứu cũng như lưu file PDF/XML trong mục Hóa đơn của bạn.',
+      },
+    },
+    showroom: {
+      seoTitle: 'Trade Showroom & Đặt lịch tham quan mẫu thực tế | CVC',
+      seoDesc:
+        'Khám phá không gian trưng bày mẫu hàng CVC Trade Showroom, xem khung giờ còn chỗ theo thời gian thực và đặt lịch tham quan.',
+      eyebrow: 'KHÔNG GIAN TRƯNG BÀY & KẾT NỐI B2B',
+      title: 'CVC Trade Showroom',
+      subtitle:
+        'Trực tiếp kiểm tra chất lượng mẫu thực tế từ nhà máy, đối chiếu quy cách đóng gói và làm việc 1-1 cùng chuyên viên CVC.',
+      feature1Title: 'Trưng bày mẫu thực tế theo ngành hàng',
+      feature1Desc:
+        'Hàng trăm mẫu thành phẩm đã qua kiểm định QC của các dự án Tìm nguồn hàng và lô Mua hộ.',
+      feature2Title: 'Tư vấn quy cách OEM & Điểm bán giùm',
+      feature2Desc:
+        'Đội ngũ chuyên viên hỗ trợ bóc tách thông số kỹ thuật, MOQ và phương án trưng bày tại cửa hàng.',
+      feature3Title: 'Quản lý sức chứa theo khung giờ',
+      feature3Desc:
+        'Mỗi khung giờ giới hạn số lượng khách tối đa để đảm bảo không gian làm việc riêng tư, hiệu quả.',
+      slotsHeading: '1. Chọn ngày & Khung giờ tham quan',
+      dateLabel: 'Ngày dự kiến tham quan',
+      hoursInfo: 'Giờ mở cửa: {{open}}:00 – {{close}}:00 · Thời lượng mỗi khung: {{minutes}} phút',
+      slotRemaining: 'Còn {{remaining}}/{{capacity}} chỗ',
+      slotFull: 'Đã đầy',
+      slotSelected: 'Đang chọn',
+      noSlotsTitle: 'Không còn khung giờ khả dụng trong ngày này',
+      noSlotsBody: 'Vui lòng chọn ngày tiếp theo (trong phạm vi đặt lịch trước của Showroom).',
+      bookingHeading: '2. Thông tin người đặt lịch',
+      selectedSlotBanner: 'Khung giờ đã chọn: {{timeRange}} ({{date}})',
+      selectSlotPrompt: 'Vui lòng chọn một khung giờ còn chỗ ở bước 1 trước khi gửi đăng ký.',
+      contactNameLabel: 'Họ và tên khách tham quan',
+      contactNamePlaceholder: 'Trần Thu Thương',
+      contactPhoneLabel: 'Số điện thoại liên hệ',
+      contactPhonePlaceholder: '+84987654321',
+      contactEmailLabel: 'Email nhận xác nhận (tùy chọn)',
+      contactEmailPlaceholder: 'thuong@congty.vn',
+      partySizeLabel: 'Số người tham dự',
+      purposeLabel: 'Mục đích buổi làm việc',
+      purposePlaceholder: 'Ví dụ: Xem mẫu đồ gia dụng và tư vấn mở điểm Bán giùm…',
+      noteLabel: 'Ghi chú thêm (tùy chọn)',
+      notePlaceholder: 'Mã sản phẩm quan tâm hoặc yêu cầu chuẩn bị mẫu…',
+      submitBooking: 'Xác nhận đặt lịch tham quan',
+      bookingSuccessTitle: 'Đã ghi nhận lịch hẹn tham quan Showroom',
+      bookingSuccessBody:
+        'Lịch hẹn lúc {{scheduledAt}} cho {{partySize}} khách đang ở trạng thái chờ xác nhận ({{status}}). Đội ngũ vận hành CVC sẽ liên hệ xác nhận với bạn.',
+      bookAnother: 'Đặt thêm lịch khác',
+    },
+    registerConsent: {
+      prefix: 'Tôi đã đọc và đồng ý với',
+      termsLink: 'Điều khoản sử dụng',
+      privacyLink: 'Chính sách bảo mật',
+      andWord: 'và',
+      riskLink: 'Cảnh báo rủi ro Mua hộ',
+      versionSuffix: '(phiên bản v{{version}} — lưu bằng chứng đồng ý khi đăng ký).',
+    },
+  },
 };
 
 export type TranslationShape = typeof vi;

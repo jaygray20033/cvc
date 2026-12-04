@@ -15,3 +15,16 @@ export class SwitchRoleDto {
   static schema = switchRoleSchema;
   @ApiProperty({ example: 'participant', enum: ROLE_VALUES }) role!: Role;
 }
+
+export const acceptTermsSchema = z.object({
+  termsVersion: z.string().trim().min(1).max(32),
+  documentScope: z.string().trim().min(1).max(64).default('ALL'),
+});
+
+export type AcceptTermsInput = z.infer<typeof acceptTermsSchema>;
+
+export class AcceptTermsDto {
+  static schema = acceptTermsSchema;
+  @ApiProperty({ example: '2026.12.1' }) termsVersion!: string;
+  @ApiProperty({ required: false, example: 'ALL' }) documentScope?: string;
+}

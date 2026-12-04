@@ -323,4 +323,399 @@ export const en: TranslationShape = {
     feedbackHeading: '4. Notices, Progress, Metrics & Sortable Table',
     overlaysHeading: '5. Modal, Drawer, Image Gallery & Charts',
   },
+  publicPages: {
+    nav: {
+      servicesGuide: '3 Services Guide',
+      showroom: 'Trade Showroom',
+      contact: 'Contact & Help',
+      legal: 'Legal',
+    },
+    footer: {
+      servicesCol: 'Platform Services',
+      supportCol: 'Support & Showroom',
+      legalCol: 'Legal & Governance',
+      taxAndAddress:
+        'Headquarters: CVC Trade Center, Ho Chi Minh City · Email: support@cvc.vn · Hotline: 1900 6868',
+      versionBadge: 'Active legal version: v{{version}}',
+      copyright:
+        '© 2026 CVC. All transactions are governed by executed contracts and verified records.',
+    },
+    home: {
+      seoTitle: 'CVC — Product Sourcing · Group Purchasing · Consignment Retail',
+      seoDesc:
+        'Unified B2B product sourcing, whole-unit group purchasing, and consignment point-of-sale distribution with real-time audit trails.',
+      slideCountAria: 'Service {{current}} of {{total}}',
+      serviceCtaSourcing: 'Explore catalog',
+      serviceCtaPurchasing: 'View Group-Purchasing flow',
+      serviceCtaConsignment: 'Learn about Consignment',
+      howEyebrow: 'TRANSPARENT END-TO-END WORKFLOW',
+      howTitle: '4 standardized steps from request to settlement',
+      howSubtitle:
+        'Every negotiation milestone, contract signature, VietQR transfer proof, and distribution record is immutably audited.',
+      step1Title: '1. Register & Complete KYC',
+      step1Desc:
+        'Create an account, record versioned legal consent, and verify identity to unlock transactional workflows.',
+      step2Title: '2. Choose Your Service',
+      step2Desc:
+        'Submit a B2B sourcing RFQ, join a Group-Purchasing lot by whole units, or apply as a Consignment retail store.',
+      step3Title: '3. Sign Contract & Upload Proof',
+      step3Desc:
+        'Execute digital/manual contracts and transfer to official CVC receiving accounts using unique VietQR references.',
+      step4Title: '4. QC, Fulfillment & Settlement',
+      step4Desc:
+        'Track quality inspection, shipping milestones, offline-capable POS sales, and double-entry ledger settlements.',
+      featuredTitle: 'Completed CVC Sourcing Showcase',
+      featuredSubtitle: 'Representative product profiles sourced and quality-verified through CVC.',
+      viewAllCatalog: 'Browse full catalog',
+      partnersTitle: 'Manufacturing & Logistics Partners',
+      partnersSubtitle:
+        'Active sponsored supplier and shipping partners currently within display validity.',
+      partnersEmpty:
+        'Partner banners appear here automatically when active sponsorship windows are open.',
+      faqTitle: 'Frequently Asked Questions',
+      faqViewAll: 'Open Help Center',
+      faq1Q: 'Does CVC guarantee fixed profits in Group Purchasing?',
+      faq1A:
+        'No. Group Purchasing involves buying whole physical product units for commercial distribution; outcomes depend on actual market demand and CVC never promises guaranteed returns.',
+      faq2Q: 'Why are factory names and purchase prices hidden on the public catalog?',
+      faq2A:
+        'To protect commercial confidentiality for buyers and factories, public pages expose technical specifications, reference MOQs, and lead times only.',
+      faq3Q: 'How are payments safeguarded on CVC?',
+      faq3A:
+        'Every payment generates a unique reference code and server-rendered VietQR for official CVC accounts; never transfer funds to account numbers sent over chat.',
+      faq4Q: 'What happens if a consignment store loses Internet at checkout?',
+      faq4A:
+        'The POS terminal queues sales in device IndexedDB storage and automatically deduplicates and syncs once connectivity returns.',
+      showroomBannerTitle: 'Inspect physical product samples at the CVC Trade Showroom',
+      showroomBannerBody:
+        'Book an available time slot to examine verified samples and consult directly with CVC specialists.',
+      showroomBannerCta: 'Book a Showroom Visit',
+    },
+    catalog: {
+      seoTitle: 'Explore Product Catalog & Verified Supplier Stores | CVC',
+      seoDesc:
+        'Search CVC completed sourcing products with accent-insensitive search, category filters, technical specs, and direct RFQ requests.',
+      eyebrow: 'PUBLIC VERIFIED CATALOG',
+      title: 'Explore CVC Sourcing Catalog',
+      subtitle:
+        'Browse product designs, technical specs, and reference MOQs. Factory cost prices and supplier identities remain protected inside Deal Rooms.',
+      tabProducts: 'Products Delivered by CVC',
+      tabSupplierStores: 'Supplier Storefronts',
+      partnersLabel: 'Sponsored Supplier & Shipping Partners',
+      partnerSupplierBadge: 'Supplier',
+      partnerShippingBadge: 'Logistics',
+      searchLabel: 'Search products',
+      searchPlaceholder: 'Search with or without Vietnamese accents (e.g. ao mua)…',
+      searchAction: 'Apply filter',
+      clearFilters: 'Clear filters',
+      categoryAll: 'All categories',
+      resultSummary: 'Found {{total}} matching product(s)',
+      moqBadge: 'MOQ: {{moq}} pcs',
+      leadTimeBadge: 'Lead time: ~{{days}} days',
+      viewDetail: 'View specs',
+      requestSourcingCta: 'Submit Sourcing Request',
+      privacyNote:
+        'Sourcing Confidentiality Policy: Public pages never disclose purchase unit cost or supplier identity.',
+      emptyProductsTitle: 'No products match your current filters',
+      emptyProductsBody:
+        'Try a shorter keyword (accent-insensitive queries like "ao mua" are supported) or submit a custom sourcing request.',
+      storesTabTitle: 'Verified Supplier Storefront Directory',
+      storesTabBody:
+        'Dedicated showcase for factory capabilities, compliance certificates, and flagship lines of CVC-vetted suppliers (per G9 roadmap). Ex-factory pricing remains confidential inside Deal Rooms.',
+      storesFeature1Title: 'Field-inspected manufacturing profiles',
+      storesFeature1Desc:
+        'Only suppliers passing legal verification and production audits are eligible for public storefronts.',
+      storesFeature2Title: 'Flagship samples without cost leakage',
+      storesFeature2Desc:
+        'Buyers review manufacturing capability and request quotes directly through CVC.',
+      storesBecomeSupplierCta: 'Register as a Supplier',
+      detailBack: 'Back to catalog',
+      detailSpecsHeading: 'Technical Specifications & Packaging',
+      detailNoSpecs: 'Detailed specifications will be tailored upon quotation request.',
+      detailSkuLabel: 'CVC Reference SKU',
+      detailCategoryLabel: 'Category',
+      detailMoqLabel: 'Minimum Order Quantity (MOQ)',
+      detailLeadTimeLabel: 'Estimated Production Lead Time',
+      detailLeadTimeFallback: 'Subject to order volume',
+      detailCtaCardTitle: 'Need custom manufacturing or sourcing for a similar item?',
+      detailCtaCardBody:
+        'Submit a sourcing request with your target volume; CVC will invite vetted factories to quote and open a dedicated Deal Room.',
+      detailNotFoundTitle: 'Public product not found',
+      detailNotFoundBody:
+        'This SKU does not exist or has not been published to the public catalog.',
+    },
+    servicesGuide: {
+      seoTitle: '3 Services Guide: Product Sourcing, Group Purchasing, Consignment | CVC',
+      seoDesc:
+        'Detailed 8-stage Sourcing workflow, 7-step Group-Purchasing lifecycle, Consignment retail process, illustrative breakdown, and risk disclosures.',
+      eyebrow: 'SERVICE WORKFLOWS & ELIGIBILITY',
+      title: 'Three Commercial Services on CVC',
+      subtitle:
+        'Each service runs on an explicit state machine with per-transaction contracts and immutable ledger reconciliation.',
+      riskNoticeTitle: 'Mandatory Risk Warning & Transparency Principle',
+      riskNoticeBody:
+        'CVC is a commercial goods sourcing and distribution platform, NOT a financial investment or capital-raising product. CVC never guarantees profits; commercial outcomes depend on real market demand and per-lot contract terms.',
+      sourcingHeading: '1. B2B Product Sourcing (8 Standardized Stages)',
+      sourcingSummary:
+        'Built for businesses ordering OEM/ODM manufacturing or wholesale factory supply with CVC quality and contract oversight.',
+      sourcingStage1: 'Negotiate & Lock Terms (Deal Room)',
+      sourcingStage2: 'Sample Request & Sample Approval',
+      sourcingStage3: 'Contract Execution',
+      sourcingStage4: 'Deposit Payment via VietQR Reference',
+      sourcingStage5: 'Production & Quality Control (QC)',
+      sourcingStage6: 'Final Balance Payment',
+      sourcingStage7: 'International / Domestic Shipping',
+      sourcingStage8: 'Receipt Confirmation & Completion',
+      sourcingCondition:
+        'Eligibility: Verified Buyer email account; approved KYC required prior to contract signing and deposit payment.',
+      sourcingCta: 'Register as a Buyer',
+      purchasingHeading: '2. Whole-Unit Group Purchasing (7 Operational Steps)',
+      purchasingSummary:
+        'Participants purchase WHOLE PHYSICAL PRODUCT UNITS (never fractional money shares) within a commercial lot for retail distribution.',
+      purchasingStep1: 'Register whole-unit quantity',
+      purchasingStep2: 'Lot closing (meets minimum threshold or full refund if cancelled)',
+      purchasingStep3: 'Factory production',
+      purchasingStep4: 'Quality inspection (must pass QC before shipping)',
+      purchasingStep5: 'Inbound shipping',
+      purchasingStep6: 'Warehouse intake & stock verification',
+      purchasingStep7: 'Retail distribution & periodic settlement',
+      purchasingCondition:
+        'Mandatory Requirements: Approved Basic KYC (ID card + selfie), risk disclosure acknowledgment, signed per-lot contract, and verified bank transfer proof. The 45-day unsold goods return option (+3% calculated strictly on eligible undamaged returned units) applies only under the specific terms configured in each lot contract.',
+      illustrativeTitle:
+        'Illustrative Unit Calculation Example (estimated illustration only — non-binding, not guaranteed)',
+      illustrativeBody:
+        'Illustrative projection (not a profit guarantee): Suppose you purchase 100 whole units at 100,000 VND/unit cost (10,000,000 VND total). If 70 units sell through retail stores during the period, proceeds are settled on those 70 sold units net of published lot fees; the remaining 30 unsold units may be collected physically or submitted for 45-day return review if they meet warehouse quality inspection and lot contract conditions.',
+      purchasingCta: 'Register as a Participant',
+      consignmentHeading: '3. Consignment Retail Distribution',
+      consignmentSummary:
+        'For brick-and-mortar shops and mini-marts receiving QC-verified inventory to display, record sales on POS, and earn retail commission.',
+      consignmentStep1: '1. Store registration & on-site field inspection',
+      consignmentStep2: '2. Select consignment items, sign contract & place security deposit',
+      consignmentStep3: '3. Receive allocated stock & record sales via offline-ready POS',
+      consignmentStep4:
+        '4. Automated periodic settlement of collected proceeds and store commission',
+      consignmentCondition:
+        'Eligibility: Approved Full KYC (including verified matching bank account) and CVC field inspector approval of the retail location.',
+      consignmentCta: 'Register as a Consignment Retailer',
+    },
+    legal: {
+      seoTitle: 'Legal Center & Terms of Service | CVC',
+      seoDesc:
+        'Terms of Service, Privacy Policy, Operating Regulations, Refund & Claims Policy, and Group-Purchasing Risk Disclosure.',
+      eyebrow: 'LEGAL & GOVERNANCE CENTER',
+      title: 'CVC Legal Documents & Policies',
+      subtitle:
+        'Every policy is strictly versioned. Upon account registration or re-consent, CVC records immutable versioned proof of consent.',
+      versionLabel: 'Active Version',
+      effectiveDateLabel: 'Effective Date',
+      consentProofNote:
+        'Proof of consent (version v{{version}}, timestamp, IP address, and user agent) is stored immutably in the audit trail.',
+      registerWithConsentCta: 'Proceed to Registration & Consent',
+      docs: {
+        terms: {
+          tab: 'Terms of Service',
+          title: 'CVC General Terms of Service',
+          summary:
+            'Account rights, obligations, KYC verification gates, and electronic contract validity.',
+          s1Title: '1. Scope & Account Security',
+          s1Body:
+            'These terms govern registration and use of Sourcing, Group Purchasing, and Consignment workflows on CVC. Users are responsible for safeguarding credentials, OTP codes, and two-factor authentication (2FA) devices.',
+          s2Title: '2. Identity Verification (KYC) & Bank Accounts',
+          s2Body:
+            'Contract execution, lot participation, consignment intake, and withdrawals require approved KYC at the designated tier. Payout bank accounts must match the verified legal holder name.',
+          s3Title: '3. Contracts & Proof-Backed Payments',
+          s3Body:
+            'All incoming transfers must use official receiving bank accounts displayed inside the CVC application with unique reference codes. CVC staff never send personal bank accounts via chat.',
+        },
+        privacy: {
+          tab: 'Privacy Policy',
+          title: 'Personal Data Protection & Privacy Policy',
+          summary:
+            'Aligned with Decree 13/2023/ND-CP data protection rules and isolated private storage.',
+          s1Title: '1. Data Collected & Purpose',
+          s1Body:
+            'CVC collects contact details, KYC documents, settlement bank accounts, and transaction logs solely to execute commercial contracts, prevent fraud, and fulfill tax/accounting obligations.',
+          s2Title: '2. Encryption & Private Bucket Isolation',
+          s2Body:
+            'Identity documents, signed contracts, and payment proofs reside in private object storage (public access blocked) and are served only via short-lived presigned URLs to authorized parties.',
+          s3Title: '3. Data Subject Rights',
+          s3Body:
+            'Users can review and update profile records, manage optional email notification preferences, and submit privacy inquiries through Support Tickets.',
+        },
+        operations: {
+          tab: 'Operating Regulations',
+          title: 'CVC Commercial Platform Operating Regulations',
+          summary:
+            'Seven-role RBAC governance, supplier confidentiality, and immutable double-entry ledgering.',
+          s1Title: '1. Confidential Intermediation',
+          s1Body:
+            'Supplier identities and factory cost prices are excluded from public catalog responses to protect commercial relationships across the platform.',
+          s2Title: '2. Quality Control & Field Inspection',
+          s2Body:
+            'CVC inspectors verify lot quality prior to shipping transitions and audit physical retail stores before consignment stock allocation.',
+          s3Title: '3. Immutable Ledger & Dual Approval',
+          s3Body:
+            'Every monetary movement writes balanced double-entry ledger lines; high-value approvals and receiving account changes require two distinct authorized administrators.',
+        },
+        refundClaims: {
+          tab: 'Refunds & Claims',
+          title: 'Claims Resolution, Returns & Refund Policy',
+          summary:
+            'Evidence submission, structured resolution proposals, and verified bank refunds.',
+          s1Title: '1. Claim Filing & Evidence',
+          s1Body:
+            'If delivered goods deviate from approved samples or specifications, buyers submit photo/video evidence directly on the order prior to final completion.',
+          s2Title: '2. Resolution Options',
+          s2Body:
+            'Supported workflows include replacement top-up shipments, partial monetary compensation, or merchandise return and refund agreed in writing.',
+          s3Title: '3. Refund Disbursement',
+          s3Body:
+            'Approved refunds are recorded on the ledger and disbursed to the user’s KYC-verified bank account accompanied by bank transfer proof.',
+        },
+        purchasingRisk: {
+          tab: 'Group-Purchasing Risk',
+          title: 'Group-Purchasing Risk Disclosure Statement',
+          summary:
+            'Mandatory disclosure prior to account registration and any Group-Purchasing participation.',
+          s1Title: '1. Commercial Goods Purchase — Zero Profit Guarantee',
+          s1Body:
+            'Group Purchasing is the acquisition of whole physical merchandise units. Any illustrative margin or revenue breakdown is strictly an estimate and NEVER a guaranteed return.',
+          s2Title: '2. Market Demand & Sell-Through Risk',
+          s2Body:
+            'Retail sell-through speed depends on consumer demand, seasonality, and store performance; inventory may sell slower than projected.',
+          s3Title: '3. 45-Day Return Eligibility Conditions',
+          s3Body:
+            'Eligibility to return unsold whole units after 45 days (with the configured +3% allowance on eligible returned units) applies strictly when merchandise passes CVC warehouse inspection undamaged and satisfies the executed lot contract.',
+        },
+        serviceTerms: {
+          tab: 'Service-Specific Terms',
+          title: 'Supplemental Terms for Sourcing, Group Purchasing & Consignment',
+          summary: 'Operational rules tailored to each of the three commercial services.',
+          s1Title: '1. Product Sourcing Terms',
+          s1Body:
+            'Quotations carry explicit validity timestamps; orders advance to production only after locked terms, sample approval (where applicable), signed contracts, and confirmed deposits.',
+          s2Title: '2. Group-Purchasing Terms',
+          s2Body:
+            'Participation quantities must be positive integers; if a campaign does not reach its minimum threshold by closing, paid amounts are refunded in full.',
+          s3Title: '3. Consignment Retail Terms',
+          s3Body:
+            'Retail stores safeguard consigned inventory, record every retail sale accurately on POS, and remit collected proceeds per settlement cycle.',
+        },
+      },
+    },
+    contact: {
+      seoTitle: 'Contact Us & Help Center FAQ | CVC',
+      seoDesc:
+        'Submit our spam-protected contact form to open a CVC support ticket or search instant answers in the Help Center.',
+      eyebrow: 'CONTACT & HELP CENTER',
+      title: 'How can CVC help you today?',
+      subtitle:
+        'Submit the form below to automatically create a tracked Support Ticket or search our FAQ knowledge base.',
+      infoTitle: 'Official Contact Channels',
+      officeLabel: 'Office & Trade Showroom',
+      officeValue: 'Floor 3, CVC Trade Building, District 7, Ho Chi Minh City',
+      emailLabel: 'Support Email',
+      emailValue: 'support@cvc.vn',
+      phoneLabel: 'Business Hours Hotline',
+      phoneValue: '1900 6868 (08:30 – 17:30, Mon – Sat)',
+      securityReminder:
+        'Security Notice: CVC staff will never ask for your password, OTP code, or transfers to personal bank accounts.',
+      formTitle: 'Send a Support Request (Creates Ticket)',
+      nameLabel: 'Your full name',
+      namePlaceholder: 'Nguyen Van An',
+      emailInputLabel: 'Reply email address',
+      emailInputPlaceholder: 'you@company.com',
+      phoneInputLabel: 'Phone number',
+      phoneInputPlaceholder: '+84901234567',
+      categoryLabel: 'Support category',
+      catOrder: 'Sourcing & Orders',
+      catPayment: 'Payments & Reconciliation',
+      catAccount: 'Account & KYC Verification',
+      catShipping: 'Shipping & Delivery',
+      catOther: 'General Inquiry / Other',
+      subjectLabel: 'Subject',
+      subjectPlaceholder: 'e.g. Inquiry on sample workflow for 1,000 canvas bags',
+      messageLabel: 'Detailed message',
+      messagePlaceholder:
+        'Describe your question, SKU, or order reference (minimum 10 characters)…',
+      honeypotLabel: 'Company website (leave blank)',
+      submitAction: 'Submit & Create Ticket',
+      successTitle: 'Support Ticket Created',
+      successBody:
+        'Your ticket reference is {{ticketNo}}. Our support team will reply to your email shortly.',
+      sendAnother: 'Submit another inquiry',
+      faqHeading: 'Help Center (Searchable FAQ)',
+      faqSearchLabel: 'Search FAQ',
+      faqSearchPlaceholder: 'Search keywords (e.g. 45 days, vietqr, kyc, ao mua)…',
+      faqEmpty:
+        'No FAQ entries matched your search. Please use the contact form above to open a support ticket.',
+      faqItems: {
+        q1: 'How do I verify that a CVC receiving bank account is authentic?',
+        a1: 'Only transfer funds to the bank account and VietQR code rendered directly on the Payment screen inside the CVC web app. Receiving account updates require dual super-admin approval.',
+        q2: 'Does public catalog search support Vietnamese queries without diacritics?',
+        a2: 'Yes. The search index normalizes diacritics so typing "ao mua" matches published "Ao mua" raincoat items.',
+        q3: 'How does the 45-day return condition work in Group Purchasing?',
+        a3: 'Subject to each lot’s contract terms, unsold whole units remaining after 45 days from distribution that pass warehouse condition checks qualify for return review with a 3% allowance on eligible returned units.',
+        q4: 'When is KYC identity verification required?',
+        a4: 'You can browse public pages and register with email immediately, while contract signing, joining lots, consignment registration, and payouts require approved KYC.',
+        q5: 'Can I inspect physical samples before placing an order or joining consignment?',
+        a5: 'Yes. Visit the Trade Showroom page, choose a date and an available slot, and book an in-person appointment.',
+        q6: 'How do I receive electronic invoices for CVC service fees?',
+        a6: 'Once service fee payments are reconciled, CVC accounting records the e-invoice and emails you the lookup code alongside downloadable PDF/XML files.',
+      },
+    },
+    showroom: {
+      seoTitle: 'CVC Trade Showroom & Visit Booking | CVC',
+      seoDesc:
+        'Explore the CVC Trade Showroom, check real-time slot capacity, and schedule an in-person sample inspection visit.',
+      eyebrow: 'PHYSICAL SAMPLE SHOWCASE & B2B CONSULTATION',
+      title: 'CVC Trade Showroom',
+      subtitle:
+        'Inspect QC-verified factory samples firsthand, review packaging standards, and consult 1-on-1 with CVC sourcing specialists.',
+      feature1Title: 'Curated physical samples by category',
+      feature1Desc:
+        'Hundreds of QC-approved production samples across completed sourcing cases and commercial lots.',
+      feature2Title: 'OEM Specification & Consignment Advisory',
+      feature2Desc:
+        'Specialists help break down technical specs, MOQs, and retail store display plans.',
+      feature3Title: 'Real-time slot capacity control',
+      feature3Desc:
+        'Each time slot enforces visitor capacity limits to guarantee focused consultation.',
+      slotsHeading: '1. Choose Visit Date & Time Slot',
+      dateLabel: 'Preferred visit date',
+      hoursInfo: 'Opening hours: {{open}}:00 – {{close}}:00 · Slot duration: {{minutes}} mins',
+      slotRemaining: '{{remaining}}/{{capacity}} spots left',
+      slotFull: 'Full',
+      slotSelected: 'Selected',
+      noSlotsTitle: 'No available time slots for this date',
+      noSlotsBody: 'Please select a future date within the showroom booking horizon.',
+      bookingHeading: '2. Visitor Details',
+      selectedSlotBanner: 'Selected slot: {{timeRange}} ({{date}})',
+      selectSlotPrompt: 'Please select an available time slot in step 1 before submitting.',
+      contactNameLabel: 'Visitor full name',
+      contactNamePlaceholder: 'Tran Thu Thuong',
+      contactPhoneLabel: 'Contact phone number',
+      contactPhonePlaceholder: '+84987654321',
+      contactEmailLabel: 'Confirmation email (optional)',
+      contactEmailPlaceholder: 'visitor@company.com',
+      partySizeLabel: 'Party size (visitors)',
+      purposeLabel: 'Visit purpose',
+      purposePlaceholder: 'e.g. Inspect household samples & discuss Consignment registration…',
+      noteLabel: 'Additional notes (optional)',
+      notePlaceholder: 'Specific SKUs or sample preparation notes…',
+      submitBooking: 'Confirm Showroom Booking',
+      bookingSuccessTitle: 'Showroom Visit Scheduled',
+      bookingSuccessBody:
+        'Your visit at {{scheduledAt}} for {{partySize}} guest(s) has been recorded ({{status}}). CVC operations will confirm shortly.',
+      bookAnother: 'Book another visit',
+    },
+    registerConsent: {
+      prefix: 'I have read and agree to the',
+      termsLink: 'Terms of Service',
+      privacyLink: 'Privacy Policy',
+      andWord: 'and',
+      riskLink: 'Group-Purchasing Risk Disclosure',
+      versionSuffix: '(version v{{version}} — consent proof recorded upon registration).',
+    },
+  },
 };

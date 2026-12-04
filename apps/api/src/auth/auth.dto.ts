@@ -17,6 +17,8 @@ export const registerSchema = z.object({
     .string()
     .regex(/^\+[0-9]{8,15}$/, 'SĐT định dạng +84xxxxxxxxx')
     .optional(),
+  acceptTerms: z.boolean().optional(),
+  termsVersion: z.string().trim().min(1).max(32).optional(),
 });
 
 export const loginSchema = z.object({
@@ -91,6 +93,8 @@ export class RegisterDto {
   @ApiProperty({ example: 'user@example.com' }) email!: string;
   @ApiProperty({ example: 'my-strong-pass' }) password!: string;
   @ApiProperty({ required: false, example: '+84901234567' }) phone?: string;
+  @ApiProperty({ required: false, example: true }) acceptTerms?: boolean;
+  @ApiProperty({ required: false, example: '2026.12.1' }) termsVersion?: string;
 }
 
 export class LoginDto {

@@ -549,6 +549,21 @@
         ]
       }
     },
+    "/me/terms-consent": {
+      "post": {
+        "operationId": "MeController_acceptTerms",
+        "summary": "Lưu bằng chứng đồng ý điều khoản pháp lý theo phiên bản (F16)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/me/profile": {
       "get": {
         "operationId": "ProfileController_getProfile",
@@ -5894,6 +5909,36 @@
         ]
       }
     },
+    "/public/showroom/slots": {
+      "get": {
+        "operationId": "PublicShowroomController_slots",
+        "summary": "Khung giờ tham quan Trade Showroom công khai (?date=YYYY-MM-DD&storeId=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-showroom"
+        ]
+      }
+    },
+    "/public/showroom/visits": {
+      "post": {
+        "operationId": "PublicShowroomController_create",
+        "summary": "Đặt lịch tham quan Trade Showroom công khai (chặn khung đã đầy & honeypot)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-showroom"
+        ]
+      }
+    },
     "/admin/reports/cashflow": {
       "get": {
         "operationId": "ReportsController_cashflow",
@@ -6655,6 +6700,21 @@
         },
         "tags": [
           "admin-products"
+        ]
+      }
+    },
+    "/public/sitemap.xml": {
+      "get": {
+        "operationId": "PublicCatalogController_sitemap",
+        "summary": "Sitemap XML cho các trang công khai và sản phẩm đã xuất bản (F18)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-catalog"
         ]
       }
     },
@@ -9927,6 +9987,21 @@
           "admin"
         ]
       }
+    },
+    "/public/contact": {
+      "post": {
+        "operationId": "PublicContactController_submit",
+        "summary": "Form liên hệ công khai chống spam (honeypot) tạo ticket hỗ trợ (F17)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-contact"
+        ]
+      }
     }
   },
   "info": {
@@ -9964,6 +10039,14 @@
           "phone": {
             "type": "string",
             "example": "+84901234567"
+          },
+          "acceptTerms": {
+            "type": "boolean",
+            "example": true
+          },
+          "termsVersion": {
+            "type": "string",
+            "example": "2026.12.1"
           }
         },
         "required": [

@@ -1,10 +1,12 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 
+import { readRequestMeta } from '../auth/auth.constants';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
-import { SwitchRoleDto } from './me.dto';
+import { AcceptTermsDto, type AcceptTermsInput, SwitchRoleDto } from './me.dto';
 import { MeService } from './me.service';
 
 @ApiTags('me')
@@ -30,5 +32,19 @@ export class MeController {
     @Body(new ZodValidationPipe(SwitchRoleDto.schema)) dto: SwitchRoleDto,
   ) {
     return this.meService.switchActiveRole(user, dto.role);
+  }
+
+  @Roles()
+  @Post('terms-consent')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Lưu bằng chứng đồng ý điều khoản pháp lý theo phiên bản (F16)',
+  })
+  acceptTerms(
+    @CurrentUser() user: AccessPayload,
+    @Body(new ZodValidationPipe(AcceptTermsDto.schema)) dto: AcceptTermsInput,
+    @Req() req: Request,
+  ) {
+    return this.meService.acceptTerms(user, dto, readRequestMeta(req));
   }
 }

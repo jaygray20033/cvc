@@ -1,4 +1,6 @@
+import { buildProductSlug, LEGAL_DOCUMENT_SLUGS } from '@cvc/shared';
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
@@ -36,6 +38,7 @@ export class PublicCatalogService {
     private readonly prisma: PrismaService,
     private readonly search: SearchService,
     private readonly redis: RedisService,
+    private readonly config: ConfigService,
   ) {}
 
   // --------------------------------------------------------------- products
@@ -138,6 +141,61 @@ export class PublicCatalogService {
   }
 
   // ----------------------------------------------------------------- helpers
+
+  async sitemapXml(): Promise<string> {
+    const baseUrl = (
+      this.config.get<string>('app.url') ??
+      process.env.APP_URL ??
+      'https://cvc.vn'
+    ).replace(/\/+$/, '');
+
+    return this.cached(`${CACHE_PREFIX}sitemap`, async () => {
+      const products = await this.prisma.product.findMany({
+        where: { status: 'PUBLISHED', deletedAt: null },
+        orderBy: { publishedAt: 'desc' },
+        take: 1000,
+        select: { sku: true, name: true, updatedAt: true, publishedAt: true },
+      });
+
+      const staticPaths = [
+        '/',
+        '/market',
+        '/services',
+        '/contact',
+        '/showroom',
+        '/legal',
+        ...LEGAL_DOCUMENT_SLUGS.map((slug) => `/legal/${slug}`),
+      ];
+
+      const escapeXml = (val: string) =>
+        val
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+
+      const staticEntries = staticPaths.map(
+        (p) =>
+          `  <url>\n    <loc>${escapeXml(`${baseUrl}${p}`)}</loc>\n    <changefreq>${p === '/' || p === '/market' ? 'daily' : 'weekly'}</changefreq>\n    <priority>${p === '/' ? '1.0' : '0.8'}</priority>\n  </url>`,
+      );
+
+      const productEntries = products.map((prod) => {
+        const slug = buildProductSlug(prod.name, prod.sku);
+        const lastmod = (prod.updatedAt ?? prod.publishedAt ?? new Date())
+          .toISOString()
+          .slice(0, 10);
+        return `  <url>\n    <loc>${escapeXml(`${baseUrl}/san-pham/${slug}`)}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.7</priority>\n  </url>`;
+      });
+
+      return [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        ...staticEntries,
+        ...productEntries,
+        '</urlset>',
+      ].join('\n');
+    });
+  }
 
   async bustCache(): Promise<void> {
     await this.redis.deleteByPattern(`${CACHE_PREFIX}*`);

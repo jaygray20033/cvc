@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 
-import { Role } from '@cvc/shared';
+import { CURRENT_TERMS_VERSION, Role } from '@cvc/shared';
 import {
   BadRequestException,
   ConflictException,
@@ -11,11 +11,13 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { User } from '@prisma/client';
 
+import { AuditService } from '../common/audit/audit.service';
 import { MailService } from '../common/mail/mail.service';
 import {
   otpHtml,
@@ -88,11 +90,22 @@ export class AuthService {
     private readonly passwords: PasswordService,
     private readonly totp: TotpService,
     private readonly config: ConfigService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   // ---------------------------------------------------------------- register
 
-  async register(input: RegisterInput): Promise<{ message: string }> {
+  async register(
+    input: RegisterInput,
+    meta?: RequestMeta,
+  ): Promise<{ message: string; termsVersion?: string; termsAcceptedAt?: string }> {
+    if (input.acceptTerms === false) {
+      throw new BadRequestException({
+        code: 'TERMS_REQUIRED',
+        message: 'Bạn cần đồng ý điều khoản sử dụng và cảnh báo rủi ro để đăng ký.',
+      });
+    }
+
     const existing = await this.prisma.user.findUnique({ where: { email: input.email } });
     if (existing) {
       throw new ConflictException({
@@ -101,6 +114,12 @@ export class AuthService {
       });
     }
 
+    const consented = input.acceptTerms === true || Boolean(input.termsVersion);
+    const termsVersion = consented
+      ? input.termsVersion?.trim() || CURRENT_TERMS_VERSION
+      : undefined;
+    const termsAcceptedAt = consented ? new Date() : undefined;
+
     const passwordHash = await this.passwords.hashPassword(input.password);
     const user = await this.prisma.user.create({
       data: {
@@ -108,13 +127,47 @@ export class AuthService {
         passwordHash,
         phone: input.phone,
         status: 'PENDING_VERIFICATION',
+        termsVersion,
+        termsAcceptedAt,
       },
     });
     // Everyone starts as a buyer (P2.9: roles live in user_roles).
     await this.prisma.userRole.create({ data: { userId: user.id, role: Role.Buyer } });
 
+    if (consented && termsVersion && termsAcceptedAt) {
+      await this.prisma.termsConsent.create({
+        data: {
+          userId: user.id,
+          version: termsVersion,
+          documentScope: 'ALL',
+          ip: meta?.ip,
+          userAgent: meta?.userAgent?.slice(0, 500),
+          acceptedAt: termsAcceptedAt,
+        },
+      });
+      await this.audit?.log({
+        actorId: user.id,
+        actorRole: Role.Buyer,
+        action: 'user.terms_accepted',
+        entityType: 'User',
+        entityId: user.id,
+        after: {
+          termsVersion,
+          termsAcceptedAt: termsAcceptedAt.toISOString(),
+          documentScope: 'ALL',
+        },
+        ip: meta?.ip ?? undefined,
+        userAgent: meta?.userAgent ?? undefined,
+      });
+    }
+
     await this.sendVerificationEmail(user.id, user.email);
-    return { message: 'Đăng ký thành công. Vui lòng kiểm tra email để xác minh tài khoản.' };
+    return {
+      message: 'Đăng ký thành công. Vui lòng kiểm tra email để xác minh tài khoản.',
+      ...(termsVersion && termsAcceptedAt
+        ? { termsVersion, termsAcceptedAt: termsAcceptedAt.toISOString() }
+        : {}),
+    };
   }
 
   async verifyEmail(input: VerifyEmailInput): Promise<{ message: string }> {

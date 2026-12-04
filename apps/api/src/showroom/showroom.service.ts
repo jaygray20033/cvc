@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import type { RequestMeta } from '../auth/auth.constants';
 import { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -17,6 +18,7 @@ import type {
   CreateShowroomVisitInput,
   ListShowroomSlotsQueryInput,
   ListShowroomVisitsQueryInput,
+  PublicCreateShowroomVisitInput,
   RescheduleShowroomVisitInput,
 } from './showroom.dto';
 
@@ -235,6 +237,103 @@ export class ShowroomService {
     await this.notifyStaff('showroom.visit_admin_new', {
       visitId: visit.id,
       bookerEmail: visit.booker?.email ?? actor.email,
+      scheduledAt: visit.scheduledAt.toISOString(),
+      partySize: visit.partySize,
+      purpose: visit.purpose ?? '',
+      storeName: visit.store?.name ?? '',
+    });
+
+    return this.mapVisit(visit);
+  }
+
+  async createPublic(input: PublicCreateShowroomVisitInput, meta?: RequestMeta) {
+    if (input.website && input.website.trim().length > 0) {
+      throw new BadRequestException({
+        code: 'SPAM_DETECTED',
+        message: 'Yêu cầu đặt lịch không hợp lệ.',
+      });
+    }
+
+    const config = await this.getConfig();
+    const slotStart = this.resolveSlot(input.scheduledAt, config);
+    await this.assertStore(input.storeId);
+
+    const visit = await this.withSlotTransaction(async (tx) => {
+      const duplicate = await tx.showroomVisit.findFirst({
+        where: {
+          slotStart,
+          status: { in: [...ACTIVE_STATUSES] },
+          contact: { phone: input.contactPhone, deletedAt: null },
+        },
+        select: { id: true },
+      });
+      if (duplicate) {
+        throw new ConflictException({
+          code: 'SHOWROOM_DUPLICATE_BOOKING',
+          message: 'Số điện thoại này đã có lịch tham quan trong khung giờ đã chọn.',
+        });
+      }
+
+      const booked = await this.slotUsage(tx, input.storeId, slotStart);
+      if (booked + input.partySize > config.capacityPerSlot) {
+        throw new ConflictException({
+          code: 'SHOWROOM_SLOT_FULL',
+          message: 'Khung giờ này đã đầy, vui lòng chọn khung giờ khác.',
+        });
+      }
+
+      const existingContact = await tx.crmContact.findFirst({
+        where: { phone: input.contactPhone, deletedAt: null },
+        select: { id: true },
+      });
+      const contactId = existingContact
+        ? existingContact.id
+        : (
+            await tx.crmContact.create({
+              data: {
+                name: input.contactName,
+                phone: input.contactPhone,
+                email: input.contactEmail ?? null,
+                type: 'prospect',
+              },
+              select: { id: true },
+            })
+          ).id;
+
+      return tx.showroomVisit.create({
+        data: {
+          contactId,
+          storeId: input.storeId ?? null,
+          bookerId: null,
+          actorId: null,
+          scheduledAt: slotStart,
+          slotStart,
+          partySize: input.partySize,
+          purpose: input.purpose,
+          note: this.clean(input.note),
+          status: 'SCHEDULED',
+        },
+        include: VISIT_INCLUDE,
+      });
+    });
+
+    await this.audit.log({
+      action: 'showroom.public_visit_created',
+      entityType: 'ShowroomVisit',
+      entityId: visit.id,
+      after: {
+        scheduledAt: visit.scheduledAt.toISOString(),
+        partySize: visit.partySize,
+        contactName: input.contactName,
+        contactPhone: input.contactPhone,
+      },
+      ip: meta?.ip ?? undefined,
+      userAgent: meta?.userAgent ?? undefined,
+    });
+
+    await this.notifyStaff('showroom.visit_admin_new', {
+      visitId: visit.id,
+      bookerEmail: input.contactEmail ?? `${input.contactName} (${input.contactPhone})`,
       scheduledAt: visit.scheduledAt.toISOString(),
       partySize: visit.partySize,
       purpose: visit.purpose ?? '',

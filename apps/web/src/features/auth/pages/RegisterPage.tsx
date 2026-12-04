@@ -1,3 +1,4 @@
+import { CURRENT_TERMS_VERSION } from '@cvc/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -45,6 +46,8 @@ export default function RegisterPage() {
         email: values.email,
         password: values.password,
         phone: values.phone?.trim() ? values.phone.trim() : undefined,
+        acceptTerms: true,
+        termsVersion: CURRENT_TERMS_VERSION,
       });
       setDoneMessage(res.message);
     } catch (err) {
@@ -134,8 +137,32 @@ export default function RegisterPage() {
           )}
         </FormField>
 
-        <div>
-          <Checkbox {...form.register('acceptTerms')} label={t('auth.acceptTermsLabel')} />
+        <div className="space-y-1.5">
+          <Checkbox
+            {...form.register('acceptTerms')}
+            label={
+              <span>
+                {t('publicPages.registerConsent.prefix')}{' '}
+                <Link to="/legal/terms" className="font-semibold text-teal hover:underline">
+                  {t('publicPages.registerConsent.termsLink')}
+                </Link>
+                {', '}
+                <Link to="/legal/privacy" className="font-semibold text-teal hover:underline">
+                  {t('publicPages.registerConsent.privacyLink')}
+                </Link>{' '}
+                {t('publicPages.registerConsent.andWord')}{' '}
+                <Link
+                  to="/legal/purchasing-risk"
+                  className="font-semibold text-teal hover:underline"
+                >
+                  {t('publicPages.registerConsent.riskLink')}
+                </Link>{' '}
+                {t('publicPages.registerConsent.versionSuffix', {
+                  version: CURRENT_TERMS_VERSION,
+                })}
+              </span>
+            }
+          />
           {form.formState.errors.acceptTerms ? (
             <p role="alert" className="mt-1 text-xs font-medium text-danger">
               {t('auth.acceptTermsError')}

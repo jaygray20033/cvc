@@ -50,8 +50,8 @@ export class AuthController {
   @Post('register')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Đăng ký tài khoản (gửi email xác minh)' })
-  register(@Body(new ZodValidationPipe(RegisterDto.schema)) dto: RegisterDto) {
-    return this.auth.register(dto);
+  register(@Body(new ZodValidationPipe(RegisterDto.schema)) dto: RegisterDto, @Req() req: Request) {
+    return this.auth.register(dto, this.meta(req));
   }
 
   @Public()

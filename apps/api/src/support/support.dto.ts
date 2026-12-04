@@ -67,3 +67,20 @@ export const resolveSupportTicketSchema = z.object({
   note: z.string().trim().max(1000).optional(),
 });
 export type ResolveSupportTicketInput = z.infer<typeof resolveSupportTicketSchema>;
+
+// F17 — anonymous public contact form with anti-spam honeypot (`website`).
+export const publicContactSchema = z.object({
+  name: z.string().trim().min(2).max(191),
+  email: z.string().trim().toLowerCase().email().max(191),
+  phone: z
+    .string()
+    .trim()
+    .max(32)
+    .optional()
+    .refine((v) => !v || /^[+0-9 ()-]{8,20}$/.test(v), 'Số điện thoại không hợp lệ.'),
+  subject: z.string().trim().min(3).max(200),
+  category: supportTicketCategorySchema.default('OTHER'),
+  message: z.string().trim().min(10).max(5000),
+  website: z.string().max(500).optional(),
+});
+export type PublicContactInput = z.infer<typeof publicContactSchema>;

@@ -64,3 +64,20 @@ export const adminListShowroomVisitsQuerySchema = listShowroomVisitsQuerySchema.
   bookerId: z.string().cuid().optional(),
 });
 export type AdminListShowroomVisitsQueryInput = z.infer<typeof adminListShowroomVisitsQuerySchema>;
+
+// F17 — public showroom visit booking (prospect contact + honeypot).
+export const publicCreateShowroomVisitSchema = z.object({
+  contactName: z.string().trim().min(2).max(191),
+  contactPhone: z
+    .string()
+    .trim()
+    .regex(/^[+0-9]{8,16}$/, 'Số điện thoại định dạng 09xxxxxxxx hoặc +84xxxxxxxxx.'),
+  contactEmail: z.string().trim().toLowerCase().email().max(191).optional(),
+  scheduledAt: z.coerce.date(),
+  partySize: z.coerce.number().int().min(1).max(50).default(1),
+  purpose: z.string().trim().min(3).max(500),
+  storeId: z.string().cuid().optional(),
+  note: z.string().trim().max(500).optional(),
+  website: z.string().max(500).optional(),
+});
+export type PublicCreateShowroomVisitInput = z.infer<typeof publicCreateShowroomVisitSchema>;

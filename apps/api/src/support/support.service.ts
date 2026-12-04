@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Prisma, SupportTicket } from '@prisma/client';
 
+import type { RequestMeta } from '../auth/auth.constants';
 import { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -19,6 +20,7 @@ import type {
   CreateSupportMessageInput,
   CreateSupportTicketInput,
   ListSupportTicketsQueryInput,
+  PublicContactInput,
   ResolveSupportTicketInput,
 } from './support.dto';
 
@@ -85,6 +87,81 @@ export class SupportService {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
   ) {}
+
+  // ------------------------------------------------------- public contact (F17)
+
+  async createFromPublicContact(input: PublicContactInput, meta?: RequestMeta) {
+    if (input.website && input.website.trim().length > 0) {
+      throw new BadRequestException({
+        code: 'SPAM_DETECTED',
+        message: 'Yêu cầu liên hệ không hợp lệ.',
+      });
+    }
+
+    const cleanPhone = this.clean(input.phone);
+    const headerLine = `[Liên hệ công khai — ${input.name} <${input.email}>${
+      cleanPhone ? ` · ${cleanPhone}` : ''
+    }]`;
+
+    const ticket = await this.prisma.supportTicket.create({
+      data: {
+        ticketNo: makeTicketNo(),
+        userId: null,
+        guestName: input.name,
+        guestEmail: input.email,
+        guestPhone: cleanPhone,
+        subject: input.subject,
+        category: input.category,
+        priority: 'NORMAL',
+        status: 'OPEN',
+        lastMessageAt: new Date(),
+        messages: {
+          create: {
+            authorId: null,
+            fromStaff: false,
+            body: `${headerLine}\n\n${input.message}`,
+          },
+        },
+        events: {
+          create: {
+            action: 'public_contact_created',
+            toStatus: 'OPEN',
+            note: `${input.name} <${input.email}>`,
+          },
+        },
+      },
+    });
+
+    await this.audit.log({
+      action: 'support.public_contact_created',
+      entityType: 'SupportTicket',
+      entityId: ticket.id,
+      after: {
+        ticketNo: ticket.ticketNo,
+        guestEmail: ticket.guestEmail,
+        guestName: ticket.guestName,
+        subject: ticket.subject,
+      },
+      ip: meta?.ip ?? undefined,
+      userAgent: meta?.userAgent ?? undefined,
+    });
+
+    await this.notifySupportStaff('support.ticket_created', {
+      ticketId: ticket.id,
+      ticketNo: ticket.ticketNo,
+      subject: ticket.subject,
+      priority: ticket.priority,
+      userEmail: input.email,
+    });
+
+    return {
+      id: ticket.id,
+      ticketNo: ticket.ticketNo,
+      status: ticket.status,
+      createdAt: ticket.createdAt.toISOString(),
+      message: 'Đã ghi nhận yêu cầu hỗ trợ. CVC sẽ phản hồi qua email của bạn.',
+    };
+  }
 
   // ---------------------------------------------------------------- user
 
@@ -161,7 +238,7 @@ export class SupportService {
       where: { id },
       include: USER_DETAIL_INCLUDE,
     });
-    if (!ticket || ticket.userId !== actor.sub) throw this.ticketNotFound();
+    if (!ticket || !ticket.userId || ticket.userId !== actor.sub) throw this.ticketNotFound();
     return this.mapUserDetail(ticket);
   }
 
@@ -238,7 +315,12 @@ export class SupportService {
     if (query.assignedToId) where.assignedToId = query.assignedToId;
     if (query.userId) where.userId = query.userId;
     if (query.q) {
-      where.OR = [{ ticketNo: { contains: query.q } }, { subject: { contains: query.q } }];
+      where.OR = [
+        { ticketNo: { contains: query.q } },
+        { subject: { contains: query.q } },
+        { guestEmail: { contains: query.q } },
+        { guestName: { contains: query.q } },
+      ];
     }
 
     const [items, total] = await Promise.all([
@@ -324,7 +406,7 @@ export class SupportService {
         after: { status: toStatus },
       });
     }
-    if (!input.internal) {
+    if (!input.internal && updated.userId) {
       await this.notifications.emit('support.ticket_replied', updated.userId, {
         ticketId: updated.id,
         ticketNo: updated.ticketNo,
@@ -437,12 +519,14 @@ export class SupportService {
       before: { status: ticket.status },
       after: { status: updated.status, note },
     });
-    await this.notifications.emit('support.ticket_resolved', updated.userId, {
-      ticketId: updated.id,
-      ticketNo: updated.ticketNo,
-      subject: updated.subject,
-      note: note ?? '',
-    });
+    if (updated.userId) {
+      await this.notifications.emit('support.ticket_resolved', updated.userId, {
+        ticketId: updated.id,
+        ticketNo: updated.ticketNo,
+        subject: updated.subject,
+        note: note ?? '',
+      });
+    }
     return this.mapAdminDetail(updated);
   }
 
@@ -456,7 +540,7 @@ export class SupportService {
 
   private async requireOwnTicket(actor: AccessPayload, id: string): Promise<SupportTicket> {
     const ticket = await this.requireTicket(id);
-    if (ticket.userId !== actor.sub) throw this.ticketNotFound();
+    if (!ticket.userId || ticket.userId !== actor.sub) throw this.ticketNotFound();
     return ticket;
   }
 
@@ -497,6 +581,9 @@ export class SupportService {
       id: row.id,
       ticketNo: row.ticketNo,
       userId: row.userId,
+      guestName: row.guestName,
+      guestEmail: row.guestEmail,
+      guestPhone: row.guestPhone,
       subject: row.subject,
       category: row.category,
       status: row.status,

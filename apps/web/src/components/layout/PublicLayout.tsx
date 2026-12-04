@@ -1,8 +1,9 @@
+import { CURRENT_TERMS_VERSION } from '@cvc/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 
-import { Button, Drawer, IconButton } from '@/components/ui';
+import { Badge, Button, Drawer, IconButton } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
 import { cn } from '@/lib/cn';
 import { PwaInstallBanner } from '@/lib/pwa';
@@ -19,16 +20,21 @@ export function PublicLayout() {
 
   const publicLinks = [
     { to: '/', label: t('nav.home') },
-    { to: '/market', label: t('services.sourcing') },
-    { to: '/campaigns', label: t('services.purchasing') },
-    { to: '/consignment', label: t('services.consignment') },
+    { to: '/market', label: t('nav.market') },
+    { to: '/services', label: t('publicPages.nav.servicesGuide') },
+    { to: '/showroom', label: t('publicPages.nav.showroom') },
+    { to: '/contact', label: t('publicPages.nav.contact') },
+    { to: '/legal', label: t('publicPages.nav.legal') },
   ];
 
   const mobileServices = [
-    { to: '/market', label: t('services.sourcing') },
-    { to: '/campaigns', label: t('services.purchasing') },
-    { to: '/consignment', label: t('services.consignment') },
+    { to: '/market', matchPrefix: '/market', label: t('services.sourcing') },
+    { to: '/services?tab=purchasing', matchTab: 'purchasing', label: t('services.purchasing') },
+    { to: '/services?tab=consignment', matchTab: 'consignment', label: t('services.consignment') },
   ];
+
+  const searchParams = new URLSearchParams(location.search);
+  const currentTab = searchParams.get('tab');
 
   return (
     <div className="flex min-h-screen flex-col bg-bg text-ink">
@@ -43,7 +49,7 @@ export function PublicLayout() {
         >
           <div className="flex items-center gap-6">
             <Logo />
-            <div className="hidden items-center gap-6 lg:flex">
+            <div className="hidden items-center gap-5 lg:flex">
               {publicLinks.map((item) => (
                 <NavLink
                   key={item.to}
@@ -51,7 +57,7 @@ export function PublicLayout() {
                   end={item.to === '/'}
                   className={({ isActive }) =>
                     cn(
-                      'text-[13px] font-medium transition-colors',
+                      'text-[13px] font-medium whitespace-nowrap transition-colors',
                       isActive ? 'font-bold text-teal' : 'text-muted hover:text-teal',
                     )
                   }
@@ -93,13 +99,16 @@ export function PublicLayout() {
           </div>
         </nav>
 
-        {/* F5 — Sticky mobile quick service chooser (equivalent to demo mobileServicesNav). */}
+        {/* F5 — Sticky mobile quick service chooser */}
         <nav
           aria-label={t('services.chooserAria')}
           className="flex border-t border-line bg-surface px-2 lg:hidden"
         >
           {mobileServices.map((srv) => {
-            const active = location.pathname.startsWith(srv.to);
+            const active = srv.matchPrefix
+              ? location.pathname.startsWith(srv.matchPrefix) ||
+                location.pathname.startsWith('/san-pham/')
+              : location.pathname === '/services' && currentTab === srv.matchTab;
             return (
               <Link
                 key={srv.to}
@@ -176,13 +185,111 @@ export function PublicLayout() {
 
       <PwaInstallBanner />
 
-      <footer className="border-t border-line bg-surface py-8 text-xs text-muted">
-        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-4 sm:flex-row sm:items-center sm:px-6">
-          <div>
-            <Logo />
-            <p className="mt-2 font-semibold text-ink">{t('brand.companyLegal')}</p>
+      <footer className="border-t border-line bg-surface py-10 text-xs text-muted">
+        <div className="mx-auto max-w-7xl space-y-8 px-4 sm:px-6">
+          <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
+            <div className="space-y-2.5 md:col-span-5">
+              <Logo />
+              <p className="font-semibold text-ink">{t('brand.companyLegal')}</p>
+              <p className="leading-relaxed">{t('publicPages.footer.taxAndAddress')}</p>
+              <p className="leading-relaxed">{t('brand.riskDisclaimer')}</p>
+              <div>
+                <Badge tone="teal">
+                  {t('publicPages.footer.versionBadge', { version: CURRENT_TERMS_VERSION })}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="space-y-2 md:col-span-2">
+              <div className="font-bold text-ink">{t('publicPages.footer.servicesCol')}</div>
+              <ul className="space-y-1.5">
+                <li>
+                  <Link to="/market" className="hover:text-teal hover:underline">
+                    {t('nav.market')}
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/services?tab=sourcing" className="hover:text-teal hover:underline">
+                    {t('services.sourcing')}
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/services?tab=purchasing" className="hover:text-teal hover:underline">
+                    {t('services.purchasing')}
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/services?tab=consignment" className="hover:text-teal hover:underline">
+                    {t('services.consignment')}
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2 md:col-span-2">
+              <div className="font-bold text-ink">{t('publicPages.footer.supportCol')}</div>
+              <ul className="space-y-1.5">
+                <li>
+                  <Link to="/showroom" className="hover:text-teal hover:underline">
+                    {t('publicPages.nav.showroom')}
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/contact" className="hover:text-teal hover:underline">
+                    {t('publicPages.nav.contact')}
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/register" className="hover:text-teal hover:underline">
+                    {t('nav.register')}
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2 md:col-span-3">
+              <div className="font-bold text-ink">{t('publicPages.footer.legalCol')}</div>
+              <ul className="space-y-1.5">
+                <li>
+                  <Link to="/legal/terms" className="hover:text-teal hover:underline">
+                    {t('publicPages.legal.docs.terms.tab')}
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/legal/privacy" className="hover:text-teal hover:underline">
+                    {t('publicPages.legal.docs.privacy.tab')}
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/legal/operations" className="hover:text-teal hover:underline">
+                    {t('publicPages.legal.docs.operations.tab')}
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/legal/refund-claims" className="hover:text-teal hover:underline">
+                    {t('publicPages.legal.docs.refundClaims.tab')}
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to="/legal/purchasing-risk"
+                    className="font-semibold text-teal hover:underline"
+                  >
+                    {t('publicPages.legal.docs.purchasingRisk.tab')}
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/legal/service-terms" className="hover:text-teal hover:underline">
+                    {t('publicPages.legal.docs.serviceTerms.tab')}
+                  </Link>
+                </li>
+              </ul>
+            </div>
           </div>
-          <p className="max-w-lg leading-relaxed">{t('brand.riskDisclaimer')}</p>
+
+          <div className="border-t border-line pt-5 text-[11px] text-muted">
+            {t('publicPages.footer.copyright')}
+          </div>
         </div>
       </footer>
     </div>
