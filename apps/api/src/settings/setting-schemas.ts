@@ -220,6 +220,24 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     defaultValue: 24,
     description: 'Gửi nhắc lịch tham quan trước bao nhiêu giờ.',
   },
+  // P5.3 — manual contract confirmation and reconciliation cadence. The
+  // provider itself is chosen by env (CONTRACT_PROVIDER), not at runtime.
+  'contracts.dualConfirmThreshold': {
+    schema: z.number().min(0),
+    defaultValue: 50_000_000,
+    description:
+      'Giá trị hợp đồng (VND) từ mức này cần hai người xác nhận từng bên khi dùng driver manual.',
+  },
+  'contracts.signExpiryDays': {
+    schema: z.number().int().min(1).max(365),
+    defaultValue: 14,
+    description: 'Số ngày chờ ký trước khi hợp đồng chuyển EXPIRED (driver manual).',
+  },
+  'contracts.reconcileBatchSize': {
+    schema: z.number().int().min(1).max(200),
+    defaultValue: 50,
+    description: 'Số hợp đồng vContract tối đa mỗi lượt đối chiếu định kỳ.',
+  },
 };
 
 export type SettingKey = keyof typeof SETTING_DEFINITIONS;

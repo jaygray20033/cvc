@@ -350,6 +350,10 @@ model Address {
   city         String   @db.VarChar(100)
   district     String   @db.VarChar(100)
   ward         String   @db.VarChar(100)
+  // P5.3 — vContract requires its own administrative codes, not free text.
+  cityCode     String?  @db.VarChar(20)
+  districtCode String?  @db.VarChar(20)
+  wardCode     String?  @db.VarChar(20)
   line         String   @db.VarChar(255)
   isDefault    Boolean  @default(false)
   createdAt    DateTime @default(now())
@@ -403,6 +407,11 @@ model KycSubmission {
   // detect the same number reused across accounts (never the number itself).
   cccdNumberEnc   String?   @db.VarChar(255)
   cccdHash        String?   @db.VarChar(64)
+  // P5.3 — vContract identityInfo. Kept alongside the encrypted number so the
+  // provider payload can be built without re-reading documents.
+  cccdIssuedAt    DateTime?
+  cccdIssuedPlace String?   @db.VarChar(191)
+  documentType    String?   @db.VarChar(16)
   // Set when a duplicate image or CCCD number links this account to another.
   duplicateFlag   Boolean   @default(false)
   // Admin's eye-match checklist recorded on approve (5 booleans), see kyc.dto.
@@ -1777,9 +1786,15 @@ enum ContractType {
 
 enum ContractStatus {
   DRAFT
+  // P5.3: sent to the provider / waiting for the first party to sign.
   PENDING_SIGNATURE
+  // At least one party signed, at least one still pending.
+  PARTIALLY_SIGNED
   SIGNED
+  // Provider rejected the request (vContract ERROR / MOIT_ERROR).
   REJECTED
+  // A party declined to sign (CUSTOMER_REJECTED / USER_REJECTED).
+  DECLINED
   EXPIRED
   CANCELLED
 }
@@ -1821,15 +1836,35 @@ model Contract {
   signedFileObjectId String?
   signedFile         FileObject?      @relation(fields: [signedFileObjectId], references: [id], onDelete: SetNull)
   fileHash           String?          @db.VarChar(64)
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
+  // P5.3 — adapter state. `manual` is the default until the vContract account
+  // is renewed and the IP/cpCode are ready (CONTRACT_PROVIDER env).
+  provider             String    @default("manual") @db.VarChar(32)
+  providerRequestCode  String?   @db.VarChar(64)
+  providerContractCode String?   @db.VarChar(64)
+  providerStatus       String?   @db.VarChar(32)
+  providerPayload      Json?
+  sentAt               DateTime?
+  signedAt             DateTime?
+  expiresAt            DateTime?
+  declinedReason       String?   @db.VarChar(500)
+  // PDF rendered by CVC (P5.4) or uploaded for the manual driver.
+  documentFileKey      String?   @db.VarChar(255)
+  documentFileHash     String?   @db.VarChar(64)
+  // Used by the manual two-person confirmation threshold.
+  valueAmount          Decimal   @default(0) @db.Decimal(18, 2)
+  currency             String    @default("VND") @db.VarChar(3)
+  lastSyncedAt         DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
   versions   ContractVersion[]
   parties    ContractParty[]
   signatures ContractSignature[]
 
+  @@unique([provider, providerContractCode])
   @@index([ownerType, ownerId])
   @@index([status])
+  @@index([provider, status])
   @@map("contracts")
 }
 
@@ -1859,8 +1894,26 @@ model ContractParty {
   userId      String?
   user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   contact     String?  @db.VarChar(191)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  // P5.3 — vContract partner mapping + manual confirmation. documentNumber is
+  // the CCCD (individual) or MST (organization) sent as the signing identity.
+  partyType         String?   @db.VarChar(16)
+  documentNumber    String?   @db.VarChar(20)
+  contactAddress    String?   @db.VarChar(255)
+  contactPhone      String?   @db.VarChar(20)
+  contactEmail      String?   @db.VarChar(191)
+  identityIssuedAt  DateTime?
+  identityIssuedPlace String? @db.VarChar(191)
+  taxCode           String?   @db.VarChar(14)
+  signOrder         Int       @default(1)
+  signFree          Boolean   @default(false)
+  signStatus        String    @default("PENDING") @db.VarChar(20)
+  signerUsername    String?   @db.VarChar(64)
+  confirmedBy       String?   @db.VarChar(64)
+  confirmedAt       DateTime?
+  secondConfirmedBy String?   @db.VarChar(64)
+  secondConfirmedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   signatures ContractSignature[]
 
@@ -1885,6 +1938,69 @@ model ContractSignature {
 
   @@unique([contractId, partyId])
   @@map("contract_signatures")
+}
+
+// P5.3 — raw provider callbacks are persisted before any business processing
+// (audit/replay safety). dedupeKey makes re-delivery idempotent.
+model ProviderEvent {
+  id          String    @id @default(cuid())
+  provider    String    @db.VarChar(32)
+  eventType   String    @db.VarChar(32)
+  notiType    String?   @db.VarChar(32)
+  notiStatus  String?   @db.VarChar(64)
+  requestCode String?   @db.VarChar(64)
+  contractCode String?  @db.VarChar(64)
+  dedupeKey   String    @unique @db.VarChar(191)
+  payload     Json
+  signatureOk Boolean   @default(false)
+  ip          String?   @db.VarChar(64)
+  processStatus String  @default("RECEIVED") @db.VarChar(16)
+  error       String?   @db.VarChar(1000)
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([provider, contractCode])
+  @@index([processStatus, receivedAt])
+  @@map("provider_events")
+}
+
+// P5.3 — offline mirror of vContract's mandatory city/district/ward catalog.
+// Addresses keep the selected codes so input-contract never guesses names.
+model VcontractCity {
+  code     String   @id @db.VarChar(20)
+  name     String   @db.VarChar(191)
+  syncedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  districts VcontractDistrict[]
+
+  @@map("vcontract_cities")
+}
+
+model VcontractDistrict {
+  code     String   @id @db.VarChar(20)
+  name     String   @db.VarChar(191)
+  cityCode String   @db.VarChar(20)
+  city     VcontractCity @relation(fields: [cityCode], references: [code], onDelete: Cascade)
+  syncedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  wards VcontractWard[]
+
+  @@index([cityCode])
+  @@map("vcontract_districts")
+}
+
+model VcontractWard {
+  code         String   @id @db.VarChar(20)
+  name         String   @db.VarChar(191)
+  districtCode String   @db.VarChar(20)
+  district     VcontractDistrict @relation(fields: [districtCode], references: [code], onDelete: Cascade)
+  syncedAt     DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([districtCode])
+  @@map("vcontract_wards")
 }
 
 // ---------------------------------------------------------------------------

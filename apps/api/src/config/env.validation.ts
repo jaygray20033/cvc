@@ -51,6 +51,30 @@ const envSchema = z.object({
   INVOICE_PROVIDER_KEY: z.string().optional().default(''),
   EKYC_PROVIDER_KEY: z.string().optional().default(''),
 
+  // P5.1/P5.3 — e-contract adapter. `manual` stays the default until the
+  // vContract account is renewed, cpCode/IP are registered and UAT passes.
+  CONTRACT_PROVIDER: z.enum(['manual', 'vcontract']).default('manual'),
+  VCONTRACT_BASE_URL: z.string().optional().default(''),
+  VCONTRACT_USERNAME: z.string().optional().default(''),
+  VCONTRACT_PASSWORD: z.string().optional().default(''),
+  VCONTRACT_CP_CODE: z.string().optional().default(''),
+  // VCONTRACT = authenticated session, SCONTRACT = no-login signing.
+  VCONTRACT_CP_ACCOUNT_CODE: z.enum(['', 'VCONTRACT', 'SCONTRACT']).default(''),
+  VCONTRACT_CONTRACT_TYPE_SOURCING: z.string().optional().default(''),
+  VCONTRACT_CONTRACT_TYPE_PARTICIPATION: z.string().optional().default(''),
+  VCONTRACT_CONTRACT_TYPE_RETAIL: z.string().optional().default(''),
+  VCONTRACT_CALLBACK_TOKEN: z.string().optional().default(''),
+  // If the callback carries a timestamp, older events are rejected (replay).
+  VCONTRACT_CALLBACK_MAX_SKEW_SECONDS: z.coerce.number().int().min(30).max(86_400).default(300),
+  VCONTRACT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(15_000),
+  VCONTRACT_RETRY_ATTEMPTS: z.coerce.number().int().min(0).max(5).default(2),
+  VCONTRACT_CIRCUIT_FAILURES: z.coerce.number().int().min(1).max(50).default(5),
+  VCONTRACT_CIRCUIT_RESET_MS: z.coerce.number().int().min(1000).max(600_000).default(60_000),
+  VCONTRACT_CREATOR_NAME: z.string().optional().default('CVC'),
+  VCONTRACT_CREATOR_DOCUMENT: z.string().optional().default(''),
+  VCONTRACT_CREATOR_EMAIL: z.string().optional().default(''),
+  VCONTRACT_CREATOR_PHONE: z.string().optional().default(''),
+
   // KYC (P2.14). slaHours: review SLA shown to the user (moves to SystemSetting
   // in P2.22). cccdHashSalt: salt for the salted HMAC of the CCCD number, used
   // only for cross-account duplicate detection; rotate = re-hash stored rows.

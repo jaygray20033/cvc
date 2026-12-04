@@ -8,6 +8,7 @@ import { CampaignClosingService } from '../campaigns/campaign-closing.service';
 import { CampaignReturnsService } from '../campaigns/campaign-returns.service';
 import { ParticipationsService } from '../campaigns/participations.service';
 import { ConservationService } from '../common/ledger/conservation.service';
+import { ContractsService } from '../contracts/contracts.service';
 import { FilesService } from '../files/files.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from '../payments/payments.service';
@@ -42,6 +43,7 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly files: FilesService,
+    private readonly contracts: ContractsService,
     private readonly redis: RedisService,
     private readonly sourcing: SourcingRequestsService,
     private readonly payments: PaymentsService,
@@ -75,6 +77,13 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
         return {
           // { fileId } — virus scan + thumbnail post-processing.
           'file.post-process': (d) => this.files.postProcessById(String(d.fileId)),
+        };
+      case 'contracts':
+        return {
+          // { eventId } — apply a persisted callback once (idempotent by row).
+          'contract.process-event': (d) => this.contracts.processProviderEvent(String(d.eventId)),
+          // { contractId } — download the signed PDF/ZIP after MOIT_DONE.
+          'contract.download-signed': (d) => this.contracts.syncSignedFile(String(d.contractId)),
         };
       case 'payments':
         return {
@@ -126,6 +135,8 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
           'returns.suggest': () => this.suggestReturns(),
           // P4.51: remind bookers before their showroom visit.
           'showroom.remind': () => this.remindShowroomVisits(),
+          // P5.3: vContract only retries callbacks 3 times; poll unfinished ones.
+          'contracts.reconcile': () => this.reconcileContracts(),
         };
       default:
         return {};
@@ -251,6 +262,12 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
       {},
       { repeat: { pattern: '*/15 * * * *' }, jobId: 'cron-showroom-remind' },
     );
+    // P5.3: missed/lost vContract callbacks are recovered by polling.
+    await cron.add(
+      'contracts.reconcile',
+      {},
+      { repeat: { pattern: '*/5 * * * *' }, jobId: 'cron-contracts-reconcile' },
+    );
   }
 
   // KYC SLA sweep: log pending submissions older than the SLA (manual ops).
@@ -348,6 +365,13 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
   private async remindShowroomVisits(): Promise<unknown> {
     return this.lock.withLock('showroom-remind', 10 * 60 * 1000, () =>
       this.showroom.remindDueVisits(),
+    );
+  }
+
+  // P5.3: poll vContract for contracts whose callback never arrived/was lost.
+  private async reconcileContracts(): Promise<unknown> {
+    return this.lock.withLock('contracts-reconcile', 5 * 60 * 1000, () =>
+      this.contracts.reconcilePending(),
     );
   }
 

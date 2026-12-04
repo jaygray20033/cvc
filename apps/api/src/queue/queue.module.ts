@@ -2,6 +2,7 @@ import { Global, Module } from '@nestjs/common';
 
 import { CampaignsModule } from '../campaigns/campaigns.module';
 import { LedgerModule } from '../common/ledger/ledger.module';
+import { ContractsModule } from '../contracts/contracts.module';
 import { FilesModule } from '../files/files.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { PayoutsModule } from '../payouts/payouts.module';
@@ -30,6 +31,7 @@ import { QueueService } from './queue.service';
     LedgerModule,
     ReconciliationModule,
     CampaignsModule,
+    ContractsModule,
     ShowroomModule,
     ReportsModule,
   ],

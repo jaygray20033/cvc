@@ -45,4 +45,33 @@ export default (env: Env) => ({
     cccdHashSalt: env.KYC_CCCD_HASH_SALT,
   },
   clamav: { host: env.CLAMAV_HOST, port: env.CLAMAV_PORT },
+  contract: {
+    // P5.3 — manual is the safe default; switch to vcontract only when the
+    // account/IP/cpCode checklist in docs/integrations/vcontract.md is done.
+    provider: env.CONTRACT_PROVIDER,
+    vcontract: {
+      baseUrl: env.VCONTRACT_BASE_URL.replace(/\/+$/, ''),
+      username: env.VCONTRACT_USERNAME,
+      password: env.VCONTRACT_PASSWORD,
+      cpCode: env.VCONTRACT_CP_CODE,
+      cpAccountCode: env.VCONTRACT_CP_ACCOUNT_CODE,
+      contractTypes: {
+        SOURCING: env.VCONTRACT_CONTRACT_TYPE_SOURCING,
+        PARTICIPATION: env.VCONTRACT_CONTRACT_TYPE_PARTICIPATION,
+        RETAIL: env.VCONTRACT_CONTRACT_TYPE_RETAIL,
+      },
+      callbackToken: env.VCONTRACT_CALLBACK_TOKEN,
+      callbackMaxSkewSeconds: env.VCONTRACT_CALLBACK_MAX_SKEW_SECONDS,
+      timeoutMs: env.VCONTRACT_TIMEOUT_MS,
+      retryAttempts: env.VCONTRACT_RETRY_ATTEMPTS,
+      circuitFailures: env.VCONTRACT_CIRCUIT_FAILURES,
+      circuitResetMs: env.VCONTRACT_CIRCUIT_RESET_MS,
+      creator: {
+        name: env.VCONTRACT_CREATOR_NAME,
+        documentNumber: env.VCONTRACT_CREATOR_DOCUMENT,
+        email: env.VCONTRACT_CREATOR_EMAIL,
+        phone: env.VCONTRACT_CREATOR_PHONE,
+      },
+    },
+  },
 });

@@ -7,6 +7,7 @@ export const QUEUE_NAMES = [
   'campaign',
   'claims',
   'files',
+  'contracts',
   'cron',
   // P4.53 — background report rendering (Excel/PDF).
   'reports',
