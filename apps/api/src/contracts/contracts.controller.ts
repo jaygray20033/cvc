@@ -9,6 +9,8 @@ import {
   listContractsQuerySchema,
   type SendContractInput,
   sendContractSchema,
+  type SignedFileInput,
+  signedFileSchema,
   type SignLinkQueryInput,
   signLinkQuerySchema,
 } from './contracts.dto';
@@ -88,5 +90,18 @@ export class ContractsController {
   @ApiOperation({ summary: 'Link tải bản hợp đồng đã ký có hạn' })
   signedFile(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
     return this.contracts.signedFileUrl(user, id);
+  }
+
+  @Post(':id/signed-file')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Bên ký tải bản hợp đồng PDF đã ký lên (driver manual — F25)',
+  })
+  uploadPartySignedFile(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(signedFileSchema)) body: SignedFileInput,
+  ) {
+    return this.contracts.partyUploadSignedFile(user, id, body);
   }
 }

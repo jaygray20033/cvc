@@ -968,6 +968,41 @@ export class ClaimsService {
     return this.view(updated, role, await this.extras(claim.orderId));
   }
 
+  // GET /claims
+  async listMine(actor: AccessPayload, query: ListAdminClaimsInput) {
+    const where: Prisma.ClaimWhereInput = {};
+    if (query.status) where.status = query.status as ClaimStatus;
+    if (query.orderId) where.orderId = query.orderId;
+
+    if (actor.role === 'buyer') {
+      where.order = { buyerId: actor.sub };
+    } else if (actor.role === 'supplier') {
+      const account = await this.prisma.supplierAccount.findUnique({
+        where: { userId: actor.sub },
+        select: { supplierId: true },
+      });
+      if (!account) return { items: [], page: query.page, limit: query.limit, total: 0 };
+      where.order = { supplierId: account.supplierId };
+    }
+
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.claim.count({ where }),
+      this.prisma.claim.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+        include: CLAIM_INCLUDE,
+      }),
+    ]);
+    return {
+      items: rows.map((row) => this.adminView(row)),
+      page: query.page,
+      limit: query.limit,
+      total,
+    };
+  }
+
   // GET /admin/claims
   async listForAdmin(query: ListAdminClaimsInput) {
     const where: Prisma.ClaimWhereInput = {};

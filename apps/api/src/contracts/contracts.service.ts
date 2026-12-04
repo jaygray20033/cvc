@@ -772,6 +772,51 @@ export class ContractsService {
     return this.refreshManualCompletion(updated, actor);
   }
 
+  async partyUploadSignedFile(actor: AccessPayload, contractId: string, input: SignedFileInput) {
+    const contract = await this.loadContract(contractId);
+    this.assertCanView(actor, contract);
+    if (isTerminalContractStatus(contract.status)) {
+      throw this.conflict('CONTRACT_TERMINAL', 'Hợp đồng đã kết thúc, không thay bản ký.');
+    }
+    const file = await this.prisma.fileObject.findUnique({ where: { id: input.fileId } });
+    if (!file || file.status !== 'READY') {
+      throw this.badRequest(
+        'CONTRACT_SIGNED_FILE_INVALID',
+        'File bản ký không tồn tại hoặc chưa sẵn sàng.',
+      );
+    }
+    const isStaff = actor.role === 'admin' || actor.role === 'sales';
+    if (!isStaff && file.ownerId !== actor.sub) {
+      throw new ForbiddenException({
+        code: ErrorCode.Forbidden,
+        message: 'Chỉ chủ sở hữu tệp hoặc nhân viên CVC mới được gắn tệp này.',
+      });
+    }
+    const mime = (file.detectedMime ?? file.declaredMime).toLowerCase();
+    if (!['application/pdf', 'application/zip', 'application/x-zip-compressed'].includes(mime)) {
+      throw this.badRequest('CONTRACT_SIGNED_FILE_TYPE', 'Bản ký phải là PDF hoặc ZIP.');
+    }
+    const hash =
+      file.sha256 ??
+      createHash('sha256')
+        .update(await this.s3.getObjectBuffer(file.bucket, file.s3Key))
+        .digest('hex');
+    const updated = await this.prisma.contract.update({
+      where: { id: contract.id },
+      data: { signedFileObjectId: file.id, fileHash: hash },
+      include: CONTRACT_INCLUDE,
+    });
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'contract.signed_file_uploaded_by_party',
+      entityType: 'contract',
+      entityId: contract.id,
+      after: { fileId: file.id, fileHash: hash, note: input.note },
+    });
+    return this.refreshManualCompletion(updated, actor);
+  }
+
   async confirmParty(actor: AccessPayload, contractId: string, partyId: string, note?: string) {
     const contract = await this.loadContract(contractId);
     this.assertCanManage(actor, contract);

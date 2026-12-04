@@ -471,6 +471,16 @@ describe('Phase 6A.2 Public Pages & DoD Phase 6A (F13 – F18)', () => {
             headers: { 'Content-Type': 'application/json' },
           });
         }
+        if (
+          url.includes('/api/v1/orders') ||
+          url.includes('/api/v1/sourcing-requests') ||
+          url.includes('/api/v1/notifications')
+        ) {
+          return new Response(
+            JSON.stringify({ items: [], page: 1, limit: 20, total: 0, unreadCount: 0 }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
         return new Response(JSON.stringify({}), { status: 200 });
       }),
     );
@@ -531,8 +541,11 @@ describe('Phase 6A.2 Public Pages & DoD Phase 6A (F13 – F18)', () => {
     );
     await user.click(screen.getByRole('button', { name: /^Đăng nhập$/i }));
 
-    // Lands in authenticated buyer workspace; click KYC shortcut
-    const kycLink = await screen.findByRole('link', { name: /Kiểm tra trạng thái KYC/i });
+    // Lands in authenticated BuyerOverviewPage; open KYC via account sidebar link
+    expect(
+      await screen.findByRole('heading', { name: /Tổng quan Khách tìm nguồn/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    const kycLink = screen.getAllByRole('link', { name: /Xác minh danh tính \(KYC\)/i })[0]!;
     await user.click(kycLink);
 
     expect(

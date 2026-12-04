@@ -662,6 +662,9 @@ export class FilesService {
   }
 
   private async maxSizeMbFor(purpose: string | null | undefined, mime: string): Promise<number> {
+    if (mime.startsWith('video/')) {
+      return 25;
+    }
     if (isProofPurpose(purpose)) {
       return this.settings.get<number>(
         isImageMime(mime) ? 'payments.proofMaxImageMb' : 'payments.proofMaxPdfMb',

@@ -1,5 +1,5 @@
 import { Role } from '@cvc/shared';
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
@@ -16,6 +16,8 @@ import {
   confirmTopupSchema,
   IssueClaimInput,
   issueClaimSchema,
+  type ListAdminClaimsInput,
+  listAdminClaimsSchema,
   MoveTopupInput,
   moveTopupSchema,
   ReceiveReturnInput,
@@ -58,6 +60,15 @@ export class OrderClaimsController {
 @Controller('claims')
 export class ClaimsController {
   constructor(private readonly claims: ClaimsService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Danh sách khiếu nại theo vai trò của tôi (khách/NCC/nhân viên)' })
+  listMine(
+    @CurrentUser() user: AccessPayload,
+    @Query(new ZodValidationPipe(listAdminClaimsSchema)) query: ListAdminClaimsInput,
+  ) {
+    return this.claims.listMine(user, query);
+  }
 
   @Get(':id')
   @ApiOperation({ summary: 'Chi tiết khiếu nại + điều khoản đã khóa + hợp đồng đã ký' })

@@ -65,8 +65,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         apiRequest<Array<{ status: KycSummaryStatus }>>('/api/v1/me/kyc').catch(() => []),
         apiRequest<Array<{ id: string }>>('/api/v1/me/bank-accounts').catch(() => []),
       ]);
-      const approved = kycRows.find((r) => r.status === 'APPROVED');
-      const latest = approved ?? kycRows[0];
+      const safeKycRows = Array.isArray(kycRows) ? kycRows : [];
+      const approved = safeKycRows.find((r) => r.status === 'APPROVED');
+      const latest = approved ?? safeKycRows[0];
       setKycStatus(latest?.status ?? 'NONE');
       setHasBankAccount(Array.isArray(bankRows) && bankRows.length > 0);
       return meData;

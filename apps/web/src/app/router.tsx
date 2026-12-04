@@ -39,6 +39,19 @@ const PosTerminalPage = lazy(() => import('@/features/pos/PosTerminalPage'));
 const WorkspaceSectionPage = lazy(() => import('@/features/workspace/WorkspaceSectionPage'));
 const StyleGuidePage = lazy(() => import('@/features/styleguide/StyleGuidePage'));
 
+const BuyerOverviewPage = lazy(() => import('@/features/buyer/pages/BuyerOverviewPage'));
+const BuyerRfqListPage = lazy(() => import('@/features/buyer/pages/BuyerRfqListPage'));
+const BuyerCreateRfqPage = lazy(() => import('@/features/buyer/pages/BuyerCreateRfqPage'));
+const BuyerRfqDetailPage = lazy(() => import('@/features/buyer/pages/BuyerRfqDetailPage'));
+const BuyerOrdersListPage = lazy(() => import('@/features/buyer/pages/BuyerOrdersListPage'));
+const BuyerOrderDetailPage = lazy(() => import('@/features/buyer/pages/BuyerOrderDetailPage'));
+const BuyerClaimsPage = lazy(() => import('@/features/buyer/pages/BuyerClaimsPage'));
+const BuyerInventoryPage = lazy(() => import('@/features/buyer/pages/BuyerInventoryPage'));
+const BuyerReportsPage = lazy(() => import('@/features/buyer/pages/BuyerReportsPage'));
+const BuyerFundingPage = lazy(() => import('@/features/buyer/pages/BuyerFundingPage'));
+const BuyerNotificationsPage = lazy(() => import('@/features/buyer/pages/BuyerNotificationsPage'));
+const BuyerSupportPage = lazy(() => import('@/features/buyer/pages/BuyerSupportPage'));
+
 function AppIndexRedirect() {
   const { activeRole } = useAuth();
   return <Navigate to={roleHomePath(activeRole)} replace />;
@@ -93,13 +106,21 @@ export function AppRouter() {
           <Route path="account/kyc" element={<KycPage />} />
           <Route path="account/security" element={<SecurityAndSessionsPage />} />
 
-          {/* Buyer */}
+          {/* Buyer (Phase 6B.1: F19 – F29) */}
           <Route element={<RequireRole allow={[Role.Buyer, Role.Admin]} />}>
-            <Route
-              path="buyer/overview"
-              element={<WorkspaceSectionPage titleKey="nav.dashboard" />}
-            />
-            <Route path="buyer/*" element={<WorkspaceSectionPage titleKey="roles.buyer" />} />
+            <Route path="buyer/overview" element={<BuyerOverviewPage />} />
+            <Route path="buyer/rfqs" element={<BuyerRfqListPage />} />
+            <Route path="buyer/rfqs/new" element={<BuyerCreateRfqPage />} />
+            <Route path="buyer/rfqs/:id" element={<BuyerRfqDetailPage />} />
+            <Route path="buyer/orders" element={<BuyerOrdersListPage />} />
+            <Route path="buyer/orders/:id" element={<BuyerOrderDetailPage />} />
+            <Route path="buyer/claims" element={<BuyerClaimsPage />} />
+            <Route path="buyer/inventory" element={<BuyerInventoryPage />} />
+            <Route path="buyer/reports" element={<BuyerReportsPage />} />
+            <Route path="buyer/funding" element={<BuyerFundingPage />} />
+            <Route path="buyer/notifications" element={<BuyerNotificationsPage />} />
+            <Route path="buyer/messages" element={<BuyerSupportPage />} />
+            <Route path="buyer/*" element={<Navigate to="/app/buyer/overview" replace />} />
           </Route>
 
           {/* Participant */}

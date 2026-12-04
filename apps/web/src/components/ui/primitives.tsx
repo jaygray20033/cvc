@@ -163,9 +163,10 @@ const STATUS_TONE_MAP: Record<string, BadgeTone> = {
   EXPIRED: 'gray',
 };
 
-export function StatusBadge({ status, label }: { status: string; label?: string }) {
-  const tone = STATUS_TONE_MAP[status.toUpperCase()] ?? 'gray';
-  return <Badge tone={tone}>{label ?? status}</Badge>;
+export function StatusBadge({ status, label }: { status?: string | null; label?: string }) {
+  const safeStatus = status ?? 'UNKNOWN';
+  const tone = STATUS_TONE_MAP[safeStatus.toUpperCase()] ?? 'gray';
+  return <Badge tone={tone}>{label ?? safeStatus}</Badge>;
 }
 
 export function Card({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {

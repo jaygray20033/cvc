@@ -3809,7 +3809,8 @@ export interface paths {
         /** Link tải bản hợp đồng đã ký có hạn */
         get: operations["ContractsController_signedFile"];
         put?: never;
-        post?: never;
+        /** Bên ký tải bản hợp đồng PDF đã ký lên (driver manual — F25) */
+        post: operations["ContractsController_uploadPartySignedFile"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6711,6 +6712,23 @@ export interface paths {
         put?: never;
         /** Khách mở khiếu nại thiếu hàng / chất lượng kèm ảnh-video */
         post: operations["OrderClaimsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Danh sách khiếu nại theo vai trò của tôi (khách/NCC/nhân viên) */
+        get: operations["ClaimsController_listMine"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11931,6 +11949,25 @@ export interface operations {
             };
         };
     };
+    ContractsController_uploadPartySignedFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminContractsController_templates: {
         parameters: {
             query?: never;
@@ -15526,6 +15563,23 @@ export interface operations {
         requestBody?: never;
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ClaimsController_listMine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

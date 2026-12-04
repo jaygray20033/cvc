@@ -5229,6 +5229,28 @@
         "tags": [
           "contracts"
         ]
+      },
+      "post": {
+        "operationId": "ContractsController_uploadPartySignedFile",
+        "summary": "Bên ký tải bản hợp đồng PDF đã ký lên (driver manual — F25)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "contracts"
+        ]
       }
     },
     "/admin/contracts/templates": {
@@ -9275,6 +9297,21 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "claims"
+        ]
+      }
+    },
+    "/claims": {
+      "get": {
+        "operationId": "ClaimsController_listMine",
+        "summary": "Danh sách khiếu nại theo vai trò của tôi (khách/NCC/nhân viên)",
+        "parameters": [],
         "responses": {
           "200": {
             "description": ""

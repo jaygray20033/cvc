@@ -21,6 +21,8 @@ export const FILE_MIME_TYPES = [
   'image/webp',
   'application/pdf',
   'application/xml',
+  'video/mp4',
+  'video/webm',
 ] as const;
 
 // Size limits per type (P2.17 defaults; overridden at runtime by the
@@ -31,6 +33,8 @@ export const SIZE_LIMITS: Record<string, number> = {
   'image/webp': 5 * 1024 * 1024,
   'application/pdf': 10 * 1024 * 1024,
   'application/xml': 5 * 1024 * 1024,
+  'video/mp4': 25 * 1024 * 1024,
+  'video/webm': 25 * 1024 * 1024,
 };
 
 // True when the declared MIME is an image kind (drives the MB setting).
@@ -50,6 +54,10 @@ export const presignFileSchema = z
   })
   .refine((input) => input.mime !== 'application/xml' || input.purpose === 'invoice_doc', {
     message: 'Định dạng XML chỉ được phép tải lên cho chứng từ hóa đơn điện tử (invoice_doc).',
+    path: ['mime'],
+  })
+  .refine((input) => !input.mime.startsWith('video/') || input.purpose === 'general', {
+    message: 'Định dạng video chỉ được phép tải lên cho tệp đính kèm chung (chat / khiếu nại).',
     path: ['mime'],
   })
   .refine(
