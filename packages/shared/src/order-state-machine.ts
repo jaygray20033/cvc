@@ -89,7 +89,7 @@ export const ORDER_DISPLAY_STAGES: readonly OrderDisplayStage[] = [
 export const ORDER_TRANSITIONS: Record<OrderStatusCode, readonly OrderStatusCode[]> = {
   NEGOTIATING: ['SAMPLING', 'CANCELLED'],
   SAMPLING: ['CONTRACT', 'CANCELLED'],
-  CONTRACT: ['DEPOSIT', 'CANCELLED'],
+  CONTRACT: ['DEPOSIT', 'SAMPLING', 'CANCELLED'],
   DEPOSIT: ['PRODUCTION', 'CANCELLED'],
   PRODUCTION: ['QC', 'CANCELLED'],
   // QC failure sends the order back to production for rework.
@@ -121,6 +121,9 @@ export const ORDER_TRANSITION_ACTORS: Record<OrderStatusCode, OrderTransitionAct
   },
   CONTRACT: {
     DEPOSIT: ['buyer'],
+    // P5.5 — an expired/rejected contract sends the order back to sampling so
+    // the parties can renegotiate instead of being stuck. Staff own the move.
+    SAMPLING: ['admin'],
     CANCELLED: ['buyer', 'supplier', 'admin'],
   },
   // After the deposit only staff may cancel (contract terms + D8 pending).

@@ -163,6 +163,17 @@ async function createContract(input: {
   documentFileKey?: string | null;
   lastSyncedAt?: Date | null;
   valueAmount?: number;
+  expiresAt?: Date | null;
+  reminderCount?: number;
+  lastReminderAt?: Date | null;
+  parties?: Array<{
+    role: string;
+    displayName: string;
+    userId?: string;
+    documentNumber?: string;
+    contactEmail?: string;
+    signOrder?: number;
+  }>;
 }): Promise<Contract & { parties: Array<{ id: string; role: string }> }> {
   return prisma.contract.create({
     data: {
@@ -180,10 +191,13 @@ async function createContract(input: {
       documentFileHash: input.documentFileKey ? 'a'.repeat(64) : null,
       lastSyncedAt: input.lastSyncedAt ?? null,
       valueAmount: input.valueAmount ?? 1_000_000,
+      expiresAt: input.expiresAt ?? null,
+      reminderCount: input.reminderCount ?? 0,
+      lastReminderAt: input.lastReminderAt ?? null,
       parties: {
-        create: [
-          { role: 'buyer', displayName: 'P5C Buyer', userId: buyer.id },
-          { role: 'cvc', displayName: 'Công ty TNHH CVC' },
+        create: input.parties ?? [
+          { role: 'buyer', displayName: 'P5C Buyer', userId: buyer.id, signOrder: 1 },
+          { role: 'cvc', displayName: 'Công ty TNHH CVC', signOrder: 2 },
         ],
       },
     },
@@ -428,5 +442,243 @@ describeDb('Contracts (P5.3)', () => {
     expect(sent.status).toBe(200);
     expect(sent.body.providerContractCode).not.toBe(duplicateRef);
     expect(sent.body.providerContractCode).toMatch(/^CVC-SRC-/);
+  });
+
+  // ---- P5.4 rendered documents -------------------------------------------
+
+  it('renders an unsigned PDF from the template and keeps every version', async () => {
+    const contract = await createContract({ status: 'DRAFT' });
+
+    const rendered = await request(app.getHttpServer())
+      .post(`/api/v1/admin/contracts/${contract.id}/render`)
+      .set(auth(admin))
+      .send({});
+    expect(rendered.status).toBe(200);
+    expect(rendered.body.renderedVersion).toBe(1);
+
+    const versions = await request(app.getHttpServer())
+      .get(`/api/v1/contracts/${contract.id}/versions`)
+      .set(auth(buyer));
+    expect(versions.status).toBe(200);
+    expect(versions.body.currentVersion).toBe(1);
+    expect(versions.body.items).toHaveLength(1);
+    expect(versions.body.items[0].hasPdf).toBe(true);
+
+    const outsiderView = await request(app.getHttpServer())
+      .get(`/api/v1/contracts/${contract.id}/versions`)
+      .set(auth(outsider));
+    expect(outsiderView.status).toBe(404);
+
+    const link = await request(app.getHttpServer())
+      .get(`/api/v1/contracts/${contract.id}/versions/1/document`)
+      .set(auth(buyer));
+    expect(link.status).toBe(200);
+    expect(link.body.url).toContain('http');
+
+    const stored = await prisma.contractVersion.findUnique({
+      where: { contractId_version: { contractId: contract.id, version: 1 } },
+      select: { pdfFileHash: true, pdfSizeBytes: true },
+    });
+    expect(stored?.pdfFileHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(stored?.pdfSizeBytes).toBeGreaterThan(1_000);
+  });
+
+  it('auto-renders before send when the draft has no attached PDF', async () => {
+    const contract = await createContract({ status: 'DRAFT' });
+    const sent = await request(app.getHttpServer())
+      .post(`/api/v1/admin/contracts/${contract.id}/send`)
+      .set(auth(admin))
+      .send({});
+    expect(sent.status).toBe(200);
+    expect(sent.body.status).toBe('PENDING_SIGNATURE');
+    const stored = await prisma.contract.findUnique({
+      where: { id: contract.id },
+      select: { documentFileKey: true, documentVersion: true },
+    });
+    expect(stored?.documentFileKey).toContain(`contracts/${contract.id}/`);
+    expect(stored?.documentVersion).toBe(1);
+  });
+
+  // ---- P5.5 multi-party signing, expiry and rejection ---------------------
+
+  it('blocks a later signer until every earlier party signed', async () => {
+    const contract = await createContract({
+      status: 'DRAFT',
+      parties: [
+        {
+          role: 'buyer',
+          displayName: 'P5C Buyer',
+          userId: buyer.id,
+          documentNumber: '012345678901',
+          signOrder: 1,
+        },
+        {
+          role: 'supplier',
+          displayName: 'P5C Supplier',
+          contactEmail: 'p5c@example.com',
+          signOrder: 2,
+        },
+        { role: 'cvc', displayName: 'Công ty TNHH CVC', signOrder: 3 },
+      ],
+    });
+    const sent = await request(app.getHttpServer())
+      .post(`/api/v1/admin/contracts/${contract.id}/send`)
+      .set(auth(admin))
+      .send({});
+    expect(sent.status).toBe(200);
+
+    const supplier = contract.parties.find((party) => party.role === 'supplier');
+    const buyerParty = contract.parties.find((party) => party.role === 'buyer');
+    const cvcParty = contract.parties.find((party) => party.role === 'cvc');
+
+    const early = await request(app.getHttpServer())
+      .post(`/api/v1/admin/contracts/${contract.id}/parties/${supplier?.id}/confirm`)
+      .set(auth(admin))
+      .send({});
+    expect(early.status).toBe(409);
+    expect(early.body.code).toBe('CONTRACT_SIGN_ORDER');
+
+    const first = await request(app.getHttpServer())
+      .post(`/api/v1/admin/contracts/${contract.id}/parties/${buyerParty?.id}/confirm`)
+      .set(auth(admin))
+      .send({});
+    expect(first.status).toBe(200);
+    expect(first.body.status).toBe('PARTIALLY_SIGNED');
+
+    const second = await request(app.getHttpServer())
+      .post(`/api/v1/admin/contracts/${contract.id}/parties/${supplier?.id}/confirm`)
+      .set(auth(admin))
+      .send({});
+    expect(second.status).toBe(200);
+
+    const third = await request(app.getHttpServer())
+      .post(`/api/v1/admin/contracts/${contract.id}/parties/${cvcParty?.id}/confirm`)
+      .set(auth(admin))
+      .send({});
+    // No signed file yet, so all parties confirmed still means PARTIALLY_SIGNED.
+    expect(third.status).toBe(200);
+    expect(third.body.status).toBe('PARTIALLY_SIGNED');
+  });
+
+  it('marks the party from provider signing callbacks', async () => {
+    const contract = await createContract({
+      status: 'PENDING_SIGNATURE',
+      provider: 'vcontract',
+      providerRequestCode: `${CODE_PREFIX}REQ-SIGN`,
+      providerContractCode: `${CODE_PREFIX}CT-SIGN`,
+      parties: [
+        { role: 'buyer', displayName: 'P5C Buyer', userId: buyer.id, signOrder: 1 },
+        { role: 'supplier', displayName: 'P5C Supplier', signOrder: 2 },
+        { role: 'cvc', displayName: 'Công ty TNHH CVC', signOrder: 3 },
+      ],
+    });
+
+    const first = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/vcontract/contract-result')
+      .set({ Authorization: `Bearer ${CALLBACK_TOKEN}` })
+      .send({
+        type: 'PROCESS_NOTI',
+        status: 'CUSTOMER_SIGNED',
+        requestCode: contract.providerRequestCode,
+        contractCode: contract.providerContractCode,
+      });
+    expect(first.status).toBe(200);
+    const buyerParty = await prisma.contractParty.findFirst({
+      where: { contractId: contract.id, role: 'buyer' },
+    });
+    expect(buyerParty?.signStatus).toBe('SIGNED');
+    const partially = await prisma.contract.findUnique({ where: { id: contract.id } });
+    expect(partially?.status).toBe('PARTIALLY_SIGNED');
+
+    const second = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/vcontract/contract-result')
+      .set({ Authorization: `Bearer ${CALLBACK_TOKEN}` })
+      .send({
+        type: 'PROCESS_NOTI',
+        status: 'USER_SIGNED',
+        requestCode: contract.providerRequestCode,
+        contractCode: contract.providerContractCode,
+      });
+    expect(second.status).toBe(200);
+    const supplier = await prisma.contractParty.findFirst({
+      where: { contractId: contract.id, role: 'supplier' },
+    });
+    expect(supplier?.signStatus).toBe('SIGNED');
+  });
+
+  it('expires overdue contracts and records expiredAt', async () => {
+    const contract = await createContract({
+      status: 'PENDING_SIGNATURE',
+      provider: 'manual',
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+
+    const result = await contracts.expireDue();
+    expect(result.expired).toBeGreaterThanOrEqual(1);
+
+    const after = await prisma.contract.findUnique({ where: { id: contract.id } });
+    expect(after?.status).toBe('EXPIRED');
+    expect(after?.expiredAt).toBeTruthy();
+  });
+
+  it('reminds unsigned parties and increments the reminder counter', async () => {
+    const contract = await createContract({
+      status: 'PENDING_SIGNATURE',
+      provider: 'manual',
+      expiresAt: new Date(Date.now() + 3 * 86_400_000),
+    });
+
+    await contracts.remindUnsignedParties();
+
+    const after = await prisma.contract.findUnique({ where: { id: contract.id } });
+    expect(after?.reminderCount).toBe(1);
+    expect(after?.lastReminderAt).toBeTruthy();
+  });
+
+  it('notifies every party when a contract is rejected', async () => {
+    const contract = await createContract({
+      status: 'PENDING_SIGNATURE',
+      provider: 'manual',
+    });
+
+    const rejected = await request(app.getHttpServer())
+      .post(`/api/v1/admin/contracts/${contract.id}/reject`)
+      .set(auth(admin))
+      .send({ reason: 'Thông tin không khớp.' });
+    expect(rejected.status).toBe(200);
+    expect(rejected.body.status).toBe('DECLINED');
+
+    const notification = await prisma.notification.findFirst({
+      where: { userId: buyer.id, event: 'contract.rejected' },
+    });
+    expect(notification).toBeTruthy();
+  });
+
+  it('blocks sending when two parties share one document number', async () => {
+    const contract = await createContract({
+      status: 'DRAFT',
+      parties: [
+        {
+          role: 'buyer',
+          displayName: 'P5C Buyer',
+          userId: buyer.id,
+          documentNumber: '099999999999',
+          signOrder: 1,
+        },
+        {
+          role: 'supplier',
+          displayName: 'P5C Supplier',
+          documentNumber: '099999999999',
+          signOrder: 2,
+        },
+      ],
+    });
+
+    const sent = await request(app.getHttpServer())
+      .post(`/api/v1/admin/contracts/${contract.id}/send`)
+      .set(auth(admin))
+      .send({});
+    expect(sent.status).toBe(400);
+    expect(sent.body.code).toBe('CONTRACT_DUPLICATE_DOCUMENT');
   });
 });

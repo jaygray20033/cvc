@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 
 import { FilesModule } from '../files/files.module';
 import { AdminContractsController } from './admin-contracts.controller';
+import { ContractPdfService } from './contract-pdf.service';
 import { CONTRACT_PROVIDER, type ContractProvider } from './contract-provider.types';
 import { ContractsController } from './contracts.controller';
 import { ContractsService } from './contracts.service';
@@ -22,6 +23,7 @@ import { VcontractWebhookController } from './vcontract-webhook.controller';
   controllers: [ContractsController, AdminContractsController, VcontractWebhookController],
   providers: [
     ContractsService,
+    ContractPdfService,
     VcontractCatalogService,
     VcontractClient,
     ManualContractProvider,

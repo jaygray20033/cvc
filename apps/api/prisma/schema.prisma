@@ -1813,6 +1813,15 @@ model ContractTemplate {
   title     String       @db.VarChar(200)
   // Body with {{variable}} placeholders.
   content   String       @db.Text
+  // P5.4 - fixed signature slots. JSON array of
+  // { role, page, x, y, width, height }: page is 1-based inside the signature
+  // block, which always starts on a fresh page after the contract body.
+  signatureLayout Json?
+  // P5.4/C5 - legal approval is a manual prerequisite. Templates can be
+  // seeded/rendered before approval; the metadata records who/when approved.
+  legalApprovedBy   String?   @db.VarChar(191)
+  legalApprovedAt   DateTime?
+  legalApprovalNote String?   @db.VarChar(500)
   isActive  Boolean      @default(true)
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
@@ -1850,6 +1859,13 @@ model Contract {
   // PDF rendered by CVC (P5.4) or uploaded for the manual driver.
   documentFileKey      String?   @db.VarChar(255)
   documentFileHash     String?   @db.VarChar(64)
+  // P5.4 - version of the rendered document currently stored in documentFileKey.
+  documentVersion      Int       @default(0)
+  // P5.5 - reminder/expiry bookkeeping. The cron only reminds once per day and
+  // only expires a pending contract once.
+  reminderCount        Int       @default(0)
+  lastReminderAt       DateTime?
+  expiredAt            DateTime?
   // Used by the manual two-person confirmation threshold.
   valueAmount          Decimal   @default(0) @db.Decimal(18, 2)
   currency             String    @default("VND") @db.VarChar(3)
@@ -1876,6 +1892,14 @@ model ContractVersion {
   contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
   version    Int
   content    String   @db.Text
+  // P5.4 - exact template snapshot and generated PDF for this version. Old
+  // versions stay downloadable even after the contract gets a newer document.
+  templateId      String?   @db.VarChar(64)
+  templateVersion Int?
+  pdfFileKey      String?   @db.VarChar(255)
+  pdfFileHash     String?   @db.VarChar(64)
+  pdfSizeBytes    Int?
+  renderedAt      DateTime?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 

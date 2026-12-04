@@ -137,6 +137,9 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
           'showroom.remind': () => this.remindShowroomVisits(),
           // P5.3: vContract only retries callbacks 3 times; poll unfinished ones.
           'contracts.reconcile': () => this.reconcileContracts(),
+          // P5.5: nudge parties that have not signed, then expire stale contracts.
+          'contracts.remind': () => this.remindContracts(),
+          'contracts.expire': () => this.expireContracts(),
         };
       default:
         return {};
@@ -268,6 +271,18 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
       {},
       { repeat: { pattern: '*/5 * * * *' }, jobId: 'cron-contracts-reconcile' },
     );
+    // P5.5: one daily reminder pass (the setting controls the interval) and a
+    // short expiry sweep so a lapsed contract releases its owner quickly.
+    await cron.add(
+      'contracts.remind',
+      {},
+      { repeat: { pattern: '0 9 * * *' }, jobId: 'cron-contracts-remind' },
+    );
+    await cron.add(
+      'contracts.expire',
+      {},
+      { repeat: { pattern: '*/15 * * * *' }, jobId: 'cron-contracts-expire' },
+    );
   }
 
   // KYC SLA sweep: log pending submissions older than the SLA (manual ops).
@@ -373,6 +388,18 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     return this.lock.withLock('contracts-reconcile', 5 * 60 * 1000, () =>
       this.contracts.reconcilePending(),
     );
+  }
+
+  // P5.5: email/in-app reminders for parties still owing a signature.
+  private async remindContracts(): Promise<unknown> {
+    return this.lock.withLock('contracts-remind', 60 * 60 * 1000, () =>
+      this.contracts.remindUnsignedParties(),
+    );
+  }
+
+  // P5.5: EXPIRED contracts return their owner (order/participation/retail).
+  private async expireContracts(): Promise<unknown> {
+    return this.lock.withLock('contracts-expire', 10 * 60 * 1000, () => this.contracts.expireDue());
   }
 
   async onModuleDestroy(): Promise<void> {

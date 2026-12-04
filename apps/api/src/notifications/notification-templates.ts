@@ -645,6 +645,82 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       }. Số tiền đã được hoàn về ví khả dụng.`,
     }),
   },
+  // P5.4/P5.5 — electronic contracts. Sent/reminder/signed/expired/rejected are
+  // mandatory enough to include email because signing deadlines are legal.
+  'contract.sent': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Hợp đồng đang chờ bạn ký',
+      body: `Hợp đồng "${String(data.contractName ?? '')}" (${String(data.contractCode ?? '')}) đã được gửi. Vui lòng ký trước hạn.`,
+      emailSubject: 'CVC — Hợp đồng đang chờ bạn ký',
+      emailHtml: `<p>Hợp đồng <strong>${String(data.contractName ?? '')}</strong> (mã ${String(data.contractCode ?? '')}) đã được gửi tới bạn. Vui lòng mở CVC để xem và ký trước hạn.</p>`,
+      emailText: `Hợp đồng "${String(data.contractName ?? '')}" (${String(data.contractCode ?? '')}) đang chờ bạn ký.`,
+    }),
+  },
+  'contract.reminder': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Nhắc ký hợp đồng',
+      body: `Hợp đồng "${String(data.contractName ?? '')}" (${String(data.contractCode ?? '')}) vẫn đang chờ chữ ký của bạn. Hạn ký: ${String(data.expiresAt ?? '')}.`,
+      emailSubject: 'CVC — Nhắc ký hợp đồng',
+      emailHtml: `<p>Hợp đồng <strong>${String(data.contractName ?? '')}</strong> (mã ${String(data.contractCode ?? '')}) vẫn đang chờ chữ ký của bạn. Hạn ký: <strong>${String(data.expiresAt ?? '')}</strong>.</p>`,
+      emailText: `Nhắc ký hợp đồng "${String(data.contractName ?? '')}" (${String(data.contractCode ?? '')}). Hạn ký: ${String(data.expiresAt ?? '')}.`,
+    }),
+  },
+  'contract.signed': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Hợp đồng đã được ký đầy đủ',
+      body: `Hợp đồng "${String(data.contractName ?? '')}" (${String(data.contractCode ?? '')}) đã có đủ chữ ký của các bên.`,
+      emailSubject: 'CVC — Hợp đồng đã được ký đầy đủ',
+      emailHtml: `<p>Hợp đồng <strong>${String(data.contractName ?? '')}</strong> (mã ${String(data.contractCode ?? '')}) đã có đủ chữ ký của các bên và có hiệu lực.</p>`,
+      emailText: `Hợp đồng "${String(data.contractName ?? '')}" đã có đủ chữ ký.`,
+    }),
+  },
+  'contract.party_signed': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Một bên đã ký hợp đồng',
+      body: `Hợp đồng "${String(data.contractName ?? '')}": ${String(data.partyName ?? 'một bên')} đã ký. Còn bên khác chưa hoàn tất.`,
+    }),
+  },
+  'contract.party_confirmed': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Chữ ký của bạn đã được xác nhận',
+      body: `Hợp đồng "${String(data.contractName ?? '')}" đã ghi nhận chữ ký của bạn.`,
+    }),
+  },
+  'contract.rejected': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Hợp đồng bị từ chối/hủy',
+      body: `Hợp đồng "${String(data.contractName ?? '')}" không được tiếp tục. Lý do: ${String(data.reason ?? 'không nêu')}.`,
+      emailSubject: 'CVC — Hợp đồng bị từ chối/hủy',
+      emailHtml: `<p>Hợp đồng <strong>${String(data.contractName ?? '')}</strong> không được tiếp tục. Lý do: ${String(data.reason ?? 'không nêu')}.</p>`,
+      emailText: `Hợp đồng "${String(data.contractName ?? '')}" bị từ chối/hủy: ${String(data.reason ?? 'không nêu')}.`,
+    }),
+  },
+  'contract.expired': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Hợp đồng quá hạn ký',
+      body: `Hợp đồng "${String(data.contractName ?? '')}" (${String(data.contractCode ?? '')}) đã quá hạn ký và chuyển trạng thái hết hạn. Bước trước đó được khôi phục để xử lý lại.`,
+      emailSubject: 'CVC — Hợp đồng quá hạn ký',
+      emailHtml: `<p>Hợp đồng <strong>${String(data.contractName ?? '')}</strong> (mã ${String(data.contractCode ?? '')}) đã quá hạn ký. Các bước trước đó được khôi phục để hai bên xử lý lại.</p>`,
+      emailText: `Hợp đồng "${String(data.contractName ?? '')}" (${String(data.contractCode ?? '')}) đã quá hạn ký.`,
+    }),
+  },
+  'contract.needs_action': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'vContract cần thao tác',
+      body: `Hợp đồng "${String(data.contractName ?? '')}" (${String(data.contractCode ?? '')}) cần xử lý: ${String(data.action ?? '')}.`,
+    }),
+  },
   // P4.39/P4.40 — retail (bán giùm): catalog registration, cooperation
   // agreement and the deposit proof flow.
   'retail.registration_created': {

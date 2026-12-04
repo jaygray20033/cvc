@@ -110,3 +110,58 @@ export const signLinkQuerySchema = z.object({
   partyId: z.string().trim().min(1).optional(),
 });
 export type SignLinkQueryInput = z.infer<typeof signLinkQuerySchema>;
+
+// P5.4 — template admin. A new row is a new version; content and the fixed
+// signature layout are immutable once a contract has used the template.
+const signatureSlotSchema = z.object({
+  role: z.string().trim().min(1).max(32),
+  // 1-based page inside the signature block (the block starts on a fresh page).
+  page: z.number().int().min(1).max(50),
+  x: z.number().min(0).max(1000),
+  y: z.number().min(0).max(1000),
+  width: z.number().positive().max(1000),
+  height: z.number().positive().max(1000),
+  label: z.string().trim().max(120).optional(),
+});
+
+export const listContractTemplatesQuerySchema = z.object({
+  type: z.enum(['SOURCING', 'PARTICIPATION', 'RETAIL']).optional(),
+});
+export type ListContractTemplatesQueryInput = z.infer<typeof listContractTemplatesQuerySchema>;
+
+export const createContractTemplateSchema = z.object({
+  type: z.enum(['SOURCING', 'PARTICIPATION', 'RETAIL']),
+  version: z.number().int().min(1).max(1_000_000).optional(),
+  title: z.string().trim().min(2).max(200),
+  content: z.string().trim().min(20),
+  signatureLayout: z.array(signatureSlotSchema).max(20).optional(),
+  isActive: z.boolean().optional().default(false),
+});
+export type CreateContractTemplateInput = z.infer<typeof createContractTemplateSchema>;
+
+export const approveContractTemplateSchema = z.object({
+  note: optionalText(500),
+});
+export type ApproveContractTemplateInput = z.infer<typeof approveContractTemplateSchema>;
+
+export const activateContractTemplateSchema = z.object({
+  active: z.boolean(),
+});
+export type ActivateContractTemplateInput = z.infer<typeof activateContractTemplateSchema>;
+
+export const renderContractSchema = z.object({
+  // Optional override for UAT/typo fixes; the rendered content is persisted in
+  // ContractVersion either way.
+  content: z.string().trim().min(20).optional(),
+});
+export type RenderContractInput = z.infer<typeof renderContractSchema>;
+
+// P5.4 — creates the contract row from the owner (order/participation/retail)
+// so the document is filled from real data, never from hand-typed variables.
+export const createContractFromOwnerSchema = z.object({
+  ownerType: z.enum(['sourcing_order', 'participation', 'retail_registration']),
+  ownerId: z.string().trim().min(1).max(64),
+  templateId: z.string().trim().min(1).optional(),
+  autoRender: z.boolean().optional().default(true),
+});
+export type CreateContractFromOwnerInput = z.infer<typeof createContractFromOwnerSchema>;

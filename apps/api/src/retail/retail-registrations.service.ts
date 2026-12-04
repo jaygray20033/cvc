@@ -19,6 +19,7 @@ import { ContractType, PaymentStatus, Prisma } from '@prisma/client';
 
 import {
   type ContractVariables,
+  DEFAULT_RISK_WARNING,
   formatDateVn,
   formatVnd,
   renderContractTemplate,
@@ -93,7 +94,9 @@ const REGISTRATION_INCLUDE = Prisma.validator<Prisma.RetailRegistrationInclude>(
     },
   },
   store: { select: { id: true, name: true, code: true } },
-  user: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
+  user: {
+    select: { id: true, email: true, profile: { select: { displayName: true, taxId: true } } },
+  },
 });
 
 type RegistrationWithRelations = Prisma.RetailRegistrationGetPayload<{
@@ -1181,10 +1184,12 @@ export class RetailRegistrationsService {
     const depositClause = registration.depositRequired
       ? `Bên B đặt cọc ${formatVnd(depositAmount)} ${registration.currency} cho ${quantity} đơn vị hàng nhận bán. Khoản đặt cọc được xử lý theo quy định của CVC khi đăng ký chấm dứt hoặc hàng bị hư hỏng do lỗi của Bên B.`
       : 'Đăng ký này không yêu cầu đặt cọc.';
+    const reconciliationDays = await this.settings.get<number>('retail.reconciliationDays');
     return {
       signedDate: formatDateVn(new Date()),
       retailerId: registration.userId,
       retailerName,
+      retailerTaxId: registration.user.profile?.taxId ?? '',
       listingTitle: registration.listing.title ?? product.name,
       productName: product.name,
       productSku: product.sku,
@@ -1193,6 +1198,8 @@ export class RetailRegistrationsService {
       salePrice: formatVnd(salePrice),
       unitRetailerShare: formatVnd(unitShare),
       totalRetailerShare: formatVnd(unitShare * quantity),
+      reconciliationDays: reconciliationDays && reconciliationDays > 0 ? reconciliationDays : 30,
+      riskWarning: DEFAULT_RISK_WARNING,
       currency: registration.currency,
       depositClause,
       depositAmount: formatVnd(depositAmount),

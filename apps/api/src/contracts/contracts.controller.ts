@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
@@ -7,6 +7,8 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
   type ListContractsQueryInput,
   listContractsQuerySchema,
+  type SendContractInput,
+  sendContractSchema,
   type SignLinkQueryInput,
   signLinkQuerySchema,
 } from './contracts.dto';
@@ -44,6 +46,36 @@ export class ContractsController {
     @Query(new ZodValidationPipe(signLinkQuerySchema)) query: SignLinkQueryInput,
   ) {
     return this.contracts.signLink(user, id, query.partyId);
+  }
+
+  // P5.5 — the part-facing send path (staff only, enforced in the service) so
+  // integrations do not need the /admin prefix. The admin controller keeps its
+  // own alias for the operations UI.
+  @Post(':id/send')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Gửi hợp đồng đang nháp (admin/sales)' })
+  send(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(sendContractSchema)) body: SendContractInput,
+  ) {
+    return this.contracts.send(actor, id, body);
+  }
+
+  @Get(':id/versions')
+  @ApiOperation({ summary: 'Lịch sử phiên bản nội dung/PDF của hợp đồng' })
+  versions(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
+    return this.contracts.listVersions(user, id);
+  }
+
+  @Get(':id/versions/:version/document')
+  @ApiOperation({ summary: 'Link tải PDF của một phiên bản (chỉ bản đã render)' })
+  versionDocument(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') id: string,
+    @Param('version') version: string,
+  ) {
+    return this.contracts.versionDocumentUrl(user, id, Number(version));
   }
 
   @Get(':id/document')

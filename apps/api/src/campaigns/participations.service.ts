@@ -26,6 +26,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
 import {
   type ContractVariables,
+  DEFAULT_RISK_WARNING,
   formatDateVn,
   formatVnd,
   renderContractTemplate,
@@ -982,7 +983,7 @@ export class ParticipationsService {
       returnAfterDays: number;
       returnBonusRate: Prisma.Decimal;
     };
-    user: { email: string; profile: { displayName: string } | null };
+    user: { email: string; profile: { displayName: string; taxId?: string | null } | null };
   }): Promise<ContractVariables> {
     const paymentDueDays = await this.paymentDueDays();
     const unitPrice = this.toNumber(participation.campaign.costPrice);
@@ -990,6 +991,7 @@ export class ParticipationsService {
       signedDate: formatDateVn(new Date()),
       participantId: participation.userId,
       participantName: participation.user.profile?.displayName ?? participation.user.email,
+      participantTaxId: participation.user.profile?.taxId ?? '',
       campaignId: participation.campaign.id,
       campaignName: participation.campaign.name,
       units: participation.unitsBought,
@@ -1001,6 +1003,7 @@ export class ParticipationsService {
       returnBonusPercent: (this.toNumber(participation.campaign.returnBonusRate) * 100)
         .toFixed(2)
         .replace(/\.00$/, ''),
+      riskWarning: DEFAULT_RISK_WARNING,
     };
   }
 

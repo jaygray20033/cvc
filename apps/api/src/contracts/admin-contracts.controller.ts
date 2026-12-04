@@ -18,16 +18,28 @@ import { type AccessPayload, CurrentUser } from '../common/decorators/current-us
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
+  type ActivateContractTemplateInput,
+  activateContractTemplateSchema,
+  type ApproveContractTemplateInput,
+  approveContractTemplateSchema,
   type CancelContractInput,
   cancelContractSchema,
   type CatalogQueryInput,
   catalogQuerySchema,
   type ConfirmPartyInput,
   confirmPartySchema,
+  type CreateContractFromOwnerInput,
+  createContractFromOwnerSchema,
+  type CreateContractTemplateInput,
+  createContractTemplateSchema,
+  type ListContractTemplatesQueryInput,
+  listContractTemplatesQuerySchema,
   type ListProviderEventsQueryInput,
   listProviderEventsQuerySchema,
   type RejectContractInput,
   rejectContractSchema,
+  type RenderContractInput,
+  renderContractSchema,
   type SendContractInput,
   sendContractSchema,
   type SignedFileInput,
@@ -53,6 +65,69 @@ export class AdminContractsController {
     private readonly contracts: ContractsService,
     private readonly catalog: VcontractCatalogService,
   ) {}
+
+  // ---- P5.4 templates + server-side rendering ----------------------------
+
+  @Get('templates')
+  @ApiOperation({ summary: 'Danh sách mẫu hợp đồng theo loại (kèm trạng thái duyệt)' })
+  templates(
+    @Query(new ZodValidationPipe(listContractTemplatesQuerySchema))
+    query: ListContractTemplatesQueryInput,
+  ) {
+    return this.contracts.listTemplates(query.type);
+  }
+
+  @Post('templates')
+  @ApiOperation({ summary: 'Tạo phiên bản mẫu hợp đồng mới (chưa kích hoạt)' })
+  createTemplate(
+    @CurrentUser() actor: AccessPayload,
+    @Body(new ZodValidationPipe(createContractTemplateSchema)) body: CreateContractTemplateInput,
+  ) {
+    return this.contracts.createTemplate(actor, body);
+  }
+
+  @Post('templates/:templateId/approve')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Ghi nhận pháp lý đã duyệt mẫu hợp đồng' })
+  approveTemplate(
+    @CurrentUser() actor: AccessPayload,
+    @Param('templateId') templateId: string,
+    @Body(new ZodValidationPipe(approveContractTemplateSchema)) body: ApproveContractTemplateInput,
+  ) {
+    return this.contracts.approveTemplate(actor, templateId, body);
+  }
+
+  @Post('templates/:templateId/activate')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Kích hoạt/hủy kích hoạt mẫu (chỉ một mẫu active mỗi loại)' })
+  activateTemplate(
+    @CurrentUser() actor: AccessPayload,
+    @Param('templateId') templateId: string,
+    @Body(new ZodValidationPipe(activateContractTemplateSchema))
+    body: ActivateContractTemplateInput,
+  ) {
+    return this.contracts.activateTemplate(actor, templateId, body);
+  }
+
+  @Post('from-owner')
+  @ApiOperation({ summary: 'Tạo hợp đồng từ đơn hàng/lượt tham gia/đăng ký nhận bán' })
+  createFromOwner(
+    @CurrentUser() actor: AccessPayload,
+    @Body(new ZodValidationPipe(createContractFromOwnerSchema)) body: CreateContractFromOwnerInput,
+  ) {
+    return this.contracts.createFromOwner(actor, body);
+  }
+
+  @Post(':id/render')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Render PDF (font nhúng) từ mẫu + dữ liệu chủ sở hữu' })
+  render(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(renderContractSchema)) body: RenderContractInput,
+  ) {
+    return this.contracts.renderDocument(actor, id, body);
+  }
 
   @Post(':id/document')
   @HttpCode(HttpStatus.OK)

@@ -19,6 +19,13 @@ import {
   Prisma,
 } from '@prisma/client';
 
+import {
+  type ContractVariables,
+  DEFAULT_RISK_WARNING,
+  formatDateVn,
+  formatVnd,
+  renderContractTemplate,
+} from '../campaigns/participation-contract';
 import { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { ErrorCode } from '../common/errors/error-codes';
@@ -28,6 +35,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
+import { ContractPdfService } from './contract-pdf.service';
 import {
   CONTRACT_PROVIDER,
   type ContractProvider,
@@ -36,9 +44,14 @@ import {
   type ProviderPartner,
 } from './contract-provider.types';
 import type {
+  ActivateContractTemplateInput,
+  ApproveContractTemplateInput,
   CancelContractInput,
+  CreateContractFromOwnerInput,
+  CreateContractTemplateInput,
   ListContractsQueryInput,
   ListProviderEventsQueryInput,
+  RenderContractInput,
   SendContractInput,
   SignedFileInput,
   StartSigningInput,
@@ -83,6 +96,28 @@ interface PartyUpdate {
   partyType: string;
 }
 
+// P5.4 — the owner (order/participation/registration) is the only source of
+// contract variables. Values are already formatted for the template renderer.
+interface OwnerContractParty {
+  role: string;
+  displayName: string;
+  userId?: string;
+  partyType?: string;
+  documentNumber?: string;
+  contactAddress?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  signOrder?: number;
+}
+
+interface OwnerContractData {
+  templateType: PrismaContractType;
+  valueAmount: Prisma.Decimal | number | string;
+  currency: string;
+  vars: ContractVariables;
+  parties: OwnerContractParty[];
+}
+
 // P5.3 — contract adapter orchestration. The service owns DB state and maps
 // rows into the provider-neutral payload; `manual` and `vcontract` drivers are
 // interchangeable. Callbacks are stored raw first and applied idempotently.
@@ -98,6 +133,7 @@ export class ContractsService {
     private readonly notifications: NotificationsService,
     private readonly settings: SystemSettingsService,
     private readonly queues: QueueService,
+    private readonly pdf: ContractPdfService,
     @Inject(CONTRACT_PROVIDER) private readonly provider: ContractProvider,
   ) {}
 
@@ -183,7 +219,280 @@ export class ContractsService {
     return { url, expiresIn: 300 };
   }
 
-  // ---- document + send ----------------------------------------------------
+  // ---- templates + rendered documents (P5.4) -----------------------------
+
+  async listTemplates(type?: PrismaContractType) {
+    const templates = await this.prisma.contractTemplate.findMany({
+      where: type ? { type } : undefined,
+      orderBy: [{ type: 'asc' }, { version: 'desc' }],
+    });
+    return templates.map((template) => ({
+      id: template.id,
+      type: template.type,
+      version: template.version,
+      title: template.title,
+      isActive: template.isActive,
+      signatureLayout: template.signatureLayout,
+      legalApprovedBy: template.legalApprovedBy,
+      legalApprovedAt: template.legalApprovedAt,
+      legalApprovalNote: template.legalApprovalNote,
+      createdAt: template.createdAt,
+      updatedAt: template.updatedAt,
+    }));
+  }
+
+  async createTemplate(actor: AccessPayload, input: CreateContractTemplateInput) {
+    this.assertStaff(actor);
+    const version =
+      input.version ??
+      ((
+        await this.prisma.contractTemplate.aggregate({
+          where: { type: input.type },
+          _max: { version: true },
+        })
+      )._max.version ?? 0) + 1;
+    const template = await this.prisma.contractTemplate.create({
+      data: {
+        type: input.type,
+        version,
+        title: input.title,
+        content: input.content,
+        signatureLayout: input.signatureLayout
+          ? (input.signatureLayout as unknown as Prisma.InputJsonValue)
+          : Prisma.JsonNull,
+        isActive: input.isActive ?? false,
+      },
+    });
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'contract.template_created',
+      entityType: 'contract_template',
+      entityId: template.id,
+      after: { type: template.type, version: template.version, isActive: template.isActive },
+    });
+    return template;
+  }
+
+  async approveTemplate(
+    actor: AccessPayload,
+    templateId: string,
+    input: ApproveContractTemplateInput,
+  ) {
+    this.assertStaff(actor);
+    const template = await this.prisma.contractTemplate.findUnique({ where: { id: templateId } });
+    if (!template) {
+      throw new NotFoundException({
+        code: ErrorCode.NotFound,
+        message: 'Không tìm thấy mẫu hợp đồng.',
+      });
+    }
+    const updated = await this.prisma.contractTemplate.update({
+      where: { id: templateId },
+      data: {
+        legalApprovedBy: actor.sub,
+        legalApprovedAt: new Date(),
+        legalApprovalNote: input.note ?? template.legalApprovalNote,
+      },
+    });
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'contract.template_approved',
+      entityType: 'contract_template',
+      entityId: templateId,
+      after: { note: input.note },
+    });
+    return updated;
+  }
+
+  async activateTemplate(
+    actor: AccessPayload,
+    templateId: string,
+    input: ActivateContractTemplateInput,
+  ) {
+    this.assertStaff(actor);
+    const template = await this.prisma.contractTemplate.findUnique({ where: { id: templateId } });
+    if (!template) {
+      throw new NotFoundException({
+        code: ErrorCode.NotFound,
+        message: 'Không tìm thấy mẫu hợp đồng.',
+      });
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (input.active) {
+        await tx.contractTemplate.updateMany({
+          where: { type: template.type, id: { not: templateId }, isActive: true },
+          data: { isActive: false },
+        });
+      }
+      return tx.contractTemplate.update({
+        where: { id: templateId },
+        data: { isActive: input.active },
+      });
+    });
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: input.active ? 'contract.template_activated' : 'contract.template_deactivated',
+      entityType: 'contract_template',
+      entityId: templateId,
+    });
+    return updated;
+  }
+
+  async renderDocument(actor: AccessPayload, contractId: string, input: RenderContractInput) {
+    const contract = await this.loadContract(contractId);
+    this.assertCanManage(actor, contract);
+    if (isTerminalContractStatus(contract.status)) {
+      throw this.conflict('CONTRACT_TERMINAL', 'Hợp đồng đã kết thúc, không tạo bản mới.');
+    }
+    const template = await this.prisma.contractTemplate.findUnique({
+      where: { id: contract.templateId },
+    });
+    if (!template) {
+      throw new NotFoundException({
+        code: ErrorCode.NotFound,
+        message: 'Không tìm thấy mẫu hợp đồng.',
+      });
+    }
+    const content =
+      input.content ??
+      renderContractTemplate(
+        template.content,
+        await this.buildContractVariables(contract, undefined, template.id),
+      );
+    const rendered = await this.renderAndStoreVersion(contract, template, content);
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'contract.document_rendered',
+      entityType: 'contract',
+      entityId: contract.id,
+      after: {
+        version: rendered.version,
+        pdfFileKey: rendered.pdfFileKey,
+        pdfSizeBytes: rendered.pdfSizeBytes,
+        templateId: template.id,
+        templateVersion: template.version,
+      },
+    });
+    const fresh = await this.loadContract(contract.id);
+    return { ...this.contractView(fresh, actor), renderedVersion: rendered.version };
+  }
+
+  async listVersions(actor: AccessPayload, contractId: string) {
+    const contract = await this.loadContract(contractId);
+    this.assertCanView(actor, contract);
+    const versions = await this.prisma.contractVersion.findMany({
+      where: { contractId },
+      orderBy: { version: 'desc' },
+      select: {
+        id: true,
+        version: true,
+        templateId: true,
+        templateVersion: true,
+        pdfFileKey: true,
+        pdfFileHash: true,
+        pdfSizeBytes: true,
+        renderedAt: true,
+        createdAt: true,
+      },
+    });
+    return {
+      contractId,
+      currentVersion: contract.documentVersion,
+      items: versions.map(({ pdfFileKey, ...version }) => ({
+        ...version,
+        hasPdf: Boolean(pdfFileKey),
+      })),
+    };
+  }
+
+  async versionDocumentUrl(actor: AccessPayload, contractId: string, version: number) {
+    const contract = await this.loadContract(contractId);
+    this.assertCanView(actor, contract);
+    const row = await this.prisma.contractVersion.findUnique({
+      where: { contractId_version: { contractId, version } },
+    });
+    if (!row || !row.pdfFileKey) {
+      throw this.badRequest('CONTRACT_VERSION_PDF_MISSING', 'Phiên bản này chưa có PDF.');
+    }
+    const url = await this.s3.presignGet(this.s3.privateBucket, row.pdfFileKey);
+    return { url, expiresIn: 300, version: row.version, pdfSizeBytes: row.pdfSizeBytes };
+  }
+
+  async createFromOwner(actor: AccessPayload, input: CreateContractFromOwnerInput) {
+    this.assertStaff(actor);
+    const existing = await this.prisma.contract.findFirst({
+      where: {
+        ownerType: input.ownerType,
+        ownerId: input.ownerId,
+        status: { notIn: ['CANCELLED', 'EXPIRED', 'REJECTED', 'DECLINED'] },
+      },
+      select: { id: true },
+    });
+    if (existing) {
+      throw this.conflict(
+        'CONTRACT_ALREADY_EXISTS',
+        'Hồ sơ này đã có hợp đồng đang xử lý. Hủy/hết hạn hợp đồng cũ trước khi tạo lại.',
+      );
+    }
+    const owner = await this.loadOwnerContractData(input.ownerType, input.ownerId);
+    const template = input.templateId
+      ? await this.prisma.contractTemplate.findUnique({ where: { id: input.templateId } })
+      : await this.prisma.contractTemplate.findFirst({
+          where: { type: owner.templateType, isActive: true },
+          orderBy: { version: 'desc' },
+        });
+    if (!template) {
+      throw this.conflict(
+        'CONTRACT_TEMPLATE_MISSING',
+        `Chưa có mẫu hợp đồng ${owner.templateType} đang hoạt động.`,
+      );
+    }
+    const contractNo = `CVC-${owner.templateType.slice(0, 2)}-${randomBytes(4).toString('hex').toUpperCase()}`;
+    const content = renderContractTemplate(template.content, {
+      ...owner.vars,
+      contractNo,
+      signedDate: formatDateVn(new Date()),
+    });
+    const created = await this.prisma.contract.create({
+      data: {
+        ownerType: input.ownerType,
+        ownerId: input.ownerId,
+        templateId: template.id,
+        templateVersion: template.version,
+        status: 'DRAFT',
+        provider: this.provider.driver,
+        providerRef: contractNo,
+        valueAmount: owner.valueAmount,
+        currency: owner.currency,
+        versions: {
+          create: {
+            version: 1,
+            content,
+            templateId: template.id,
+            templateVersion: template.version,
+          },
+        },
+        parties: { create: owner.parties },
+      },
+      include: CONTRACT_INCLUDE,
+    });
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'contract.created_from_owner',
+      entityType: 'contract',
+      entityId: created.id,
+      after: { ownerType: input.ownerType, ownerId: input.ownerId, templateId: template.id },
+    });
+    if (input.autoRender !== false) {
+      await this.renderDocument(actor, created.id, {});
+    }
+    return this.detail(actor, created.id);
+  }
 
   async attachDocument(actor: AccessPayload, contractId: string, input: SendContractInput) {
     const contract = await this.loadContract(contractId);
@@ -224,6 +533,7 @@ export class ContractsService {
     }
 
     let document = null as { key: string; hash: string; size: number } | null;
+    await this.assertUniquePartyDocuments(contract);
     if (input.documentFileId || input.pdfBase64) {
       document = await this.resolvePdf(input);
     } else if (contract.documentFileKey) {
@@ -231,6 +541,31 @@ export class ContractsService {
         key: contract.documentFileKey,
         hash: contract.documentFileHash ?? '',
         size: 0,
+      };
+    } else {
+      // P5.4 — auto-render the unsigned PDF from the owner + template before
+      // sending. vContract rejects a PDF that already carries a signature.
+      const template = await this.prisma.contractTemplate.findUnique({
+        where: { id: contract.templateId },
+      });
+      if (!template) {
+        throw new NotFoundException({
+          code: ErrorCode.NotFound,
+          message: 'Không tìm thấy mẫu hợp đồng.',
+        });
+      }
+      const latest = await this.prisma.contractVersion.findFirst({
+        where: { contractId: contract.id },
+        orderBy: { version: 'desc' },
+        select: { content: true },
+      });
+      const vars = await this.buildContractVariables(contract, undefined, template.id);
+      const content = renderContractTemplate(latest?.content ?? template.content, vars);
+      const rendered = await this.renderAndStoreVersion(contract, template, content);
+      document = {
+        key: rendered.pdfFileKey,
+        hash: rendered.pdfFileHash,
+        size: rendered.pdfSizeBytes,
       };
     }
     if (!document) {
@@ -376,6 +711,7 @@ export class ContractsService {
       throw this.conflict('CONTRACT_NOT_SENT', 'Hợp đồng chưa được gửi cho nhà cung cấp.');
     }
     const party = this.pickSigningParty(contract, actor, partyId);
+    this.assertCanSignNow(contract, party);
     if (this.provider.driver === 'manual') {
       const link = await this.provider.getSignLink({
         requestCode: contract.providerRequestCode,
@@ -445,6 +781,7 @@ export class ContractsService {
     const party = contract.parties.find((row) => row.id === partyId);
     if (!party)
       throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Không tìm thấy bên ký.' });
+    this.assertCanSignNow(contract, party);
 
     const threshold = await this.settings.get<number>('contracts.dualConfirmThreshold');
     const dual = new Prisma.Decimal(contract.valueAmount).gte(threshold);
@@ -807,6 +1144,8 @@ export class ContractsService {
       raw: event.payload,
       reason: extracted.message,
       source: 'callback',
+      notiType,
+      notiStatus,
     });
     await this.prisma.providerEvent.update({
       where: { id: eventId },
@@ -945,6 +1284,604 @@ export class ContractsService {
 
   // ---- internals ----------------------------------------------------------
 
+  // ---- P5.4 rendering helpers --------------------------------------------
+
+  private async renderAndStoreVersion(
+    contract: Contract & { parties: ContractParty[] },
+    template: {
+      id: string;
+      type: PrismaContractType;
+      version: number;
+      title: string;
+      signatureLayout: Prisma.JsonValue | null;
+      legalApprovedAt: Date | null;
+      legalApprovalNote: string | null;
+    },
+    content: string,
+  ) {
+    const version = await this.nextVersion(contract.id);
+    const buffer = await this.pdf.render({
+      contractNo: contract.providerRef ?? contract.id,
+      title: template.title,
+      content,
+      templateType: template.type,
+      templateVersion: template.version,
+      parties: contract.parties.map((party) => ({
+        role: party.role,
+        displayName: party.displayName,
+        documentNumber: party.documentNumber,
+        signOrder: party.signOrder,
+      })),
+      signatureLayout: template.signatureLayout,
+      signedDate: new Date(),
+      // Keep the legal-approval warning visible until C5 approves the template.
+      legalApprovalNote: template.legalApprovedAt ? null : template.legalApprovalNote,
+    });
+    const pdfFileKey = `contracts/${contract.id}/v${version}.pdf`;
+    await this.s3.uploadObject(this.s3.privateBucket, pdfFileKey, buffer, 'application/pdf');
+    const pdfFileHash = createHash('sha256').update(buffer).digest('hex');
+    const renderedAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.contractVersion.upsert({
+        where: { contractId_version: { contractId: contract.id, version } },
+        create: {
+          contractId: contract.id,
+          version,
+          content,
+          templateId: template.id,
+          templateVersion: template.version,
+          pdfFileKey,
+          pdfFileHash,
+          pdfSizeBytes: buffer.length,
+          renderedAt,
+        },
+        update: {
+          content,
+          templateId: template.id,
+          templateVersion: template.version,
+          pdfFileKey,
+          pdfFileHash,
+          pdfSizeBytes: buffer.length,
+          renderedAt,
+        },
+      });
+      await tx.contract.update({
+        where: { id: contract.id },
+        data: {
+          documentFileKey: pdfFileKey,
+          documentFileHash: pdfFileHash,
+          documentVersion: version,
+        },
+      });
+    });
+    return { version, pdfFileKey, pdfFileHash, pdfSizeBytes: buffer.length };
+  }
+
+  private async nextVersion(contractId: string): Promise<number> {
+    const max = await this.prisma.contractVersion.aggregate({
+      where: { contractId },
+      _max: { version: true },
+    });
+    return (max._max.version ?? 0) + 1;
+  }
+
+  private async buildContractVariables(
+    contract: Contract & { parties: ContractParty[] },
+    _owner: OwnerContractData | null | undefined,
+    _templateId?: string,
+  ): Promise<ContractVariables> {
+    const base: ContractVariables = {
+      signedDate: formatDateVn(new Date()),
+      contractNo: contract.providerRef ?? contract.id,
+      valueAmount: formatVnd(Number(contract.valueAmount)),
+      currency: contract.currency,
+      riskWarning: DEFAULT_RISK_WARNING,
+    };
+    let owner: OwnerContractData | null = _owner ?? null;
+    if (!owner) {
+      try {
+        owner = await this.loadOwnerContractData(contract.ownerType, contract.ownerId);
+      } catch {
+        owner = null;
+      }
+    }
+    if (owner) return { ...base, ...owner.vars };
+
+    // Legacy/test contracts have no owner row. Fill from the party snapshot so
+    // the PDF still renders rather than failing the send.
+    const buyer = contract.parties.find((party) => ['buyer', 'retailer'].includes(party.role));
+    const supplier = contract.parties.find((party) => party.role === 'supplier');
+    return {
+      ...base,
+      buyerName: buyer?.displayName ?? '',
+      buyerTaxId: buyer?.documentNumber ?? '',
+      buyerAddress: buyer?.contactAddress ?? '',
+      buyerRepresentative: buyer?.displayName ?? '',
+      retailerName: buyer?.displayName ?? '',
+      retailerTaxId: buyer?.documentNumber ?? '',
+      participantName: buyer?.displayName ?? '',
+      participantId: buyer?.userId ?? '',
+      supplierName: supplier?.displayName ?? '',
+      supplierAddress: supplier?.contactAddress ?? '',
+      supplierContact: [supplier?.contactPhone, supplier?.contactEmail].filter(Boolean).join(' · '),
+      productName: 'Hàng hóa theo thỏa thuận',
+      productSpec: '',
+      quantity: '',
+      unitPrice: '',
+      totalAmount: formatVnd(Number(contract.valueAmount)),
+      deliveryTerms: 'Theo thỏa thuận của các bên',
+      paymentTerms: 'Theo thỏa thuận của các bên',
+    };
+  }
+
+  private decryptOrderDocument(encrypted: string | null): string | null {
+    if (!encrypted) return null;
+    try {
+      return decryptAesGcm(encrypted, this.config.get<string>('encryption.key', ''));
+    } catch {
+      return null;
+    }
+  }
+
+  private async loadOwnerContractData(
+    ownerType: string,
+    ownerId: string,
+  ): Promise<OwnerContractData> {
+    if (ownerType === 'sourcing_order') {
+      const order = await this.prisma.order.findUnique({
+        where: { id: ownerId },
+        include: {
+          supplier: true,
+          LockedTerms: true,
+          selectedQuote: true,
+          sourcingRequest: { select: { title: true, quantity: true } },
+        },
+      });
+      if (!order) {
+        throw new NotFoundException({
+          code: ErrorCode.NotFound,
+          message: 'Không tìm thấy đơn hàng.',
+        });
+      }
+      const info = await this.prisma.orderCustomerInfo.findUnique({ where: { orderId: ownerId } });
+      if (!info) {
+        throw this.conflict(
+          'CUSTOMER_INFO_REQUIRED',
+          'Đơn hàng chưa có thông tin pháp lý khách hàng để lập hợp đồng.',
+        );
+      }
+      const terms = (order.LockedTerms?.terms ?? {}) as Record<string, unknown>;
+      const price = (terms.price ?? {}) as Record<string, unknown>;
+      const quantity =
+        Number(price.quantity ?? order.sourcingRequest?.quantity ?? terms.quantity ?? 1) || 1;
+      const total = Number(order.totalAmount);
+      const unitPrice =
+        Number(price.unitPrice ?? order.selectedQuote?.unitPrice ?? total / quantity) || 0;
+      const supplierContact = [order.supplier.contactName, order.supplier.contactPhone]
+        .filter(Boolean)
+        .join(' · ');
+      const buyerDocument = info.taxId ?? this.decryptOrderDocument(info.cccdNumberEnc);
+      return {
+        templateType: PrismaContractType.SOURCING,
+        valueAmount: order.totalAmount,
+        currency: order.currency,
+        vars: {
+          buyerName: info.legalName,
+          buyerTaxId: buyerDocument ?? '',
+          buyerAddress: info.address,
+          buyerRepresentative: info.representativeName ?? info.legalName,
+          supplierName: order.supplier.name,
+          supplierAddress: order.supplier.address ?? order.supplier.province ?? '',
+          supplierContact,
+          productName: String(
+            terms.productName ?? order.sourcingRequest?.title ?? `Đơn hàng ${order.orderNo}`,
+          ),
+          productSpec: String(terms.specification ?? terms.spec ?? ''),
+          quantity,
+          unitPrice: formatVnd(unitPrice),
+          totalAmount: formatVnd(total),
+          currency: order.currency,
+          deliveryTerms: String(
+            terms.deliveryTerms ?? order.selectedQuote?.deliveryTerms ?? 'Theo thỏa thuận',
+          ),
+          paymentTerms: String(terms.paymentTerms ?? 'Theo thỏa thuận của các bên'),
+          riskWarning: DEFAULT_RISK_WARNING,
+        },
+        parties: [
+          {
+            role: 'buyer',
+            displayName: info.legalName,
+            userId: order.buyerId,
+            partyType: info.orgType === 'COMPANY' ? 'organization' : 'individual',
+            documentNumber: buyerDocument ?? undefined,
+            contactAddress: info.address,
+            signOrder: 1,
+          },
+          {
+            role: 'supplier',
+            displayName: order.supplier.name,
+            partyType: 'organization',
+            contactAddress: order.supplier.address ?? order.supplier.province ?? undefined,
+            contactPhone: order.supplier.contactPhone ?? undefined,
+            signOrder: 2,
+          },
+          { role: 'cvc', displayName: 'Công ty TNHH CVC', signOrder: 3 },
+        ],
+      };
+    }
+
+    if (ownerType === 'participation') {
+      const participation = await this.prisma.participation.findUnique({
+        where: { id: ownerId },
+        include: { user: { include: { profile: true } }, campaign: true },
+      });
+      if (!participation) {
+        throw new NotFoundException({
+          code: ErrorCode.NotFound,
+          message: 'Không tìm thấy lượt tham gia.',
+        });
+      }
+      const paymentDueDays = await this.settings.get<number>('campaigns.paymentDueDays');
+      const unitPrice = Number(participation.campaign.costPrice);
+      const total = unitPrice * participation.unitsBought;
+      return {
+        templateType: PrismaContractType.PARTICIPATION,
+        valueAmount: total,
+        currency: participation.currency,
+        vars: {
+          participantName: participation.user.profile?.displayName ?? participation.user.email,
+          participantId: participation.userId,
+          participantTaxId: participation.user.profile?.taxId ?? '',
+          campaignId: participation.campaignId,
+          campaignName: participation.campaign.name,
+          units: participation.unitsBought,
+          unitPrice: formatVnd(unitPrice),
+          totalAmount: formatVnd(total),
+          currency: participation.currency,
+          paymentDueDays: paymentDueDays && paymentDueDays > 0 ? paymentDueDays : 3,
+          returnAfterDays: participation.campaign.returnAfterDays,
+          returnBonusPercent: (Number(participation.campaign.returnBonusRate) * 100)
+            .toFixed(2)
+            .replace(/\.00$/, ''),
+          riskWarning: DEFAULT_RISK_WARNING,
+        },
+        parties: [
+          {
+            role: 'buyer',
+            displayName: participation.user.profile?.displayName ?? participation.user.email,
+            userId: participation.userId,
+            partyType:
+              participation.user.profile?.orgType === 'COMPANY' ? 'organization' : 'individual',
+            documentNumber: participation.user.profile?.taxId ?? undefined,
+            signOrder: 1,
+          },
+          { role: 'cvc', displayName: 'Công ty TNHH CVC', signOrder: 2 },
+        ],
+      };
+    }
+
+    if (ownerType === 'retail_registration') {
+      const registration = await this.prisma.retailRegistration.findUnique({
+        where: { id: ownerId },
+        include: {
+          user: { include: { profile: true } },
+          store: true,
+          listing: { include: { product: true } },
+        },
+      });
+      if (!registration) {
+        throw new NotFoundException({
+          code: ErrorCode.NotFound,
+          message: 'Không tìm thấy đăng ký nhận bán.',
+        });
+      }
+      const reconciliationDays = await this.settings.get<number>('retail.reconciliationDays');
+      const salePrice = Number(registration.salePrice);
+      const unitShare = Number(registration.retailerShareAmount);
+      const total = salePrice * registration.quantity;
+      const depositAmount = Number(registration.depositAmount);
+      const depositClause = registration.depositRequired
+        ? `Bên B đặt cọc ${formatVnd(depositAmount)} ${registration.currency} cho ${registration.quantity} đơn vị hàng nhận bán. Khoản đặt cọc được xử lý theo quy định của CVC khi đăng ký chấm dứt hoặc hàng bị hư hỏng do lỗi của Bên B.`
+        : 'Đăng ký này không yêu cầu đặt cọc.';
+      return {
+        templateType: PrismaContractType.RETAIL,
+        valueAmount: total,
+        currency: registration.currency,
+        vars: {
+          retailerName: registration.user.profile?.displayName ?? registration.user.email,
+          retailerId: registration.userId,
+          retailerTaxId: registration.user.profile?.taxId ?? '',
+          storeName: registration.store.name,
+          productName: registration.listing.product.name,
+          productSku: registration.listing.product.sku,
+          quantity: registration.quantity,
+          salePrice: formatVnd(salePrice),
+          currency: registration.currency,
+          unitRetailerShare: formatVnd(unitShare),
+          totalRetailerShare: formatVnd(unitShare * registration.quantity),
+          reconciliationDays:
+            reconciliationDays && reconciliationDays > 0 ? reconciliationDays : 30,
+          depositClause,
+          riskWarning: DEFAULT_RISK_WARNING,
+        },
+        parties: [
+          {
+            role: 'retailer',
+            displayName: registration.user.profile?.displayName ?? registration.user.email,
+            userId: registration.userId,
+            partyType:
+              registration.user.profile?.orgType === 'COMPANY' ? 'organization' : 'individual',
+            documentNumber: registration.user.profile?.taxId ?? undefined,
+            signOrder: 1,
+          },
+          { role: 'cvc', displayName: 'Công ty TNHH CVC', signOrder: 2 },
+        ],
+      };
+    }
+
+    throw this.badRequest('CONTRACT_OWNER_UNSUPPORTED', `Loại hồ sơ "${ownerType}" chưa hỗ trợ.`);
+  }
+
+  private async assertUniquePartyDocuments(
+    contract: Contract & { parties: ContractParty[] },
+  ): Promise<void> {
+    const seen = new Map<string, string>();
+    for (const party of contract.parties) {
+      const documentNumber = normalizeDocument(party.documentNumber ?? party.taxCode ?? '');
+      if (!documentNumber) continue;
+      const existing = seen.get(documentNumber);
+      if (existing) {
+        throw this.badRequest(
+          'CONTRACT_DUPLICATE_DOCUMENT',
+          `Số giấy tờ/MST "${documentNumber}" đang dùng cho hai bên ký.`,
+        );
+      }
+      seen.set(documentNumber, party.id);
+    }
+  }
+
+  private assertCanSignNow(
+    contract: Contract & { parties: ContractParty[] },
+    party: ContractParty,
+  ): void {
+    if (party.signStatus === 'SIGNED' || party.confirmedAt) return;
+    const blockers = contract.parties.filter(
+      (row) =>
+        row.id !== party.id &&
+        row.signOrder < party.signOrder &&
+        row.signStatus !== 'SIGNED' &&
+        !row.confirmedAt,
+    );
+    if (blockers.length > 0) {
+      throw this.conflict(
+        'CONTRACT_SIGN_ORDER',
+        `Cần bên "${blockers[0].displayName}" ký trước (thứ tự ${blockers[0].signOrder}).`,
+      );
+    }
+  }
+
+  // ---- P5.5 reminders + expiry -------------------------------------------
+
+  async remindUnsignedParties(now = new Date()): Promise<{ reminded: number }> {
+    const intervalDays = await this.settings.get<number>('contracts.reminderIntervalDays');
+    const maxCount = await this.settings.get<number>('contracts.reminderMaxCount');
+    const staleBefore = new Date(now.getTime() - (intervalDays || 3) * 86_400_000);
+    const candidates = await this.prisma.contract.findMany({
+      where: {
+        status: { in: ['PENDING_SIGNATURE', 'PARTIALLY_SIGNED'] },
+        expiresAt: { gt: now },
+        reminderCount: { lt: maxCount || 5 },
+        OR: [{ lastReminderAt: null }, { lastReminderAt: { lt: staleBefore } }],
+      },
+      include: CONTRACT_INCLUDE,
+      take: 200,
+    });
+    let reminded = 0;
+    for (const contract of candidates) {
+      const pending = contract.parties.filter(
+        (party) => !party.confirmedAt && party.signStatus !== 'SIGNED',
+      );
+      if (pending.length === 0) continue;
+      const data = {
+        contractId: contract.id,
+        contractName: contract.template.title,
+        contractCode: contract.providerContractCode ?? contract.providerRef ?? '',
+        expiresAt: contract.expiresAt ? formatDateVn(contract.expiresAt) : '',
+      };
+      for (const party of pending) {
+        if (party.userId) {
+          await this.notifications.emit('contract.reminder', party.userId, data).catch((error) => {
+            this.logger.warn(
+              { contractId: contract.id, partyId: party.id, err: String(error) },
+              'contract reminder failed',
+            );
+          });
+        } else if (party.contactEmail) {
+          await this.notifications
+            .emitToEmail(party.contactEmail, 'contract.reminder', data)
+            .catch((error) => {
+              this.logger.warn(
+                { contractId: contract.id, partyId: party.id, err: String(error) },
+                'contract reminder email failed',
+              );
+            });
+        }
+      }
+      await this.prisma.contract.update({
+        where: { id: contract.id },
+        data: { reminderCount: { increment: 1 }, lastReminderAt: now },
+      });
+      reminded += 1;
+    }
+    return { reminded };
+  }
+
+  async expireDue(now = new Date()): Promise<{ expired: number }> {
+    const due = await this.prisma.contract.findMany({
+      where: {
+        status: { in: ['PENDING_SIGNATURE', 'PARTIALLY_SIGNED'] },
+        expiresAt: { lt: now },
+        expiredAt: null,
+      },
+      select: { id: true },
+      take: 200,
+    });
+    let expired = 0;
+    for (const row of due) {
+      if (await this.expireOne(row.id, now)) expired += 1;
+    }
+    if (expired > 0) this.logger.log({ expired }, 'contracts expired');
+    return { expired };
+  }
+
+  private async expireOne(contractId: string, now: Date): Promise<boolean> {
+    const contract = await this.loadContract(contractId);
+    if (isTerminalContractStatus(contract.status)) return false;
+    const changed = await this.prisma.contract.updateMany({
+      where: {
+        id: contract.id,
+        status: { in: ['PENDING_SIGNATURE', 'PARTIALLY_SIGNED'] },
+        expiredAt: null,
+      },
+      data: { status: 'EXPIRED', expiredAt: now },
+    });
+    if (changed.count === 0) return false;
+    await this.rollbackOwner(contract, now);
+    await this.audit.log({
+      actorId: 'system',
+      actorRole: 'system',
+      action: 'contract.expired',
+      entityType: 'contract',
+      entityId: contract.id,
+      after: {
+        ownerType: contract.ownerType,
+        ownerId: contract.ownerId,
+        expiresAt: contract.expiresAt,
+      },
+    });
+    await this.notifyParties(contract, 'contract.expired', {
+      contractId: contract.id,
+      contractName: contract.template.title,
+      contractCode: contract.providerContractCode ?? contract.providerRef ?? '',
+    });
+    await this.notifyAdmins('contract.expired', {
+      contractId: contract.id,
+      contractName: contract.template.title,
+      contractCode: contract.providerContractCode ?? contract.providerRef ?? '',
+    });
+    return true;
+  }
+
+  // Owner-specific rollback after the signing window closes. The service is the
+  // only place that knows all three owner types.
+  private async rollbackOwner(
+    contract: Contract & { parties: ContractParty[] },
+    now: Date,
+  ): Promise<void> {
+    if (contract.ownerType === 'sourcing_order') {
+      await this.prisma.order.updateMany({
+        where: { id: contract.ownerId, status: 'CONTRACT' },
+        data: { status: 'SAMPLING', stageIndex: 1 },
+      });
+      return;
+    }
+    if (contract.ownerType === 'participation') {
+      await this.prisma.participation.updateMany({
+        where: {
+          id: contract.ownerId,
+          status: { in: ['PENDING_SIGN', 'PENDING', 'PENDING_PAYMENT', 'CONFIRMED'] },
+        },
+        data: { status: 'EXPIRED', expiredAt: now },
+      });
+      return;
+    }
+    if (contract.ownerType === 'retail_registration') {
+      const registration = await this.prisma.retailRegistration.findUnique({
+        where: { id: contract.ownerId },
+      });
+      if (!registration) return;
+      if (!['REGISTERED', 'PENDING_SIGN', 'PENDING_DEPOSIT'].includes(registration.status)) return;
+      await this.prisma.$transaction(async (tx) => {
+        await tx.retailRegistration.updateMany({
+          where: { id: registration.id, status: registration.status },
+          data: {
+            status: 'REJECTED',
+            rejectedAt: now,
+            rejectionReason: 'Hợp đồng quá hạn ký.',
+          },
+        });
+        if (!registration.quantityReleasedAt) {
+          const released = await tx.retailRegistration.updateMany({
+            where: { id: registration.id, quantityReleasedAt: null },
+            data: { quantityReleasedAt: now },
+          });
+          if (released.count > 0) {
+            await tx.resaleListing.update({
+              where: { id: registration.listingId },
+              data: { quantityRemaining: { increment: registration.quantity } },
+            });
+          }
+        }
+      });
+    }
+  }
+
+  // P5.5 — provider signing callbacks mark the actual party, which keeps the
+  // local sign order and the "who still owes a signature" reminder accurate.
+  private async markSignedParty(
+    contract: Contract & { parties: ContractParty[]; template: { title: string } },
+    notiType?: string,
+    notiStatus?: string,
+  ): Promise<void> {
+    if ((notiType ?? '').toUpperCase() !== 'PROCESS_NOTI') return;
+    const status = (notiStatus ?? '').toUpperCase();
+    const customerSigned = status === 'CUSTOMER_SIGNED';
+    const partnerSigned = status === 'USER_SIGNED' || status === 'USER_APPROVED';
+    if (!customerSigned && !partnerSigned) return;
+    const customerRoles = ['buyer', 'retailer', 'customer'];
+    const pending = contract.parties.filter((party) => {
+      if (party.signStatus === 'SIGNED' || party.confirmedAt) return false;
+      const isCustomer = customerRoles.includes(party.role.toLowerCase());
+      return customerSigned ? isCustomer : !isCustomer;
+    });
+    const party = pending.sort((a, b) => a.signOrder - b.signOrder)[0];
+    if (!party) return;
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.contractParty.update({
+        where: { id: party.id },
+        data: { signStatus: 'SIGNED' },
+      });
+      await tx.contractSignature.upsert({
+        where: { contractId_partyId: { contractId: contract.id, partyId: party.id } },
+        create: {
+          contractId: contract.id,
+          partyId: party.id,
+          method: 'E_SIGN',
+          signedAt: now,
+          providerRef: contract.providerContractCode ?? null,
+        },
+        update: { signedAt: now, providerRef: contract.providerContractCode ?? null },
+      });
+    });
+    await this.audit.log({
+      actorId: 'system',
+      actorRole: 'system',
+      action: 'contract.party_signed',
+      entityType: 'contract_party',
+      entityId: party.id,
+      after: { contractId: contract.id, notiStatus },
+    });
+    if (party.userId) {
+      await this.notifications
+        .emit('contract.party_confirmed', party.userId, {
+          contractId: contract.id,
+          contractName: contract.template.title,
+        })
+        .catch(() => undefined);
+    }
+  }
+
   private async applyStatus(
     contractId: string,
     input: {
@@ -953,9 +1890,14 @@ export class ContractsService {
       raw?: unknown;
       reason?: string;
       source: 'callback' | 'reconcile';
+      notiType?: string;
+      notiStatus?: string;
     },
   ): Promise<void> {
     const contract = await this.loadContract(contractId);
+    if (input.notiType || input.notiStatus) {
+      await this.markSignedParty(contract, input.notiType, input.notiStatus);
+    }
     const next = input.status;
     if (next && isTerminalContractStatus(contract.status) && contract.status !== next) {
       // Never let a late/replayed callback reopen a finished contract.
@@ -1017,9 +1959,16 @@ export class ContractsService {
           contractName: contract.template.title,
         });
       } else if (['DECLINED', 'REJECTED', 'CANCELLED'].includes(next)) {
+        await this.notifyParties(contract, 'contract.rejected', {
+          contractId: contract.id,
+          contractName: contract.template.title,
+          contractCode: contract.providerContractCode ?? contract.providerRef ?? '',
+          reason: input.reason,
+        });
         await this.notifyAdmins('contract.rejected', {
           contractId: contract.id,
           contractName: contract.template.title,
+          contractCode: contract.providerContractCode ?? contract.providerRef ?? '',
           reason: input.reason,
         });
       }
@@ -1575,6 +2524,14 @@ export class ContractsService {
     return ['admin', 'sales', 'inspector'].includes(actor.role);
   }
 
+  private assertStaff(actor: AccessPayload): void {
+    if (this.isStaff(actor)) return;
+    throw new ForbiddenException({
+      code: ErrorCode.Forbidden,
+      message: 'Chỉ admin/sales được quản lý mẫu hợp đồng.',
+    });
+  }
+
   private async notifyParties(
     contract: Contract & { parties: ContractParty[] },
     event: string,
@@ -1583,8 +2540,15 @@ export class ContractsService {
     const userIds = [
       ...new Set(contract.parties.map((party) => party.userId).filter(Boolean)),
     ] as string[];
-    await Promise.all(
-      userIds.map((userId) =>
+    const externalEmails = [
+      ...new Set(
+        contract.parties
+          .filter((party) => !party.userId && party.contactEmail)
+          .map((party) => party.contactEmail as string),
+      ),
+    ];
+    await Promise.all([
+      ...userIds.map((userId) =>
         this.notifications.emit(event, userId, data).catch((error) => {
           this.logger.warn(
             { event, userId, err: error instanceof Error ? error.message : String(error) },
@@ -1592,7 +2556,15 @@ export class ContractsService {
           );
         }),
       ),
-    );
+      ...externalEmails.map((email) =>
+        this.notifications.emitToEmail(email, event, data).catch((error) => {
+          this.logger.warn(
+            { event, email, err: error instanceof Error ? error.message : String(error) },
+            'contract external notification failed',
+          );
+        }),
+      ),
+    ]);
   }
 
   private async notifyAdmins(event: string, data: Record<string, unknown>) {

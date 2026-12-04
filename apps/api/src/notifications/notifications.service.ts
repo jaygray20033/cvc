@@ -85,6 +85,25 @@ export class NotificationsService {
     }
   }
 
+  // P5.5 — external signers (e.g. a foreign supplier) have no platform account,
+  // so contract reminders/rejections can only reach them by email.
+  async emitToEmail(
+    email: string,
+    event: string,
+    data: Record<string, unknown> = {},
+  ): Promise<void> {
+    const template = NOTIFICATION_TEMPLATES[event];
+    if (!template?.channels.includes('email')) return;
+    const rendered = template.render(data);
+    if (!rendered.emailSubject) return;
+    await this.mail.send({
+      to: email,
+      subject: rendered.emailSubject,
+      html: rendered.emailHtml ?? '',
+      text: rendered.emailText ?? '',
+    });
+  }
+
   // GET /notifications — own list with unread count.
   async list(userId: string, page: number, limit: number) {
     const [items, total, unreadCount] = await Promise.all([

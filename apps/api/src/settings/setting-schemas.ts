@@ -238,6 +238,28 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     defaultValue: 50,
     description: 'Số hợp đồng vContract tối đa mỗi lượt đối chiếu định kỳ.',
   },
+  // P5.5 — signing reminders and CVC-side signing behaviour.
+  'contracts.cvcSigns': {
+    schema: z.boolean(),
+    defaultValue: false,
+    description:
+      'CVC có ký trên vContract hay không (false = khách/NCC ký, CVC chỉ duyệt và lưu bản ký).',
+  },
+  'contracts.reminderIntervalDays': {
+    schema: z.number().int().min(1).max(30),
+    defaultValue: 3,
+    description: 'Khoảng cách (ngày) giữa các lần nhắc bên chưa ký hợp đồng.',
+  },
+  'contracts.reminderMaxCount': {
+    schema: z.number().int().min(1).max(30),
+    defaultValue: 5,
+    description: 'Số lần nhắc tối đa cho một hợp đồng trước khi hết hạn.',
+  },
+  'retail.reconciliationDays': {
+    schema: z.number().int().min(1).max(90),
+    defaultValue: 30,
+    description: 'Chu kỳ đối soát bán giùm mặc định (ngày) ghi trong thỏa thuận nhận bán.',
+  },
 };
 
 export type SettingKey = keyof typeof SETTING_DEFINITIONS;

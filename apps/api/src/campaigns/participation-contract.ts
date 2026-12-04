@@ -6,6 +6,11 @@
 
 export type ContractVariables = Record<string, string | number | null | undefined>;
 
+// P5.4 — a common risk paragraph so every template warns that CVC does not
+// guarantee profit and that the counterparty must read the terms.
+export const DEFAULT_RISK_WARNING =
+  'CVC là đơn vị kết nối, khảo sát và giám sát giao dịch; CVC không cam kết lợi nhuận cố định, không bảo đảm hàng hóa luôn bán được với giá kỳ vọng và không chịu trách nhiệm về các rủi ro thị trường, vận chuyển hoặc chất lượng ngoài phạm vi đã cam kết. Các bên tự đọc kỹ điều khoản, xác minh thông tin và tự chịu trách nhiệm về quyết định của mình.';
+
 export function renderContractTemplate(content: string, vars: ContractVariables): string {
   return content.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key: string) => {
     const value = vars[key];

@@ -45,8 +45,9 @@ describe('order state machine (P4.16)', () => {
         }
       }
     }
-    // 9 forward edges + QC rework + 9 cancellations = 19.
-    expect(validEdges).toBe(19);
+    // 9 forward edges + QC rework + CONTRACT -> SAMPLING rework + 9
+    // cancellations = 20.
+    expect(validEdges).toBe(20);
   });
 
   it('maps the 10 internal statuses onto the 8 buyer stages', () => {
