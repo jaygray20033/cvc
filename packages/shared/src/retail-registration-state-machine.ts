@@ -42,7 +42,7 @@ export const RETAIL_REGISTRATION_ACTOR_ROLES = ['retailer', 'admin', 'system'] a
 
 export type RetailRegistrationActorRole = (typeof RETAIL_REGISTRATION_ACTOR_ROLES)[number];
 
-const ACTORS: Record<
+export const RETAIL_REGISTRATION_TRANSITION_ACTORS: Record<
   RetailRegistrationStatusCode,
   Partial<Record<RetailRegistrationStatusCode, readonly RetailRegistrationActorRole[]>>
 > = {
@@ -62,7 +62,7 @@ const ACTORS: Record<
   PENDING_DEPOSIT: {
     ACTIVE: ['admin', 'system'],
     REJECTED: ['admin'],
-    CANCELLED: ['admin', 'system'],
+    CANCELLED: ['retailer', 'admin', 'system'],
   },
   ACTIVE: {},
   REJECTED: {},
@@ -101,7 +101,7 @@ export function retailRegistrationTransition(
       message: `Không thể chuyển trạng thái đăng ký nhận bán từ ${from} sang ${to}.`,
     };
   }
-  const roles = ACTORS[from]?.[to] ?? [];
+  const roles = RETAIL_REGISTRATION_TRANSITION_ACTORS[from]?.[to] ?? [];
   if (!roles.includes(actor.role)) {
     return {
       ok: false,

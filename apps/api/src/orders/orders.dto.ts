@@ -10,6 +10,8 @@ export const listOrdersQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
   status: orderStatusSchema.optional(),
+  assignedToMe: z.enum(['true', 'false']).optional(),
+  overdueOnly: z.enum(['true', 'false']).optional(),
 });
 export type ListOrdersQueryInput = z.infer<typeof listOrdersQuerySchema>;
 

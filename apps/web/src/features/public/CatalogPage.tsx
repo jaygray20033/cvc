@@ -3,7 +3,6 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 
-import { Icon } from '@/components/icons/Icon';
 import { SeoHead } from '@/components/seo/SeoHead';
 import {
   AsyncStateView,
@@ -21,6 +20,7 @@ import {
 import { publicApi } from './api';
 import { PartnerBannerStrip } from './components/PartnerBannerStrip';
 import { ProductCard } from './components/ProductCard';
+import { SupplierStoresExplorer } from './components/SupplierStoresExplorer';
 
 const PAGE_SIZE = 12;
 
@@ -206,54 +206,8 @@ export default function CatalogPage() {
     </div>
   );
 
-  // Customer addition (F14 / G9): "Gian hàng nhà cung cấp" tab alongside "Sản phẩm CVC đã làm".
-  const supplierStoresPanel = (
-    <div className="space-y-6">
-      <Card className="space-y-4">
-        <div className="flex items-start gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-mint text-teal">
-            <Icon name="store" size={22} />
-          </span>
-          <div>
-            <h2 className="text-lg font-extrabold text-ink">
-              {t('publicPages.catalog.storesTabTitle')}
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              {t('publicPages.catalog.storesTabBody')}
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="rounded-md border border-line bg-surface-alt/50 p-4">
-            <h3 className="text-sm font-bold text-ink">
-              {t('publicPages.catalog.storesFeature1Title')}
-            </h3>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              {t('publicPages.catalog.storesFeature1Desc')}
-            </p>
-          </div>
-          <div className="rounded-md border border-line bg-surface-alt/50 p-4">
-            <h3 className="text-sm font-bold text-ink">
-              {t('publicPages.catalog.storesFeature2Title')}
-            </h3>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              {t('publicPages.catalog.storesFeature2Desc')}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 pt-2">
-          <Link to="/register?intent=supplier">
-            <Button iconRight="arrow">{t('publicPages.catalog.storesBecomeSupplierCta')}</Button>
-          </Link>
-          <Button variant="secondary" onClick={() => updateParams({ tab: 'products' })}>
-            {t('publicPages.catalog.tabProducts')}
-          </Button>
-        </div>
-      </Card>
-    </div>
-  );
+  // Customer addition (F14 / G9): "Gian hàng nhà cung cấp" live directory tab alongside "Sản phẩm CVC đã làm".
+  const supplierStoresPanel = <SupplierStoresExplorer showBanners />;
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">

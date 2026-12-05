@@ -34,9 +34,13 @@ export class SupplierQuotesService {
     await this.requests.expireDue();
     const page = Math.max(1, query.page ?? 1);
     const limit = Math.min(50, Math.max(1, query.limit ?? 20));
+    const statusFilter: Prisma.SourcingRequestWhereInput['status'] =
+      query.status === 'ALL'
+        ? { in: ['OPEN', 'QUOTED', 'SELECTED', 'CONVERTED', 'EXPIRED', 'CLOSED'] }
+        : (query.status ?? { in: ['OPEN', 'QUOTED'] });
     const where: Prisma.SourcingRequestWhereInput = {
       deletedAt: null,
-      status: query.status ?? { in: ['OPEN', 'QUOTED'] },
+      status: statusFilter,
       ...(await this.visibilityWhere(supplierId)),
     };
     const [total, rows] = await this.prisma.$transaction([
@@ -51,7 +55,7 @@ export class SupplierQuotesService {
           attachments: { include: { fileObject: { select: { s3Key: true } } } },
           invitations: { where: { supplierId }, select: { id: true } },
           quotes: {
-            where: { supplierId, status: { in: ['SUBMITTED', 'WITHDRAWN'] } },
+            where: { supplierId },
             orderBy: { createdAt: 'desc' },
             take: 1,
           },
@@ -197,13 +201,13 @@ export class SupplierQuotesService {
     return request;
   }
 
-  // Invited by sales OR has an approved listing in the RFQ category.
+  // Invited by sales/storefront OR (when NOT targeted) has an approved listing in the RFQ category.
   private async visibilityWhere(supplierId: string): Promise<Prisma.SourcingRequestWhereInput> {
     const categoryIds = await this.matchingCategoryIds(supplierId);
     return {
       OR: [
         { invitations: { some: { supplierId } } },
-        ...(categoryIds.length > 0 ? [{ categoryId: { in: categoryIds } }] : []),
+        ...(categoryIds.length > 0 ? [{ isTargeted: false, categoryId: { in: categoryIds } }] : []),
       ],
     };
   }

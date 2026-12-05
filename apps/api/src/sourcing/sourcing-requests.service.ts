@@ -44,37 +44,104 @@ export class SourcingRequestsService {
     const fileIds = input.fileObjectIds ?? [];
     await this.validateFiles(fileIds);
 
+    let targetStore: {
+      id: string;
+      slug: string;
+      name: string;
+      verifiedBadge: boolean;
+      supplierId: string;
+    } | null = null;
+    if (input.sourceStoreId || input.sourceStoreSlug) {
+      targetStore = await this.prisma.supplierStore.findFirst({
+        where: {
+          ...(input.sourceStoreId ? { id: input.sourceStoreId } : { slug: input.sourceStoreSlug }),
+          status: 'APPROVED',
+          publishedAt: { not: null },
+          supplier: { status: 'ACTIVE', deletedAt: null },
+        },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          verifiedBadge: true,
+          supplierId: true,
+        },
+      });
+      if (!targetStore) {
+        throw new NotFoundException('Gian hàng nhà cung cấp không tồn tại hoặc đã ngừng hiển thị.');
+      }
+    }
+
     const requestNo = `CVC-RFQ-${randomBytes(5).toString('hex').toUpperCase()}`;
-    const request = await this.prisma.sourcingRequest.create({
-      data: {
-        requestNo,
-        buyerId: buyer.sub,
-        title: input.title,
-        content: input.content,
-        quantity: input.quantity,
-        market: input.market,
-        categoryId: input.categoryId,
-        referenceProductId: input.referenceProductId,
-        // P4.11: guided experience requests are concierge workflow.
-        workflow: input.startExperience ? 'CONCIERGE' : 'STANDARD',
-        targetPrice: input.targetPrice,
-        currency: input.currency ?? 'VND',
-        expiresAt: input.expiresAt,
-        status: 'OPEN',
-        attachments: fileIds.length
-          ? {
-              create: fileIds.map((fileObjectId, index) => ({
-                fileObjectId,
-                sortIndex: index,
-              })),
-            }
-          : undefined,
-      },
-      include: {
-        attachments: { include: { fileObject: { select: { s3Key: true } } } },
-        category: { select: { id: true, name: true } },
-      },
+    const request = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.sourcingRequest.create({
+        data: {
+          requestNo,
+          buyerId: buyer.sub,
+          title: input.title,
+          content: input.content,
+          quantity: input.quantity,
+          market: input.market,
+          categoryId: input.categoryId,
+          referenceProductId: input.referenceProductId,
+          sourceStoreId: targetStore?.id ?? null,
+          isTargeted: Boolean(targetStore),
+          targetedSupplierIds: targetStore ? [targetStore.supplierId] : undefined,
+          // P4.11: guided experience requests are concierge workflow.
+          workflow: input.startExperience ? 'CONCIERGE' : 'STANDARD',
+          targetPrice: input.targetPrice,
+          currency: input.currency ?? 'VND',
+          expiresAt: input.expiresAt,
+          status: 'OPEN',
+          attachments: fileIds.length
+            ? {
+                create: fileIds.map((fileObjectId, index) => ({
+                  fileObjectId,
+                  sortIndex: index,
+                })),
+              }
+            : undefined,
+          ...(targetStore
+            ? {
+                invitations: {
+                  create: {
+                    supplierId: targetStore.supplierId,
+                    invitedById: buyer.sub,
+                  },
+                },
+              }
+            : {}),
+        },
+        include: {
+          attachments: { include: { fileObject: { select: { s3Key: true } } } },
+          category: { select: { id: true, name: true } },
+          sourceStore: { select: { slug: true, name: true, verifiedBadge: true } },
+        },
+      });
+
+      if (targetStore) {
+        await tx.supplierStore.update({
+          where: { id: targetStore.id },
+          data: { rfqCount: { increment: 1 } },
+        });
+      }
+      return created;
     });
+
+    if (targetStore) {
+      const supplierAccounts = await this.prisma.supplierAccount.findMany({
+        where: { supplierId: targetStore.supplierId, status: 'ACTIVE' },
+        select: { userId: true },
+      });
+      for (const acc of supplierAccounts) {
+        await this.notifications
+          .emit('sourcing.request_invited', acc.userId, {
+            requestNo: request.requestNo,
+            title: request.title,
+          })
+          .catch(() => undefined);
+      }
+    }
 
     // Notify every active sales user so someone picks the request up.
     const salesUsers = await this.prisma.user.findMany({
@@ -110,6 +177,7 @@ export class SourcingRequestsService {
         include: {
           attachments: { include: { fileObject: { select: { s3Key: true } } } },
           category: { select: { id: true, name: true } },
+          sourceStore: { select: { slug: true, name: true, verifiedBadge: true } },
           dealRoom: { select: { id: true } },
           _count: { select: { quotes: true } },
         },
@@ -131,6 +199,7 @@ export class SourcingRequestsService {
       include: {
         attachments: { include: { fileObject: { select: { s3Key: true } } } },
         category: { select: { id: true, name: true } },
+        sourceStore: { select: { slug: true, name: true, verifiedBadge: true } },
         dealRoom: { select: { id: true } },
         _count: { select: { quotes: true } },
         selection: { select: { id: true } },
@@ -168,15 +237,40 @@ export class SourcingRequestsService {
 
   // ----------------------------------------------------- sales/admin (P4.8)
 
-  async listAdmin(query: AdminSourcingRequestQueryInput) {
+  async listAdmin(query: AdminSourcingRequestQueryInput, actor?: AccessPayload) {
     await this.expireDue();
     const page = Math.max(1, query.page ?? 1);
     const limit = Math.min(50, Math.max(1, query.limit ?? 20));
-    const where = {
+    const isSales = actor?.role === 'sales';
+
+    if (isSales && query.assignee && query.assignee !== actor.sub) {
+      return { items: [], page, limit, total: 0 };
+    }
+
+    const where: Record<string, unknown> = {
       deletedAt: null,
-      status: query.status,
-      assignedToId: query.assignee,
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.overdueOnly === 'true'
+        ? {
+            slaDueAt: { lt: new Date() },
+            status: { in: ['OPEN', 'QUOTED'] },
+          }
+        : {}),
     };
+
+    if (isSales) {
+      if (query.assignedOnly === 'true' || query.assignee === actor.sub) {
+        where.assignedToId = actor.sub;
+      } else {
+        // Sales sees own assigned RFQs + unassigned intake RFQs, never other sales' RFQs (F47 DoD).
+        where.OR = [{ assignedToId: actor.sub }, { assignedToId: null }];
+      }
+    } else if (query.assignee) {
+      where.assignedToId = query.assignee;
+    } else if (query.assignedOnly === 'true' && actor) {
+      where.assignedToId = actor.sub;
+    }
+
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.sourcingRequest.count({ where }),
       this.prisma.sourcingRequest.findMany({
@@ -190,13 +284,40 @@ export class SourcingRequestsService {
     return { items: rows.map((row) => this.mapAdmin(row)), page, limit, total };
   }
 
-  async getAdmin(id: string) {
+  async listAssignableStaff() {
+    const users = await this.prisma.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        userRoles: { some: { role: { in: ['sales', 'inspector', 'admin'] } } },
+      },
+      orderBy: { email: 'asc' },
+      select: {
+        id: true,
+        email: true,
+        profile: { select: { displayName: true } },
+        userRoles: { select: { role: true } },
+      },
+    });
+    return {
+      items: users.map((u) => ({
+        id: u.id,
+        email: u.email,
+        displayName: u.profile?.displayName ?? null,
+        roles: u.userRoles.map((r) => r.role),
+      })),
+    };
+  }
+
+  async getAdmin(id: string, actor?: AccessPayload) {
     await this.expireDue();
     const request = await this.prisma.sourcingRequest.findFirst({
       where: { id, deletedAt: null },
       include: this.adminInclude(),
     });
     if (!request) throw new NotFoundException('Yêu cầu không tồn tại.');
+    if (actor?.role === 'sales' && request.assignedToId && request.assignedToId !== actor.sub) {
+      throw new NotFoundException('Yêu cầu không tồn tại.');
+    }
     return this.mapAdmin(request);
   }
 
@@ -243,9 +364,12 @@ export class SourcingRequestsService {
   async addNote(actor: AccessPayload, id: string, input: AddSourcingNoteInput) {
     const request = await this.prisma.sourcingRequest.findFirst({
       where: { id, deletedAt: null },
-      select: { id: true },
+      select: { id: true, assignedToId: true },
     });
     if (!request) throw new NotFoundException('Yêu cầu không tồn tại.');
+    if (actor.role === 'sales' && request.assignedToId && request.assignedToId !== actor.sub) {
+      throw new NotFoundException('Yêu cầu không tồn tại.');
+    }
     const note = await this.prisma.sourcingRequestNote.create({
       data: { requestId: id, authorId: actor.sub, body: input.body },
     });
@@ -256,9 +380,12 @@ export class SourcingRequestsService {
   async inviteSuppliers(actor: AccessPayload, id: string, input: InviteSuppliersInput) {
     const request = await this.prisma.sourcingRequest.findFirst({
       where: { id, deletedAt: null },
-      select: { id: true, requestNo: true, title: true, status: true },
+      select: { id: true, requestNo: true, title: true, status: true, assignedToId: true },
     });
     if (!request) throw new NotFoundException('Yêu cầu không tồn tại.');
+    if (actor.role === 'sales' && request.assignedToId && request.assignedToId !== actor.sub) {
+      throw new NotFoundException('Yêu cầu không tồn tại.');
+    }
     if (!['OPEN', 'QUOTED'].includes(request.status)) {
       throw new ConflictException('Yêu cầu không còn nhận báo giá.');
     }
@@ -392,9 +519,19 @@ export class SourcingRequestsService {
       buyer: { select: { id: true, email: true } },
       assignedTo: { select: { id: true, email: true } },
       category: { select: { id: true, name: true } },
+      sourceStore: { select: { slug: true, name: true, verifiedBadge: true } },
+      dealRoom: { select: { id: true } },
       referenceProduct: { select: { id: true, sku: true, name: true } },
       attachments: { include: { fileObject: { select: { s3Key: true } } } },
       internalNotes: { orderBy: { createdAt: 'desc' as const } },
+      quotes: {
+        orderBy: { createdAt: 'desc' as const },
+        include: { supplier: { select: { id: true, name: true } } },
+      },
+      invitations: {
+        orderBy: { createdAt: 'desc' as const },
+        include: { supplier: { select: { id: true, name: true } } },
+      },
       _count: { select: { quotes: true } },
     };
   }
@@ -409,6 +546,8 @@ export class SourcingRequestsService {
       quantity: number | null;
       market: string | null;
       category?: { id: string; name: string } | null;
+      sourceStore?: { slug: string; name: string; verifiedBadge: boolean } | null;
+      isTargeted?: boolean;
       workflow?: string;
       dealRoom?: { id: string } | null;
       targetPrice: unknown;
@@ -434,6 +573,8 @@ export class SourcingRequestsService {
       quantity: request.quantity,
       market: request.market,
       category: request.category ?? null,
+      sourceStore: request.sourceStore ?? null,
+      isTargeted: Boolean(request.isTargeted),
       workflow: request.workflow ?? 'STANDARD',
       // P4.11: lets the buyer UI continue in the Deal Room; no supplier leak.
       dealRoomId: request.dealRoom?.id ?? null,
@@ -482,6 +623,25 @@ export class SourcingRequestsService {
       fileObject: { s3Key: string } | null;
     }>;
     internalNotes: Array<{ id: string; body: string; authorId: string; createdAt: Date }>;
+    dealRoom?: { id: string } | null;
+    quotes?: Array<{
+      id: string;
+      unitPrice: unknown;
+      currency: string;
+      moq: number;
+      leadTimeDays: number;
+      validUntil: Date | null;
+      deliveryTerms: string | null;
+      note: string | null;
+      status: string;
+      createdAt: Date;
+      supplier: { id: string; name: string };
+    }>;
+    invitations?: Array<{
+      id: string;
+      createdAt: Date;
+      supplier: { id: string; name: string };
+    }>;
     _count?: { quotes: number };
   }) {
     return {
@@ -494,6 +654,24 @@ export class SourcingRequestsService {
       slaDueAt: request.slaDueAt,
       slaRemindedAt: request.slaRemindedAt,
       internalNotes: request.internalNotes,
+      quotes: (request.quotes ?? []).map((q) => ({
+        id: q.id,
+        supplier: q.supplier,
+        unitPrice: q.unitPrice,
+        currency: q.currency,
+        moq: q.moq,
+        leadTimeDays: q.leadTimeDays,
+        validUntil: q.validUntil,
+        deliveryTerms: q.deliveryTerms,
+        note: q.note,
+        status: q.status,
+        createdAt: q.createdAt,
+      })),
+      invitations: (request.invitations ?? []).map((inv) => ({
+        id: inv.id,
+        supplier: inv.supplier,
+        createdAt: inv.createdAt,
+      })),
     };
   }
 }

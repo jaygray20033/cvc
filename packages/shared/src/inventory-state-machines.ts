@@ -28,7 +28,7 @@ export const INVENTORY_ACTOR_ROLES = ['retailer', 'sales', 'admin', 'system'] as
 
 export type InventoryActorRole = (typeof INVENTORY_ACTOR_ROLES)[number];
 
-const ALLOCATION_ACTORS: Record<
+export const ALLOCATION_TRANSITION_ACTORS: Record<
   AllocationStatusCode,
   Partial<Record<AllocationStatusCode, readonly InventoryActorRole[]>>
 > = {
@@ -66,7 +66,7 @@ export function allocationTransition(
       message: `Không thể chuyển trạng thái phân bổ từ ${from} sang ${to}.`,
     };
   }
-  const roles = ALLOCATION_ACTORS[from]?.[to] ?? [];
+  const roles = ALLOCATION_TRANSITION_ACTORS[from]?.[to] ?? [];
   if (!roles.includes(actor.role)) {
     return {
       ok: false,
@@ -95,7 +95,7 @@ export const TRANSFER_TRANSITIONS: Record<TransferStatusCode, readonly TransferS
   CANCELLED: [],
 };
 
-const TRANSFER_ACTORS: Record<
+export const TRANSFER_TRANSITION_ACTORS: Record<
   TransferStatusCode,
   Partial<Record<TransferStatusCode, readonly InventoryActorRole[]>>
 > = {
@@ -135,7 +135,7 @@ export function transferTransition(
       message: `Không thể chuyển trạng thái chuyển hàng từ ${from} sang ${to}.`,
     };
   }
-  const roles = TRANSFER_ACTORS[from]?.[to] ?? [];
+  const roles = TRANSFER_TRANSITION_ACTORS[from]?.[to] ?? [];
   if (!roles.includes(actor.role)) {
     return {
       ok: false,

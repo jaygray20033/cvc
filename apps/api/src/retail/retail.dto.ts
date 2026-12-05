@@ -98,3 +98,17 @@ export const rejectRetailDepositSchema = z.object({
   reason: z.string().trim().min(3).max(500),
 });
 export type RejectRetailDepositInput = z.infer<typeof rejectRetailDepositSchema>;
+
+export const createRetailStoreSchema = z.object({
+  name: z.string().trim().min(2).max(191),
+  code: z
+    .string()
+    .trim()
+    .regex(/^[A-Z0-9-]{2,32}$/, 'Mã điểm bán chỉ gồm chữ in hoa, số và dấu gạch ngang.')
+    .optional(),
+  province: z.string().trim().max(100).optional(),
+  district: z.string().trim().max(100).optional(),
+  address: z.string().trim().max(500).optional(),
+  phone: z.string().trim().max(20).optional(),
+});
+export type CreateRetailStoreInput = z.infer<typeof createRetailStoreSchema>;

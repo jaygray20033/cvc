@@ -26,18 +26,27 @@ export class AdminSourcingController {
   constructor(private readonly requests: SourcingRequestsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Danh sách yêu cầu (lọc status, assignee)' })
+  @ApiOperation({ summary: 'Danh sách yêu cầu (lọc status, assignee, phạm vi sales)' })
   list(
+    @CurrentUser() user: AccessPayload,
     @Query(new ZodValidationPipe(adminSourcingRequestQuerySchema))
     query: AdminSourcingRequestQueryInput,
   ) {
-    return this.requests.listAdmin(query);
+    return this.requests.listAdmin(query, user);
+  }
+
+  @Get('staff')
+  @ApiOperation({ summary: 'Danh sách nhân sự nội bộ (sales / inspector / admin) để phân công' })
+  listStaff() {
+    return this.requests.listAssignableStaff();
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Chi tiết yêu cầu (kèm ghi chú nội bộ)' })
-  detail(@Param('id') id: string) {
-    return this.requests.getAdmin(id);
+  @ApiOperation({
+    summary: 'Chi tiết yêu cầu (kèm ghi chú nội bộ, danh sách báo giá & NCC đã mời)',
+  })
+  detail(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
+    return this.requests.getAdmin(id, user);
   }
 
   @Post(':id/assign')

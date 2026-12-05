@@ -15,6 +15,7 @@ export interface LockedBalance {
   id: string;
   lotId: string;
   productId: string;
+  campaignId?: string | null;
   quantity: number;
 }
 
@@ -45,9 +46,15 @@ export async function lockBalances(
     ? Prisma.sql`AND l.campaignId = ${opts.campaignId}`
     : Prisma.empty;
   const rows = await tx.$queryRaw<
-    Array<{ id: string; lotId: string; productId: string; quantity: number }>
+    Array<{
+      id: string;
+      lotId: string;
+      productId: string;
+      campaignId: string | null;
+      quantity: number;
+    }>
   >(Prisma.sql`
-    SELECT b.id AS id, b.lotId AS lotId, l.productId AS productId, b.quantity AS quantity
+    SELECT b.id AS id, b.lotId AS lotId, l.productId AS productId, l.campaignId AS campaignId, b.quantity AS quantity
     FROM inventory_balances b
     JOIN inventory_lots l ON l.id = b.lotId
     WHERE b.storeId = ${opts.storeId}

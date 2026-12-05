@@ -10,6 +10,8 @@ export type UploadFilePurpose =
   | 'invoice_doc'
   | 'product_image'
   | 'banner_image'
+  | 'store_image'
+  | 'store_doc'
   | 'general';
 
 export interface UploadedFileResult {

@@ -303,7 +303,7 @@ describeDb('Catalog (P4A.1: products + public catalog + sourcing cases)', () => 
     expect(goneDetail.status).toBe(404);
   });
 
-  it('public catalog never exposes priceRef or supplier fields', async () => {
+  it('public catalog never exposes priceRef/supplierId/cost and follows G5 store badge rules', async () => {
     const category = await createCategory('Đồ chơi');
     const auth = { Authorization: `Bearer ${adminToken}` };
     const created = await request(app.getHttpServer())
@@ -329,11 +329,14 @@ describeDb('Catalog (P4A.1: products + public catalog + sourcing cases)', () => 
       `/api/v1/public/products/${created.body.sku}`,
     );
     expect(detail.status).toBe(200);
-    // Assert on the raw JSON: the fields must not exist anywhere.
+    expect(detail.body.store).toBeNull();
+    // Assert on the raw JSON: internal pricing & supplier identity fields must never exist.
     for (const body of [list.body, detail.body]) {
       const json = JSON.stringify(body).toLowerCase();
       expect(json).not.toContain('priceref');
-      expect(json).not.toContain('supplier');
+      expect(json).not.toContain('costprice');
+      expect(json).not.toContain('supplierid');
+      expect(json).not.toContain('contactphone');
       expect(json).not.toContain('currency');
     }
   });

@@ -22,6 +22,7 @@ import { RetailSalesController } from './retail-sales.controller';
 import { RetailSalesService } from './retail-sales.service';
 import { RetailSettlementsController } from './retail-settlements.controller';
 import { RetailSettlementsService } from './retail-settlements.service';
+import { RetailStoresController } from './retail-stores.controller';
 import { RetailTransfersController } from './retail-transfers.controller';
 
 // P4.39 — retail catalog (sale price + earning from the lot's D4 parameters,
@@ -35,6 +36,7 @@ import { RetailTransfersController } from './retail-transfers.controller';
   controllers: [
     RetailListingsController,
     RetailRegistrationsController,
+    RetailStoresController,
     AdminRetailController,
     AllocationsController,
     RetailTransfersController,

@@ -20,6 +20,8 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
   AdminProductQueryInput,
   adminProductQuerySchema,
+  CreateCategoryInput,
+  createCategorySchema,
   CreateProductInput,
   createProductSchema,
   ProductImagesInput,
@@ -28,6 +30,8 @@ import {
   publishCaseSchema,
   ReplaceSpecsInput,
   replaceSpecsSchema,
+  UpdateCategoryInput,
+  updateCategorySchema,
   UpdateProductInput,
   updateProductSchema,
   VisibilityInput,
@@ -107,9 +111,45 @@ export class AdminProductsController {
   list(@Query(new ZodValidationPipe(adminProductQuerySchema)) query: AdminProductQueryInput) {
     return this.products.list({
       status: query.status,
+      q: query.q,
+      category: query.category,
+      supplierPending: query.supplierPending === 'true',
       page: query.page,
       limit: query.limit,
     });
+  }
+
+  @Get('admin/categories')
+  @ApiOperation({ summary: 'Danh sách danh mục sản phẩm (admin - F51)' })
+  listCategories() {
+    return this.products.listCategories();
+  }
+
+  @Roles(Role.Admin)
+  @Post('admin/categories')
+  @ApiOperation({ summary: 'Tạo danh mục sản phẩm mới (F51)' })
+  createCategory(
+    @CurrentUser() user: AccessPayload,
+    @Body(new ZodValidationPipe(createCategorySchema)) body: CreateCategoryInput,
+  ) {
+    return this.products.createCategory(user, body);
+  }
+
+  @Roles(Role.Admin)
+  @Put('admin/categories/:id')
+  @ApiOperation({ summary: 'Cập nhật danh mục sản phẩm (F51)' })
+  updateCategory(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(updateCategorySchema)) body: UpdateCategoryInput,
+  ) {
+    return this.products.updateCategory(id, body);
+  }
+
+  @Roles(Role.Admin)
+  @Delete('admin/categories/:id')
+  @ApiOperation({ summary: 'Xóa mềm danh mục sản phẩm (F51)' })
+  removeCategory(@Param('id') id: string) {
+    return this.products.removeCategory(id);
   }
 
   @Get('admin/products/:id')

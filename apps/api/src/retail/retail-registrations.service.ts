@@ -917,6 +917,10 @@ export class RetailRegistrationsService {
       if (ledger.alreadyPosted) {
         throw this.conflict('PAYMENT_ALREADY_POSTED', 'Khoản đặt cọc này đã được ghi sổ cái.');
       }
+      await tx.wallet.updateMany({
+        where: { userId: registration.userId },
+        data: { balance: { increment: received } },
+      });
 
       let followUpId: string | null = null;
       if (partial) {

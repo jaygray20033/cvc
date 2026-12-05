@@ -106,6 +106,19 @@ export class ContractsController {
     return this.contracts.prepareParticipationContract(user, participationId);
   }
 
+  @Post('owner/retail-registration/:registrationId')
+  @RequireKyc('BASIC')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Điểm bán khởi tạo/mở luồng ký thỏa thuận nhận bán giùm (manual hoặc vContract — F39)',
+  })
+  prepareRetailRegistrationContract(
+    @CurrentUser() user: AccessPayload,
+    @Param('registrationId') registrationId: string,
+  ) {
+    return this.contracts.prepareRetailRegistrationContract(user, registrationId);
+  }
+
   @Post(':id/signed-file')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

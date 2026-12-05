@@ -214,12 +214,34 @@ export class RetailSettlementsService {
     const settlement = await this.load(settlementId);
     await this.assertAccess(actor, settlement);
     this.assertTransition(settlement, 'DISPUTED', actor);
+    const evidenceIds = [...new Set(input.evidenceFileIds ?? [])];
+    if (evidenceIds.length > 0) {
+      const files = await this.prisma.fileObject.findMany({
+        where: { id: { in: evidenceIds } },
+        select: { id: true, ownerId: true, status: true, scanStatus: true },
+      });
+      if (files.length !== evidenceIds.length) {
+        throw new NotFoundException('Một số tệp bằng chứng khiếu nại không tồn tại.');
+      }
+      for (const file of files) {
+        if (!this.isStaff(actor) && file.ownerId !== actor.sub) {
+          throw new ForbiddenException('Chỉ được đính kèm tệp bằng chứng do bạn tải lên.');
+        }
+        if (file.status !== 'READY' || file.scanStatus === 'INFECTED') {
+          throw this.conflict('FILE_NOT_READY', 'Tệp bằng chứng chưa sẵn sàng hoặc không an toàn.');
+        }
+      }
+    }
     const updated = await this.prisma.settlement.update({
       where: { id: settlement.id },
       data: {
         status: 'DISPUTED',
         disputedAt: new Date(),
         disputeReason: input.reason.slice(0, 1000),
+        disputeEvidence:
+          evidenceIds.length > 0
+            ? (evidenceIds as unknown as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
       },
       select: { id: true },
     });
@@ -227,6 +249,7 @@ export class RetailSettlementsService {
       settlementId: settlement.id,
       settlementNo: settlement.settlementNo,
       reason: input.reason,
+      evidenceCount: evidenceIds.length,
     });
     await this.audit.log({
       actorId: actor.sub,
@@ -235,7 +258,7 @@ export class RetailSettlementsService {
       entityType: 'Settlement',
       entityId: settlement.id,
       before: { status: settlement.status },
-      after: { status: 'DISPUTED', reason: input.reason },
+      after: { status: 'DISPUTED', reason: input.reason, evidenceFileIds: evidenceIds },
     });
     return this.view(updated.id);
   }
@@ -608,6 +631,9 @@ export class RetailSettlementsService {
       paidAt: settlement.paidAt,
       disputedAt: settlement.disputedAt,
       disputeReason: settlement.disputeReason,
+      disputeEvidence: Array.isArray(settlement.disputeEvidence)
+        ? (settlement.disputeEvidence as string[])
+        : [],
       ledgerTransactionId: settlement.ledgerTransactionId,
       paymentLedgerTransactionId: settlement.paymentLedgerTransactionId,
       paymentTransactionRef: settlement.paymentTransactionRef,

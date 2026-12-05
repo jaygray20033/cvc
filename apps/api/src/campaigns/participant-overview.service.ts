@@ -351,8 +351,10 @@ export class ParticipantOverviewService {
       orderBy: { createdAt: 'asc' },
     });
 
-    // 4D is the sales side: only rows tied to this lot and to a store this
-    // participant shipped to may be attributed to them.
+    // 4D is the sales side: only COMPLETED non-reversed SALE rows tied to this
+    // lot and to a store this participant shipped to may be attributed to them.
+    // When multiple participants consign the same product to the same store,
+    // attribute store sales in FIFO order of consigned allocations (participant-tests.mjs #34).
     const storeIds = [
       ...new Set(
         slot.resaleListings
@@ -360,11 +362,18 @@ export class ParticipantOverviewService {
           .filter((value): value is string => Boolean(value)),
       ),
     ];
-    const saleLines = storeIds.length
-      ? await this.prisma.saleLine.findMany({
+    const saleLines: Context['saleLines'] = [];
+    if (storeIds.length > 0 && productIds.length > 0) {
+      const [rawSaleLines, peerAllocations] = await Promise.all([
+        this.prisma.saleLine.findMany({
           where: {
             productId: { in: productIds },
-            sale: { campaignId: slot.campaignId, storeId: { in: storeIds } },
+            sale: {
+              campaignId: slot.campaignId,
+              storeId: { in: storeIds },
+              status: 'COMPLETED',
+              kind: 'SALE',
+            },
           },
           select: {
             productId: true,
@@ -372,9 +381,110 @@ export class ParticipantOverviewService {
             unitPrice: true,
             sale: { select: { id: true, storeId: true, soldAt: true, totalAmount: true } },
           },
-          orderBy: { createdAt: 'asc' },
-        })
-      : [];
+          orderBy: [{ sale: { soldAt: 'asc' } }, { createdAt: 'asc' }, { id: 'asc' }],
+        }),
+        this.prisma.allocation.findMany({
+          where: {
+            campaignId: slot.campaignId,
+            storeId: { in: storeIds },
+            kind: 'RESALE',
+            status: { not: 'CANCELLED' },
+            participationId: { not: null },
+          },
+          select: {
+            id: true,
+            storeId: true,
+            participationId: true,
+            allocatedAt: true,
+            lines: {
+              where: { productId: { in: productIds } },
+              select: { productId: true, quantity: true },
+            },
+          },
+          orderBy: [{ allocatedAt: 'asc' }, { id: 'asc' }],
+        }),
+      ]);
+
+      // Build FIFO ownership windows per (storeId, productId) across participants.
+      const windowsByStoreProduct = new Map<
+        string,
+        Array<{ participationId: string; start: number; end: number }>
+      >();
+      const totalsByStoreProduct = new Map<string, Map<string, number>>();
+      const orderByStoreProduct = new Map<string, string[]>();
+
+      for (const alloc of peerAllocations) {
+        const pid = alloc.participationId;
+        if (!pid) continue;
+        for (const line of alloc.lines) {
+          if (line.quantity <= 0) continue;
+          const key = `${alloc.storeId}:${line.productId}`;
+          let perSlot = totalsByStoreProduct.get(key);
+          if (!perSlot) {
+            perSlot = new Map<string, number>();
+            totalsByStoreProduct.set(key, perSlot);
+          }
+          if (!perSlot.has(pid)) {
+            const list = orderByStoreProduct.get(key) ?? [];
+            list.push(pid);
+            orderByStoreProduct.set(key, list);
+          }
+          perSlot.set(pid, (perSlot.get(pid) ?? 0) + line.quantity);
+        }
+      }
+
+      for (const [key, order] of orderByStoreProduct) {
+        const perSlot = totalsByStoreProduct.get(key)!;
+        let cursor = 0;
+        const windows: Array<{ participationId: string; start: number; end: number }> = [];
+        order.forEach((pid, index) => {
+          const cap = perSlot.get(pid) ?? 0;
+          const isLast = index === order.length - 1;
+          windows.push({
+            participationId: pid,
+            start: cursor,
+            // Last consignor absorbs any unrecorded counter-sale overflow so
+            // SALE_UNITS_VARIANCE continues to surface rather than dropping units.
+            end: isLast ? Number.POSITIVE_INFINITY : cursor + cap,
+          });
+          cursor += cap;
+        });
+        windowsByStoreProduct.set(key, windows);
+      }
+
+      const soldCursorByStoreProduct = new Map<string, number>();
+      for (const line of rawSaleLines) {
+        const key = `${line.sale.storeId}:${line.productId}`;
+        const prevCursor = soldCursorByStoreProduct.get(key) ?? 0;
+        const nextCursor = prevCursor + line.quantity;
+        soldCursorByStoreProduct.set(key, nextCursor);
+
+        const windows = windowsByStoreProduct.get(key);
+        if (!windows || windows.length <= 1) {
+          // Single consignor (or legacy listing without allocation): attribute full line.
+          if (!windows || windows[0]?.participationId === slot.id) {
+            saleLines.push(line);
+          }
+          continue;
+        }
+
+        const myWindow = windows.find((w) => w.participationId === slot.id);
+        if (!myWindow) continue;
+        const overlapStart = Math.max(prevCursor, myWindow.start);
+        const overlapEnd = Math.min(nextCursor, myWindow.end);
+        const myQty = Math.max(0, overlapEnd - overlapStart);
+        if (myQty > 0) {
+          saleLines.push({
+            ...line,
+            quantity: myQty,
+            sale: {
+              ...line.sale,
+              totalAmount: line.unitPrice.mul(myQty),
+            },
+          });
+        }
+      }
+    }
 
     const entries = await this.prisma.ledgerEntry.findMany({
       where: {

@@ -8,9 +8,11 @@ export const REPORT_TYPES = [
   'buyer',
   'retailer',
   'supplier',
+  'sales',
   'admin-overview',
   'admin-finance',
   'admin-operations',
+  'admin-sales',
 ] as const;
 export const reportTypeSchema = z.enum(REPORT_TYPES);
 export type ReportType = (typeof REPORT_TYPES)[number];

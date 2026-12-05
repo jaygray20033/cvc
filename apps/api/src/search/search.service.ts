@@ -66,34 +66,38 @@ export class SearchService {
     }
     const limit = Math.min(100, Math.max(1, opts.limit ?? 20));
     const offset = Math.max(0, opts.offset ?? 0);
+    const candidateLimit = Math.min(500, Math.max(200, (offset + limit) * 5));
 
     // $queryRaw keeps the FULLTEXT ranking; parameters prevent injection.
     // Two branches because conditional fragments are not composable in $queryRaw.
-    const rows = opts.entityType
+    const rawRows = opts.entityType
       ? await this.prisma.$queryRaw<SearchRow[]>`
-          SELECT s.\`id\`, s.\`entityType\`, s.\`entityId\`, s.\`title\`, s.\`data\`,
-                 MATCH(s.\`searchText\`) AGAINST (${normalized} IN NATURAL LANGUAGE MODE) AS score,
-                 COUNT(*) OVER () AS total
+          SELECT s.\`id\`, s.\`entityType\`, s.\`entityId\`, s.\`title\`, s.\`searchText\`, s.\`data\`,
+                 MATCH(s.\`searchText\`) AGAINST (${normalized} IN NATURAL LANGUAGE MODE) AS score
           FROM search_documents s
           WHERE s.\`status\` = 'published'
             AND s.\`entityType\` = ${opts.entityType}
             AND MATCH(s.\`searchText\`) AGAINST (${normalized} IN NATURAL LANGUAGE MODE)
           ORDER BY score DESC, s.\`title\` ASC
-          LIMIT ${limit} OFFSET ${offset}
+          LIMIT ${candidateLimit}
         `
       : await this.prisma.$queryRaw<SearchRow[]>`
-          SELECT s.\`id\`, s.\`entityType\`, s.\`entityId\`, s.\`title\`, s.\`data\`,
-                 MATCH(s.\`searchText\`) AGAINST (${normalized} IN NATURAL LANGUAGE MODE) AS score,
-                 COUNT(*) OVER () AS total
+          SELECT s.\`id\`, s.\`entityType\`, s.\`entityId\`, s.\`title\`, s.\`searchText\`, s.\`data\`,
+                 MATCH(s.\`searchText\`) AGAINST (${normalized} IN NATURAL LANGUAGE MODE) AS score
           FROM search_documents s
           WHERE s.\`status\` = 'published'
             AND MATCH(s.\`searchText\`) AGAINST (${normalized} IN NATURAL LANGUAGE MODE)
           ORDER BY score DESC, s.\`title\` ASC
-          LIMIT ${limit} OFFSET ${offset}
+          LIMIT ${candidateLimit}
         `;
 
+    // Guard against ngram 2-char substring false positives (e.g. "ta" in "ta em be"
+    // matching "tai" in "tai nghe"): every normalized query token must match.
+    const matched = rawRows.filter((row) => matchesNormalizedTokens(row.searchText, normalized));
+    const pageRows = matched.slice(offset, offset + limit);
+
     return {
-      items: rows.map((row) => ({
+      items: pageRows.map((row) => ({
         id: row.id,
         entityType: row.entityType,
         entityId: row.entityId,
@@ -101,10 +105,30 @@ export class SearchService {
         data: row.data,
         score: Number(row.score),
       })),
-      total: rows.length > 0 ? Number(rows[0].total) : 0,
+      total: matched.length,
       tookMs: Date.now() - startedAt,
     };
   }
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesNormalizedTokens(searchText: string, normalizedQuery: string): boolean {
+  const tokens = normalizedQuery
+    .split(/[^a-z0-9\u4e00-\u9fff]+/i)
+    .map((token) => token.trim())
+    .filter((token) => token.length > 0);
+  if (tokens.length === 0) return searchText.includes(normalizedQuery);
+
+  return tokens.every((token) => {
+    if (/^[a-z0-9]+$/i.test(token) && token.length <= 2) {
+      const re = new RegExp(`(^|[^a-z0-9])${escapeRegExp(token)}($|[^a-z0-9])`, 'i');
+      return re.test(searchText);
+    }
+    return searchText.includes(token);
+  });
 }
 
 interface SearchRow {
@@ -112,7 +136,7 @@ interface SearchRow {
   entityType: string;
   entityId: string;
   title: string;
+  searchText: string;
   data: unknown;
   score: number;
-  total: bigint;
 }

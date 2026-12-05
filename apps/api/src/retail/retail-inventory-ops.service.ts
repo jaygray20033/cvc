@@ -26,7 +26,14 @@ import type {
   RejectAdjustmentInput,
   RejectRestockRequestInput,
 } from './retail-inventory-ops.dto';
-import { moveStock } from './retail-stock';
+import {
+  applyDeduction,
+  lockBalances,
+  type LockedBalance,
+  moveStock,
+  planDeduction,
+  StockShortError,
+} from './retail-stock';
 
 // P4.43 — stock reads, reasoned adjustments/stock counts and restock requests.
 // Adjustments and counts never rewrite the movement ledger: they stay as
@@ -746,6 +753,212 @@ export class RetailInventoryOpsService {
     }
     for (const userId of new Set(rows.map((row) => row.userId))) {
       await this.notifications.emit(event, userId, data);
+    }
+  }
+
+  // Recall unsold stock from a retail store back to central warehouse (`''` / null)
+  // atomically and exactly once per referenceId (tests.mjs #6, participant-tests.mjs #34).
+  async recallToCentral(
+    actor: AccessPayload,
+    input: {
+      storeId: string;
+      productId: string;
+      campaignId?: string | null;
+      quantity: number;
+      referenceId: string;
+      note?: string;
+    },
+  ) {
+    if (!STAFF_ROLES.includes(actor.role)) {
+      throw new ForbiddenException('Chỉ admin hoặc kinh doanh được thu hồi hàng về kho trung tâm.');
+    }
+    if (!Number.isInteger(input.quantity) || input.quantity <= 0) {
+      throw new BadRequestException('Số lượng thu hồi phải là số nguyên dương.');
+    }
+    const storeId = input.storeId.trim();
+    if (!storeId) {
+      throw new BadRequestException('Cần chỉ định điểm bán gửi hàng thu hồi.');
+    }
+    const store = await this.prisma.store.findFirst({
+      where: { id: storeId, deletedAt: null },
+      select: { id: true, name: true },
+    });
+    if (!store) throw new NotFoundException('Điểm bán không tồn tại.');
+
+    const referenceId = input.referenceId.trim();
+    if (!referenceId) {
+      throw new BadRequestException('Cần mã tham chiếu thu hồi (referenceId).');
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.inventoryMovement.findFirst({
+        where: { referenceType: 'store_recall', referenceId },
+        select: { id: true },
+      });
+      if (existing) {
+        throw this.conflict(
+          'RECALL_ALREADY_PROCESSED',
+          `Phiếu thu hồi ${referenceId} đã được ghi nhận trước đó.`,
+        );
+      }
+
+      const balances = await lockBalances(tx, {
+        storeId: store.id,
+        productIds: [input.productId],
+        campaignId: input.campaignId ?? null,
+      });
+      let plan: Array<{ balance: LockedBalance; take: number }>;
+      try {
+        plan = planDeduction(balances, input.productId, input.quantity);
+      } catch (error) {
+        if (error instanceof StockShortError) {
+          throw this.conflict(
+            'RECALL_STOCK_SHORT',
+            `Điểm bán chỉ còn ${error.available} đơn vị, không đủ ${input.quantity} để thu hồi.`,
+            { available: error.available, requested: input.quantity },
+          );
+        }
+        throw error;
+      }
+
+      await applyDeduction(tx, plan, {
+        storeId: store.id,
+        type: MovementType.TRANSFER_OUT,
+        referenceType: 'store_recall',
+        referenceId,
+        note: input.note ?? `Thu hồi hàng từ ${store.name} về kho trung tâm`,
+        actorId: actor.sub,
+      });
+
+      for (const item of plan) {
+        await moveStock(tx, {
+          lotId: item.balance.lotId,
+          storeId: null, // central warehouse movement -> InventoryBalance storeId = ''
+          type: MovementType.RETURN,
+          quantity: item.take,
+          referenceType: 'store_recall',
+          referenceId,
+          note: input.note ?? `Nhập lại kho trung tâm từ ${store.name}`,
+          actorId: actor.sub,
+        });
+
+        if (item.balance.campaignId) {
+          await this.releaseConsignedShareOnRecall(tx, {
+            campaignId: item.balance.campaignId,
+            productId: input.productId,
+            storeId: store.id,
+            quantity: item.take,
+          });
+        }
+      }
+
+      const centralAgg = await tx.inventoryBalance.aggregate({
+        where: {
+          storeId: '',
+          lot: {
+            productId: input.productId,
+            ...(input.campaignId ? { campaignId: input.campaignId } : {}),
+          },
+        },
+        _sum: { quantity: true },
+      });
+      const storeAgg = await tx.inventoryBalance.aggregate({
+        where: {
+          storeId: store.id,
+          lot: {
+            productId: input.productId,
+            ...(input.campaignId ? { campaignId: input.campaignId } : {}),
+          },
+        },
+        _sum: { quantity: true },
+      });
+
+      return {
+        referenceId,
+        storeId: store.id,
+        productId: input.productId,
+        recalledQuantity: input.quantity,
+        centralQuantity: centralAgg._sum.quantity ?? 0,
+        storeQuantity: storeAgg._sum.quantity ?? 0,
+      };
+    });
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'inventory.recalled_to_central',
+      entityType: 'Store',
+      entityId: store.id,
+      after: result,
+    });
+    return result;
+  }
+
+  private async releaseConsignedShareOnRecall(
+    tx: Prisma.TransactionClient,
+    opts: { campaignId: string; productId: string; storeId: string; quantity: number },
+  ): Promise<void> {
+    const listings = await tx.resaleListing.findMany({
+      where: {
+        campaignId: opts.campaignId,
+        productId: opts.productId,
+        storeId: opts.storeId,
+        participationId: { not: null },
+        deletedAt: null,
+        quantityRemaining: { gt: 0 },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    let left = opts.quantity;
+    for (const listing of listings) {
+      if (left <= 0 || !listing.participationId) break;
+      const release = Math.min(listing.quantityRemaining, left);
+      if (release <= 0) continue;
+
+      await tx.resaleListing.update({
+        where: { id: listing.id },
+        data: { quantityRemaining: { decrement: release } },
+      });
+
+      const allocLines = await tx.allocationLine.findMany({
+        where: {
+          productId: opts.productId,
+          quantity: { gt: 0 },
+          allocation: {
+            participationId: listing.participationId,
+            storeId: opts.storeId,
+            kind: 'RESALE',
+            status: { not: 'CANCELLED' },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, allocationId: true, quantity: true },
+      });
+      let allocLeft = release;
+      for (const al of allocLines) {
+        if (allocLeft <= 0) break;
+        const cut = Math.min(al.quantity, allocLeft);
+        if (cut === al.quantity) {
+          await tx.allocationLine.delete({ where: { id: al.id } });
+          const remainCount = await tx.allocationLine.count({
+            where: { allocationId: al.allocationId },
+          });
+          if (remainCount === 0) {
+            await tx.allocation.update({
+              where: { id: al.allocationId },
+              data: { status: 'CANCELLED' },
+            });
+          }
+        } else {
+          await tx.allocationLine.update({
+            where: { id: al.id },
+            data: { quantity: { decrement: cut } },
+          });
+        }
+        allocLeft -= cut;
+      }
+
+      left -= release;
     }
   }
 

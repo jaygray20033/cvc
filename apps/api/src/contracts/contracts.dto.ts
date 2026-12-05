@@ -133,7 +133,9 @@ export const createContractTemplateSchema = z.object({
   type: z.enum(['SOURCING', 'PARTICIPATION', 'RETAIL']),
   version: z.number().int().min(1).max(1_000_000).optional(),
   title: z.string().trim().min(2).max(200),
+  locale: z.enum(['vi', 'vi-en']).optional().default('vi'),
   content: z.string().trim().min(20),
+  bilingualContent: z.string().trim().min(20).optional(),
   signatureLayout: z.array(signatureSlotSchema).max(20).optional(),
   isActive: z.boolean().optional().default(false),
 });
@@ -153,6 +155,8 @@ export const renderContractSchema = z.object({
   // Optional override for UAT/typo fixes; the rendered content is persisted in
   // ContractVersion either way.
   content: z.string().trim().min(20).optional(),
+  bilingual: z.boolean().optional(),
+  locale: z.enum(['vi', 'vi-en']).optional(),
 });
 export type RenderContractInput = z.infer<typeof renderContractSchema>;
 
@@ -163,5 +167,7 @@ export const createContractFromOwnerSchema = z.object({
   ownerId: z.string().trim().min(1).max(64),
   templateId: z.string().trim().min(1).optional(),
   autoRender: z.boolean().optional().default(true),
+  bilingual: z.boolean().optional(),
+  locale: z.enum(['vi', 'vi-en']).optional(),
 });
 export type CreateContractFromOwnerInput = z.infer<typeof createContractFromOwnerSchema>;

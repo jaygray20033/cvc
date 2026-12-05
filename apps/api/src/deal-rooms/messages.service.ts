@@ -12,10 +12,12 @@ import { Prisma } from '@prisma/client';
 
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { FilesService } from '../files/files.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { RedisService } from '../redis/redis.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
+import { detectStorefrontContactViolation } from '../suppliers/suppliers.service';
 import type {
   ListDealRoomMessagesInput,
   MarkDealRoomReadInput,
@@ -79,6 +81,7 @@ export class DealRoomMessagesService {
     private readonly realtime: RealtimeService,
     private readonly redis: RedisService,
     private readonly settings: SystemSettingsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // GET /deal-rooms/:id/messages?cursor=&limit=
@@ -121,7 +124,7 @@ export class DealRoomMessagesService {
         provider: activeProvider,
         autoTranslateEnabled: activeProvider !== 'off',
       },
-      messages: page.map((row) => this.mapMessage(row, actor.sub, roomId)),
+      messages: page.map((row) => this.mapMessage(row, actor.sub, roomId, actor.role)),
       nextCursor: hasMore ? page[0].id : null,
     };
   }
@@ -136,6 +139,20 @@ export class DealRoomMessagesService {
     const attachmentIds = [...new Set(input.attachmentIds ?? [])];
     await this.validateAttachments(actor, attachmentIds);
 
+    // G7: Non-blocking anti-circumvention flag in Deal Room chat (never blocks tracking numbers).
+    const contactMatch =
+      actor.role === Role.Sales || actor.role === Role.Admin
+        ? null
+        : detectStorefrontContactViolation(body);
+    const messageData = contactMatch
+      ? ({
+          contactWarning: {
+            detected: contactMatch,
+            flaggedAt: new Date().toISOString(),
+          },
+        } satisfies Prisma.InputJsonValue)
+      : undefined;
+
     const created = await this.prisma.$transaction(async (tx) => {
       const message = await tx.message.create({
         data: {
@@ -143,6 +160,7 @@ export class DealRoomMessagesService {
           senderId: actor.sub,
           type: 'TEXT',
           body,
+          ...(messageData ? { data: messageData } : {}),
           attachments: attachmentIds.length
             ? {
                 create: attachmentIds.map((fileObjectId, index) => ({
@@ -159,11 +177,27 @@ export class DealRoomMessagesService {
       return message;
     });
 
+    if (contactMatch) {
+      const salesMembers = await this.prisma.dealRoomMember.findMany({
+        where: { roomId, role: { in: ['sales', 'admin'] } },
+        select: { userId: true },
+      });
+      for (const sm of salesMembers) {
+        await this.notifications
+          .emit('deal.contact_flagged', sm.userId, {
+            roomId,
+            messageId: created.id,
+            matches: contactMatch,
+          })
+          .catch(() => undefined);
+      }
+    }
+
     const message = await this.prisma.message.findUniqueOrThrow({
       where: { id: created.id },
       include: MESSAGE_INCLUDE,
     });
-    const mapped = this.mapMessage(message, actor.sub, roomId);
+    const mapped = this.mapMessage(message, actor.sub, roomId, actor.role);
     this.realtime.toDealRoom(roomId, 'message.new', mapped);
     this.logger.log({ roomId, messageId: message.id, actor: actor.sub }, 'deal message sent');
     return mapped;
@@ -272,12 +306,20 @@ export class DealRoomMessagesService {
     }
   }
 
-  private mapMessage(row: MessageRow, viewerId: string, roomId: string) {
+  private mapMessage(row: MessageRow, viewerId: string, roomId: string, viewerRole?: string) {
+    const rawData =
+      row.data && typeof row.data === 'object' && !Array.isArray(row.data)
+        ? (row.data as Record<string, unknown>)
+        : null;
+    const canSeeModerationFlag = viewerRole === Role.Sales || viewerRole === Role.Admin;
     return {
       id: row.id,
       roomId: row.roomId,
       type: row.type,
       body: row.body,
+      ...(canSeeModerationFlag && rawData?.contactWarning
+        ? { contactWarning: rawData.contactWarning }
+        : {}),
       sender: row.sender
         ? { id: row.sender.id, name: row.sender.profile?.displayName ?? null }
         : null,

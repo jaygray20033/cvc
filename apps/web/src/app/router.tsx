@@ -20,6 +20,8 @@ import {
 const PublicLandingPage = lazy(() => import('@/features/public/PublicLandingPage'));
 const CatalogPage = lazy(() => import('@/features/public/CatalogPage'));
 const ProductDetailPage = lazy(() => import('@/features/public/ProductDetailPage'));
+const PublicStoresListPage = lazy(() => import('@/features/public/PublicStoresListPage'));
+const PublicStoreDetailPage = lazy(() => import('@/features/public/PublicStoreDetailPage'));
 const ServicesGuidePage = lazy(() => import('@/features/public/ServicesGuidePage'));
 const LegalPage = lazy(() => import('@/features/public/LegalPage'));
 const ContactAndHelpPage = lazy(() => import('@/features/public/ContactAndHelpPage'));
@@ -35,8 +37,8 @@ const KycPage = lazy(() => import('@/features/account/pages/KycPage'));
 const SecurityAndSessionsPage = lazy(
   () => import('@/features/account/pages/SecurityAndSessionsPage'),
 );
+const PrivacyCenterPage = lazy(() => import('@/features/account/pages/PrivacyCenterPage'));
 const PosTerminalPage = lazy(() => import('@/features/pos/PosTerminalPage'));
-const WorkspaceSectionPage = lazy(() => import('@/features/workspace/WorkspaceSectionPage'));
 const StyleGuidePage = lazy(() => import('@/features/styleguide/StyleGuidePage'));
 
 const BuyerOverviewPage = lazy(() => import('@/features/buyer/pages/BuyerOverviewPage'));
@@ -83,6 +85,47 @@ const ParticipantReportsPage = lazy(
   () => import('@/features/participant/pages/ParticipantReportsPage'),
 );
 
+const RetailerCatalogPage = lazy(() => import('@/features/retailer/pages/RetailerCatalogPage'));
+const RetailerListingDetailPage = lazy(
+  () => import('@/features/retailer/pages/RetailerListingDetailPage'),
+);
+const RetailerStorePage = lazy(() => import('@/features/retailer/pages/RetailerStorePage'));
+const RetailerAllocationPage = lazy(
+  () => import('@/features/retailer/pages/RetailerAllocationPage'),
+);
+const RetailerSettlementsPage = lazy(
+  () => import('@/features/retailer/pages/RetailerSettlementsPage'),
+);
+const RetailerReportsPage = lazy(() => import('@/features/retailer/pages/RetailerReportsPage'));
+
+const SupplierOverviewPage = lazy(() => import('@/features/supplier/pages/SupplierOverviewPage'));
+const SupplierProductsPage = lazy(() => import('@/features/supplier/pages/SupplierProductsPage'));
+const SupplierStorefrontPage = lazy(
+  () => import('@/features/supplier/pages/SupplierStorefrontPage'),
+);
+const SupplierRequestsPage = lazy(() => import('@/features/supplier/pages/SupplierRequestsPage'));
+const SupplierOrdersPage = lazy(() => import('@/features/supplier/pages/SupplierOrdersPage'));
+const SupplierOrderDetailPage = lazy(
+  () => import('@/features/supplier/pages/SupplierOrderDetailPage'),
+);
+const SupplierProfilePage = lazy(() => import('@/features/supplier/pages/SupplierProfilePage'));
+const SupplierReportsPage = lazy(() => import('@/features/supplier/pages/SupplierReportsPage'));
+
+const StaffOverviewPage = lazy(() => import('@/features/staff/pages/StaffOverviewPage'));
+const SalesPipelinePage = lazy(() => import('@/features/staff/pages/SalesPipelinePage'));
+const StaffNetworkCrmPage = lazy(() => import('@/features/staff/pages/StaffNetworkCrmPage'));
+const FieldInspectionPage = lazy(() => import('@/features/staff/pages/FieldInspectionPage'));
+const StaffReportsPage = lazy(() => import('@/features/staff/pages/StaffReportsPage'));
+
+const AdminDashboardPage = lazy(() => import('@/features/admin/pages/AdminDashboardPage'));
+const AdminUsersAndKycPage = lazy(() => import('@/features/admin/pages/AdminUsersAndKycPage'));
+const AdminCatalogPage = lazy(() => import('@/features/admin/pages/AdminCatalogPage'));
+const AdminCampaignsPage = lazy(() => import('@/features/admin/pages/AdminCampaignsPage'));
+const AdminFinancePage = lazy(() => import('@/features/admin/pages/AdminFinancePage'));
+const AdminOperationsPage = lazy(() => import('@/features/admin/pages/AdminOperationsPage'));
+const AdminSettingsPage = lazy(() => import('@/features/admin/pages/AdminSettingsPage'));
+const AdminReportsPage = lazy(() => import('@/features/admin/pages/AdminReportsPage'));
+
 function AppIndexRedirect() {
   const { activeRole } = useAuth();
   return <Navigate to={roleHomePath(activeRole)} replace />;
@@ -98,6 +141,8 @@ export function AppRouter() {
           <Route path="market" element={<CatalogPage />} />
           <Route path="market/:sku" element={<ProductDetailPage />} />
           <Route path="san-pham/:slug" element={<ProductDetailPage />} />
+          <Route path="gian-hang" element={<PublicStoresListPage />} />
+          <Route path="gian-hang/:slug" element={<PublicStoreDetailPage />} />
           <Route path="services" element={<ServicesGuidePage />} />
           <Route path="campaigns" element={<Navigate to="/services?tab=purchasing" replace />} />
           <Route path="consignment" element={<Navigate to="/services?tab=consignment" replace />} />
@@ -132,10 +177,11 @@ export function AppRouter() {
         >
           <Route index element={<AppIndexRedirect />} />
 
-          {/* Account & Security (accessible to every authenticated role) */}
+          {/* Account, Security & Privacy (accessible to every authenticated role, F61) */}
           <Route path="account/profile" element={<ProfileAndBankPage />} />
           <Route path="account/kyc" element={<KycPage />} />
           <Route path="account/security" element={<SecurityAndSessionsPage />} />
+          <Route path="account/privacy" element={<PrivacyCenterPage />} />
 
           {/* Buyer (Phase 6B.1: F19 – F29) */}
           <Route element={<RequireRole allow={[Role.Buyer, Role.Admin]} />}>
@@ -175,36 +221,55 @@ export function AppRouter() {
             />
           </Route>
 
-          {/* Retailer (includes offline POS terminal) */}
+          {/* Retailer (Phase 6B.3: F38 – F42, includes offline POS terminal) */}
           <Route element={<RequireRole allow={[Role.Retailer, Role.Sales, Role.Admin]} />}>
-            <Route
-              path="retailer/overview"
-              element={<WorkspaceSectionPage titleKey="nav.dashboard" />}
-            />
+            <Route path="retailer/overview" element={<RetailerStorePage />} />
+            <Route path="retailer/catalog" element={<RetailerCatalogPage />} />
+            <Route path="retailer/catalog/:id" element={<RetailerListingDetailPage />} />
+            <Route path="retailer/store" element={<RetailerStorePage />} />
             <Route path="retailer/pos" element={<PosTerminalPage />} />
-            <Route path="retailer/*" element={<WorkspaceSectionPage titleKey="roles.retailer" />} />
+            <Route path="retailer/allocation" element={<RetailerAllocationPage />} />
+            <Route path="retailer/settlements" element={<RetailerSettlementsPage />} />
+            <Route path="retailer/wallet" element={<ParticipantWalletPage />} />
+            <Route path="retailer/reports" element={<RetailerReportsPage />} />
+            <Route path="retailer/notifications" element={<BuyerNotificationsPage />} />
+            <Route path="retailer/messages" element={<BuyerSupportPage />} />
+            <Route path="retailer/*" element={<Navigate to="/app/retailer/overview" replace />} />
           </Route>
 
-          {/* Supplier */}
+          {/* Supplier (Phase 6B.4: F43 – F46 + G10 Storefront) */}
           <Route element={<RequireRole allow={[Role.Supplier, Role.Admin]} />}>
-            <Route
-              path="supplier/overview"
-              element={<WorkspaceSectionPage titleKey="nav.dashboard" />}
-            />
-            <Route path="supplier/*" element={<WorkspaceSectionPage titleKey="roles.supplier" />} />
+            <Route path="supplier/overview" element={<SupplierOverviewPage />} />
+            <Route path="supplier/products" element={<SupplierProductsPage />} />
+            <Route path="supplier/storefront" element={<SupplierStorefrontPage />} />
+            <Route path="supplier/requests" element={<SupplierRequestsPage />} />
+            <Route path="supplier/orders" element={<SupplierOrdersPage />} />
+            <Route path="supplier/orders/:id" element={<SupplierOrderDetailPage />} />
+            <Route path="supplier/profile" element={<SupplierProfilePage />} />
+            <Route path="supplier/reports" element={<SupplierReportsPage />} />
+            <Route path="supplier/notifications" element={<BuyerNotificationsPage />} />
+            <Route path="supplier/messages" element={<BuyerSupportPage />} />
+            <Route path="supplier/*" element={<Navigate to="/app/supplier/overview" replace />} />
           </Route>
 
-          {/* CVC Staff (Sales & Inspector) */}
+          {/* CVC Staff: Sales & Field Inspector (Phase 6B.5: F47 – F48) */}
           <Route element={<RequireRole allow={[Role.Sales, Role.Inspector, Role.Admin]} />}>
-            <Route
-              path="staff/overview"
-              element={<WorkspaceSectionPage titleKey="nav.dashboard" />}
-            />
-            <Route path="staff/*" element={<WorkspaceSectionPage titleKey="roles.sales" />} />
+            <Route path="staff/overview" element={<StaffOverviewPage />} />
+            <Route path="staff/pipeline" element={<SalesPipelinePage defaultTab="pipeline" />} />
+            <Route path="staff/orders" element={<SalesPipelinePage defaultTab="orders" />} />
+            <Route path="staff/campaigns" element={<SalesPipelinePage defaultTab="campaigns" />} />
+            <Route path="staff/logistics" element={<SalesPipelinePage defaultTab="logistics" />} />
+            <Route path="staff/network" element={<StaffNetworkCrmPage />} />
+            <Route path="staff/inspection" element={<FieldInspectionPage defaultTab="visits" />} />
+            <Route path="staff/qc" element={<FieldInspectionPage defaultTab="qc" />} />
+            <Route path="staff/reports" element={<StaffReportsPage />} />
+            <Route path="staff/notifications" element={<BuyerNotificationsPage />} />
+            <Route path="staff/messages" element={<BuyerSupportPage />} />
+            <Route path="staff/*" element={<Navigate to="/app/staff/overview" replace />} />
           </Route>
         </Route>
 
-        {/* Admin workspace */}
+        {/* Admin workspace (Phase 6B.5: F49 – F56 + G11) */}
         <Route
           path="admin"
           element={
@@ -216,8 +281,38 @@ export function AppRouter() {
           }
         >
           <Route index element={<Navigate to="/admin/overview" replace />} />
-          <Route path="overview" element={<WorkspaceSectionPage titleKey="nav.dashboard" />} />
-          <Route path="*" element={<WorkspaceSectionPage titleKey="roles.admin" />} />
+          <Route path="overview" element={<AdminDashboardPage />} />
+          <Route path="users" element={<AdminUsersAndKycPage />} />
+          <Route path="kyc" element={<Navigate to="/admin/users?tab=kyc" replace />} />
+          <Route path="catalog" element={<AdminCatalogPage />} />
+          <Route
+            path="suppliers"
+            element={<Navigate to="/admin/catalog?tab=suppliers" replace />}
+          />
+          <Route
+            path="supplier-accounts"
+            element={<Navigate to="/admin/catalog?tab=suppliers" replace />}
+          />
+          <Route path="stores" element={<Navigate to="/admin/catalog?tab=stores" replace />} />
+          <Route path="banners" element={<Navigate to="/admin/catalog?tab=banners" replace />} />
+          <Route path="campaigns" element={<AdminCampaignsPage />} />
+          <Route path="finance" element={<AdminFinancePage />} />
+          <Route path="settlements" element={<AdminFinancePage defaultTab="disbursements" />} />
+          <Route path="operations" element={<AdminOperationsPage />} />
+          <Route path="claims" element={<AdminOperationsPage defaultTab="claims" />} />
+          <Route path="inventory" element={<AdminOperationsPage defaultTab="inventory" />} />
+          <Route path="allocation" element={<AdminOperationsPage defaultTab="allocations" />} />
+          <Route path="qc" element={<AdminOperationsPage defaultTab="qc-inspection" />} />
+          <Route path="returns" element={<AdminOperationsPage defaultTab="returns" />} />
+          <Route path="orders" element={<SalesPipelinePage defaultTab="orders" />} />
+          <Route path="network" element={<StaffNetworkCrmPage />} />
+          <Route path="showroom" element={<ShowroomPage />} />
+          <Route path="settings" element={<AdminSettingsPage />} />
+          <Route path="audit" element={<AdminSettingsPage defaultTab="audit" />} />
+          <Route path="reports" element={<AdminReportsPage />} />
+          <Route path="notifications" element={<BuyerNotificationsPage />} />
+          <Route path="messages" element={<BuyerSupportPage />} />
+          <Route path="*" element={<Navigate to="/admin/overview" replace />} />
         </Route>
 
         {/* Catch-all 404 */}

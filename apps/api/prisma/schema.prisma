@@ -393,9 +393,13 @@ model BankAccount {
   // Display-only: last 4 digits, e.g. "1234" -> "****1234".
   accountNoLast4 String        @db.VarChar(4)
   // SHA-256 of the number: uniqueness check without decryption.
-  accountNoHash  String        @unique @db.VarChar(64)
-  isDefault      Boolean       @default(false)
-  createdAt      DateTime      @default(now())
+  accountNoHash      String        @unique @db.VarChar(64)
+  isDefault          Boolean       @default(false)
+  // F46: bank account verification status; changing account details sets PENDING.
+  verificationStatus String        @default("VERIFIED") @db.VarChar(16)
+  verifiedAt         DateTime?
+  verifiedById       String?       @db.VarChar(64)
+  createdAt          DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
   refunds     Refund[]
@@ -585,6 +589,11 @@ model FileObject {
   fundingDocuments           FundingDocument[]
   // P5.14 international / CNY settlement vouchers.
   intlSettlementFiles        InternationalSettlementFile[]
+  // G10 / F43 supplier storefront assets & F62 support attachments.
+  supplierStoreLogos         SupplierStore[]             @relation("SupplierStoreLogo")
+  supplierStoreBanners       SupplierStore[]             @relation("SupplierStoreBanner")
+  supplierStoreMedia         SupplierStoreMedia[]        @relation("SupplierStoreMediaFile")
+  supportMessageAttachments  SupportMessageAttachment[]  @relation("SupportMessageAttachmentFile")
 
   @@index([ownerType, ownerId, createdAt])
   @@index([sha256])
@@ -820,15 +829,20 @@ model Product {
 }
 
 model ProductImage {
-  id           String      @id @default(cuid())
-  productId    String
-  product      Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
-  fileObjectId String?
-  fileObject   FileObject? @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
-  alt          String?     @db.VarChar(200)
-  sortIndex    Int         @default(0)
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  id                String      @id @default(cuid())
+  productId         String
+  product           Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  fileObjectId      String?
+  fileObject        FileObject? @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+  alt               String?     @db.VarChar(200)
+  // C2 — source attribution & usage license proof for real production catalog photos.
+  sourceUrl         String?     @db.VarChar(500)
+  licenseType       String?     @db.VarChar(64)
+  licenseHolder     String?     @db.VarChar(191)
+  licenseVerifiedAt DateTime?
+  sortIndex         Int         @default(0)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
   @@index([productId])
   @@map("product_images")
@@ -855,22 +869,34 @@ enum SupplierStatus {
 }
 
 model Supplier {
-  id            String         @id @default(cuid())
-  name          String         @db.VarChar(191)
-  province      String?        @db.VarChar(100)
-  country       String         @default("CN") @db.VarChar(2)
-  contactName   String?        @db.VarChar(100)
-  contactPhone  String?        @db.VarChar(32)
-  contactWechat String?        @db.VarChar(64)
-  address       String?        @db.VarChar(500)
-  notes         String?        @db.VarChar(500)
-  status        SupplierStatus @default(ACTIVE)
-  deletedAt     DateTime? // soft delete: orders/quotes reference suppliers
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  id                     String         @id @default(cuid())
+  name                   String         @db.VarChar(191)
+  province               String?        @db.VarChar(100)
+  country                String         @default("CN") @db.VarChar(2)
+  contactName            String?        @db.VarChar(100)
+  contactPhone           String?        @db.VarChar(32)
+  contactWechat          String?        @db.VarChar(64)
+  address                String?        @db.VarChar(500)
+  notes                  String?        @db.VarChar(500)
+  // F46: legal profile & receiving bank account verification state.
+  taxId                  String?        @db.VarChar(64)
+  businessRegNo          String?        @db.VarChar(64)
+  representativeName     String?        @db.VarChar(191)
+  bankName               String?        @db.VarChar(100)
+  bankHolderName         String?        @db.VarChar(191)
+  bankAccountNoEnc       String?        @db.VarChar(255)
+  bankAccountNoLast4     String?        @db.VarChar(4)
+  bankCurrency           String         @default("CNY") @db.VarChar(3)
+  bankVerificationStatus String         @default("NONE") @db.VarChar(16)
+  bankVerifiedAt         DateTime?
+  status                 SupplierStatus @default(ACTIVE)
+  deletedAt              DateTime? // soft delete: orders/quotes reference suppliers
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
 
   accounts            SupplierAccount[]
   supplierProducts    SupplierProduct[]
+  store               SupplierStore?
   quotes              Quote[]
   orders              Order[]
   campaigns           Campaign[]
@@ -905,24 +931,161 @@ model SupplierAccount {
 }
 
 // Per-supplier cost price for a catalog product (P3.2); internal only.
+enum SupplierListingStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model SupplierProduct {
-  id           String    @id @default(cuid())
-  supplierId   String
-  supplier     Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
-  productId    String
-  product      Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
-  supplierSku  String?   @db.VarChar(64)
-  costPrice    Decimal   @db.Decimal(18, 2)
-  currency     String    @default("CNY") @db.VarChar(3)
-  moq          Int       @default(1)
-  leadTimeDays Int?
-  // P4.4/D12: admin approval required before a supplier listing can go public.
-  approvedAt   DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id              String                @id @default(cuid())
+  supplierId      String
+  supplier        Supplier              @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  productId       String
+  product         Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  supplierSku     String?               @db.VarChar(64)
+  costPrice       Decimal               @db.Decimal(18, 2)
+  currency        String                @default("CNY") @db.VarChar(3)
+  moq             Int                   @default(1)
+  leadTimeDays    Int?
+  // P4.4/D12/G2: admin approval required before a supplier listing can go public.
+  listingStatus   SupplierListingStatus @default(PENDING)
+  rejectionReason String?               @db.VarChar(500)
+  approvedAt      DateTime?
+  // G10: whether this product is highlighted on the supplier's own storefront.
+  storeVisible    Boolean               @default(true)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
 
   @@unique([supplierId, productId])
+  @@index([listingStatus])
   @@map("supplier_products")
+}
+
+enum SupplierStoreStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum SupplierStoreMediaType {
+  GALLERY
+  CERTIFICATE
+  VIDEO
+}
+
+// G2 / G10 — Supplier storefront ("Gian hàng của tôi"). Live columns stay public
+// once `publishedAt` is set (until `SUSPENDED`), while supplier edits stage in
+// `draftData` (`draftStatus`) awaiting admin moderation.
+model SupplierStore {
+  id                  String              @id @default(cuid())
+  supplierId          String              @unique
+  supplier            Supplier            @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  slug                String              @unique @db.VarChar(120)
+  name                String              @db.VarChar(191)
+  tagline             String?             @db.VarChar(300)
+  description         String?             @db.Text
+  logoFileId          String?
+  logoFile            FileObject?         @relation("SupplierStoreLogo", fields: [logoFileId], references: [id], onDelete: SetNull)
+  bannerFileId        String?
+  bannerFile          FileObject?         @relation("SupplierStoreBanner", fields: [bannerFileId], references: [id], onDelete: SetNull)
+  province            String?             @db.VarChar(100)
+  country             String              @default("CN") @db.VarChar(2)
+  establishedYear     Int?
+  factoryScale        String?             @db.VarChar(191)
+  industrySummary     String?             @db.VarChar(300)
+  certificatesSummary String?             @db.VarChar(500)
+  moqSummary          String?             @db.VarChar(191)
+  leadTimeSummary     String?             @db.VarChar(191)
+  status              SupplierStoreStatus @default(DRAFT)
+  draftStatus         String              @default("NONE") @db.VarChar(32)
+  draftData           Json?
+  submittedAt         DateTime?
+  approvedAt          DateTime?
+  publishedAt         DateTime?
+  approvedById        String?             @db.VarChar(64)
+  rejectedAt          DateTime?
+  rejectionReason     String?             @db.VarChar(500)
+  verifiedBadge       Boolean             @default(false)
+  termsVersion        String?             @db.VarChar(32)
+  termsAcceptedAt     DateTime?
+  // G8 — Sponsored storefront priority & auto-expiring window
+  isSponsored         Boolean             @default(false)
+  sponsoredLabel      String?             @db.VarChar(100)
+  sponsoredOrder      Int                 @default(0)
+  sponsoredStartsAt   DateTime?
+  sponsoredEndsAt     DateTime?
+  viewCount           Int                 @default(0)
+  rfqCount            Int                 @default(0)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  media            SupplierStoreMedia[]
+  reviews          SupplierStoreReview[]
+  reports          SupplierStoreReport[]
+  partnerBanners   PartnerBanner[]
+  sourcingRequests SourcingRequest[]     @relation("StorefrontSourcingRequests")
+
+  @@index([status])
+  @@index([draftStatus])
+  @@index([isSponsored, sponsoredOrder])
+  @@map("supplier_stores")
+}
+
+model SupplierStoreMedia {
+  id             String                 @id @default(cuid())
+  storeId        String
+  store          SupplierStore          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  type           SupplierStoreMediaType @default(GALLERY)
+  fileObjectId   String?
+  fileObject     FileObject?            @relation("SupplierStoreMediaFile", fields: [fileObjectId], references: [id], onDelete: SetNull)
+  videoUrl       String?                @db.VarChar(500)
+  caption        String?                @db.VarChar(300)
+  sortOrder      Int                    @default(0)
+  approvalStatus SupplierListingStatus  @default(APPROVED)
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  @@index([storeId, sortOrder])
+  @@map("supplier_store_media")
+}
+
+model SupplierStoreReview {
+  id           String        @id @default(cuid())
+  storeId      String
+  store        SupplierStore @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  reviewerId   String        @db.VarChar(64)
+  decision     String        @db.VarChar(32)
+  reason       String?       @db.VarChar(500)
+  checklist    Json?
+  diffSnapshot Json?
+  createdAt    DateTime      @default(now())
+
+  @@index([storeId, createdAt])
+  @@map("supplier_store_reviews")
+}
+
+model SupplierStoreReport {
+  id               String        @id @default(cuid())
+  storeId          String
+  store            SupplierStore @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  reporterId       String?       @db.VarChar(64)
+  reason           String        @db.VarChar(100)
+  details          String?       @db.VarChar(1000)
+  status           String        @default("OPEN") @db.VarChar(24)
+  resolutionAction String?       @db.VarChar(32)
+  resolutionNote   String?       @db.VarChar(500)
+  resolvedById     String?       @db.VarChar(64)
+  resolvedAt       DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([status, createdAt])
+  @@index([storeId])
+  @@map("supplier_store_reports")
 }
 
 enum BannerPartnerType {
@@ -938,22 +1101,29 @@ enum BannerPosition {
 }
 
 model PartnerBanner {
-  id               String            @id @default(cuid())
-  partnerType      BannerPartnerType
-  name             String            @db.VarChar(191)
-  logoFileObjectId String?
-  logoFile         FileObject?       @relation(fields: [logoFileObjectId], references: [id], onDelete: SetNull)
-  linkUrl          String?           @db.VarChar(500)
-  position         BannerPosition
-  isActive         Boolean           @default(true)
-  sortIndex        Int               @default(0)
+  id                  String            @id @default(cuid())
+  partnerType         BannerPartnerType
+  name                String            @db.VarChar(191)
+  logoFileObjectId    String?
+  logoFile            FileObject?       @relation(fields: [logoFileObjectId], references: [id], onDelete: SetNull)
+  storeId             String?
+  store               SupplierStore?    @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  linkUrl             String?           @db.VarChar(500)
+  position            BannerPosition
+  isActive            Boolean           @default(true)
+  sortIndex           Int               @default(0)
   // Display window; null = always active.
-  startsAt         DateTime?
-  endsAt           DateTime?
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+  startsAt            DateTime?
+  endsAt              DateTime?
+  // C3 — written/email authorization from partner allowing logo/name display.
+  consentReference    String?           @db.VarChar(255)
+  consentConfirmedAt  DateTime?
+  consentFileObjectId String?           @db.VarChar(64)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
 
   @@index([position, isActive])
+  @@index([storeId])
   @@map("partner_banners")
 }
 
@@ -1002,8 +1172,13 @@ model SourcingRequest {
   workflow           SourcingRequestWorkflow @default(STANDARD)
   contactName        String?                 @db.VarChar(100)
   contactPhone       String?                 @db.VarChar(20)
-  referenceProductId String?
-  referenceProduct   Product?                @relation("SourcingReferenceProduct", fields: [referenceProductId], references: [id], onDelete: SetNull)
+  referenceProductId  String?
+  referenceProduct    Product?                @relation("SourcingReferenceProduct", fields: [referenceProductId], references: [id], onDelete: SetNull)
+  // G6: storefront attribution & targeted supplier invitation lock
+  sourceStoreId       String?
+  sourceStore         SupplierStore?          @relation("StorefrontSourcingRequests", fields: [sourceStoreId], references: [id], onDelete: SetNull)
+  isTargeted          Boolean                 @default(false)
+  targetedSupplierIds Json?
   // P4.8: sales assignment + SLA (internal only, never in buyer responses).
   assignedToId       String?
   assignedTo         User?                   @relation("SourcingRequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
@@ -1029,6 +1204,7 @@ model SourcingRequest {
   @@index([slaDueAt])
   @@index([categoryId])
   @@index([referenceProductId])
+  @@index([sourceStoreId])
   @@map("sourcing_requests")
 }
 
@@ -1883,12 +2059,15 @@ enum ContractSignMethod {
 }
 
 model ContractTemplate {
-  id        String       @id @default(cuid())
-  type      ContractType
-  version   Int
-  title     String       @db.VarChar(200)
+  id               String       @id @default(cuid())
+  type             ContractType
+  version          Int
+  title            String       @db.VarChar(200)
+  // C5 — language mode ('vi' | 'vi-en') and optional bilingual body for foreign suppliers.
+  locale           String       @default("vi") @db.VarChar(16)
   // Body with {{variable}} placeholders.
-  content   String       @db.Text
+  content          String       @db.Text
+  bilingualContent String?      @db.LongText
   // P5.4 - fixed signature slots. JSON array of
   // { role, page, x, y, width, height }: page is 1-based inside the signature
   // block, which always starts on a fresh page after the contract body.
@@ -3923,6 +4102,7 @@ model Settlement {
   paidAt                     DateTime?
   disputedAt                 DateTime?
   disputeReason              String?          @db.VarChar(1000)
+  disputeEvidence            Json?
   ledgerTransactionId        String?          @db.VarChar(64)
   paymentLedgerTransactionId String?          @db.VarChar(64)
   paymentTransactionRef      String?          @db.VarChar(100)
@@ -4499,8 +4679,23 @@ model SupportMessage {
   body      String       @db.Text
   createdAt DateTime     @default(now())
 
+  attachments SupportMessageAttachment[]
+
   @@index([ticketId, createdAt])
   @@map("support_messages")
+}
+
+model SupportMessageAttachment {
+  id           String         @id @default(cuid())
+  messageId    String
+  message      SupportMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  fileObjectId String
+  fileObject   FileObject     @relation("SupportMessageAttachmentFile", fields: [fileObjectId], references: [id], onDelete: Cascade)
+  createdAt    DateTime       @default(now())
+
+  @@unique([messageId, fileObjectId])
+  @@index([fileObjectId])
+  @@map("support_message_attachments")
 }
 
 model SupportTicketEvent {

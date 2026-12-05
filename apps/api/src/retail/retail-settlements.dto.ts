@@ -41,6 +41,7 @@ export type ListSettlementsQueryInput = z.infer<typeof listSettlementsQuerySchem
 
 export const disputeSettlementSchema = z.object({
   reason: z.string().trim().min(3).max(1000),
+  evidenceFileIds: z.array(z.string().cuid()).max(10).optional(),
 });
 export type DisputeSettlementInput = z.infer<typeof disputeSettlementSchema>;
 

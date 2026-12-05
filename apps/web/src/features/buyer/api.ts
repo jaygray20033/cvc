@@ -18,7 +18,9 @@ export interface SourcingRequestItem {
   quantity: number;
   market: string | null;
   categoryId: string | null;
-  category?: { id: string; name: string; slug: string } | null;
+  category?: { id: string; name: string; slug?: string } | null;
+  sourceStore?: { slug: string; name: string; verifiedBadge: boolean } | null;
+  isTargeted?: boolean;
   referenceProductId?: string | null;
   targetPrice: string | number | null;
   currency: 'VND' | 'CNY' | string;
@@ -608,6 +610,8 @@ export const buyerApi = {
     market?: string;
     categoryId?: string;
     referenceProductId?: string;
+    sourceStoreId?: string;
+    sourceStoreSlug?: string;
     startExperience?: boolean;
     targetPrice?: number;
     currency?: 'VND' | 'CNY';

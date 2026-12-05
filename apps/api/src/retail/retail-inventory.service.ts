@@ -567,6 +567,17 @@ export class RetailInventoryService {
           })),
         });
       }
+
+      if (existing.campaignId && existing.productId && outcome.receivedQuantity > 0) {
+        await this.migrateConsignedShareOnTransfer(tx, {
+          campaignId: existing.campaignId,
+          productId: existing.productId,
+          fromStoreId: existing.fromStoreId,
+          toStoreId: existing.toStoreId,
+          quantity: outcome.receivedQuantity,
+          actorId: actor.sub,
+        });
+      }
     });
 
     const transfer = await this.transferView(existing.id);
@@ -793,6 +804,133 @@ export class RetailInventoryService {
     }
     for (const userId of new Set(rows.map((row) => row.userId))) {
       await this.notifications.emit(event, userId, data);
+    }
+  }
+
+  private async migrateConsignedShareOnTransfer(
+    tx: Prisma.TransactionClient,
+    opts: {
+      campaignId: string;
+      productId: string;
+      fromStoreId: string;
+      toStoreId: string;
+      quantity: number;
+      actorId: string;
+    },
+  ): Promise<void> {
+    const sourceListings = await tx.resaleListing.findMany({
+      where: {
+        campaignId: opts.campaignId,
+        productId: opts.productId,
+        storeId: opts.fromStoreId,
+        participationId: { not: null },
+        deletedAt: null,
+        quantityRemaining: { gt: 0 },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    let toMove = opts.quantity;
+    for (const src of sourceListings) {
+      if (toMove <= 0 || !src.participationId) break;
+      const moved = Math.min(src.quantityRemaining, toMove);
+      if (moved <= 0) continue;
+
+      await tx.resaleListing.update({
+        where: { id: src.id },
+        data: { quantityRemaining: { decrement: moved } },
+      });
+
+      // Shrink source store RESALE allocation line(s) for this participant so
+      // consigned == sold + remaining holds per store.
+      const srcAllocs = await tx.allocationLine.findMany({
+        where: {
+          productId: opts.productId,
+          quantity: { gt: 0 },
+          allocation: {
+            participationId: src.participationId,
+            storeId: opts.fromStoreId,
+            kind: 'RESALE',
+            status: { not: 'CANCELLED' },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, allocationId: true, quantity: true },
+      });
+      let allocReduce = moved;
+      for (const al of srcAllocs) {
+        if (allocReduce <= 0) break;
+        const cut = Math.min(al.quantity, allocReduce);
+        if (cut === al.quantity) {
+          await tx.allocationLine.delete({ where: { id: al.id } });
+          const leftInAlloc = await tx.allocationLine.count({
+            where: { allocationId: al.allocationId },
+          });
+          if (leftInAlloc === 0) {
+            await tx.allocation.update({
+              where: { id: al.allocationId },
+              data: { status: 'CANCELLED' },
+            });
+          }
+        } else {
+          await tx.allocationLine.update({
+            where: { id: al.id },
+            data: { quantity: { decrement: cut } },
+          });
+        }
+        allocReduce -= cut;
+      }
+
+      // Create or top up destination store RESALE listing + RECEIVED allocation.
+      const destListing = await tx.resaleListing.findFirst({
+        where: {
+          campaignId: opts.campaignId,
+          productId: opts.productId,
+          storeId: opts.toStoreId,
+          participationId: src.participationId,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (destListing) {
+        await tx.resaleListing.update({
+          where: { id: destListing.id },
+          data: { quantityRemaining: { increment: moved }, isActive: true },
+        });
+      } else {
+        await tx.resaleListing.create({
+          data: {
+            campaignId: opts.campaignId,
+            participationId: src.participationId,
+            productId: opts.productId,
+            lotId: src.lotId,
+            storeId: opts.toStoreId,
+            title: src.title,
+            salePrice: src.salePrice,
+            retailerShareAmount: src.retailerShareAmount,
+            currency: src.currency,
+            quantityRemaining: moved,
+            isActive: true,
+          },
+        });
+      }
+
+      await tx.allocation.create({
+        data: {
+          campaignId: opts.campaignId,
+          participationId: src.participationId,
+          storeId: opts.toStoreId,
+          kind: 'RESALE',
+          status: 'RECEIVED',
+          allocatedById: opts.actorId,
+          receivedAt: new Date(),
+          note: 'Điều chuyển hàng ký gửi sang điểm bán nhận',
+          lines: {
+            create: [{ productId: opts.productId, quantity: moved }],
+          },
+        },
+      });
+
+      toMove -= moved;
     }
   }
 

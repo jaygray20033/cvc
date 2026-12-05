@@ -124,15 +124,7 @@ export class ProfileService {
     return this.prisma.bankAccount.findMany({
       where: { userId },
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
-      select: {
-        id: true,
-        bankName: true,
-        holderName: true,
-        accountNoLast4: true,
-        isDefault: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+      select: this.bankSelect,
     });
   }
 
@@ -187,6 +179,10 @@ export class ProfileService {
     }
     assertOwned(userId, existing.userId ?? '', 'tài khoản ngân hàng');
 
+    const changedDetails =
+      (input.bankName !== undefined && input.bankName !== existing.bankName) ||
+      (input.holderName !== undefined && input.holderName !== existing.holderName);
+
     return this.prisma.$transaction(async (tx) => {
       if (input.isDefault === true) {
         await tx.bankAccount.updateMany({ where: { userId }, data: { isDefault: false } });
@@ -194,10 +190,14 @@ export class ProfileService {
       return tx.bankAccount.update({
         where: { id: accountId },
         // accountNo is immutable once created: change = delete + re-add.
+        // Changing bankName/holderName requires re-verification before payout (F46).
         data: {
           bankName: input.bankName,
           holderName: input.holderName,
           isDefault: input.isDefault,
+          ...(changedDetails
+            ? { verificationStatus: 'PENDING', verifiedAt: null, verifiedById: null }
+            : {}),
         },
         select: this.bankSelect,
       });
@@ -223,6 +223,8 @@ export class ProfileService {
     holderName: true,
     accountNoLast4: true,
     isDefault: true,
+    verificationStatus: true,
+    verifiedAt: true,
     createdAt: true,
     updatedAt: true,
   } as const;

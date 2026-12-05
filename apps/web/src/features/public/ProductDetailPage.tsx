@@ -168,6 +168,29 @@ export default function ProductDetailPage() {
                     </div>
                   </dl>
 
+                  {product.store ? (
+                    <Card className="flex flex-wrap items-center justify-between gap-3 border-teal/30 bg-surface p-3.5">
+                      <div className="flex items-center gap-2.5 text-xs">
+                        <Icon name="store" size={18} className="text-teal" />
+                        <div>
+                          <div className="font-bold text-ink">
+                            {t('publicStores.fromStoreLabel', { name: product.store.name })}
+                          </div>
+                          {product.store.verifiedBadge ? (
+                            <div className="text-[11px] text-teal">
+                              {t('publicStores.verifiedBadge')}
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                      <Link to={`/gian-hang/${encodeURIComponent(product.store.slug)}`}>
+                        <Button size="sm" variant="soft" iconRight="arrow">
+                          {t('publicStores.viewStoreAction')}
+                        </Button>
+                      </Link>
+                    </Card>
+                  ) : null}
+
                   <Notice variant="info">{t('publicPages.catalog.privacyNote')}</Notice>
 
                   <Card className="space-y-3 bg-mint/40">
@@ -178,9 +201,22 @@ export default function ProductDetailPage() {
                       {t('publicPages.catalog.detailCtaCardBody')}
                     </p>
                     <div className="flex flex-wrap items-center gap-3">
-                      <Link to={`/app/buyer/rfqs?sku=${encodeURIComponent(product.sku)}`}>
-                        <Button iconRight="arrow">
-                          {t('publicPages.catalog.requestSourcingCta')}
+                      {product.store ? (
+                        <Link
+                          to={`/app/buyer/rfqs/new?store=${encodeURIComponent(product.store.slug)}&storeName=${encodeURIComponent(product.store.name)}&title=${encodeURIComponent(product.name)}`}
+                        >
+                          <Button iconRight="arrow">
+                            {t('publicStores.requestQuoteForStoreCta')}
+                          </Button>
+                        </Link>
+                      ) : null}
+                      <Link
+                        to={`/app/buyer/rfqs/new?title=${encodeURIComponent(product.name)}&sku=${encodeURIComponent(product.sku)}`}
+                      >
+                        <Button variant={product.store ? 'secondary' : 'primary'} iconRight="arrow">
+                          {product.store
+                            ? t('publicStores.findSimilarProductCta')
+                            : t('publicPages.catalog.requestSourcingCta')}
                         </Button>
                       </Link>
                       <Link to="/market">

@@ -8,6 +8,7 @@ export default tseslint.config(
   {
     ignores: [
       '**/dist/**',
+      '**/dist-seed/**',
       '**/node_modules/**',
       '**/coverage/**',
       'legacy/**',
@@ -15,6 +16,8 @@ export default tseslint.config(
       'apps/web/public/config.js',
       '**/*.tsbuildinfo',
       'pnpm-lock.yaml',
+      'playwright-report/**',
+      'test-results/**',
     ],
   },
   {
@@ -42,8 +45,25 @@ export default tseslint.config(
     languageOptions: { sourceType: 'commonjs' },
   },
   {
-    files: ['apps/api/scripts/**/*.mjs', 'infra/scripts/**/*.mjs'],
-    languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
+    files: [
+      'apps/api/scripts/**/*.mjs',
+      'apps/web/scripts/**/*.mjs',
+      'infra/scripts/**/*.mjs',
+      'scripts/**/*.mjs',
+    ],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        Buffer: 'readonly',
+        URL: 'readonly',
+        fetch: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+        setInterval: 'readonly',
+        clearInterval: 'readonly',
+      },
+    },
   },
   prettier,
 );

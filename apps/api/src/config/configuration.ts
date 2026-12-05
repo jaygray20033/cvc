@@ -41,6 +41,7 @@ export default (env: Env) => ({
   encryption: { key: env.ENCRYPTION_KEY },
   s3: {
     endpoint: env.S3_ENDPOINT,
+    presignEndpoint: env.S3_PRESIGN_ENDPOINT || '',
     region: env.S3_REGION,
     bucketPublic: env.S3_BUCKET_PUBLIC,
     bucketPrivate: env.S3_BUCKET_PRIVATE,

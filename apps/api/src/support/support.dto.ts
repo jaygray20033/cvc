@@ -23,11 +23,14 @@ export type SupportTicketCategoryValue = z.infer<typeof supportTicketCategorySch
 const page = z.coerce.number().int().min(1).default(1);
 const limit = z.coerce.number().int().min(1).max(100).default(50);
 
+const attachmentFileIds = z.array(z.string().cuid()).max(5).optional();
+
 export const createSupportTicketSchema = z.object({
   subject: z.string().trim().min(3).max(200),
   category: supportTicketCategorySchema.default('OTHER'),
   priority: supportTicketPrioritySchema.default('NORMAL'),
   message: z.string().trim().min(1).max(5000),
+  attachmentFileIds,
 });
 export type CreateSupportTicketInput = z.infer<typeof createSupportTicketSchema>;
 
@@ -48,6 +51,7 @@ export type AdminListSupportTicketsQueryInput = z.infer<typeof adminListSupportT
 
 export const createSupportMessageSchema = z.object({
   body: z.string().trim().min(1).max(5000),
+  attachmentFileIds,
 });
 export type CreateSupportMessageInput = z.infer<typeof createSupportMessageSchema>;
 

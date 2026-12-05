@@ -17,6 +17,8 @@ export const createPartnerBannerSchema = z.object({
   name: z.string().trim().min(1).max(191),
   // Confirmed file objects only (READY, not infected) - same rule as P4.1.
   logoFileObjectId: z.string().cuid().optional(),
+  // G8: Optional link to an APPROVED SupplierStore (auto-resolves to /gian-hang/:slug).
+  storeId: z.string().cuid().nullable().optional(),
   linkUrl: linkUrlSchema.optional(),
   position: positionSchema,
   isActive: z.boolean().optional(),
@@ -24,6 +26,10 @@ export const createPartnerBannerSchema = z.object({
   // Display window; omitted = always active.
   startsAt: z.coerce.date().optional(),
   endsAt: z.coerce.date().optional(),
+  // C3 — written/email authorization from partner allowing logo/name display.
+  consentReference: z.string().trim().max(255).optional(),
+  consentConfirmedAt: z.coerce.date().optional(),
+  consentFileObjectId: z.string().cuid().optional(),
 });
 export type CreatePartnerBannerInput = z.infer<typeof createPartnerBannerSchema>;
 

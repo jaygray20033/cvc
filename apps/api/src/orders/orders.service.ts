@@ -62,19 +62,45 @@ export class OrdersService {
   // GET /orders — each role sees its own slice; staff see everything.
   async list(actor: AccessPayload, query: ListOrdersQueryInput) {
     const where: Prisma.OrderWhereInput = {};
+    const andClauses: Prisma.OrderWhereInput[] = [];
     if (query.status) where.status = query.status;
+    if (query.overdueOnly === 'true') {
+      const staleCutoff = new Date(Date.now() - 7 * 86_400_000);
+      andClauses.push({
+        status: { notIn: ['COMPLETED', 'CANCELLED', 'RECEIVED'] },
+        updatedAt: { lt: staleCutoff },
+      });
+    }
     if (actor.role === Role.Buyer) {
       where.buyerId = actor.sub;
     } else if (actor.role === Role.Supplier) {
       const supplierId = await this.supplierIdFor(actor.sub);
       if (!supplierId) return { items: [], page: query.page, limit: query.limit, total: 0 };
       where.supplierId = supplierId;
-    } else if (
-      actor.role !== Role.Sales &&
-      actor.role !== Role.Inspector &&
-      actor.role !== Role.Admin
-    ) {
+    } else if (actor.role === Role.Sales) {
+      if (query.assignedToMe === 'true') {
+        andClauses.push({
+          OR: [
+            { sourcingRequest: { assignedToId: actor.sub } },
+            { dealRoom: { members: { some: { userId: actor.sub } } } },
+          ],
+        });
+      } else {
+        // Never leak orders assigned to another sales rep unless caller is in the Deal Room.
+        andClauses.push({
+          OR: [
+            { sourcingRequestId: null },
+            { sourcingRequest: { assignedToId: null } },
+            { sourcingRequest: { assignedToId: actor.sub } },
+            { dealRoom: { members: { some: { userId: actor.sub } } } },
+          ],
+        });
+      }
+    } else if (actor.role !== Role.Inspector && actor.role !== Role.Admin) {
       return { items: [], page: query.page, limit: query.limit, total: 0 };
+    }
+    if (andClauses.length > 0) {
+      where.AND = andClauses;
     }
 
     const [total, rows] = await this.prisma.$transaction([
@@ -87,6 +113,8 @@ export class OrdersService {
         include: {
           buyer: { select: { profile: { select: { displayName: true } } } },
           supplier: { select: { name: true } },
+          dealRoom: { select: { id: true } },
+          sourcingRequest: { select: { assignedToId: true } },
           _count: { select: { samples: true } },
         },
       }),
@@ -95,6 +123,10 @@ export class OrdersService {
     return {
       items: rows.map((order) => {
         const status = order.status as OrderStatusCode;
+        const staleCutoff = Date.now() - 7 * 86_400_000;
+        const isOverdue =
+          !['COMPLETED', 'CANCELLED', 'RECEIVED'].includes(status) &&
+          order.updatedAt.getTime() < staleCutoff;
         return {
           id: order.id,
           orderNo: order.orderNo,
@@ -107,6 +139,9 @@ export class OrdersService {
           currency: order.currency,
           buyerName: order.buyer.profile?.displayName ?? null,
           supplierName: order.supplier.name,
+          dealRoomId: order.dealRoom?.id ?? null,
+          assignedToId: order.sourcingRequest?.assignedToId ?? null,
+          isOverdue,
           sampleCount: order._count.samples,
           createdAt: order.createdAt,
           updatedAt: order.updatedAt,

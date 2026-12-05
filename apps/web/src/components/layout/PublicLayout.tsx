@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 
+import { CookieConsentBanner } from '@/components/privacy/CookieConsentBanner';
 import { Badge, Button, Drawer, IconButton } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
 import { cn } from '@/lib/cn';
@@ -292,6 +293,7 @@ export function PublicLayout() {
           </div>
         </div>
       </footer>
+      <CookieConsentBanner />
     </div>
   );
 }

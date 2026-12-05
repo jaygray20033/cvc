@@ -1,6 +1,7 @@
 // F16 & F18 — Shared legal versioning constants and friendly product SEO slug helpers.
 
 export const CURRENT_TERMS_VERSION = '2026.12.1' as const;
+export const CURRENT_STOREFRONT_TERMS_VERSION = '2026.12.1' as const;
 export const CURRENT_TERMS_EFFECTIVE_DATE = '2026-12-01' as const;
 
 export const LEGAL_DOCUMENT_SLUGS = [

@@ -76,4 +76,14 @@ export class AdminSupportController {
   ) {
     return this.support.resolve(actor, id, body);
   }
+
+  @Get('tickets/:id/attachments/:attachmentId/download')
+  @ApiOperation({ summary: 'Lấy liên kết tải tệp đính kèm của ticket hỗ trợ (admin)' })
+  downloadAttachment(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id') id: string,
+    @Param('attachmentId') attachmentId: string,
+  ) {
+    return this.support.downloadAttachmentAdmin(actor, id, attachmentId);
+  }
 }

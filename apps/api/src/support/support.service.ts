@@ -11,6 +11,7 @@ import type { Prisma, SupportTicket } from '@prisma/client';
 import type { RequestMeta } from '../auth/auth.constants';
 import { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
+import { FilesService } from '../files/files.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
@@ -39,6 +40,20 @@ const LIST_INCLUDE = {
   _count: { select: { messages: true } },
 } satisfies Prisma.SupportTicketInclude;
 
+const MESSAGE_ATTACHMENT_INCLUDE = {
+  fileObject: {
+    select: {
+      id: true,
+      purpose: true,
+      declaredMime: true,
+      detectedMime: true,
+      sizeBytes: true,
+      scanStatus: true,
+      createdAt: true,
+    },
+  },
+} satisfies Prisma.SupportMessageAttachmentInclude;
+
 const USER_DETAIL_INCLUDE = {
   user: { select: { id: true, email: true } },
   assignedTo: { select: { id: true, email: true } },
@@ -46,7 +61,10 @@ const USER_DETAIL_INCLUDE = {
   messages: {
     where: { internal: false },
     orderBy: { createdAt: 'asc' },
-    include: { author: { select: { id: true, email: true } } },
+    include: {
+      author: { select: { id: true, email: true } },
+      attachments: { include: MESSAGE_ATTACHMENT_INCLUDE },
+    },
   },
   events: {
     // Internal-note events are staff-only; do not leak their existence.
@@ -60,7 +78,10 @@ const ADMIN_DETAIL_INCLUDE = {
   ...USER_DETAIL_INCLUDE,
   messages: {
     orderBy: { createdAt: 'asc' },
-    include: { author: { select: { id: true, email: true } } },
+    include: {
+      author: { select: { id: true, email: true } },
+      attachments: { include: MESSAGE_ATTACHMENT_INCLUDE },
+    },
   },
 } satisfies Prisma.SupportTicketInclude;
 
@@ -86,6 +107,7 @@ export class SupportService {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
+    private readonly files: FilesService,
   ) {}
 
   // ------------------------------------------------------- public contact (F17)
@@ -166,6 +188,7 @@ export class SupportService {
   // ---------------------------------------------------------------- user
 
   async create(actor: AccessPayload, input: CreateSupportTicketInput) {
+    const fileIds = await this.validateAttachments(actor, input.attachmentFileIds);
     const ticket = await this.prisma.supportTicket.create({
       data: {
         ticketNo: makeTicketNo(),
@@ -180,6 +203,13 @@ export class SupportService {
             authorId: actor.sub,
             fromStaff: false,
             body: input.message,
+            ...(fileIds.length > 0
+              ? {
+                  attachments: {
+                    create: fileIds.map((fileObjectId) => ({ fileObjectId })),
+                  },
+                }
+              : {}),
           },
         },
         events: {
@@ -244,6 +274,7 @@ export class SupportService {
 
   async addMessage(actor: AccessPayload, id: string, input: CreateSupportMessageInput) {
     const ticket = await this.requireOwnTicket(actor, id);
+    const fileIds = await this.validateAttachments(actor, input.attachmentFileIds);
     const fromStatus = ticket.status;
     const now = new Date();
 
@@ -261,6 +292,13 @@ export class SupportService {
             authorId: actor.sub,
             fromStaff: false,
             body: input.body,
+            ...(fileIds.length > 0
+              ? {
+                  attachments: {
+                    create: fileIds.map((fileObjectId) => ({ fileObjectId })),
+                  },
+                }
+              : {}),
           },
         },
         events: {
@@ -352,6 +390,7 @@ export class SupportService {
 
   async adminAddMessage(actor: AccessPayload, id: string, input: AdminCreateSupportMessageInput) {
     const ticket = await this.requireTicket(id);
+    const fileIds = await this.validateAttachments(actor, input.attachmentFileIds);
     const fromStatus = ticket.status;
     const now = new Date();
     // Internal notes do not move the ticket or notify the owner.
@@ -381,6 +420,13 @@ export class SupportService {
             fromStaff: true,
             internal: input.internal,
             body: input.body,
+            ...(fileIds.length > 0
+              ? {
+                  attachments: {
+                    create: fileIds.map((fileObjectId) => ({ fileObjectId })),
+                  },
+                }
+              : {}),
           },
         },
         events: {
@@ -530,7 +576,63 @@ export class SupportService {
     return this.mapAdminDetail(updated);
   }
 
+  async downloadAttachmentMine(actor: AccessPayload, ticketId: string, attachmentId: string) {
+    const ticket = await this.requireOwnTicket(actor, ticketId);
+    const attachment = await this.prisma.supportMessageAttachment.findFirst({
+      where: {
+        id: attachmentId,
+        message: { ticketId: ticket.id, internal: false },
+      },
+      select: { fileObjectId: true },
+    });
+    if (!attachment) {
+      throw new NotFoundException({
+        code: 'SUPPORT_ATTACHMENT_NOT_FOUND',
+        message: 'Không tìm thấy tệp đính kèm.',
+      });
+    }
+    return this.files.presignAuthorized(actor, attachment.fileObjectId);
+  }
+
+  async downloadAttachmentAdmin(actor: AccessPayload, ticketId: string, attachmentId: string) {
+    await this.requireTicket(ticketId);
+    const attachment = await this.prisma.supportMessageAttachment.findFirst({
+      where: {
+        id: attachmentId,
+        message: { ticketId },
+      },
+      select: { fileObjectId: true },
+    });
+    if (!attachment) {
+      throw new NotFoundException({
+        code: 'SUPPORT_ATTACHMENT_NOT_FOUND',
+        message: 'Không tìm thấy tệp đính kèm.',
+      });
+    }
+    return this.files.presignAuthorized(actor, attachment.fileObjectId);
+  }
+
   // -------------------------------------------------------------- helpers
+
+  private async validateAttachments(actor: AccessPayload, rawIds?: string[]): Promise<string[]> {
+    if (!rawIds || rawIds.length === 0) return [];
+    const uniqueIds = Array.from(new Set(rawIds));
+    const files = await this.prisma.fileObject.findMany({
+      where: {
+        id: { in: uniqueIds },
+        status: 'READY',
+        ...(actor.role === 'admin' ? {} : { ownerId: actor.sub }),
+      },
+      select: { id: true },
+    });
+    if (files.length !== uniqueIds.length) {
+      throw new BadRequestException({
+        code: 'SUPPORT_INVALID_ATTACHMENTS',
+        message: 'Một hoặc nhiều tệp đính kèm không hợp lệ hoặc chưa xác nhận tải lên.',
+      });
+    }
+    return uniqueIds;
+  }
 
   private async requireTicket(id: string): Promise<SupportTicket> {
     const ticket = await this.prisma.supportTicket.findUnique({ where: { id } });
@@ -628,6 +730,19 @@ export class SupportService {
     internal: boolean;
     body: string;
     createdAt: Date;
+    attachments?: Array<{
+      id: string;
+      fileObjectId: string;
+      fileObject: {
+        id: string;
+        purpose: string | null;
+        declaredMime: string;
+        detectedMime: string | null;
+        sizeBytes: number;
+        scanStatus: string;
+        createdAt: Date;
+      };
+    }>;
   }) {
     return {
       id: message.id,
@@ -636,6 +751,15 @@ export class SupportService {
       fromStaff: message.fromStaff,
       internal: message.internal,
       body: message.body,
+      attachments: (message.attachments ?? []).map((att) => ({
+        id: att.id,
+        fileObjectId: att.fileObjectId,
+        mime: att.fileObject.detectedMime ?? att.fileObject.declaredMime,
+        sizeBytes: att.fileObject.sizeBytes,
+        scanStatus: att.fileObject.scanStatus,
+        purpose: att.fileObject.purpose,
+        createdAt: att.fileObject.createdAt.toISOString(),
+      })),
       createdAt: message.createdAt.toISOString(),
     };
   }

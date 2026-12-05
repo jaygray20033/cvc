@@ -3,6 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { z } from 'zod';
 
 import { buildFaqJsonLd, SeoHead } from '@/components/seo/SeoHead';
@@ -14,6 +15,7 @@ import {
   Input,
   Notice,
   Select,
+  Tabs,
   Textarea,
 } from '@/components/ui';
 import { ApiClientError } from '@/lib/api-client';
@@ -45,6 +47,10 @@ export default function ContactAndHelpPage() {
   const [ticketResult, setTicketResult] = useState<PublicContactResponse | null>(null);
   const [serverError, setServerError] = useState<ApiClientError | null>(null);
   const [faqQuery, setFaqQuery] = useState('');
+  const [roleTab, setRoleTab] = useState<'buyer' | 'participant' | 'retailer' | 'supplier'>(
+    'buyer',
+  );
+  const [expandedStep, setExpandedStep] = useState<string>('buyer-0');
 
   const form = useForm<ContactFormValues>({
     resolver: zodResolver(contactFormSchema),
@@ -138,6 +144,112 @@ export default function ContactAndHelpPage() {
   }, [allFaqItems, faqQuery]);
 
   const faqJsonLd = useMemo(() => buildFaqJsonLd(allFaqItems), [allFaqItems]);
+
+  const roleGuides = useMemo(
+    () => [
+      {
+        key: 'buyer' as const,
+        tab: t('publicPages.contact.roleHelp.buyer.tab'),
+        summary: t('publicPages.contact.roleHelp.buyer.summary'),
+        ctaLabel: t('publicPages.contact.roleHelp.buyer.ctaLabel'),
+        ctaTo: '/market',
+        steps: [
+          {
+            title: t('publicPages.contact.roleHelp.buyer.s1Title'),
+            body: t('publicPages.contact.roleHelp.buyer.s1Body'),
+          },
+          {
+            title: t('publicPages.contact.roleHelp.buyer.s2Title'),
+            body: t('publicPages.contact.roleHelp.buyer.s2Body'),
+          },
+          {
+            title: t('publicPages.contact.roleHelp.buyer.s3Title'),
+            body: t('publicPages.contact.roleHelp.buyer.s3Body'),
+          },
+          {
+            title: t('publicPages.contact.roleHelp.buyer.s4Title'),
+            body: t('publicPages.contact.roleHelp.buyer.s4Body'),
+          },
+        ],
+      },
+      {
+        key: 'participant' as const,
+        tab: t('publicPages.contact.roleHelp.participant.tab'),
+        summary: t('publicPages.contact.roleHelp.participant.summary'),
+        ctaLabel: t('publicPages.contact.roleHelp.participant.ctaLabel'),
+        ctaTo: '/legal/purchasing-risk',
+        steps: [
+          {
+            title: t('publicPages.contact.roleHelp.participant.s1Title'),
+            body: t('publicPages.contact.roleHelp.participant.s1Body'),
+          },
+          {
+            title: t('publicPages.contact.roleHelp.participant.s2Title'),
+            body: t('publicPages.contact.roleHelp.participant.s2Body'),
+          },
+          {
+            title: t('publicPages.contact.roleHelp.participant.s3Title'),
+            body: t('publicPages.contact.roleHelp.participant.s3Body'),
+          },
+          {
+            title: t('publicPages.contact.roleHelp.participant.s4Title'),
+            body: t('publicPages.contact.roleHelp.participant.s4Body'),
+          },
+        ],
+      },
+      {
+        key: 'retailer' as const,
+        tab: t('publicPages.contact.roleHelp.retailer.tab'),
+        summary: t('publicPages.contact.roleHelp.retailer.summary'),
+        ctaLabel: t('publicPages.contact.roleHelp.retailer.ctaLabel'),
+        ctaTo: '/services',
+        steps: [
+          {
+            title: t('publicPages.contact.roleHelp.retailer.s1Title'),
+            body: t('publicPages.contact.roleHelp.retailer.s1Body'),
+          },
+          {
+            title: t('publicPages.contact.roleHelp.retailer.s2Title'),
+            body: t('publicPages.contact.roleHelp.retailer.s2Body'),
+          },
+          {
+            title: t('publicPages.contact.roleHelp.retailer.s3Title'),
+            body: t('publicPages.contact.roleHelp.retailer.s3Body'),
+          },
+          {
+            title: t('publicPages.contact.roleHelp.retailer.s4Title'),
+            body: t('publicPages.contact.roleHelp.retailer.s4Body'),
+          },
+        ],
+      },
+      {
+        key: 'supplier' as const,
+        tab: t('publicPages.contact.roleHelp.supplier.tab'),
+        summary: t('publicPages.contact.roleHelp.supplier.summary'),
+        ctaLabel: t('publicPages.contact.roleHelp.supplier.ctaLabel'),
+        ctaTo: '/market?tab=stores',
+        steps: [
+          {
+            title: t('publicPages.contact.roleHelp.supplier.s1Title'),
+            body: t('publicPages.contact.roleHelp.supplier.s1Body'),
+          },
+          {
+            title: t('publicPages.contact.roleHelp.supplier.s2Title'),
+            body: t('publicPages.contact.roleHelp.supplier.s2Body'),
+          },
+          {
+            title: t('publicPages.contact.roleHelp.supplier.s3Title'),
+            body: t('publicPages.contact.roleHelp.supplier.s3Body'),
+          },
+          {
+            title: t('publicPages.contact.roleHelp.supplier.s4Title'),
+            body: t('publicPages.contact.roleHelp.supplier.s4Body'),
+          },
+        ],
+      },
+    ],
+    [t],
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-8 sm:px-6">
@@ -327,6 +439,86 @@ export default function ContactAndHelpPage() {
           </Card>
         </div>
       </div>
+
+      {/* C7 Role-Based Interactive Help Center */}
+      <section id="role-help-center" className="space-y-4">
+        <div className="max-w-3xl">
+          <div className="text-[11px] font-bold tracking-widest uppercase text-teal">
+            {t('publicPages.contact.roleHelp.eyebrow')}
+          </div>
+          <h2 className="mt-1 text-xl font-extrabold text-ink">
+            {t('publicPages.contact.roleHelp.heading')}
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            {t('publicPages.contact.roleHelp.subtitle')}
+          </p>
+        </div>
+
+        <Tabs
+          value={roleTab}
+          onChange={(next) => {
+            const typed = next as 'buyer' | 'participant' | 'retailer' | 'supplier';
+            setRoleTab(typed);
+            setExpandedStep(`${typed}-0`);
+          }}
+          items={roleGuides.map((guide) => ({
+            key: guide.key,
+            label: guide.tab,
+            content: (
+              <Card className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+                  <div>
+                    <p className="text-sm font-semibold text-ink">{guide.summary}</p>
+                    <p className="mt-0.5 text-[11px] text-muted">
+                      {t('publicPages.contact.roleHelp.expandHint')}
+                    </p>
+                  </div>
+                  <Link
+                    to={guide.ctaTo}
+                    className="inline-flex items-center rounded-md border border-teal/40 bg-mint/30 px-3 py-1.5 text-xs font-bold text-teal hover:bg-mint/50"
+                  >
+                    {guide.ctaLabel}
+                  </Link>
+                </div>
+
+                <div className="space-y-2">
+                  {guide.steps.map((step, idx) => {
+                    const stepId = `${guide.key}-${idx}`;
+                    const isOpen = expandedStep === stepId;
+                    const panelId = `role-guide-panel-${stepId}`;
+                    return (
+                      <div key={stepId} className="rounded-md border border-line bg-surface-alt/40">
+                        <h3>
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            aria-controls={panelId}
+                            onClick={() => setExpandedStep(isOpen ? '' : stepId)}
+                            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-xs font-bold text-ink hover:bg-surface-alt"
+                          >
+                            <span>{step.title}</span>
+                            <span aria-hidden="true" className="font-mono text-sm text-teal">
+                              {isOpen ? '−' : '+'}
+                            </span>
+                          </button>
+                        </h3>
+                        {isOpen ? (
+                          <div
+                            id={panelId}
+                            className="border-t border-line bg-surface px-4 py-3 text-xs leading-relaxed text-muted"
+                          >
+                            {step.body}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
+            ),
+          }))}
+        />
+      </section>
 
       {/* Searchable Help Center / FAQ */}
       <section id="faq" className="space-y-4">

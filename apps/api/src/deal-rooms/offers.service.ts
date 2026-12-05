@@ -270,14 +270,34 @@ export class OffersService {
     this.assertNegotiating(room);
     await this.assertUnlocked(room);
     const currency = this.resolveCurrency(room, input.currency);
-    const terms = input.terms as Prisma.InputJsonValue;
 
     const existing = await this.prisma.dealTermsDraft.findUnique({
       where: { roomId },
       select: { id: true, terms: true, version: true },
     });
+
+    const normalizedTerms: Record<string, unknown> = { ...input.terms };
+    if (Array.isArray(normalizedTerms.customSpecs)) {
+      normalizedTerms.customSpecs = (
+        normalizedTerms.customSpecs as Array<{ name: string; value: string }>
+      ).map((item) => ({
+        name: item.name.trim(),
+        value: item.value.trim(),
+      }));
+    } else if (
+      !('customSpecs' in input.terms) &&
+      existing?.terms &&
+      typeof existing.terms === 'object' &&
+      !Array.isArray(existing.terms) &&
+      Array.isArray((existing.terms as Record<string, unknown>).customSpecs)
+    ) {
+      // Preserve previously saved customSpecs when omitted; explicit `[]` or `null` clears them.
+      normalizedTerms.customSpecs = (existing.terms as Record<string, unknown>).customSpecs;
+    }
+
+    const terms = normalizedTerms as Prisma.InputJsonValue;
     const sameContent =
-      existing !== null && JSON.stringify(existing.terms) === JSON.stringify(input.terms);
+      existing !== null && JSON.stringify(existing.terms) === JSON.stringify(normalizedTerms);
 
     const draft = existing
       ? await this.prisma.dealTermsDraft.update({

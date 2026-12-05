@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
 import { Icon } from '@/components/icons/Icon';
-import { Badge, Button, Card } from '@/components/ui';
+import { Badge, Button, Card, ResponsiveImage } from '@/components/ui';
 
 import { type PublicProductItem, resolvePublicMediaUrl } from '../api';
 
@@ -21,12 +21,11 @@ export function ProductCard({ product }: { product: PublicProductItem }) {
           to={detailPath}
           className="block overflow-hidden rounded-md border border-line bg-surface-alt"
         >
-          {imgSrc ? (
-            <img
-              src={imgSrc}
+          {imgSrc || primaryImage?.fileObjectId ? (
+            <ResponsiveImage
+              fileObjectId={primaryImage?.fileObjectId}
+              fallbackSrc={imgSrc}
               alt={primaryImage?.alt ?? product.name}
-              loading="lazy"
-              decoding="async"
               className="aspect-[4/3] w-full object-cover transition-transform duration-200 hover:scale-[1.02]"
             />
           ) : (
@@ -52,6 +51,15 @@ export function ProductCard({ product }: { product: PublicProductItem }) {
             {product.name}
           </Link>
           <div className="mt-0.5 font-mono text-[11px] text-muted">{product.sku}</div>
+          {product.store ? (
+            <Link
+              to={`/gian-hang/${encodeURIComponent(product.store.slug)}`}
+              className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-teal hover:underline"
+            >
+              <Icon name="store" size={12} />
+              <span>{t('publicStores.fromStoreLabel', { name: product.store.name })}</span>
+            </Link>
+          ) : null}
           {product.spec ? (
             <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-muted">{product.spec}</p>
           ) : null}
@@ -62,7 +70,13 @@ export function ProductCard({ product }: { product: PublicProductItem }) {
         <Link to={detailPath} className="text-xs font-bold text-teal hover:underline">
           {t('publicPages.catalog.viewDetail')} →
         </Link>
-        <Link to={`/app/buyer/rfqs?sku=${encodeURIComponent(product.sku)}`}>
+        <Link
+          to={
+            product.store
+              ? `/app/buyer/rfqs/new?store=${encodeURIComponent(product.store.slug)}&storeName=${encodeURIComponent(product.store.name)}&title=${encodeURIComponent(product.name)}`
+              : `/app/buyer/rfqs/new?title=${encodeURIComponent(product.name)}&sku=${encodeURIComponent(product.sku)}`
+          }
+        >
           <Button variant="secondary" size="sm">
             {t('publicPages.catalog.requestSourcingCta')}
           </Button>

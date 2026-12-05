@@ -1,5 +1,53 @@
-import { kycStatusHtml, kycStatusText } from '../common/mail/mail.templates';
+import {
+  kycStatusHtml,
+  kycStatusText,
+  renderResponsiveEmailLayout,
+} from '../common/mail/mail.templates';
 import type { NotificationChannelName } from './notification-channel';
+
+function escHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildEmailLayout(opts: {
+  subject: string;
+  heading: string;
+  leadHtml: string;
+  rows?: Array<[string, unknown]>;
+  mandatory?: boolean;
+  data?: Record<string, unknown>;
+}): string {
+  const detailRows = (opts.rows ?? []).filter(
+    ([, val]) => val !== undefined && val !== null && String(val).trim() !== '',
+  );
+  const tableHtml =
+    detailRows.length > 0
+      ? [
+          '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:16px 0;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">',
+          ...detailRows.map(
+            ([label, val]) =>
+              `<tr><td style="padding:8px 12px;font-size:13px;color:#64748b;width:40%;border-bottom:1px solid #e2e8f0;">${escHtml(label)}</td><td style="padding:8px 12px;font-size:13px;font-weight:600;color:#0f172a;border-bottom:1px solid #e2e8f0;">${escHtml(val)}</td></tr>`,
+          ),
+          '</table>',
+        ].join('')
+      : '';
+  const bodyHtml = [
+    `<h2 style="margin:0 0 12px 0;font-size:17px;color:#0f172a;">${escHtml(opts.heading)}</h2>`,
+    `<p style="margin:0 0 8px 0;color:#1e293b;">${opts.leadHtml}</p>`,
+    tableHtml,
+  ].join('\n');
+
+  return renderResponsiveEmailLayout({
+    title: opts.subject,
+    bodyHtml,
+    mandatory: opts.mandatory,
+    unsubscribeUrl: typeof opts.data?.unsubscribeUrl === 'string' ? opts.data.unsubscribeUrl : null,
+  });
+}
 
 // Notification templates (P2.18 / P5.18). Only `in_app` and `email` channels
 // exist (SMS/ZNS are intentionally excluded per D13). Critical events (signing,
@@ -24,7 +72,6 @@ export interface NotificationTemplate {
 export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   'kyc.status_changed': {
     channels: ['in_app', 'email'],
-    mandatory: true,
     render: (data) => {
       const status = String(data.status ?? 'PENDING');
       const reason = data.reason ? String(data.reason) : undefined;
@@ -346,117 +393,453 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   },
   // P4.9/P4.10 — supplier invites, incoming quotes, selection outcome.
   'sourcing.request_invited': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Bạn được mời báo giá',
-      body: `${String(data.requestNo ?? '')} — ${String(data.title ?? '')}. Vào mục yêu cầu để gửi báo giá.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Thư mời báo giá ${String(data.requestNo ?? '')}`;
+      return {
+        title: 'Bạn được mời báo giá',
+        body: `${String(data.requestNo ?? '')} — ${String(data.title ?? '')}. Vào mục yêu cầu để gửi báo giá.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Bạn nhận được lời mời báo giá mới trên CVC',
+          leadHtml: `CVC mời quý đối tác gửi báo giá cho yêu cầu <strong>${escHtml(data.requestNo)}</strong> — <strong>${escHtml(data.title)}</strong>. Vui lòng đăng nhập Cổng Nhà cung cấp để xem quy cách và gửi báo giá trước thời hạn.`,
+          rows: [
+            ['Mã yêu cầu', data.requestNo],
+            ['Mặt hàng', data.title],
+            ['Số lượng dự kiến', data.quantity],
+          ],
+          data,
+        }),
+        emailText: `Bạn được mời báo giá yêu cầu ${String(data.requestNo ?? '')} — ${String(data.title ?? '')}. Vui lòng đăng nhập CVC để gửi báo giá.`,
+      };
+    },
   },
   'sourcing.quote_received': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Báo giá mới cho yêu cầu của bạn',
-      body: `${String(data.requestNo ?? '')} — ${String(data.title ?? '')}: ${String(
-        data.unitPrice ?? '',
-      )} ${String(data.currency ?? '')}.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Có báo giá mới cho yêu cầu ${String(data.requestNo ?? '')}`;
+      return {
+        title: 'Báo giá mới cho yêu cầu của bạn',
+        body: `${String(data.requestNo ?? '')} — ${String(data.title ?? '')}: ${String(
+          data.unitPrice ?? '',
+        )} ${String(data.currency ?? '')}.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Yêu cầu tìm nguồn của bạn vừa có báo giá mới',
+          leadHtml: `Yêu cầu <strong>${escHtml(data.requestNo)}</strong> (${escHtml(data.title)}) vừa nhận được phương án báo giá mới trên CVC. Vui lòng đăng nhập để so sánh điều kiện MOQ, thời gian sản xuất và chọn phương án phù hợp.`,
+          rows: [
+            ['Mã yêu cầu', data.requestNo],
+            [
+              'Đơn giá đề xuất',
+              `${String(data.unitPrice ?? '')} ${String(data.currency ?? '')}`.trim(),
+            ],
+          ],
+          data,
+        }),
+        emailText: `Yêu cầu ${String(data.requestNo ?? '')} (${String(data.title ?? '')}) vừa có báo giá mới: ${String(data.unitPrice ?? '')} ${String(data.currency ?? '')}.`,
+      };
+    },
   },
   'sourcing.quote_selected': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Báo giá của bạn được chọn',
-      body: `${String(data.requestNo ?? '')} — ${String(data.title ?? '')}. Đơn hàng ${
-        data.orderNo ? String(data.orderNo) : 'đã được tạo'
-      }.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Báo giá cho yêu cầu ${String(data.requestNo ?? '')} đã được chọn`;
+      return {
+        title: 'Báo giá của bạn được chọn',
+        body: `${String(data.requestNo ?? '')} — ${String(data.title ?? '')}. Đơn hàng ${
+          data.orderNo ? String(data.orderNo) : 'đã được tạo'
+        }.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Chúc mừng! Báo giá của bạn đã được lựa chọn',
+          leadHtml: `Phương án báo giá cho yêu cầu <strong>${escHtml(data.requestNo)}</strong> (${escHtml(data.title)}) đã được chọn. Vui lòng mở Phòng thương lượng (Deal Room) trên CVC để trao đổi và chốt điều khoản.`,
+          rows: [
+            ['Mã yêu cầu', data.requestNo],
+            ['Mã đơn hàng', data.orderNo ?? 'Đã khởi tạo'],
+          ],
+          data,
+        }),
+        emailText: `Báo giá cho yêu cầu ${String(data.requestNo ?? '')} (${String(data.title ?? '')}) đã được chọn.`,
+      };
+    },
   },
   'sourcing.quote_rejected': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Báo giá không được chọn',
-      body: `${String(data.requestNo ?? '')} — ${String(data.title ?? '')}. Cảm ơn bạn đã gửi báo giá.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Kết quả lựa chọn báo giá ${String(data.requestNo ?? '')}`;
+      return {
+        title: 'Báo giá không được chọn',
+        body: `${String(data.requestNo ?? '')} — ${String(data.title ?? '')}. Cảm ơn bạn đã gửi báo giá.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Cập nhật kết quả báo giá',
+          leadHtml: `Phương án báo giá của bạn cho yêu cầu <strong>${escHtml(data.requestNo)}</strong> (${escHtml(data.title)}) chưa được chọn trong đợt này. Cảm ơn quý đối tác đã phản hồi và hẹn hợp tác ở các đơn hàng tiếp theo.`,
+          rows: [
+            ['Mã yêu cầu', data.requestNo],
+            ['Mặt hàng', data.title],
+          ],
+          data,
+        }),
+        emailText: `Báo giá cho yêu cầu ${String(data.requestNo ?? '')} (${String(data.title ?? '')}) chưa được chọn trong đợt này.`,
+      };
+    },
   },
   // P4.11 — concierge rooms. Copy never names the supplier/buyer.
   'sourcing.room_opened': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Phòng thương lượng đã mở',
-      body: `Yêu cầu ${String(data.requestNo ?? '')} đã được kết nối với nhà cung cấp. Vào Deal Room để trao đổi.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Phòng thương lượng đã mở (${String(data.requestNo ?? '')})`;
+      return {
+        title: 'Phòng thương lượng đã mở',
+        body: `Yêu cầu ${String(data.requestNo ?? '')} đã được kết nối với nhà cung cấp. Vào Deal Room để trao đổi.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Phòng thương lượng (Deal Room) đã sẵn sàng',
+          leadHtml: `Yêu cầu <strong>${escHtml(data.requestNo)}</strong> đã được kết nối trong Phòng thương lượng có sự điều phối của CVC. Vui lòng đăng nhập để trao đổi thông số và đề nghị giá.`,
+          rows: [['Mã yêu cầu', data.requestNo]],
+          data,
+        }),
+        emailText: `Phòng thương lượng cho yêu cầu ${String(data.requestNo ?? '')} đã mở trên CVC.`,
+      };
+    },
   },
   'sourcing.room_ready': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'CVC đã mở phòng thương lượng',
-      body: `Yêu cầu ${String(data.requestNo ?? '')} — ${String(
-        data.title ?? '',
-      )}. Tiếp tục trải nghiệm trong Deal Room.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Phòng thương lượng đã sẵn sàng (${String(data.requestNo ?? '')})`;
+      return {
+        title: 'CVC đã mở phòng thương lượng',
+        body: `Yêu cầu ${String(data.requestNo ?? '')} — ${String(
+          data.title ?? '',
+        )}. Tiếp tục trải nghiệm trong Deal Room.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'CVC đã mở Phòng thương lượng cho yêu cầu của bạn',
+          leadHtml: `Chuyên viên CVC đã thiết lập Phòng thương lượng cho yêu cầu <strong>${escHtml(data.requestNo)}</strong> — <strong>${escHtml(data.title)}</strong>. Bạn có thể vào trao đổi chi tiết kỹ thuật và chốt điều khoản.`,
+          rows: [
+            ['Mã yêu cầu', data.requestNo],
+            ['Nội dung', data.title],
+          ],
+          data,
+        }),
+        emailText: `CVC đã mở Phòng thương lượng cho yêu cầu ${String(data.requestNo ?? '')} — ${String(data.title ?? '')}.`,
+      };
+    },
   },
   // P4.15 — offers and terms. Copy stays generic (no supplier/cost leak).
   'deal.offer_received': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: data.counter ? 'Đối đề nghị giá mới' : 'Đề nghị giá mới',
-      body: `Đơn giá ${String(data.unitPrice ?? '')} ${String(data.currency ?? '')} × ${String(
-        data.quantity ?? '',
-      )}. Vào phòng thương lượng để phản hồi.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const title = data.counter ? 'Đối đề nghị giá mới' : 'Đề nghị giá mới';
+      const subject = `CVC — ${title} trong Phòng thương lượng`;
+      return {
+        title,
+        body: `Đơn giá ${String(data.unitPrice ?? '')} ${String(data.currency ?? '')} × ${String(
+          data.quantity ?? '',
+        )}. Vào phòng thương lượng để phản hồi.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: title,
+          leadHtml: `Đối tác trong Phòng thương lượng vừa gửi ${data.counter ? 'đối đề nghị giá' : 'đề nghị giá'} mới. Vui lòng đăng nhập CVC để chấp nhận, từ chối hoặc gửi phương án đối đề nghị.`,
+          rows: [
+            ['Đơn giá', `${String(data.unitPrice ?? '')} ${String(data.currency ?? '')}`.trim()],
+            ['Số lượng', data.quantity],
+          ],
+          data,
+        }),
+        emailText: `${title}: Đơn giá ${String(data.unitPrice ?? '')} ${String(data.currency ?? '')} × ${String(data.quantity ?? '')}.`,
+      };
+    },
   },
   'deal.offer_accepted': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Đề nghị giá đã được chấp nhận',
-      body: `Đơn giá ${String(data.unitPrice ?? '')} ${String(data.currency ?? '')} đã được chấp nhận. Tổng tạm tính ${String(
-        data.totalAmount ?? '',
-      )} ${String(data.currency ?? '')}.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = 'CVC — Đề nghị giá đã được chấp nhận';
+      return {
+        title: 'Đề nghị giá đã được chấp nhận',
+        body: `Đơn giá ${String(data.unitPrice ?? '')} ${String(data.currency ?? '')} đã được chấp nhận. Tổng tạm tính ${String(
+          data.totalAmount ?? '',
+        )} ${String(data.currency ?? '')}.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Đề nghị giá đã được chấp nhận',
+          leadHtml: `Phương án giá đã được bên đối tác chấp nhận trong Phòng thương lượng. Hai bên vui lòng rà soát và xác nhận khóa bộ điều khoản (Locked Terms).`,
+          rows: [
+            [
+              'Đơn giá chốt',
+              `${String(data.unitPrice ?? '')} ${String(data.currency ?? '')}`.trim(),
+            ],
+            [
+              'Tổng tạm tính',
+              `${String(data.totalAmount ?? '')} ${String(data.currency ?? '')}`.trim(),
+            ],
+          ],
+          data,
+        }),
+        emailText: `Đề nghị giá ${String(data.unitPrice ?? '')} ${String(data.currency ?? '')} đã được chấp nhận (Tổng: ${String(data.totalAmount ?? '')} ${String(data.currency ?? '')}).`,
+      };
+    },
   },
   'deal.offer_rejected': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Đề nghị giá bị từ chối',
-      body: `Đơn giá ${String(data.unitPrice ?? '')} ${String(data.currency ?? '')} không được chấp nhận. Bạn có thể đối đề nghị.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = 'CVC — Đề nghị giá chưa được chấp nhận';
+      return {
+        title: 'Đề nghị giá bị từ chối',
+        body: `Đơn giá ${String(data.unitPrice ?? '')} ${String(data.currency ?? '')} không được chấp nhận. Bạn có thể đối đề nghị.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Đề nghị giá chưa được chấp nhận',
+          leadHtml: `Đơn giá <strong>${escHtml(data.unitPrice)} ${escHtml(data.currency)}</strong> chưa được đối tác chấp thuận. Bạn có thể mở Phòng thương lượng để trao đổi thêm hoặc tạo đối đề nghị mới.`,
+          rows: [
+            [
+              'Đơn giá vừa gửi',
+              `${String(data.unitPrice ?? '')} ${String(data.currency ?? '')}`.trim(),
+            ],
+          ],
+          data,
+        }),
+        emailText: `Đơn giá ${String(data.unitPrice ?? '')} ${String(data.currency ?? '')} chưa được chấp nhận. Bạn có thể gửi đối đề nghị trong Deal Room.`,
+      };
+    },
   },
   'deal.terms_confirm_needed': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Điều khoản đang chờ bạn xác nhận',
-      body: `Bên kia đã xác nhận điều khoản phiên bản ${String(
-        data.version ?? '',
-      )}. Vào phòng thương lượng để xác nhận.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Điều khoản phiên bản v${String(data.version ?? '')} chờ bạn xác nhận`;
+      return {
+        title: 'Điều khoản đang chờ bạn xác nhận',
+        body: `Bên kia đã xác nhận điều khoản phiên bản ${String(
+          data.version ?? '',
+        )}. Vào phòng thương lượng để xác nhận.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Điều khoản thương mại đang chờ bạn xác nhận',
+          leadHtml: `Đối tác đã xác nhận bản điều khoản phiên bản <strong>v${escHtml(data.version)}</strong>. Vui lòng kiểm tra kỹ quy cách, tiến độ, điều kiện thanh toán và bấm xác nhận trong Deal Room.`,
+          rows: [['Phiên bản điều khoản', `v${String(data.version ?? '')}`]],
+          data,
+        }),
+        emailText: `Điều khoản phiên bản v${String(data.version ?? '')} đang chờ bạn xác nhận trong Deal Room.`,
+      };
+    },
   },
   'deal.terms_locked': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Điều khoản đã được khóa',
-      body: `Hai bên đã xác nhận điều khoản phiên bản ${String(
-        data.version ?? '',
-      )}. Đơn chuyển sang bước lấy mẫu.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Điều khoản v${String(data.version ?? '')} đã được khóa`;
+      return {
+        title: 'Điều khoản đã được khóa',
+        body: `Hai bên đã xác nhận điều khoản phiên bản ${String(
+          data.version ?? '',
+        )}. Đơn chuyển sang bước lấy mẫu.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Điều khoản giao dịch đã được khóa thành công',
+          leadHtml: `Hai bên đã đồng thuận khóa điều khoản phiên bản <strong>v${escHtml(data.version)}</strong>. Đơn hàng chuyển sang giai đoạn Lấy mẫu / Hợp đồng theo quy trình chuẩn CVC.`,
+          rows: [['Phiên bản đã khóa', `v${String(data.version ?? '')}`]],
+          data,
+        }),
+        emailText: `Hai bên đã khóa điều khoản phiên bản v${String(data.version ?? '')}. Đơn hàng chuyển sang bước tiếp theo.`,
+      };
+    },
   },
-  // P4.16 — order state machine.
+  // P4.16 — order state machine + production + shipping milestones.
   'order.status_changed': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Đơn hàng đã chuyển bước',
-      body: `Đơn ${String(data.orderNo ?? '')} chuyển từ ${String(data.from ?? '')} sang ${String(
-        data.to ?? '',
-      )}${data.reason ? ` — ${String(data.reason)}` : ''}.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Đơn hàng ${String(data.orderNo ?? '')} chuyển sang bước ${String(data.to ?? '')}`;
+      return {
+        title: 'Đơn hàng đã chuyển bước',
+        body: `Đơn ${String(data.orderNo ?? '')} chuyển từ ${String(data.from ?? '')} sang ${String(
+          data.to ?? '',
+        )}${data.reason ? ` — ${String(data.reason)}` : ''}.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: `Cập nhật trạng thái đơn hàng ${String(data.orderNo ?? '')}`,
+          leadHtml: `Đơn hàng <strong>${escHtml(data.orderNo)}</strong> vừa chuyển trạng thái từ <strong>${escHtml(data.from)}</strong> sang <strong>${escHtml(data.to)}</strong>.`,
+          rows: [
+            ['Mã đơn hàng', data.orderNo],
+            ['Trạng thái mới', data.to],
+            ['Ghi chú', data.reason],
+          ],
+          data,
+        }),
+        emailText: `Đơn ${String(data.orderNo ?? '')} chuyển từ ${String(data.from ?? '')} sang ${String(data.to ?? '')}${data.reason ? ` (${String(data.reason)})` : ''}.`,
+      };
+    },
+  },
+  'production.reported': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Cập nhật tiến độ sản xuất đơn ${String(data.orderNo ?? '')}`;
+      return {
+        title: 'Nhà cung cấp cập nhật tiến độ sản xuất',
+        body: `Đơn ${String(data.orderNo ?? '')} vừa có báo cáo sản xuất mới (${String(data.fileCount ?? 1)} ảnh/video).`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Báo cáo tiến độ sản xuất mới từ xưởng',
+          leadHtml: `Nhà cung cấp vừa tải lên báo cáo tiến độ sản xuất kèm hình ảnh/video cho đơn hàng <strong>${escHtml(data.orderNo)}</strong>. Vui lòng mở chi tiết đơn hàng trên CVC để theo dõi.`,
+          rows: [
+            ['Mã đơn hàng', data.orderNo],
+            ['Số tệp đính kèm', data.fileCount ?? 1],
+          ],
+          data,
+        }),
+        emailText: `Đơn hàng ${String(data.orderNo ?? '')} vừa có báo cáo tiến độ sản xuất mới (${String(data.fileCount ?? 1)} tệp).`,
+      };
+    },
+  },
+  'production.ready': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Đơn ${String(data.orderNo ?? '')} hoàn tất sản xuất, chuyển kiểm định QC`;
+      return {
+        title: 'Đã hoàn tất sản xuất — Chờ kiểm định QC',
+        body: `Nhà cung cấp báo hoàn tất sản xuất đơn ${String(data.orderNo ?? '')}. Lô hàng đang chuyển sang bước kiểm định chất lượng (QC).`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Hàng hóa đã hoàn tất sản xuất tại nhà máy',
+          leadHtml: `Nhà cung cấp đã báo hoàn tất sản xuất cho đơn hàng <strong>${escHtml(data.orderNo)}</strong>. Bộ phận kiểm định CVC sẽ thực hiện kiểm tra chất lượng (QC) trước khi xuất xưởng.`,
+          rows: [
+            ['Mã đơn hàng', data.orderNo],
+            ['Bước kế tiếp', 'Kiểm định chất lượng (QC)'],
+          ],
+          data,
+        }),
+        emailText: `Đơn hàng ${String(data.orderNo ?? '')} đã hoàn tất sản xuất và chuyển sang bước kiểm định QC.`,
+      };
+    },
+  },
+  'shipment.created': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Đã tạo vận đơn cho đơn hàng ${String(data.orderNo ?? '')}`;
+      return {
+        title: 'Đơn hàng đã có mã vận đơn mới',
+        body: `Đơn ${String(data.orderNo ?? '')} đang được vận chuyển qua ${String(data.carrier ?? '')} (mã vận đơn: ${String(data.trackingNo ?? '')}).`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Thông tin vận đơn của đơn hàng đã được khởi tạo',
+          leadHtml: `Đơn hàng <strong>${escHtml(data.orderNo)}</strong> đã được bàn giao vận chuyển. Bạn có thể theo dõi hành trình các chặng trực tiếp trên hệ thống CVC.`,
+          rows: [
+            ['Mã đơn hàng', data.orderNo],
+            ['Đơn vị vận chuyển', data.carrier],
+            ['Mã vận đơn', data.trackingNo],
+          ],
+          data,
+        }),
+        emailText: `Đơn hàng ${String(data.orderNo ?? '')} đã có vận đơn: ${String(data.carrier ?? '')} · ${String(data.trackingNo ?? '')}.`,
+      };
+    },
+  },
+  'shipment.delivered': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => {
+      const subject = `CVC — Đơn hàng ${String(data.orderNo ?? '')} đã giao tới nơi`;
+      return {
+        title: 'Hàng hóa đã giao tới nơi — Vui lòng kiểm nhận',
+        body: `Vận đơn ${String(data.trackingNo ?? '')} của đơn ${String(data.orderNo ?? '')} đã giao thành công. Vui lòng kiểm tra hàng và xác nhận nhận hàng hoặc gửi khiếu nại nếu có sai khác.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Đơn hàng đã được đánh dấu giao thành công',
+          leadHtml: `Lô hàng thuộc đơn <strong>${escHtml(data.orderNo)}</strong> đã giao tới địa chỉ nhận. Vui lòng kiểm đếm số lượng, chất lượng thực tế và bấm <strong>Xác nhận đã nhận hàng</strong> trên CVC (hoặc mở khiếu nại kèm ảnh/video trong thời hạn quy định).`,
+          rows: [
+            ['Mã đơn hàng', data.orderNo],
+            ['Đơn vị vận chuyển', data.carrier],
+            ['Mã vận đơn', data.trackingNo],
+          ],
+          mandatory: true,
+          data,
+        }),
+        emailText: `Đơn hàng ${String(data.orderNo ?? '')} (vận đơn ${String(data.trackingNo ?? '')}) đã giao tới nơi. Vui lòng kiểm tra và xác nhận nhận hàng trên CVC.`,
+      };
+    },
+  },
+  'order.receipt_confirmed': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => {
+      const subject = `CVC — Khách hàng đã xác nhận nhận hàng đơn ${String(data.orderNo ?? '')}`;
+      return {
+        title: 'Khách hàng đã xác nhận nhận đủ hàng',
+        body: `Đơn hàng ${String(data.orderNo ?? '')} đã được khách hàng xác nhận nhận hàng thành công.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Khách hàng đã xác nhận nhận hàng thành công',
+          leadHtml: `Bên mua đã xác nhận nhận hàng cho đơn <strong>${escHtml(data.orderNo)}</strong>. Đơn hàng chuyển sang bước đối soát tất toán theo quy định hợp đồng.`,
+          rows: [['Mã đơn hàng', data.orderNo]],
+          mandatory: true,
+          data,
+        }),
+        emailText: `Khách hàng đã xác nhận nhận hàng cho đơn ${String(data.orderNo ?? '')}.`,
+      };
+    },
+  },
+  'shipping.stale': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Nhắc cập nhật hành trình vận đơn ${String(data.trackingNo ?? '')}`;
+      return {
+        title: 'Vận đơn chưa có mốc hành trình mới',
+        body: `Vận đơn ${String(data.trackingNo ?? '')} (đơn ${String(data.orderNo ?? '')}) đã quá ${String(data.days ?? 5)} ngày chưa có cập nhật chặng mới. Vui lòng kiểm tra và cập nhật.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Nhắc kiểm tra & cập nhật hành trình vận chuyển',
+          leadHtml: `Vận đơn <strong>${escHtml(data.trackingNo)}</strong> của đơn hàng <strong>${escHtml(data.orderNo)}</strong> chưa có mốc hành trình mới trong <strong>${escHtml(data.days ?? 5)} ngày</strong> qua. Nhà cung cấp / chuyên viên phụ trách vui lòng kiểm tra với hãng vận chuyển và cập nhật lên hệ thống.`,
+          rows: [
+            ['Mã đơn hàng', data.orderNo],
+            ['Đơn vị vận chuyển', data.carrier],
+            ['Mã vận đơn', data.trackingNo],
+          ],
+          data,
+        }),
+        emailText: `Vận đơn ${String(data.trackingNo ?? '')} (đơn ${String(data.orderNo ?? '')}) đã quá ${String(data.days ?? 5)} ngày chưa có mốc cập nhật mới.`,
+      };
+    },
   },
   // P4.17 — sample requests, shipping milestones and decisions.
   'sample.requested': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Yêu cầu mẫu mới',
-      body: `Đơn ${String(data.orderNo ?? '')} yêu cầu mẫu ${String(
-        data.sampleNo ?? '',
-      )}. Vui lòng chuẩn bị và cập nhật ảnh mẫu.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Yêu cầu mẫu thử ${String(data.sampleNo ?? '')} (đơn ${String(data.orderNo ?? '')})`;
+      return {
+        title: 'Yêu cầu mẫu mới',
+        body: `Đơn ${String(data.orderNo ?? '')} yêu cầu mẫu ${String(
+          data.sampleNo ?? '',
+        )}. Vui lòng chuẩn bị và cập nhật ảnh mẫu.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Yêu cầu chuẩn bị mẫu thử sản phẩm',
+          leadHtml: `Đơn hàng <strong>${escHtml(data.orderNo)}</strong> vừa tạo yêu cầu mẫu <strong>${escHtml(data.sampleNo)}</strong>. Vui lòng chuẩn bị mẫu, tải ảnh chụp thực tế và cập nhật mã vận đơn gửi mẫu trên CVC.`,
+          rows: [
+            ['Mã đơn hàng', data.orderNo],
+            ['Mã mẫu thử', data.sampleNo],
+          ],
+          data,
+        }),
+        emailText: `Đơn ${String(data.orderNo ?? '')} yêu cầu mẫu ${String(data.sampleNo ?? '')}. Vui lòng chuẩn bị và cập nhật ảnh mẫu.`,
+      };
+    },
   },
   'sample.uploaded': {
     channels: ['in_app'],
@@ -468,20 +851,48 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     }),
   },
   'sample.sent': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Mẫu đã được gửi',
-      body: `Mẫu ${String(data.sampleNo ?? '')} đã gửi qua ${String(data.carrier ?? '')} · ${String(
-        data.trackingNo ?? '',
-      )}.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Mẫu thử ${String(data.sampleNo ?? '')} đã được gửi đi`;
+      return {
+        title: 'Mẫu đã được gửi',
+        body: `Mẫu ${String(data.sampleNo ?? '')} đã gửi qua ${String(data.carrier ?? '')} · ${String(
+          data.trackingNo ?? '',
+        )}.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Mẫu thử đang trên đường giao đến bạn',
+          leadHtml: `Mẫu thử <strong>${escHtml(data.sampleNo)}</strong> đã được bàn giao cho đơn vị chuyển phát.`,
+          rows: [
+            ['Mã mẫu thử', data.sampleNo],
+            ['Đơn vị chuyển phát', data.carrier],
+            ['Mã vận đơn', data.trackingNo],
+          ],
+          data,
+        }),
+        emailText: `Mẫu ${String(data.sampleNo ?? '')} đã gửi qua ${String(data.carrier ?? '')} · ${String(data.trackingNo ?? '')}.`,
+      };
+    },
   },
   'sample.delivered': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Mẫu đã tới nơi',
-      body: `Mẫu ${String(data.sampleNo ?? '')} đã được đánh dấu giao. Vui lòng xác nhận nhận mẫu.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Mẫu thử ${String(data.sampleNo ?? '')} đã giao tới nơi`;
+      return {
+        title: 'Mẫu đã tới nơi',
+        body: `Mẫu ${String(data.sampleNo ?? '')} đã được đánh dấu giao. Vui lòng xác nhận nhận mẫu.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Mẫu thử đã tới nơi — Vui lòng kiểm tra & phản hồi',
+          leadHtml: `Mẫu thử <strong>${escHtml(data.sampleNo)}</strong> đã được giao tới nơi. Vui lòng mở đơn hàng trên CVC để xác nhận đã nhận mẫu, phê duyệt mẫu chuẩn hoặc gửi yêu cầu chỉnh sửa.`,
+          rows: [['Mã mẫu thử', data.sampleNo]],
+          data,
+        }),
+        emailText: `Mẫu ${String(data.sampleNo ?? '')} đã tới nơi. Vui lòng xác nhận nhận mẫu và phản hồi kết quả duyệt trên CVC.`,
+      };
+    },
   },
   'sample.received': {
     channels: ['in_app'],
@@ -491,20 +902,48 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     }),
   },
   'sample.revision_requested': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Khách yêu cầu sửa mẫu',
-      body: `Mẫu ${String(data.sampleNo ?? '')} cần sửa (vòng ${String(
-        data.round ?? '',
-      )}): ${String(data.note ?? '')}`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Yêu cầu chỉnh sửa mẫu ${String(data.sampleNo ?? '')} (vòng ${String(data.round ?? '')})`;
+      return {
+        title: 'Khách yêu cầu sửa mẫu',
+        body: `Mẫu ${String(data.sampleNo ?? '')} cần sửa (vòng ${String(
+          data.round ?? '',
+        )}): ${String(data.note ?? '')}`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Khách hàng gửi yêu cầu điều chỉnh mẫu thử',
+          leadHtml: `Mẫu <strong>${escHtml(data.sampleNo)}</strong> cần điều chỉnh ở vòng <strong>${escHtml(data.round)}</strong>. Vui lòng xem chi tiết góp ý kỹ thuật và cập nhật mẫu mới trên CVC.`,
+          rows: [
+            ['Mã mẫu thử', data.sampleNo],
+            ['Vòng chỉnh sửa', data.round],
+            ['Nội dung yêu cầu', data.note],
+          ],
+          data,
+        }),
+        emailText: `Mẫu ${String(data.sampleNo ?? '')} cần chỉnh sửa (vòng ${String(data.round ?? '')}): ${String(data.note ?? '')}.`,
+      };
+    },
   },
   'sample.approved': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Mẫu đã được duyệt',
-      body: `Khách đã duyệt mẫu ${String(data.sampleNo ?? '')}. Đơn chuyển sang bước hợp đồng.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Mẫu thử ${String(data.sampleNo ?? '')} đã được phê duyệt`;
+      return {
+        title: 'Mẫu đã được duyệt',
+        body: `Khách đã duyệt mẫu ${String(data.sampleNo ?? '')}. Đơn chuyển sang bước hợp đồng.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Mẫu đối chứng đã được phê duyệt',
+          leadHtml: `Khách hàng đã chính thức phê duyệt mẫu thử <strong>${escHtml(data.sampleNo)}</strong>. Đơn hàng chuyển sang giai đoạn Ký hợp đồng mua bán / dịch vụ.`,
+          rows: [['Mã mẫu thử', data.sampleNo]],
+          data,
+        }),
+        emailText: `Khách hàng đã duyệt mẫu ${String(data.sampleNo ?? '')}. Đơn chuyển sang bước ký hợp đồng.`,
+      };
+    },
   },
   // P4.22 — claims. Copy never mentions supplier cost; it only references the
   // claim number, ordered/missing quantities and the refund amount.
@@ -542,13 +981,30 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     }),
   },
   'claim.topup_delivered': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Hàng gửi bù đã tới nơi',
-      body: `Khiếu nại ${String(data.claimNo ?? '')}: vui lòng xác nhận đã nhận ${String(
-        data.missingQuantity ?? '',
-      )} sản phẩm gửi bù.`,
-    }),
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => {
+      const subject = `CVC — Hàng gửi bù khiếu nại ${String(data.claimNo ?? '')} đã giao tới nơi`;
+      return {
+        title: 'Hàng gửi bù đã tới nơi',
+        body: `Khiếu nại ${String(data.claimNo ?? '')}: vui lòng xác nhận đã nhận ${String(
+          data.missingQuantity ?? '',
+        )} sản phẩm gửi bù.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Lô hàng gửi bù khiếu nại đã giao tới nơi',
+          leadHtml: `Phần hàng gửi bù thuộc khiếu nại <strong>${escHtml(data.claimNo)}</strong> đã được giao. Vui lòng kiểm đếm và bấm xác nhận đã nhận đủ trên hệ thống CVC.`,
+          rows: [
+            ['Mã khiếu nại', data.claimNo],
+            ['Số lượng gửi bù', data.missingQuantity],
+          ],
+          mandatory: true,
+          data,
+        }),
+        emailText: `Khiếu nại ${String(data.claimNo ?? '')}: vui lòng xác nhận đã nhận ${String(data.missingQuantity ?? '')} sản phẩm gửi bù.`,
+      };
+    },
   },
   'claim.topup_confirmed': {
     channels: ['in_app'],
@@ -626,13 +1082,31 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   },
   // P4.26 — withdrawals: request → approval → manual bank transfer.
   'withdrawal.requested': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Yêu cầu rút tiền mới',
-      body: `Yêu cầu ${String(data.withdrawalNo ?? '')} rút ${String(data.amount ?? '')} ${
-        data.currency ?? ''
-      } đang chờ duyệt. Nội dung chuyển khoản: ${String(data.referenceCode ?? '')}.`,
-    }),
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => {
+      const subject = `CVC — Đã ghi nhận yêu cầu rút tiền ${String(data.withdrawalNo ?? '')}`;
+      return {
+        title: 'Yêu cầu rút tiền mới',
+        body: `Yêu cầu ${String(data.withdrawalNo ?? '')} rút ${String(data.amount ?? '')} ${
+          data.currency ?? ''
+        } đang chờ duyệt. Nội dung chuyển khoản: ${String(data.referenceCode ?? '')}.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Yêu cầu rút tiền đang chờ duyệt',
+          leadHtml: `Hệ thống CVC đã ghi nhận yêu cầu rút tiền <strong>${escHtml(data.withdrawalNo)}</strong> và tạm giữ số dư tương ứng để bộ phận Tài chính xét duyệt chuyển khoản.`,
+          rows: [
+            ['Mã yêu cầu rút', data.withdrawalNo],
+            ['Số tiền', `${String(data.amount ?? '')} ${String(data.currency ?? 'VND')}`.trim()],
+            ['Mã tham chiếu', data.referenceCode],
+          ],
+          mandatory: true,
+          data,
+        }),
+        emailText: `Đã ghi nhận yêu cầu rút tiền ${String(data.withdrawalNo ?? '')}: ${String(data.amount ?? '')} ${String(data.currency ?? 'VND')} (mã tham chiếu ${String(data.referenceCode ?? '')}).`,
+      };
+    },
   },
   'withdrawal.approval_pending': {
     channels: ['in_app'],
@@ -683,13 +1157,30 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     }),
   },
   'withdrawal.cancelled': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Yêu cầu rút tiền đã hủy',
-      body: `Yêu cầu ${String(data.withdrawalNo ?? '')} đã bị hủy${
-        data.reason ? `: ${String(data.reason)}` : ''
-      }. Số tiền đã được hoàn về ví khả dụng.`,
-    }),
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => {
+      const subject = `CVC — Yêu cầu rút tiền ${String(data.withdrawalNo ?? '')} đã hủy`;
+      return {
+        title: 'Yêu cầu rút tiền đã hủy',
+        body: `Yêu cầu ${String(data.withdrawalNo ?? '')} đã bị hủy${
+          data.reason ? `: ${String(data.reason)}` : ''
+        }. Số tiền đã được hoàn về ví khả dụng.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Yêu cầu rút tiền đã được hủy & hoàn lại số dư khả dụng',
+          leadHtml: `Yêu cầu rút tiền <strong>${escHtml(data.withdrawalNo)}</strong> đã hủy. Toàn bộ số tiền tạm giữ đã được mở khóa trở lại ví khả dụng của bạn.`,
+          rows: [
+            ['Mã yêu cầu rút', data.withdrawalNo],
+            ['Lý do hủy', data.reason ?? 'Theo yêu cầu người dùng'],
+          ],
+          mandatory: true,
+          data,
+        }),
+        emailText: `Yêu cầu rút tiền ${String(data.withdrawalNo ?? '')} đã hủy${data.reason ? `: ${String(data.reason)}` : ''}. Số tiền đã được hoàn về ví khả dụng.`,
+      };
+    },
   },
   // P5.4/P5.5 — electronic contracts. Sent/reminder/signed/expired/rejected are
   // mandatory enough to include email because signing deadlines are legal.
@@ -1271,13 +1762,28 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     }),
   },
   'support.ticket_replied': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'CVC đã trả lời ticket hỗ trợ',
-      body: `${String(data.ticketNo ?? '')} — ${String(
-        data.subject ?? '',
-      )}. Vào mục hỗ trợ để xem phản hồi.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Phản hồi mới cho Ticket hỗ trợ ${String(data.ticketNo ?? '')}`;
+      return {
+        title: 'CVC đã trả lời ticket hỗ trợ',
+        body: `${String(data.ticketNo ?? '')} — ${String(
+          data.subject ?? '',
+        )}. Vào mục hỗ trợ để xem phản hồi.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Bộ phận Hỗ trợ CVC vừa phản hồi Ticket của bạn',
+          leadHtml: `Ticket hỗ trợ <strong>${escHtml(data.ticketNo)}</strong> vừa có câu trả lời mới từ chuyên viên CVC. Vui lòng đăng nhập vào Hộp thư hỗ trợ để xem chi tiết và trao đổi tiếp nếu cần.`,
+          rows: [
+            ['Mã Ticket', data.ticketNo],
+            ['Tiêu đề', data.subject],
+          ],
+          data,
+        }),
+        emailText: `CVC đã trả lời Ticket hỗ trợ ${String(data.ticketNo ?? '')} — ${String(data.subject ?? '')}.`,
+      };
+    },
   },
   'support.ticket_resolved': {
     channels: ['in_app', 'email'],
@@ -1294,13 +1800,27 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
   },
   // P4.53 — a background report export finished rendering.
   'report.export_ready': {
-    channels: ['in_app'],
-    render: (data) => ({
-      title: 'Báo cáo của bạn đã sẵn sàng',
-      body: `Báo cáo ${String(data.reportType ?? '')} (${String(
-        data.format ?? '',
-      ).toUpperCase()}) đã tạo xong. Vào mục báo cáo để tải về.`,
-    }),
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const fmt = String(data.format ?? '').toUpperCase();
+      const subject = `CVC — Báo cáo ${String(data.reportType ?? '')} (${fmt}) đã sẵn sàng tải về`;
+      return {
+        title: 'Báo cáo của bạn đã sẵn sàng',
+        body: `Báo cáo ${String(data.reportType ?? '')} (${fmt}) đã tạo xong. Vào mục báo cáo để tải về.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Tệp báo cáo kết xuất đã sẵn sàng',
+          leadHtml: `Hệ thống đã hoàn tất kết xuất báo cáo <strong>${escHtml(data.reportType)}</strong> ở định dạng <strong>${escHtml(fmt)}</strong>. Vui lòng đăng nhập CVC và mở mục Báo cáo để tải tệp về máy.`,
+          rows: [
+            ['Loại báo cáo', data.reportType],
+            ['Định dạng', fmt],
+          ],
+          data,
+        }),
+        emailText: `Báo cáo ${String(data.reportType ?? '')} (${fmt}) của bạn đã sẵn sàng tải về trên CVC.`,
+      };
+    },
   },
   // P5.9 — CVC receiving bank account two-layer approval alerts (mandatory).
   'receiving_account.change_requested': {
@@ -1693,5 +2213,152 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       emailHtml: `<p>Hệ thống ghi nhận còn <strong>${String(data.unbilledCount ?? 0)}</strong> khoản đã thu (${String(data.paymentsCount ?? 0)} thanh toán, ${String(data.settlementsCount ?? 0)} kỳ đối soát) chưa có hóa đơn điện tử hoặc đánh dấu "không xuất".</p><p>Vui lòng vào hàng đợi Hóa đơn của Admin Tài chính để ghi nhận số hóa đơn hoặc đánh dấu lý do không xuất.</p>`,
       emailText: `Còn ${String(data.unbilledCount ?? 0)} khoản đã thu chưa ghi nhận hóa đơn điện tử trên CVC.`,
     }),
+  },
+  // Phase G — Supplier storefront moderation, violation reports & Deal Room contact warning.
+  'supplier.store_submitted': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Gian hàng nhà cung cấp mới gửi duyệt',
+      body: `Gian hàng "${String(data.storeName ?? '')}" vừa gửi hồ sơ duyệt xuất bản công khai.`,
+      emailSubject: `CVC — Gian hàng "${String(data.storeName ?? '')}" chờ duyệt`,
+      emailHtml: `<p>Gian hàng <strong>${String(data.storeName ?? '')}</strong> vừa gửi yêu cầu duyệt nội dung công khai. Vui lòng vào hàng đợi Admin Catalog / Gian hàng để đối chiếu và phê duyệt.</p>`,
+      emailText: `Gian hàng "${String(data.storeName ?? '')}" vừa gửi yêu cầu duyệt công khai.`,
+    }),
+  },
+  'supplier.store_approved': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Gian hàng của bạn đã được duyệt hiển thị công khai',
+      body: `Gian hàng "${String(data.storeName ?? '')}" đã được CVC phê duyệt và hiển thị công khai.${data.note ? ` Ghi chú: ${String(data.note)}` : ''}`,
+      emailSubject: `CVC — Gian hàng "${String(data.storeName ?? '')}" đã được phê duyệt`,
+      emailHtml: `<p>Chúc mừng! Gian hàng <strong>${String(data.storeName ?? '')}</strong> của bạn đã được CVC phê duyệt và xuất bản công khai tại <code>/gian-hang/${String(data.slug ?? '')}</code>.</p>${data.note ? `<p>Ghi chú: ${String(data.note)}</p>` : ''}`,
+      emailText: `Gian hàng "${String(data.storeName ?? '')}" đã được CVC phê duyệt công khai.`,
+    }),
+  },
+  'supplier.store_rejected': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Gian hàng chưa được duyệt',
+      body: `Hồ sơ gian hàng "${String(data.storeName ?? '')}" bị từ chối: ${String(data.reason ?? 'Cần rà soát lại nội dung')}.`,
+      emailSubject: `CVC — Gian hàng "${String(data.storeName ?? '')}" chưa được phê duyệt`,
+      emailHtml: `<p>Yêu cầu duyệt gian hàng <strong>${String(data.storeName ?? '')}</strong> chưa được chấp thuận.</p><p><strong>Lý do:</strong> ${String(data.reason ?? 'Cần rà soát lại nội dung')}</p>`,
+      emailText: `Gian hàng "${String(data.storeName ?? '')}" chưa được duyệt. Lý do: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  'supplier.store_changes_requested': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'CVC yêu cầu chỉnh sửa nội dung gian hàng',
+      body: `Gian hàng "${String(data.storeName ?? '')}" cần chỉnh sửa trước khi xuất bản: ${String(data.reason ?? '')}.`,
+      emailSubject: `CVC — Yêu cầu chỉnh sửa gian hàng "${String(data.storeName ?? '')}"`,
+      emailHtml: `<p>CVC đề nghị bạn cập nhật thêm thông tin cho gian hàng <strong>${String(data.storeName ?? '')}</strong> trước khi phê duyệt:</p><p><strong>Nội dung cần sửa:</strong> ${String(data.reason ?? '')}</p>`,
+      emailText: `Gian hàng "${String(data.storeName ?? '')}" cần chỉnh sửa: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  'supplier.store_suspended': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => ({
+      title: 'Gian hàng của bạn đã bị tạm ngưng hiển thị',
+      body: `Gian hàng "${String(data.storeName ?? '')}" đã tạm ẩn khỏi danh mục công khai. Lý do: ${String(data.reason ?? 'Vi phạm quy chế gian hàng')}.`,
+      emailSubject: `CVC — Tạm ngưng hiển thị gian hàng "${String(data.storeName ?? '')}"`,
+      emailHtml: `<p>Gian hàng <strong>${String(data.storeName ?? '')}</strong> đã bị tạm ngưng hiển thị công khai.</p><p><strong>Lý do:</strong> ${String(data.reason ?? 'Vi phạm quy chế gian hàng')}</p><p>Vui lòng liên hệ bộ phận hỗ trợ CVC để giải trình và mở lại.</p>`,
+      emailText: `Gian hàng "${String(data.storeName ?? '')}" đã bị tạm ngưng hiển thị. Lý do: ${String(data.reason ?? '')}.`,
+    }),
+  },
+  'supplier.store_restored': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Gian hàng của bạn đã được khôi phục hiển thị',
+      body: `Gian hàng "${String(data.storeName ?? '')}" đã hoạt động trở lại trên trang công khai.`,
+      emailSubject: `CVC — Đã khôi phục gian hàng "${String(data.storeName ?? '')}"`,
+      emailHtml: `<p>Gian hàng <strong>${String(data.storeName ?? '')}</strong> của bạn đã được mở lại và hiển thị công khai bình thường.</p>`,
+      emailText: `Gian hàng "${String(data.storeName ?? '')}" đã được khôi phục hiển thị công khai.`,
+    }),
+  },
+  'supplier.store_reported': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      title: 'Báo cáo vi phạm gian hàng mới',
+      body: `Gian hàng "${String(data.storeName ?? '')}" vừa bị báo cáo (${String(data.reason ?? 'OTHER')}). Vui lòng kiểm tra hàng đợi báo cáo.`,
+      emailSubject: `CVC — Báo cáo vi phạm gian hàng "${String(data.storeName ?? '')}"`,
+      emailHtml: `<p>Gian hàng <strong>${String(data.storeName ?? '')}</strong> (<code>${String(data.slug ?? '')}</code>) vừa nhận báo cáo vi phạm loại <strong>${String(data.reason ?? 'OTHER')}</strong>.</p><p>${String(data.details ?? '')}</p>`,
+      emailText: `Gian hàng "${String(data.storeName ?? '')}" vừa nhận báo cáo vi phạm (${String(data.reason ?? 'OTHER')}).`,
+    }),
+  },
+  'deal.contact_flagged': {
+    channels: ['in_app'],
+    render: (data) => ({
+      title: 'Cảnh báo dấu hiệu chia sẻ liên hệ trực tiếp trong Deal Room',
+      body: `Phòng thương lượng ${String(data.roomId ?? '')} có tin nhắn nghi chứa thông tin liên hệ trực tiếp (${String(data.matches ?? '')}). Vui lòng kiểm tra.`,
+    }),
+  },
+  // F46 / C6 — Supplier bank account verification queue alert for Admin Ops/Finance.
+  'supplier.bank_verification_needed': {
+    channels: ['in_app', 'email'],
+    mandatory: true,
+    render: (data) => {
+      const subject = `CVC — Cần xác minh tài khoản ngân hàng Nhà cung cấp "${String(data.supplierName ?? '')}"`;
+      return {
+        title: 'Nhà cung cấp cập nhật tài khoản ngân hàng chờ xác minh',
+        body: `Nhà cung cấp "${String(data.supplierName ?? '')}" vừa khai báo/cập nhật tài khoản nhận tiền (${String(data.bankName ?? '')} · ****${String(data.accountNoLast4 ?? '')}). Cần Admin kiểm tra và xác minh.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Yêu cầu xác minh tài khoản nhận tiền của Nhà cung cấp',
+          leadHtml: `Nhà cung cấp <strong>${escHtml(data.supplierName)}</strong> vừa gửi hoặc cập nhật thông tin tài khoản ngân hàng nhận thanh toán. Vui lòng vào trang Quản trị Nhà cung cấp để đối chiếu hồ sơ pháp lý và xác minh.`,
+          rows: [
+            ['Nhà cung cấp', data.supplierName],
+            ['Ngân hàng', data.bankName],
+            [
+              '4 số cuối tài khoản',
+              data.accountNoLast4 ? `****${String(data.accountNoLast4)}` : undefined,
+            ],
+            ['Loại tiền', data.bankCurrency],
+          ],
+          mandatory: true,
+          data,
+        }),
+        emailText: `Nhà cung cấp "${String(data.supplierName ?? '')}" vừa cập nhật tài khoản ngân hàng (${String(data.bankName ?? '')}) và đang chờ Admin xác minh trên CVC.`,
+      };
+    },
+  },
+  'retail.allocation_ready': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Có đợt phân bổ hàng bán giùm mới về ${String(data.storeName ?? 'điểm bán')}`;
+      return {
+        title: 'Có đợt phân bổ hàng bán giùm mới',
+        body: `Điểm bán ${String(data.storeName ?? '')} có phiếu điều phối hàng mới. Vui lòng kiểm đếm thực nhận và xác nhận trên hệ thống.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Thông báo điều phối hàng Bán giùm về điểm bán',
+          leadHtml: `CVC vừa tạo đợt điều phối hàng mới về <strong>${escHtml(data.storeName ?? 'điểm bán của bạn')}</strong>. Vui lòng kiểm đếm số lượng thực tế khi nhận hàng và xác nhận trên màn hình Điều phối hàng hóa.`,
+          rows: [['Điểm bán', data.storeName]],
+          data,
+        }),
+        emailText: `Có đợt phân bổ hàng bán giùm mới về ${String(data.storeName ?? 'điểm bán')}. Vui lòng kiểm đếm và xác nhận trên CVC.`,
+      };
+    },
+  },
+  'inspection.assigned': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Phân công lịch kiểm tra thực địa tại ${String(data.storeName ?? 'điểm bán')}`;
+      return {
+        title: 'Bạn được phân công lịch kiểm tra thực địa',
+        body: `Phiếu kiểm kê thực địa tại ${String(data.storeName ?? 'điểm bán')} đã sẵn sàng để kiểm đếm đối chiếu tồn kho.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Phân công kiểm tra thực địa điểm bán',
+          leadHtml: `Bạn vừa được phân công thực hiện kiểm kê thực địa tại <strong>${escHtml(data.storeName ?? 'điểm bán')}</strong>. Vui lòng mở ứng dụng Kiểm tra thực địa để nhập số lượng đếm thực tế và ảnh hiện trường.`,
+          rows: [['Điểm bán', data.storeName]],
+          data,
+        }),
+        emailText: `Bạn được phân công kiểm tra thực địa tại ${String(data.storeName ?? 'điểm bán')}.`,
+      };
+    },
   },
 };

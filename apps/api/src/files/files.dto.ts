@@ -11,6 +11,8 @@ export const FILE_PURPOSES = [
   'invoice_doc',
   'product_image',
   'banner_image',
+  'store_image',
+  'store_doc',
   'general',
 ] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
@@ -62,12 +64,18 @@ export const presignFileSchema = z
   })
   .refine(
     (input) =>
-      !['product_image', 'banner_image'].includes(input.purpose) || isImageMime(input.mime),
+      !['product_image', 'banner_image', 'store_image'].includes(input.purpose) ||
+      isImageMime(input.mime),
     {
-      message: 'Ảnh sản phẩm / banner đối tác phải thuộc định dạng ảnh (JPEG/PNG/WebP).',
+      message:
+        'Ảnh sản phẩm / gian hàng / banner đối tác phải thuộc định dạng ảnh (JPEG/PNG/WebP).',
       path: ['mime'],
     },
-  );
+  )
+  .refine((input) => input.purpose !== 'store_doc' || input.mime === 'application/pdf', {
+    message: 'Chứng chỉ gian hàng (store_doc) chỉ chấp nhận định dạng PDF (application/pdf).',
+    path: ['mime'],
+  });
 export type PresignFileInput = z.infer<typeof presignFileSchema>;
 
 export class PresignFileDto {

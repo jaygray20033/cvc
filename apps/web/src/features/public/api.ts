@@ -11,6 +11,7 @@ export interface PublicCategoryItem {
 
 export interface PublicProductImage {
   id: string;
+  fileObjectId?: string | null;
   s3Key: string | null;
   alt: string | null;
   sortIndex: number;
@@ -21,7 +22,13 @@ export interface PublicProductSpec {
   value: string;
 }
 
-// Strict public product contract (F14): never carries supplier identity or purchase cost.
+// Strict public product contract (F14 / G5): never carries supplierId or purchase cost.
+export interface PublicProductStoreBadge {
+  slug: string;
+  name: string;
+  verifiedBadge: boolean;
+}
+
 export interface PublicProductItem {
   id: string;
   sku: string;
@@ -30,9 +37,58 @@ export interface PublicProductItem {
   moq: number;
   leadTimeDays: number | null;
   category: { id: string; name: string; slug: string } | null;
+  store?: PublicProductStoreBadge | null;
   images: PublicProductImage[];
   specs: PublicProductSpec[];
   publishedAt: string | null;
+}
+
+export type PublicStoreReportReason =
+  'DIRECT_CONTACT' | 'FAKE_INFO' | 'COPYRIGHT' | 'PROHIBITED_GOODS' | 'OTHER';
+
+export interface PublicStoreSummary {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string | null;
+  logoS3Key: string | null;
+  bannerS3Key: string | null;
+  province: string | null;
+  country: string;
+  establishedYear: number | null;
+  factoryScale: string | null;
+  moqSummary: string | null;
+  leadTimeSummary: string | null;
+  industrySummary: string | null;
+  verifiedBadge: boolean;
+  isSponsored: boolean;
+  sponsoredLabel: string | null;
+  productCount: number;
+  publishedAt: string | null;
+}
+
+export interface PublicStoreMediaItem {
+  id: string;
+  type: 'GALLERY' | 'CERTIFICATE' | 'VIDEO' | string;
+  fileObjectId: string | null;
+  s3Key: string | null;
+  videoUrl: string | null;
+  caption: string | null;
+  sortOrder: number;
+}
+
+export interface PublicStoreDetail extends PublicStoreSummary {
+  description: string | null;
+  certificatesSummary: string | null;
+  categories: Array<{ id: string; name: string; slug: string; count: number }>;
+  media: PublicStoreMediaItem[];
+}
+
+export interface PublicStoreListResponse {
+  items: PublicStoreSummary[];
+  total: number;
+  page: number;
+  limit: number;
 }
 
 export interface PublicProductListResponse {
@@ -225,5 +281,72 @@ export const publicApi = {
       method: 'POST',
       body: input,
     });
+  },
+
+  // G5 / G9 — Public Supplier Storefronts
+  listStores(
+    query: { q?: string; category?: string; province?: string; page?: number; limit?: number },
+    signal?: AbortSignal,
+  ) {
+    const qs = toSearchString({
+      q: query.q,
+      category: query.category,
+      province: query.province,
+      page: query.page,
+      limit: query.limit,
+    });
+    return apiRequest<PublicStoreListResponse>(`/api/v1/public/stores${qs}`, {
+      method: 'GET',
+      skipAuth: true,
+      signal,
+    });
+  },
+
+  getStoreBySlug(slug: string, signal?: AbortSignal) {
+    return apiRequest<PublicStoreDetail>(`/api/v1/public/stores/${encodeURIComponent(slug)}`, {
+      method: 'GET',
+      skipAuth: true,
+      signal,
+    });
+  },
+
+  listStoreProducts(
+    slug: string,
+    query: { q?: string; category?: string; page?: number; limit?: number },
+    signal?: AbortSignal,
+  ) {
+    const qs = toSearchString({
+      q: query.q,
+      category: query.category,
+      page: query.page,
+      limit: query.limit,
+    });
+    return apiRequest<PublicProductListResponse>(
+      `/api/v1/public/stores/${encodeURIComponent(slug)}/products${qs}`,
+      {
+        method: 'GET',
+        skipAuth: true,
+        signal,
+      },
+    );
+  },
+
+  reportStore(
+    slug: string,
+    input: {
+      reason: PublicStoreReportReason;
+      details: string;
+      reporterEmail?: string;
+      website?: string;
+    },
+  ) {
+    return apiRequest<{ id: string; status: string; message: string }>(
+      `/api/v1/public/stores/${encodeURIComponent(slug)}/report`,
+      {
+        method: 'POST',
+        skipAuth: true,
+        body: input,
+      },
+    );
   },
 };

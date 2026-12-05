@@ -33,6 +33,7 @@ const envSchema = z
     // P5.23: Nginx public-media base path/URL for cvc-public responsive variants,
     // optional S3 server-side encryption header, and off-host backup encryption key.
     S3_PUBLIC_BASE_URL: z.string().trim().optional().default('/public-media'),
+    S3_PRESIGN_ENDPOINT: z.string().trim().optional().default(''),
     S3_SSE_ENABLED: z
       .enum(['true', 'false'])
       .optional()

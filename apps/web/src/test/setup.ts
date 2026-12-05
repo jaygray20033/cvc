@@ -5,8 +5,48 @@ import { afterEach } from 'vitest';
 
 configure({ asyncUtilTimeout: 5000 });
 
+// In-memory BroadcastChannel polyfill for jsdom (avoids Node worker_threads Event/MessageEvent mismatch).
+const channelRegistry = new Map<string, Set<MockBroadcastChannel>>();
+
+class MockBroadcastChannel {
+  readonly name: string;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  private closed = false;
+
+  constructor(name: string) {
+    this.name = name;
+    if (!channelRegistry.has(name)) {
+      channelRegistry.set(name, new Set());
+    }
+    channelRegistry.get(name)!.add(this);
+  }
+
+  postMessage(data: unknown): void {
+    if (this.closed) return;
+    const peers = channelRegistry.get(this.name);
+    if (!peers) return;
+    for (const peer of peers) {
+      if (peer !== this && !peer.closed && peer.onmessage) {
+        peer.onmessage({ data });
+      }
+    }
+  }
+
+  close(): void {
+    this.closed = true;
+    channelRegistry.get(this.name)?.delete(this);
+  }
+}
+
+Object.defineProperty(globalThis, 'BroadcastChannel', {
+  writable: true,
+  configurable: true,
+  value: MockBroadcastChannel,
+});
+
 afterEach(() => {
   cleanup();
+  channelRegistry.clear();
 });
 
 if (typeof window !== 'undefined' && !window.matchMedia) {

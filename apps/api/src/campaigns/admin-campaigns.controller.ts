@@ -1,5 +1,15 @@
 import { Role } from '@cvc/shared';
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { AdminGroups } from '../common/decorators/admin-groups.decorator';
@@ -13,6 +23,8 @@ import { CampaignStageService } from './campaign-stage.service';
 import {
   type AddCampaignLinesInput,
   addCampaignLinesSchema,
+  type AdminCampaignQueryInput,
+  adminCampaignQuerySchema,
   type AdvanceCampaignInput,
   advanceCampaignSchema,
   type CancelCampaignInput,
@@ -44,6 +56,23 @@ export class AdminCampaignsController {
     private readonly stages: CampaignStageService,
     private readonly goods: CampaignGoodsService,
   ) {}
+
+  @Roles(Role.Admin, Role.Sales, Role.Inspector)
+  @Get()
+  @ApiOperation({ summary: 'Danh sách lô mua hộ (gồm nháp/đã hủy; sales chỉ thấy lô của mình)' })
+  listAdmin(
+    @CurrentUser() actor: AccessPayload,
+    @Query(new ZodValidationPipe(adminCampaignQuerySchema)) query: AdminCampaignQueryInput,
+  ) {
+    return this.campaigns.listAdmin(actor, query);
+  }
+
+  @Roles(Role.Admin, Role.Sales, Role.Inspector)
+  @Get(':id')
+  @ApiOperation({ summary: 'Chi tiết lô mua hộ cho admin/sales/inspector (F47, F48, F52)' })
+  detailAdmin(@CurrentUser() actor: AccessPayload, @Param('id') id: string) {
+    return this.campaigns.getAdminDetail(actor, id);
+  }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)

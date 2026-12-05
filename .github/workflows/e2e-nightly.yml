@@ -1,0 +1,99 @@
+name: E2E Nightly (Staging / Full Suite)
+
+on:
+  schedule:
+    # Runs nightly at 02:00 ICT (19:00 UTC) per T6 DoD
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+
+jobs:
+  e2e-nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: cvc
+          MYSQL_USER: cvc
+          MYSQL_PASSWORD: cvc
+          MYSQL_ROOT_PASSWORD: root
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -uroot -proot"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+      minio:
+        image: minio/minio:latest
+        env:
+          MINIO_ROOT_USER: minioadmin
+          MINIO_ROOT_PASSWORD: minioadmin
+        ports: ['9000:9000']
+        options: >-
+          --entrypoint "/bin/sh"
+          --health-cmd="curl -fsS http://localhost:9000/minio/health/live || exit 1"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+        command: -c "mkdir -p /data/cvc-public /data/cvc-private && minio server /data --address :9000"
+      mailpit:
+        image: axllent/mailpit:v1.21
+        ports: ['1025:1025', '8026:8025']
+    env:
+      CI: 'true'
+      DATABASE_URL: mysql://cvc:cvc@localhost:3306/cvc
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: nightly-access-secret-change-me-please-32
+      JWT_REFRESH_SECRET: nightly-refresh-secret-change-me-please-32
+      ENCRYPTION_KEY: nightly-encryption-key-change-me-please-32
+      S3_ENDPOINT: http://localhost:9000
+      S3_REGION: us-east-1
+      S3_BUCKET_PUBLIC: cvc-public
+      S3_BUCKET_PRIVATE: cvc-private
+      S3_ACCESS_KEY: minioadmin
+      S3_SECRET_KEY: minioadmin
+      S3_FORCE_PATH_STYLE: 'true'
+      MAIL_HOST: localhost
+      MAIL_PORT: '1025'
+      MAIL_FROM: 'CVC <nightly@cvc.local>'
+      MAILPIT_URL: http://localhost:8026
+      APP_URL: ${{ vars.STAGING_APP_URL || 'http://localhost:5180' }}
+      API_URL: ${{ vars.STAGING_API_URL || 'http://localhost:3000' }}
+      E2E_APP_URL: ${{ vars.STAGING_APP_URL || 'http://localhost:5180' }}
+      E2E_API_URL: ${{ vars.STAGING_API_URL || 'http://localhost:3000' }}
+      E2E_MAILPIT_URL: ${{ vars.STAGING_MAILPIT_URL || 'http://localhost:8026' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Boot local staging-equivalent stack when STAGING_APP_URL is unset
+        if: ${{ !vars.STAGING_APP_URL }}
+        run: |
+          mysql -h 127.0.0.1 -uroot -proot -e "SET GLOBAL log_bin_trust_function_creators = 1; GRANT ALL PRIVILEGES ON *.* TO 'cvc'@'%'; FLUSH PRIVILEGES;"
+          pnpm --filter api prisma:generate
+          pnpm --filter api prisma:deploy
+          pnpm build
+          pnpm --filter api seed:dev
+          NODE_ENV=development PORT=3000 node apps/api/dist/main.js &
+          pnpm --filter web preview --host 127.0.0.1 --port 5180 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:3000/health && curl -fsS http://localhost:5180 && break || sleep 2; done
+      - name: Run T6 Desktop Chromium & T7 Mobile 360px E2E Suites
+        run: pnpm test:e2e
+      - name: Upload Nightly Playwright Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-nightly-report
+          path: |
+            playwright-report
+            test-results

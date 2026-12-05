@@ -9,16 +9,20 @@
     "start:worker": "node dist/worker.js",
     "typecheck": "pnpm --filter @cvc/shared build && prisma generate && tsc -p tsconfig.json --noEmit",
     "test": "pnpm --filter @cvc/shared build && prisma generate && jest",
+    "test:cov": "pnpm --filter @cvc/shared build && prisma generate && jest --runInBand --coverage --coverageReporters=json-summary --coverageReporters=lcov --coverageReporters=text-summary",
     "test:watch": "jest --watch",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "prisma:seed": "prisma db seed",
+    "seed:dev": "tsc -p tsconfig.seed.json && node dist-seed/prisma/seed.js",
+    "seed:prod": "tsc -p tsconfig.seed.json && node dist-seed/prisma/seed.js --prod",
+    "accounts:provision": "ts-node scripts/provision-initial-accounts.ts",
     "prisma:reset": "node scripts/prisma-reset.mjs",
     "openapi:export": "pnpm --filter @cvc/shared build && prisma generate && nest build && node dist/export-openapi.js"
   },
   "prisma": {
-    "seed": "node dist/seed.js"
+    "seed": "node dist-seed/prisma/seed.js"
   },
   "jest": {
     "moduleFileExtensions": [
@@ -52,8 +56,25 @@
       "/node_modules/(?!.*node_modules/(?:@nestjs/(?:websockets|platform-socket\\.io)))"
     ],
     "collectCoverageFrom": [
-      "**/*.(t|j)s"
+      "**/*.(t|j)s",
+      "!**/*.spec.ts",
+      "!**/*.module.ts",
+      "!**/*.dto.ts",
+      "!**/*.controller.ts",
+      "!main.ts",
+      "!worker.ts",
+      "!export-openapi.ts"
     ],
+    "coverageReporters": [
+      "json-summary",
+      "lcov",
+      "text-summary"
+    ],
+    "coverageThreshold": {
+      "global": {
+        "lines": 70
+      }
+    },
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
     "forceExit": true

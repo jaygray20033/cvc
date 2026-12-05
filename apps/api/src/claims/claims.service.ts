@@ -715,6 +715,36 @@ export class ClaimsService {
       if (ledger.alreadyPosted) {
         throw this.conflict('REFUND_ALREADY_POSTED', 'Khoản hoàn này đã được ghi sổ cái.');
       }
+      // Keep cached Wallet.balance aligned with CUS-{buyerId} so post-refund
+      // conservation check never triggers a false BALANCE_MISMATCH lockout.
+      const existingWallet = await tx.wallet.findUnique({
+        where: { userId: claim.order.buyerId },
+        select: { id: true },
+      });
+      if (existingWallet) {
+        const buyerAccount = await tx.ledgerAccount.findUnique({
+          where: { code: `CUS-${claim.order.buyerId}` },
+          select: { id: true },
+        });
+        if (buyerAccount) {
+          const sums = await tx.ledgerEntry.groupBy({
+            by: ['side'],
+            where: { accountId: buyerAccount.id },
+            _sum: { amount: true },
+          });
+          let credit = new Prisma.Decimal(0);
+          let debit = new Prisma.Decimal(0);
+          for (const row of sums) {
+            const val = row._sum.amount ?? new Prisma.Decimal(0);
+            if (row.side === 'CREDIT') credit = credit.plus(val);
+            else debit = debit.plus(val);
+          }
+          await tx.wallet.update({
+            where: { userId: claim.order.buyerId },
+            data: { balance: credit.minus(debit) },
+          });
+        }
+      }
       const changed = await tx.claim.updateMany({
         where: { id: claim.id, status: expected },
         data: { status: 'REFUND_EXECUTED' },

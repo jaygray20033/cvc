@@ -57,7 +57,7 @@ export const PARTICIPATION_ACTOR_ROLES = ['buyer', 'admin', 'system'] as const;
 
 export type ParticipationActorRole = (typeof PARTICIPATION_ACTOR_ROLES)[number];
 
-const ACTORS: Record<
+export const PARTICIPATION_TRANSITION_ACTORS: Record<
   ParticipationStatusCode,
   Partial<Record<ParticipationStatusCode, readonly ParticipationActorRole[]>>
 > = {
@@ -123,7 +123,7 @@ export function participationTransition(
       message: `Không thể chuyển trạng thái tham gia từ ${from} sang ${to}.`,
     };
   }
-  const roles = ACTORS[from]?.[to] ?? [];
+  const roles = PARTICIPATION_TRANSITION_ACTORS[from]?.[to] ?? [];
   if (!roles.includes(actor.role)) {
     return {
       ok: false,

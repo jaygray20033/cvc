@@ -1,20 +1,62 @@
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+
 import { hash } from '@node-rs/argon2';
 import { PrismaClient } from '@prisma/client';
 
-// P3.12 seed.
-// - dev/staging: demo dataset ported from legacy/cvc-demo Ma-nguon domain.js
-//   seed(): 18 suppliers, 30 products, 20 stores, 3 campaigns, 2
-//   participations, 4 allocations, 4 sales + matching inventory.
-// - production: only the bootstrap admin, roles, system settings and the
-//   FX rate — never demo data.
+import {
+  ensureContractTemplates,
+  ensureProductionAdmin,
+  ensureSettings,
+  isProductionSeedMode,
+  runProductionSeed,
+} from '../src/admin/admin-bootstrap.helpers';
+
+export {
+  ensureContractTemplates,
+  ensureProductionAdmin,
+  ensureSettings,
+  isProductionSeedMode,
+  runProductionSeed,
+};
+
+// Full dev/staging seed (P3.12 + Phase 4–6B enrichment).
+// - production: strictly bootstrap admin, roles, system settings, and FX rate ONLY.
+// - dev/staging: idempotently seeds all 7 role accounts (`Dev@123456`), 18 suppliers,
+//   9 categories, 30 products (+ search index & specs), 4 supplier storefronts,
+//   partner banners, 20 retail stores, 3 campaigns, participations, allocations,
+//   inventory lots/movements/balances, resale listings, POS sales, RFQs + quotes,
+//   active Order + Deal Room + shipment stops, CRM contacts, field inspection,
+//   QC checklist/report, showroom visit, support ticket, CVC receiving bank account,
+//   and money conservation check.
+
 const prisma = new PrismaClient();
 
-// Argon2id options mirror src/auth/password.service.ts.
 const ARGON2_OPTIONS = { timeCost: 2, memoryCost: 19456, parallelism: 1 } as const;
+const SEED_NOTE = 'SEED_DEV';
 
-const DEMO_NOTE = 'DEMO';
+function encryptAesGcm(plaintext: string, secret: string): string {
+  const key = createHash('sha256').update(secret, 'utf8').digest();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64');
+}
 
-// --- legacy domain.js catalog (30 items; price is the CNY reference) ---
+function sha256Hex(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+function searchNormalize(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 const catalog: [string, string, number, number][] = [
   ['Áo mưa bộ phản quang', 'May mặc', 28, 500],
   ['Smart Glasses AI G2', 'Điện tử', 165, 100],
@@ -47,6 +89,7 @@ const catalog: [string, string, number, number][] = [
   ['Khăn microfiber 30 × 30', 'Hàng tiêu dùng', 3.8, 1000],
   ['Bỉm quần AirSoft L48', 'Mẹ & bé', 34, 200],
 ];
+
 const productSpecs = [
   'Vải polyester 210T • đường may ép nhiệt • S–XXL',
   'Bluetooth 5.3 • loa mở • pin 6 giờ • USB-C',
@@ -100,6 +143,7 @@ const supplierNames = [
   'Chenghai Play',
   'Hangzhou Paper',
 ];
+
 const supplierProvinces = [
   'Quảng Châu',
   'Thâm Quyến',
@@ -121,6 +165,7 @@ const cities = [
   'Nha Trang',
   'Vũng Tàu',
 ];
+
 const storeNames = [
   'Mẹ & Bé An Nhiên',
   'Cửa hàng Minh Anh',
@@ -134,26 +179,22 @@ const storeNames = [
   'Tiện lợi Hưng Thịnh',
 ];
 
-// System-wide settings (dev + production bootstrap).
-const systemSettings: { key: string; value: unknown }[] = [
-  { key: 'fx.cny_vnd.default', value: { rate: 3600 } },
-  { key: 'campaign.deposit_rate', value: { rate: 0.3 } },
-  { key: 'campaign.return_after_days', value: { days: 45 } },
-  { key: 'campaign.return_bonus_rate', value: { rate: 0.03 } },
-  { key: 'sourcing.horizon_days', value: { days: 30 } },
-  { key: 'sourcing.default_lead_days', value: { days: 25 } },
-];
-
-async function ensureAdmin(): Promise<{ id: string }> {
-  // Bootstrap admin; password is dev-only and printed in README/dev docs.
+async function ensureDevAdmin(): Promise<{ id: string; email: string }> {
   const email = 'admin@cvc.dev';
   const passwordHash = await hash('Dev@123456', ARGON2_OPTIONS);
   const admin = await prisma.user.upsert({
     where: { email },
-    update: {},
-    create: { email, passwordHash, emailVerifiedAt: new Date() },
+    update: { passwordHash, status: 'ACTIVE', emailVerifiedAt: new Date() },
+    create: {
+      email,
+      passwordHash,
+      status: 'ACTIVE',
+      emailVerifiedAt: new Date(),
+      termsVersion: '2026.12.1',
+      termsAcceptedAt: new Date(),
+    },
   });
-  for (const role of ['admin', 'admin_super']) {
+  for (const role of ['admin', 'admin_super', 'admin_ops', 'admin_finance', 'admin_support']) {
     await prisma.userRole.upsert({
       where: { userId_role: { userId: admin.id, role } },
       update: {},
@@ -163,102 +204,469 @@ async function ensureAdmin(): Promise<{ id: string }> {
   return admin;
 }
 
-async function ensureSettings(): Promise<void> {
-  for (const setting of systemSettings) {
-    await prisma.systemSetting.upsert({
-      where: { key: setting.key },
+async function ensureRoleUser(opts: {
+  email: string;
+  displayName: string;
+  roles: string[];
+  passwordHash: string;
+  adminId: string;
+  encSecret: string;
+  cccdPlain: string;
+  bankAccountPlain: string;
+  kycStatus?: 'APPROVED' | 'PENDING';
+}): Promise<{ id: string; email: string }> {
+  const user = await prisma.user.upsert({
+    where: { email: opts.email },
+    update: {
+      passwordHash: opts.passwordHash,
+      status: 'ACTIVE',
+      emailVerifiedAt: new Date(),
+      termsVersion: '2026.12.1',
+      termsAcceptedAt: new Date(),
+    },
+    create: {
+      email: opts.email,
+      passwordHash: opts.passwordHash,
+      status: 'ACTIVE',
+      emailVerifiedAt: new Date(),
+      termsVersion: '2026.12.1',
+      termsAcceptedAt: new Date(),
+    },
+  });
+
+  for (const role of opts.roles) {
+    await prisma.userRole.upsert({
+      where: { userId_role: { userId: user.id, role } },
       update: {},
-      create: { key: setting.key, value: setting as object },
+      create: { userId: user.id, role },
     });
   }
-  // Latest CNY -> VND reference rate.
-  const rateKey = 'fx.cny_vnd.default';
-  const existing = await prisma.exchangeRate.findFirst({
-    where: { baseCode: 'CNY', quoteCode: 'VND' },
-    orderBy: { effectiveAt: 'desc' },
+
+  await prisma.profile.upsert({
+    where: { userId: user.id },
+    update: { displayName: opts.displayName },
+    create: {
+      userId: user.id,
+      displayName: opts.displayName,
+      orgType: 'COMPANY',
+      representativeName: opts.displayName,
+      address: '123 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh',
+    },
   });
-  if (!existing) {
-    await prisma.exchangeRate.create({
+
+  await prisma.wallet.upsert({
+    where: { userId: user.id },
+    update: {},
+    create: { userId: user.id, currency: 'VND', balance: 0, heldBalance: 0 },
+  });
+
+  const existingKyc = await prisma.kycSubmission.findFirst({ where: { userId: user.id } });
+  const kycStatus = opts.kycStatus ?? 'APPROVED';
+  if (!existingKyc) {
+    await prisma.kycSubmission.create({
       data: {
-        baseCode: 'CNY',
-        quoteCode: 'VND',
-        rate: 3600,
-        effectiveAt: new Date(),
-        source: 'MANUAL',
+        userId: user.id,
+        status: kycStatus,
+        reviewedById: kycStatus === 'APPROVED' ? opts.adminId : null,
+        reviewedAt: kycStatus === 'APPROVED' ? new Date() : null,
+        cccdNumberEnc: encryptAesGcm(opts.cccdPlain, opts.encSecret),
+        cccdHash: sha256Hex(`kyc:${opts.cccdPlain}`),
+        documentType: 'CCCD',
+        cccdIssuedPlace: 'Cục Cảnh sát QLHC về TTXH',
+        cccdIssuedAt: new Date('2022-06-15T00:00:00.000Z'),
       },
     });
   }
-  void rateKey;
+
+  const existingBank = await prisma.bankAccount.findFirst({ where: { userId: user.id } });
+  if (!existingBank) {
+    await prisma.bankAccount.create({
+      data: {
+        userId: user.id,
+        bankName: 'Vietcombank',
+        holderName: opts.displayName.toUpperCase(),
+        accountNoEnc: encryptAesGcm(opts.bankAccountPlain, opts.encSecret),
+        accountNoLast4: opts.bankAccountPlain.slice(-4),
+        accountNoHash: sha256Hex(opts.bankAccountPlain),
+        isDefault: true,
+        verificationStatus: 'VERIFIED',
+        verifiedAt: new Date(),
+        verifiedById: opts.adminId,
+      },
+    });
+  }
+
+  return user;
 }
 
-async function ensureSupplier(name: string, index: number): Promise<{ id: string }> {
+async function ensureSupplier(name: string, index: number, encSecret: string, _adminId: string) {
   const found = await prisma.supplier.findFirst({ where: { name } });
   if (found) return found;
+  const accNo = `6228480018${String(1000 + index)}`;
   return prisma.supplier.create({
     data: {
       name,
       province: supplierProvinces[index % supplierProvinces.length],
       country: 'CN',
-      notes: `Ngành nghề ${4 + (index % 9)} năm • công suất ${20000 + index * 5000}/tháng • lead ${15 + (index % 5) * 3} ngày • thanh toán 30% cọc / 70% sau QC • hồ sơ minh họa, chưa xác minh • OEM ${index % 3 !== 2 ? 'có' : 'không'} / ODM ${index % 2 === 0 ? 'có' : 'không'}`,
+      status: 'ACTIVE',
+      contactName: `Manager ${name}`,
+      contactPhone: `+861380013${String(8000 + index)}`,
+      bankName: 'Bank of China',
+      bankHolderName: name.toUpperCase(),
+      bankAccountNoEnc: encryptAesGcm(accNo, encSecret),
+      bankAccountNoLast4: accNo.slice(-4),
+      bankCurrency: 'CNY',
+      bankVerificationStatus: 'VERIFIED',
+      bankVerifiedAt: new Date(),
+      notes: `Ngành nghề ${4 + (index % 9)} năm • công suất ${20000 + index * 5000}/tháng • lead ${15 + (index % 5) * 3} ngày • thanh toán 30% cọc / 70% sau QC • OEM/ODM`,
     },
   });
 }
 
-async function seedDemo(): Promise<void> {
-  const admin = await ensureAdmin();
+async function seedDevDataset(): Promise<void> {
+  const encSecret = process.env.ENCRYPTION_KEY ?? 'dev-encryption-key-change-me-please-32';
+  const admin = await ensureDevAdmin();
   const adminId = admin.id;
-
-  // Demo accounts (store owners + participants), password Dev@123456.
   const passwordHash = await hash('Dev@123456', ARGON2_OPTIONS);
-  const demoEmails = [
-    'demo-store-1@cvc.dev',
-    'demo-store-2@cvc.dev',
-    'demo-store-3@cvc.dev',
-    'demo-participant-1@cvc.dev',
-    'demo-participant-2@cvc.dev',
+
+  // 1) Dedicated test accounts for all 7 roles + multi-role + 1 pending KYC
+  const buyerUser = await ensureRoleUser({
+    email: 'buyer@cvc.dev',
+    displayName: 'Minh Khôi (Buyer)',
+    roles: ['buyer'],
+    passwordHash,
+    adminId,
+    encSecret,
+    cccdPlain: '079095001101',
+    bankAccountPlain: '1012003001',
+  });
+  const participantUser = await ensureRoleUser({
+    email: 'participant@cvc.dev',
+    displayName: 'Thu Hà (Participant)',
+    roles: ['participant'],
+    passwordHash,
+    adminId,
+    encSecret,
+    cccdPlain: '079095001102',
+    bankAccountPlain: '1012003002',
+  });
+  const retailerUser = await ensureRoleUser({
+    email: 'retailer@cvc.dev',
+    displayName: 'An Nhiên Mart (Retailer)',
+    roles: ['retailer'],
+    passwordHash,
+    adminId,
+    encSecret,
+    cccdPlain: '079095001103',
+    bankAccountPlain: '1012003003',
+  });
+  const supplierUser = await ensureRoleUser({
+    email: 'supplier@cvc.dev',
+    displayName: 'Hải Châu Textile (Supplier)',
+    roles: ['supplier'],
+    passwordHash,
+    adminId,
+    encSecret,
+    cccdPlain: '079095001104',
+    bankAccountPlain: '1012003004',
+  });
+  const salesUser = await ensureRoleUser({
+    email: 'sales@cvc.dev',
+    displayName: 'Hoàng Nam (Sales CVC)',
+    roles: ['sales'],
+    passwordHash,
+    adminId,
+    encSecret,
+    cccdPlain: '079095001105',
+    bankAccountPlain: '1012003005',
+  });
+  const inspectorUser = await ensureRoleUser({
+    email: 'inspector@cvc.dev',
+    displayName: 'Quốc Bảo (Inspector CVC)',
+    roles: ['inspector'],
+    passwordHash,
+    adminId,
+    encSecret,
+    cccdPlain: '079095001106',
+    bankAccountPlain: '1012003006',
+  });
+  await ensureRoleUser({
+    email: 'multi@cvc.dev',
+    displayName: 'Đối tác Đa vai trò',
+    roles: ['buyer', 'participant', 'retailer', 'supplier'],
+    passwordHash,
+    adminId,
+    encSecret,
+    cccdPlain: '079095001107',
+    bankAccountPlain: '1012003007',
+  });
+  await ensureRoleUser({
+    email: 'pending-kyc@cvc.dev',
+    displayName: 'Khách Chờ Duyệt KYC',
+    roles: ['buyer'],
+    passwordHash,
+    adminId,
+    encSecret,
+    cccdPlain: '079095001108',
+    bankAccountPlain: '1012003008',
+    kycStatus: 'PENDING',
+  });
+
+  // Keep legacy dev emails with proper roles attached
+  const legacyParticipants = [
+    await ensureRoleUser({
+      email: 'demo-participant-1@cvc.dev',
+      displayName: 'Thành viên Mua hộ 1',
+      roles: ['participant'],
+      passwordHash,
+      adminId,
+      encSecret,
+      cccdPlain: '079095002101',
+      bankAccountPlain: '1012004001',
+    }),
+    await ensureRoleUser({
+      email: 'demo-participant-2@cvc.dev',
+      displayName: 'Thành viên Mua hộ 2',
+      roles: ['participant'],
+      passwordHash,
+      adminId,
+      encSecret,
+      cccdPlain: '079095002102',
+      bankAccountPlain: '1012004002',
+    }),
   ];
-  const demoUsers: { id: string }[] = [];
-  for (const email of demoEmails) {
-    const user = await prisma.user.upsert({
-      where: { email },
-      update: {},
-      create: { email, passwordHash, emailVerifiedAt: new Date() },
+
+  // 2) Official CVC Receiving Bank Account (for VietQR & manual payment proofs)
+  const cvcBankNo = '1029384756';
+  await prisma.receivingAccount.upsert({
+    where: { accountNoHash: sha256Hex(cvcBankNo) },
+    update: { isDefault: true, isActive: true },
+    create: {
+      bankName: 'Vietcombank',
+      bankCode: 'VCB',
+      bankBin: '970436',
+      holderName: 'CONG TY TNHH CVC VIET NAM',
+      accountNoEnc: encryptAesGcm(cvcBankNo, encSecret),
+      accountNoLast4: cvcBankNo.slice(-4),
+      accountNoHash: sha256Hex(cvcBankNo),
+      purpose: 'DEPOSIT',
+      branch: 'CN TP. Hồ Chí Minh',
+      isDefault: true,
+      isActive: true,
+      createdById: adminId,
+    },
+  });
+
+  // 3) Contract Templates (SOURCING, PARTICIPATION, RETAIL v1)
+  const contractTemplates: Array<{
+    type: 'SOURCING' | 'PARTICIPATION' | 'RETAIL';
+    title: string;
+    content: string;
+  }> = [
+    {
+      type: 'SOURCING',
+      title: 'Hợp đồng Đặt mua & Trung gian Tìm nguồn hàng CVC (v1)',
+      content:
+        'HỢP ĐỒNG TÌM NGUỒN HÀNG CVC — Đơn hàng {{orderNo}}, Tổng giá trị {{totalAmount}} {{currency}}. Hai bên cam kết thực hiện theo điều khoản đã chốt trong Deal Room.',
+    },
+    {
+      type: 'PARTICIPATION',
+      title: 'Thỏa thuận Tham gia Lô Mua Hộ CVC (v1)',
+      content:
+        'THỎA THUẬN MUA HỘ CVC — Số lượng {{units}} đơn vị hàng nguyên, Tổng nộp {{totalAmount}} VND. Điều kiện hoàn hàng sau {{returnAfterDays}} ngày (+{{returnBonusPercent}}% chỉ tính trên giá trị hàng hoàn). Lợi nhuận chỉ là dự kiến, không cam kết.',
+    },
+    {
+      type: 'RETAIL',
+      title: 'Thỏa thuận Hợp tác Nhận Bán Giùm CVC (v1)',
+      content:
+        'THỎA THUẬN BÁN GIÙM CVC — Điểm bán nhận phân phối sản phẩm theo giá niêm yết và đối soát định kỳ qua hệ thống POS CVC.',
+    },
+  ];
+  for (const tpl of contractTemplates) {
+    await prisma.contractTemplate.upsert({
+      where: { type_version: { type: tpl.type, version: 1 } },
+      update: { isActive: false },
+      create: {
+        type: tpl.type,
+        version: 1,
+        title: tpl.title,
+        content: tpl.content,
+        isActive: false,
+        legalApprovedBy: 'Phòng Pháp chế CVC',
+        legalApprovedAt: new Date(),
+      },
     });
-    demoUsers.push(user);
   }
+  await ensureContractTemplates(prisma);
 
-  // Suppliers (18) + catalog (9 categories / 30 products).
-  const suppliers: { id: string }[] = [];
+  // 4) Suppliers (18) + SupplierAccount for `supplier@cvc.dev`
+  const suppliers: { id: string; name: string }[] = [];
   for (let i = 0; i < supplierNames.length; i++) {
-    suppliers.push(await ensureSupplier(supplierNames[i], i));
+    suppliers.push(await ensureSupplier(supplierNames[i], i, encSecret, adminId));
+  }
+  await prisma.supplierAccount.upsert({
+    where: { userId: supplierUser.id },
+    update: { supplierId: suppliers[0].id, isPrimary: true, status: 'ACTIVE' },
+    create: {
+      userId: supplierUser.id,
+      supplierId: suppliers[0].id,
+      isPrimary: true,
+      status: 'ACTIVE',
+    },
+  });
+
+  // 5) Supplier Storefronts (3 APPROVED live + 1 PENDING_REVIEW for G10/G11/G12)
+  const storefrontSeeds = [
+    {
+      idx: 0,
+      slug: 'hai-chau-textile',
+      tagline: 'Nhà máy dệt may & áo mưa xuất khẩu chuẩn ISO 9001',
+      industry: 'Dệt may, Áo mưa & Trang phục bảo hộ thời tiết',
+      certs: 'ISO 9001:2015 · OEKO-TEX Standard 100 · BSCI',
+      scale: '350 công nhân • 12 chuyền may ép nhiệt',
+      moq: 'Từ 300 sản phẩm / mẫu',
+      lead: '12 – 18 ngày',
+      status: 'APPROVED' as const,
+      verified: true,
+      sponsored: true,
+      sponsoredOrder: 1,
+    },
+    {
+      idx: 1,
+      slug: 'shenzhen-vision-tech',
+      tagline: 'OEM thiết bị điện tử thông minh & phụ kiện âm thanh',
+      industry: 'Điện tử tiêu dùng, Thiết bị đeo & Phụ kiện âm thanh',
+      certs: 'ISO 14001 · CE · FCC · RoHS',
+      scale: '500 công nhân • 6 dây chuyền SMT tự động',
+      moq: 'Từ 100 sản phẩm',
+      lead: '15 – 20 ngày',
+      status: 'APPROVED' as const,
+      verified: true,
+      sponsored: false,
+      sponsoredOrder: 0,
+    },
+    {
+      idx: 2,
+      slug: 'phuc-kien-baby-care',
+      tagline: 'Chuyên sản xuất tã bỉm, khăn ướt & bình sữa PPSU an toàn',
+      industry: 'Chăm sóc Mẹ & Bé, Bình sữa PPSU & Khăn ướt y tế',
+      certs: 'GMP · FDA Registration · CE · SGS BPA-Free',
+      scale: 'Phòng sạch cấp 100.000 • CE / FDA',
+      moq: 'Từ 200 thùng',
+      lead: '14 – 21 ngày',
+      status: 'APPROVED' as const,
+      verified: true,
+      sponsored: false,
+      sponsoredOrder: 0,
+    },
+    {
+      idx: 3,
+      slug: 'ningbo-homeware-oem',
+      tagline: 'Gia dụng nhà bếp inox 304 & hộp bảo quản thực phẩm',
+      industry: 'Gia dụng nhà bếp Inox 304 & Nhựa thực phẩm PP/Tritan',
+      certs: 'LFGB · FDA Food Grade · ISO 9001',
+      scale: '220 công nhân • khuôn ép nhựa chính xác',
+      moq: 'Từ 200 bộ',
+      lead: '15 ngày',
+      status: 'PENDING_REVIEW' as const,
+      verified: false,
+      sponsored: false,
+      sponsoredOrder: 0,
+    },
+  ];
+  for (const sf of storefrontSeeds) {
+    const sup = suppliers[sf.idx];
+    const now = new Date();
+    const savedStore = await prisma.supplierStore.upsert({
+      where: { supplierId: sup.id },
+      update: {
+        status: sf.status,
+        verifiedBadge: sf.verified,
+        publishedAt: sf.status === 'APPROVED' ? now : null,
+        approvedAt: sf.status === 'APPROVED' ? now : null,
+        approvedById: sf.status === 'APPROVED' ? adminId : null,
+        industrySummary: sf.industry,
+        certificatesSummary: sf.certs,
+        termsVersion: '2026.12.1',
+        termsAcceptedAt: now,
+        isSponsored: sf.sponsored,
+        sponsoredLabel: sf.sponsored ? 'Đối tác tài trợ' : null,
+        sponsoredOrder: sf.sponsoredOrder,
+      },
+      create: {
+        supplierId: sup.id,
+        slug: sf.slug,
+        name: sup.name,
+        tagline: sf.tagline,
+        description: `${sup.name} cung cấp giải pháp sản xuất OEM/ODM trọn gói qua trung gian đảm bảo chất lượng (QC), hợp đồng và thanh toán của CVC.`,
+        province: supplierProvinces[sf.idx % supplierProvinces.length],
+        country: 'CN',
+        establishedYear: 2015 + sf.idx,
+        factoryScale: sf.scale,
+        industrySummary: sf.industry,
+        certificatesSummary: sf.certs,
+        moqSummary: sf.moq,
+        leadTimeSummary: sf.lead,
+        status: sf.status,
+        submittedAt: now,
+        approvedAt: sf.status === 'APPROVED' ? now : null,
+        publishedAt: sf.status === 'APPROVED' ? now : null,
+        approvedById: sf.status === 'APPROVED' ? adminId : null,
+        verifiedBadge: sf.verified,
+        termsVersion: '2026.12.1',
+        termsAcceptedAt: now,
+        isSponsored: sf.sponsored,
+        sponsoredLabel: sf.sponsored ? 'Đối tác tài trợ' : null,
+        sponsoredOrder: sf.sponsoredOrder,
+        viewCount: 120 + sf.idx * 45,
+        rfqCount: 8 + sf.idx * 3,
+      },
+    });
+
+    const storeSearchText = searchNormalize(
+      [savedStore.name, sf.tagline, sf.industry, savedStore.province ?? ''].join(' '),
+    ).slice(0, 500);
+    await prisma.searchDocument.upsert({
+      where: { entityType_entityId: { entityType: 'store', entityId: savedStore.id } },
+      update: {
+        title: savedStore.name,
+        searchText: storeSearchText,
+        status: sf.status === 'APPROVED' ? 'published' : 'unpublished',
+      },
+      create: {
+        entityType: 'store',
+        entityId: savedStore.id,
+        title: savedStore.name,
+        searchText: storeSearchText,
+        status: sf.status === 'APPROVED' ? 'published' : 'unpublished',
+      },
+    });
   }
 
+  // 6) Categories (9) + Products (30) + Specs + FULLTEXT SearchDocuments
   const categoryNames = [...new Set(catalog.map((p) => p[1]))];
-  const categories = new Map<string, string>();
+  const categories = new Map<string, { id: string; slug: string }>();
   for (let i = 0; i < categoryNames.length; i++) {
     const name = categoryNames[i];
-    const slug =
-      `demo-${name.toLowerCase().replace(/[^a-z0-9àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ-\s]/g, '')}`.replace(
-        /\s+/g,
-        '-',
-      );
+    const slug = searchNormalize(name).replace(/[^a-z0-9]+/g, '-');
     const category = await prisma.category.upsert({
       where: { slug },
-      update: {},
+      update: { name, sortIndex: i },
       create: { name, slug, sortIndex: i },
     });
-    categories.set(name, category.id);
+    categories.set(name, { id: category.id, slug: category.slug });
   }
 
-  const products: { id: string }[] = [];
+  const products: { id: string; sku: string; name: string }[] = [];
   for (let i = 0; i < catalog.length; i++) {
     const [name, categoryName, price, moq] = catalog[i];
     const sku = `CVC-${String(i + 1).padStart(3, '0')}`;
+    const cat = categories.get(categoryName)!;
     const product = await prisma.product.upsert({
       where: { sku },
-      update: {},
+      update: { status: 'PUBLISHED', categoryId: cat.id },
       create: {
-        categoryId: categories.get(categoryName)!,
+        categoryId: cat.id,
         sku,
         name,
         spec: productSpecs[i],
@@ -267,130 +675,199 @@ async function seedDemo(): Promise<void> {
         priceRef: price,
         currency: 'CNY',
         status: 'PUBLISHED',
-        publishedAt: new Date(),
+        publishedAt: new Date(Date.now() - i * 3600_000),
       },
     });
     products.push(product);
-    // Per-supplier cost price (internal only, CNY).
+
+    const existingSpec = await prisma.productSpec.findFirst({ where: { productId: product.id } });
+    if (!existingSpec) {
+      const parts = productSpecs[i].split('•').map((s) => s.trim());
+      for (let sIdx = 0; sIdx < parts.length; sIdx++) {
+        await prisma.productSpec.create({
+          data: {
+            productId: product.id,
+            key: `Thông số ${sIdx + 1}`,
+            value: parts[sIdx],
+            sortIndex: sIdx,
+          },
+        });
+      }
+    }
+
+    // Index in SearchDocument so accent-insensitive search ("ao mua") works out of the box!
+    const normalized = searchNormalize(`${name} ${categoryName} ${sku} ${productSpecs[i]}`).slice(
+      0,
+      500,
+    );
+    await prisma.searchDocument.upsert({
+      where: { entityType_entityId: { entityType: 'product', entityId: product.id } },
+      update: { title: name, searchText: normalized, status: 'published' },
+      create: {
+        entityType: 'product',
+        entityId: product.id,
+        title: name,
+        searchText: normalized,
+        data: { sku, categorySlug: cat.slug },
+        status: 'published',
+      },
+    });
+
     const supplier = suppliers[i % suppliers.length];
     await prisma.supplierProduct.upsert({
       where: { supplierId_productId: { supplierId: supplier.id, productId: product.id } },
-      update: {},
+      update: { approvedAt: new Date(), storeVisible: true },
       create: {
         supplierId: supplier.id,
         productId: product.id,
         costPrice: price,
         currency: 'CNY',
         moq,
+        approvedAt: new Date(),
+        storeVisible: true,
       },
     });
   }
 
-  // Stores (20), first 16 active, the rest pending/inactive as in the demo.
-  const stores: { id: string }[] = [];
+  // 7) Partner Banners
+  const existingBannerCount = await prisma.partnerBanner.count();
+  if (existingBannerCount === 0) {
+    await prisma.partnerBanner.createMany({
+      data: [
+        {
+          partnerType: 'SUPPLIER',
+          name: 'Hải Châu Textile — Đối tác Dệt may Chiến lược',
+          position: 'HOME_TOP',
+          linkUrl: '/market?tab=stores',
+          sortIndex: 1,
+          isActive: true,
+        },
+        {
+          partnerType: 'SHIPPING',
+          name: 'CVC Cross-Border Logistics — Tuyến Chính Ngạch Quảng Châu → TP.HCM',
+          position: 'CATEGORY_SIDEBAR',
+          linkUrl: '/services',
+          sortIndex: 2,
+          isActive: true,
+        },
+      ],
+    });
+  }
+
+  // 8) Stores (20), assigning ST01..ST04 directly to `retailer@cvc.dev` so Retailer POS & Store pages have rich data immediately
+  const stores: { id: string; name: string; code: string }[] = [];
   for (let i = 0; i < 20; i++) {
     const name = storeNames[i % 10] + (i > 9 ? ' 2' : '');
+    const code = `ST${String(i + 1).padStart(2, '0')}`;
     const store = await prisma.store.upsert({
-      where: { code: `ST${String(i + 1).padStart(2, '0')}` },
-      update: {},
+      where: { code },
+      update: { ownerId: retailerUser.id },
       create: {
-        ownerId: demoUsers[i % 3].id,
+        ownerId: retailerUser.id,
         name,
-        code: `ST${String(i + 1).padStart(2, '0')}`,
+        code,
         province: cities[i % 10],
+        district: `Quận ${(i % 7) + 1}`,
         address: `${12 + i * 7} Nguyễn Văn Linh`,
         phone: `090000${String(1000 + i)}`,
         isActive: i < 16,
       },
     });
-    stores.push(store);
+    stores.push({ id: store.id, name: store.name, code: store.code ?? code });
   }
 
-  // Campaigns (3) ported from domain.js: CP01 open at registration,
-  // CP02/CP03 finished and distributed.
-  type CampaignSeed = {
-    name: string;
-    productIndex: number;
-    capacity: number;
-    stage: 'REGISTRATION' | 'DISTRIBUTION';
-    status: 'ACTIVE' | 'CLOSED';
-    retail: number;
-    cost: number;
-    commission: number;
-    logistics: number;
-    storage: number;
-    deadline: string;
-  };
-  const campaignSeeds: CampaignSeed[] = [
+  // 9) Campaigns (3): CP01 OPEN for registration in the future, CP02 & CP03 in DISTRIBUTION
+  const campaignSeeds = [
     {
       name: 'Container tã em bé AirSoft size M/L/XL',
       productIndex: 2,
       capacity: 7200,
-      stage: 'REGISTRATION',
-      status: 'ACTIVE',
+      stage: 'REGISTRATION' as const,
+      status: 'ACTIVE' as const,
       retail: 169000,
       cost: 112000,
-      commission: 0.1,
+      participantShare: 0.4,
+      retailerShare: 0.4,
+      cvcFee: 0.2,
       logistics: 2000,
       storage: 500,
-      deadline: '2026-11-05',
+      deadline: new Date(Date.now() + 45 * 86_400_000),
     },
     {
       name: 'Container bộ hộp thực phẩm 5 món',
       productIndex: 3,
       capacity: 3000,
-      stage: 'DISTRIBUTION',
-      status: 'CLOSED',
+      stage: 'DISTRIBUTION' as const,
+      status: 'CLOSED' as const,
       retail: 129000,
       cost: 82000,
-      commission: 0.12,
+      participantShare: 0.4,
+      retailerShare: 0.4,
+      cvcFee: 0.2,
       logistics: 1500,
       storage: 400,
-      deadline: '2026-10-10',
+      deadline: new Date(Date.now() - 25 * 86_400_000),
     },
     {
       name: 'Container bình giữ nhiệt 600 ml',
       productIndex: 4,
       capacity: 2000,
-      stage: 'DISTRIBUTION',
-      status: 'CLOSED',
+      stage: 'DISTRIBUTION' as const,
+      status: 'CLOSED' as const,
       retail: 189000,
       cost: 125000,
-      commission: 0.08,
+      participantShare: 0.4,
+      retailerShare: 0.4,
+      cvcFee: 0.2,
       logistics: 2000,
       storage: 500,
-      deadline: '2026-09-10',
+      deadline: new Date(Date.now() - 40 * 86_400_000),
     },
   ];
-  const campaigns: { id: string; productIndex: number; cost: number }[] = [];
+
+  const campaigns: { id: string; productIndex: number; cost: number; retail: number }[] = [];
   for (const seed of campaignSeeds) {
     const found = await prisma.campaign.findFirst({ where: { name: seed.name } });
-    const campaign =
-      found ??
-      (await prisma.campaign.create({
-        data: {
-          name: seed.name,
-          capacity: seed.capacity,
-          stage: seed.stage,
-          status: seed.status,
-          deadline: new Date(seed.deadline),
-          supplierId: suppliers[seed.productIndex % suppliers.length].id,
-          createdById: adminId,
-          costPrice: seed.cost,
-          retailPrice: seed.retail,
-          currency: 'VND',
-          participantShareRate: 0,
-          retailerShareRate: seed.commission,
-          cvcFeeRate: 0.05,
-          logisticsCost: seed.logistics,
-          storageCost: seed.storage,
-          otherCost: 0,
-          depositRate: 0.3,
-          returnAfterDays: 45,
-          returnBonusRate: 0.03,
-        },
-      }));
-    campaigns.push({ id: campaign.id, productIndex: seed.productIndex, cost: seed.cost });
+    const campaign = found
+      ? await prisma.campaign.update({
+          where: { id: found.id },
+          data: {
+            deadline: seed.deadline,
+            participantShareRate: seed.participantShare,
+            retailerShareRate: seed.retailerShare,
+            cvcFeeRate: seed.cvcFee,
+          },
+        })
+      : await prisma.campaign.create({
+          data: {
+            name: seed.name,
+            capacity: seed.capacity,
+            stage: seed.stage,
+            status: seed.status,
+            deadline: seed.deadline,
+            supplierId: suppliers[seed.productIndex % suppliers.length].id,
+            createdById: salesUser.id,
+            costPrice: seed.cost,
+            retailPrice: seed.retail,
+            currency: 'VND',
+            participantShareRate: seed.participantShare,
+            retailerShareRate: seed.retailerShare,
+            cvcFeeRate: seed.cvcFee,
+            logisticsCost: seed.logistics,
+            storageCost: seed.storage,
+            otherCost: 0,
+            depositRate: 0.3,
+            returnAfterDays: 45,
+            returnBonusRate: 0.03,
+          },
+        });
+    campaigns.push({
+      id: campaign.id,
+      productIndex: seed.productIndex,
+      cost: seed.cost,
+      retail: seed.retail,
+    });
+
     await prisma.campaignLine.upsert({
       where: {
         campaignId_productId: {
@@ -406,16 +883,33 @@ async function seedDemo(): Promise<void> {
         unitPrice: seed.retail,
       },
     });
+
+    const riskCount = await prisma.campaignRisk.count({ where: { campaignId: campaign.id } });
+    if (riskCount === 0) {
+      await prisma.campaignRisk.create({
+        data: {
+          campaignId: campaign.id,
+          kind: 'LOGISTICS',
+          level: 'MEDIUM',
+          note: 'Biến động thông quan biên giới & sức mua theo mùa',
+          mitigation:
+            'Khai báo hải quan chính ngạch trước 7 ngày; áp dụng quyền hoàn hàng sau 45 ngày theo thỏa thuận.',
+          recordedById: adminId,
+        },
+      });
+    }
   }
 
-  // Participations: the two demo partners bought the CP02/CP03 containers.
+  // 10) Participations (for `participant@cvc.dev` + legacy participants)
   const participationSeeds = [
-    { campaignIndex: 1, userId: demoUsers[3].id, qty: 3000 },
-    { campaignIndex: 2, userId: demoUsers[4].id, qty: 2000 },
+    { campaignIndex: 1, userId: participantUser.id, qty: 1200 },
+    { campaignIndex: 1, userId: legacyParticipants[0].id, qty: 1800 },
+    { campaignIndex: 2, userId: participantUser.id, qty: 800 },
+    { campaignIndex: 2, userId: legacyParticipants[1].id, qty: 1200 },
   ];
   for (const seed of participationSeeds) {
     const campaign = campaigns[seed.campaignIndex];
-    await prisma.participation.upsert({
+    const part = await prisma.participation.upsert({
       where: { campaignId_userId: { campaignId: campaign.id, userId: seed.userId } },
       update: {},
       create: {
@@ -423,93 +917,129 @@ async function seedDemo(): Promise<void> {
         userId: seed.userId,
         amountPaid: seed.qty * campaign.cost,
         unitsBought: seed.qty,
-        status: 'COMPLETED',
+        status: 'ACTIVE',
+      },
+    });
+    const prodId = products[campaign.productIndex].id;
+    await prisma.participationLine.upsert({
+      where: {
+        participationId_productId: { participationId: part.id, productId: prodId },
+      },
+      update: {},
+      create: {
+        participationId: part.id,
+        productId: prodId,
+        unitsBought: seed.qty,
+        unitPrice: campaign.cost,
       },
     });
   }
 
-  // Allocations (4, all received) + goods flow into inventory.
+  // 11) Allocations, Inventory Lots/Movements/Balances, Sales & Resale Listings
   const allocationSeeds = [
+    { campaignIndex: 1, storeIndex: 0, qty: 600, days: 28 },
     { campaignIndex: 1, storeIndex: 1, qty: 700, days: 28 },
-    { campaignIndex: 1, storeIndex: 2, qty: 700, days: 28 },
-    { campaignIndex: 2, storeIndex: 0, qty: 200, days: 4 },
-    { campaignIndex: 2, storeIndex: 1, qty: 300, days: 4 },
+    { campaignIndex: 2, storeIndex: 0, qty: 350, days: 10 },
+    { campaignIndex: 2, storeIndex: 1, qty: 300, days: 10 },
   ];
-  const lotsByProduct = new Map<number, string>(); // productIndex -> lotId
+  const lotsByProduct = new Map<number, string>();
   for (const seed of allocationSeeds) {
     const campaign = campaigns[seed.campaignIndex];
     const store = stores[seed.storeIndex];
     const productId = products[campaign.productIndex].id;
-    const existing = await prisma.allocation.findFirst({
-      where: { campaignId: campaign.id, storeId: store.id, note: DEMO_NOTE },
-    });
-    if (existing) continue;
-    const allocation = await prisma.allocation.create({
-      data: {
-        campaignId: campaign.id,
-        storeId: store.id,
-        allocatedById: adminId,
-        status: 'RECEIVED',
-        allocatedAt: new Date(Date.now() - seed.days * 86400000),
-        receivedAt: new Date(Date.now() - seed.days * 86400000 + 86400000),
-        note: DEMO_NOTE,
-      },
-    });
-    await prisma.allocationLine.create({
-      data: { allocationId: allocation.id, productId, quantity: seed.qty },
-    });
 
-    // Inventory: one lot per (campaign, product); movements + balance follow.
     let lotId = lotsByProduct.get(campaign.productIndex);
     if (!lotId) {
-      const lot = await prisma.inventoryLot.create({
-        data: { productId, campaignId: campaign.id, lotNo: `LOT-${campaign.productIndex + 1}` },
+      const existingLot = await prisma.inventoryLot.findFirst({
+        where: { campaignId: campaign.id, productId },
       });
+      const lot =
+        existingLot ??
+        (await prisma.inventoryLot.create({
+          data: { productId, campaignId: campaign.id, lotNo: `LOT-${campaign.productIndex + 1}` },
+        }));
       lotId = lot.id;
       lotsByProduct.set(campaign.productIndex, lotId);
     }
-    await prisma.inventoryMovement.create({
-      data: {
-        lotId,
-        storeId: store.id,
-        type: 'RECEIVE',
-        quantity: seed.qty,
-        referenceType: 'allocation',
-        referenceId: allocation.id,
-        note: DEMO_NOTE,
-        createdById: adminId,
-      },
+
+    const existing = await prisma.allocation.findFirst({
+      where: { campaignId: campaign.id, storeId: store.id, note: SEED_NOTE },
     });
-    await prisma.inventoryBalance.upsert({
-      where: { lotId_storeId: { lotId, storeId: store.id } },
-      update: { quantity: { increment: seed.qty } },
-      create: { lotId, storeId: store.id, quantity: seed.qty },
+    if (!existing) {
+      const allocation = await prisma.allocation.create({
+        data: {
+          campaignId: campaign.id,
+          storeId: store.id,
+          allocatedById: adminId,
+          status: 'RECEIVED',
+          allocatedAt: new Date(Date.now() - seed.days * 86_400_000),
+          receivedAt: new Date(Date.now() - (seed.days - 1) * 86_400_000),
+          note: SEED_NOTE,
+        },
+      });
+      await prisma.allocationLine.create({
+        data: { allocationId: allocation.id, productId, quantity: seed.qty },
+      });
+      await prisma.inventoryMovement.create({
+        data: {
+          lotId,
+          storeId: store.id,
+          type: 'RECEIVE',
+          quantity: seed.qty,
+          referenceType: 'allocation',
+          referenceId: allocation.id,
+          note: SEED_NOTE,
+          createdById: adminId,
+        },
+      });
+      await prisma.inventoryBalance.upsert({
+        where: { lotId_storeId: { lotId, storeId: store.id } },
+        update: { quantity: { increment: seed.qty } },
+        create: { lotId, storeId: store.id, quantity: seed.qty },
+      });
+    }
+
+    const existingListing = await prisma.resaleListing.findFirst({
+      where: { storeId: store.id, campaignId: campaign.id },
     });
+    if (!existingListing) {
+      await prisma.resaleListing.create({
+        data: {
+          campaignId: campaign.id,
+          productId,
+          storeId: store.id,
+          title: `Nhận bán giùm ${catalog[campaign.productIndex][0]} (${store.code})`,
+          salePrice: campaign.retail,
+          retailerShareAmount: Math.round(campaign.retail * 0.12),
+          quantityRemaining: seed.qty,
+        },
+      });
+    }
   }
 
-  // Sales (4 demo transactions) + stock out + resale listings.
   const saleSeeds = [
-    { campaignIndex: 2, storeIndex: 0, qty: 50, price: 189000, at: '2026-10-15T09:00:00+07:00' },
-    { campaignIndex: 2, storeIndex: 1, qty: 130, price: 189000, at: '2026-10-16T10:00:00+07:00' },
-    { campaignIndex: 1, storeIndex: 1, qty: 140, price: 129000, at: '2026-10-17T09:00:00+07:00' },
-    { campaignIndex: 1, storeIndex: 2, qty: 70, price: 129000, at: '2026-10-18T09:00:00+07:00' },
+    { campaignIndex: 2, storeIndex: 0, qty: 45, price: 189000, daysAgo: 5 },
+    { campaignIndex: 2, storeIndex: 1, qty: 80, price: 189000, daysAgo: 4 },
+    { campaignIndex: 1, storeIndex: 0, qty: 110, price: 129000, daysAgo: 3 },
+    { campaignIndex: 1, storeIndex: 1, qty: 95, price: 129000, daysAgo: 1 },
   ];
   for (const seed of saleSeeds) {
     const campaign = campaigns[seed.campaignIndex];
     const store = stores[seed.storeIndex];
     const productId = products[campaign.productIndex].id;
-    const existing = await prisma.sale.findFirst({
-      where: { storeId: store.id, soldAt: new Date(seed.at), note: DEMO_NOTE },
+    const soldAt = new Date(Date.now() - seed.daysAgo * 86_400_000);
+    const existingSale = await prisma.sale.findFirst({
+      where: { storeId: store.id, campaignId: campaign.id, note: SEED_NOTE },
     });
-    if (existing) continue;
+    if (existingSale) continue;
     const sale = await prisma.sale.create({
       data: {
         storeId: store.id,
         campaignId: campaign.id,
-        soldById: demoUsers[stores.indexOf(store) % 3].id,
-        soldAt: new Date(seed.at),
+        soldById: retailerUser.id,
+        soldAt,
         totalAmount: seed.qty * seed.price,
-        note: DEMO_NOTE,
+        note: SEED_NOTE,
       },
     });
     await prisma.saleLine.create({
@@ -525,8 +1055,8 @@ async function seedDemo(): Promise<void> {
           quantity: -seed.qty,
           referenceType: 'sale',
           referenceId: sale.id,
-          note: DEMO_NOTE,
-          createdById: adminId,
+          note: SEED_NOTE,
+          createdById: retailerUser.id,
         },
       });
       await prisma.inventoryBalance.upsert({
@@ -537,52 +1067,475 @@ async function seedDemo(): Promise<void> {
     }
   }
 
-  // Retail listings for the distributed campaigns (P3.7 demo).
-  for (const seed of allocationSeeds) {
-    const campaign = campaigns[seed.campaignIndex];
-    const storeIndex = seed.storeIndex;
-    const store = stores[storeIndex];
-    const existing = await prisma.resaleListing.findFirst({
-      where: { storeId: store.id, campaignId: campaign.id },
+  // 12) Buyer RFQs + Supplier Quotes + Active Order + Deal Room + Shipment
+  const rfqOpen = await prisma.sourcingRequest.upsert({
+    where: { requestNo: 'CVC-RFQ-2026-001' },
+    update: { assignedToId: salesUser.id },
+    create: {
+      requestNo: 'CVC-RFQ-2026-001',
+      buyerId: buyerUser.id,
+      title: 'Áo mưa bộ phản quang 2 lớp in logo doanh nghiệp',
+      content:
+        'Cần đặt 1.500 bộ áo mưa vải dù 210T ép seam chống thấm tuyệt đối, đóng túi khóa kéo.',
+      quantity: 1500,
+      market: 'Việt Nam',
+      targetPrice: 95000,
+      currency: 'VND',
+      categoryId: categories.get('May mặc')?.id ?? null,
+      referenceProductId: products[0].id,
+      status: 'QUOTED',
+      assignedToId: salesUser.id,
+      expiresAt: new Date(Date.now() + 20 * 86_400_000),
+      slaDueAt: new Date(Date.now() + 2 * 86_400_000),
+    },
+  });
+
+  for (const [sIdx, cnyPrice, lead] of [
+    [0, 26.5, 14],
+    [6, 28.0, 12],
+  ] as const) {
+    const sup = suppliers[sIdx];
+    const existingQuote = await prisma.quote.findFirst({
+      where: { requestId: rfqOpen.id, supplierId: sup.id },
     });
-    if (existing) continue;
-    const product = products[campaign.productIndex];
-    const price = campaignSeeds[seed.campaignIndex].retail;
-    await prisma.resaleListing.create({
+    if (!existingQuote) {
+      await prisma.quote.create({
+        data: {
+          requestId: rfqOpen.id,
+          supplierId: sup.id,
+          unitPrice: Math.round(cnyPrice * 3600),
+          currency: 'VND',
+          moq: 500,
+          leadTimeDays: lead,
+          deliveryTerms: 'DDP Kho TP. Hồ Chí Minh',
+          validUntil: new Date(Date.now() + 15 * 86_400_000),
+          note: 'Bao gồm in lụa logo 2 vị trí trước ngực và sau lưng.',
+          status: 'SUBMITTED',
+        },
+      });
+    }
+  }
+
+  const rfqConverted = await prisma.sourcingRequest.upsert({
+    where: { requestNo: 'CVC-RFQ-2026-002' },
+    update: { assignedToId: salesUser.id },
+    create: {
+      requestNo: 'CVC-RFQ-2026-002',
+      buyerId: buyerUser.id,
+      title: 'Áo khoác gió đồng phục 2 lớp chống tia UV',
+      content: 'Đơn hàng 800 áo khoác gió cho chuỗi giao nhận nội thành.',
+      quantity: 800,
+      market: 'Việt Nam',
+      targetPrice: 185000,
+      currency: 'VND',
+      categoryId: categories.get('May mặc')?.id ?? null,
+      referenceProductId: products[13].id,
+      status: 'CONVERTED',
+      assignedToId: salesUser.id,
+    },
+  });
+
+  const order = await prisma.order.upsert({
+    where: { orderNo: 'CVC-ORD-2026-001' },
+    update: {},
+    create: {
+      orderNo: 'CVC-ORD-2026-001',
+      buyerId: buyerUser.id,
+      supplierId: suppliers[0].id,
+      sourcingRequestId: rfqConverted.id,
+      status: 'SHIPPING',
+      stageIndex: 6,
+      totalAmount: 148_000_000,
+      depositAmount: 44_400_000,
+      currency: 'VND',
+      note: 'Đơn hàng áo khoác gió 800 chiếc — đang vận chuyển chính ngạch về kho TP.HCM',
+    },
+  });
+
+  const room = await prisma.dealRoom.upsert({
+    where: { orderId: order.id },
+    update: {},
+    create: {
+      orderId: order.id,
+      sourcingRequestId: rfqConverted.id,
+      title: 'Deal Room • CVC-ORD-2026-001 (Áo khoác gió 2 lớp)',
+      status: 'OPEN',
+    },
+  });
+
+  for (const [uId, role] of [
+    [buyerUser.id, 'buyer'],
+    [supplierUser.id, 'supplier'],
+    [salesUser.id, 'sales'],
+    [adminId, 'admin'],
+  ] as const) {
+    await prisma.dealRoomMember.upsert({
+      where: { roomId_userId: { roomId: room.id, userId: uId } },
+      update: {},
+      create: { roomId: room.id, userId: uId, role },
+    });
+  }
+
+  const msgCount = await prisma.message.count({ where: { roomId: room.id } });
+  if (msgCount === 0) {
+    await prisma.message.createMany({
+      data: [
+        {
+          roomId: room.id,
+          senderId: salesUser.id,
+          type: 'SYSTEM',
+          body: 'Chào mừng hai bên vào Deal Room CVC-ORD-2026-001. Mọi trao đổi điều khoản và tiến độ đều được lưu vết minh bạch.',
+        },
+        {
+          roomId: room.id,
+          senderId: supplierUser.id,
+          type: 'TEXT',
+          body: 'Xưởng Hải Châu đã hoàn tất kiểm hàng đóng kiện 800 áo khoác và bàn giao cho đơn vị vận chuyển.',
+        },
+        {
+          roomId: room.id,
+          senderId: buyerUser.id,
+          type: 'TEXT',
+          body: 'Cảm ơn xưởng và CVC, bên mình đã chuẩn bị kho Quận 7 để tiếp nhận lô hàng.',
+        },
+      ],
+    });
+  }
+
+  const existingShipment = await prisma.shipment.findFirst({ where: { orderId: order.id } });
+  if (!existingShipment) {
+    const shp = await prisma.shipment.create({
       data: {
-        campaignId: campaign.id,
-        productId: product.id,
-        storeId: store.id,
-        title: `Bán lẻ ${catalog[campaign.productIndex][0]} (ST${String(storeIndex + 1).padStart(2, '0')})`,
-        salePrice: price,
-        retailerShareAmount: Math.round(price * campaignSeeds[seed.campaignIndex].commission),
-        quantityRemaining: seed.qty,
+        orderId: order.id,
+        carrier: 'SF Express Cross-Border',
+        trackingNo: 'SF889920261205VN',
+        trackingUrl: 'https://www.sf-express.com',
+        status: 'IN_TRANSIT',
+        createdById: supplierUser.id,
+        shippedAt: new Date(Date.now() - 2 * 86_400_000),
+        expectedAt: new Date(Date.now() + 3 * 86_400_000),
+      },
+    });
+    await prisma.shipmentStop.createMany({
+      data: [
+        {
+          shipmentId: shp.id,
+          type: 'FACTORY_DISPATCHED',
+          location: 'Nhà máy Quảng Châu',
+          description: 'Hàng đã rời nhà máy',
+          occurredAt: new Date(Date.now() - 2 * 86_400_000),
+          enteredById: supplierUser.id,
+        },
+        {
+          shipmentId: shp.id,
+          type: 'INTERNATIONAL_TRANSIT',
+          location: 'Cửa khẩu Hữu Nghị',
+          description: 'Đang làm thủ tục thông quan chính ngạch',
+          occurredAt: new Date(Date.now() - 86_400_000),
+          enteredById: salesUser.id,
+        },
+      ],
+    });
+  }
+
+  // 13) QC Checklist, QC Report, Field Inspection, CRM Contacts & Support Ticket
+  let qcTemplate = await prisma.qcChecklistTemplate.findFirst();
+  if (!qcTemplate) {
+    qcTemplate = await prisma.qcChecklistTemplate.create({
+      data: {
+        name: 'Checklist Kiểm định Xuất xưởng & Nhập kho CVC',
+        description: 'Áp dụng cho hàng may mặc, gia dụng và tiêu dùng',
+        isActive: true,
+        items: [
+          { key: 'packaging', label: 'Thùng carton nguyên vẹn, đủ tem mã lô', required: true },
+          { key: 'quantity', label: 'Đếm ngẫu nhiên đúng quy cách đóng gói', required: true },
+          { key: 'finish', label: 'Đường may / bề mặt không lỗi ngoại quan', required: true },
+        ],
+      },
+    });
+  }
+
+  const existingQcReport = await prisma.qcReport.findFirst({ where: { orderId: order.id } });
+  if (!existingQcReport) {
+    await prisma.qcReport.create({
+      data: {
+        orderId: order.id,
+        templateId: qcTemplate.id,
+        passed: true,
+        checkedById: inspectorUser.id,
+        note: 'Đạt tiêu chuẩn AQL 2.5 trước khi xuất xưởng.',
+        items: [
+          { key: 'packaging', passed: true },
+          { key: 'quantity', passed: true },
+          { key: 'finish', passed: true },
+        ],
+      },
+    });
+  }
+
+  const firstLotId = lotsByProduct.get(3);
+  const existingInspection = await prisma.inspection.findFirst({
+    where: { storeId: stores[0].id, inspectedById: inspectorUser.id },
+  });
+  if (!existingInspection && firstLotId) {
+    const bal = await prisma.inventoryBalance.findUnique({
+      where: { lotId_storeId: { lotId: firstLotId, storeId: stores[0].id } },
+    });
+    const sysQty = bal?.quantity ?? 490;
+    const insp = await prisma.inspection.create({
+      data: {
+        storeId: stores[0].id,
+        lotId: firstLotId,
+        status: 'COUNTED',
+        inspectedById: inspectorUser.id,
+        note: 'Kiểm kê định kỳ cửa hàng ST01 — khớp tồn thực tế',
+        totalSystem: sysQty,
+        totalCounted: sysQty,
+        totalDifference: 0,
+        totalAbsoluteDifference: 0,
+      },
+    });
+    await prisma.inspectionCount.create({
+      data: {
+        inspectionId: insp.id,
+        lotId: firstLotId,
+        productId: products[3].id,
+        systemQuantity: sysQty,
+        countedQuantity: sysQty,
+        difference: 0,
+      },
+    });
+  }
+
+  const crmCount = await prisma.crmContact.count({ where: { assignedToId: salesUser.id } });
+  if (crmCount === 0) {
+    await prisma.crmContact.createMany({
+      data: [
+        {
+          name: 'Công ty TNHH Thời Trang Nam Việt',
+          phone: '0908112233',
+          email: 'procurement@namviet.vn',
+          type: 'buyer',
+          userId: buyerUser.id,
+          assignedToId: salesUser.id,
+          stage: 'NEGOTIATION',
+          nextFollowUpAt: new Date(Date.now() + 86_400_000),
+          reminderNote: 'Gọi xác nhận lịch nhận lô áo khoác gió CVC-ORD-2026-001',
+        },
+        {
+          name: 'Hệ thống Mẹ & Bé An Nhiên',
+          phone: '0909445566',
+          email: 'retailer@cvc.dev',
+          type: 'retailer',
+          userId: retailerUser.id,
+          storeId: stores[0].id,
+          assignedToId: salesUser.id,
+          stage: 'WON',
+          reminderNote: 'Đối tác điểm bán tiêu biểu khu vực TP.HCM',
+        },
+      ],
+    });
+  }
+
+  await prisma.supportTicket.upsert({
+    where: { ticketNo: 'CVC-SUP-2026-001' },
+    update: {},
+    create: {
+      ticketNo: 'CVC-SUP-2026-001',
+      userId: buyerUser.id,
+      subject: 'Tư vấn thủ tục xuất hóa đơn VAT cho phí dịch vụ tìm nguồn',
+      category: 'PAYMENT',
+      status: 'OPEN',
+      priority: 'NORMAL',
+      assignedToId: adminId,
+      messages: {
+        create: [
+          {
+            authorId: buyerUser.id,
+            fromStaff: false,
+            body: 'Nhờ đội ngũ CVC hướng dẫn cung cấp thông tin MST công ty để nhận hóa đơn phí dịch vụ.',
+          },
+          {
+            authorId: adminId,
+            fromStaff: true,
+            body: 'Chào anh Minh Khôi, kế toán CVC sẽ xuất hóa đơn điện tử ngay sau khi đơn hoàn tất đối soát và gửi PDF qua email của anh.',
+          },
+        ],
+      },
+    },
+  });
+
+  const roleSupportSeeds = [
+    {
+      ticketNo: 'CVC-SUP-2026-002',
+      userId: participantUser.id,
+      subject: 'Xác nhận lịch nhận hàng nguyên lô áo mưa tại kho TP.HCM',
+      category: 'SHIPPING',
+      body: 'Cho tôi hỏi khung giờ mở cửa kho nhận hàng lô mua hộ cuối tuần này.',
+      reply: 'Kho CVC Quận 7 mở cửa từ 08:00 đến 17:30 cả Thứ Bảy anh/chị nhé.',
+    },
+    {
+      ticketNo: 'CVC-SUP-2026-003',
+      userId: retailerUser.id,
+      subject: 'Đối chiếu biên bản điều phối điểm bán ST01',
+      category: 'ORDER',
+      body: 'Điểm bán ST01 đã ký nhận đủ 120 sản phẩm đợt đầu, nhờ CVC cập nhật trạng thái.',
+      reply: 'Bộ phận vận hành kho CVC đã ghi nhận biên bản nhận hàng của điểm bán ST01.',
+    },
+    {
+      ticketNo: 'CVC-SUP-2026-004',
+      userId: supplierUser.id,
+      subject: 'Hỗ trợ duyệt bổ sung chứng chỉ ISO 9001 trên Gian hàng',
+      category: 'ACCOUNT',
+      body: 'Nhà máy vừa cập nhật bản PDF chứng chỉ ISO 9001 mới, nhờ CVC kiểm duyệt.',
+      reply:
+        'Đội ngũ kiểm duyệt Catalog CVC đã duyệt hiển thị chứng chỉ trên gian hàng của quý đối tác.',
+    },
+  ];
+  for (const rs of roleSupportSeeds) {
+    await prisma.supportTicket.upsert({
+      where: { ticketNo: rs.ticketNo },
+      update: {},
+      create: {
+        ticketNo: rs.ticketNo,
+        userId: rs.userId,
+        subject: rs.subject,
+        category: rs.category,
+        status: 'PENDING',
+        priority: 'NORMAL',
+        assignedToId: adminId,
+        messages: {
+          create: [
+            { authorId: rs.userId, fromStaff: false, body: rs.body },
+            { authorId: adminId, fromStaff: true, body: rs.reply },
+          ],
+        },
+      },
+    });
+  }
+
+  // Seed representative notifications across all 7 role accounts (F62)
+  const roleNotifSeeds = [
+    {
+      userId: buyerUser.id,
+      event: 'order.status_changed',
+      title: 'Đơn hàng CVC-ORD-2026-001 đang vận chuyển quốc tế',
+      body: 'Lô hàng đã rời nhà máy Quảng Châu và đang làm thủ tục thông quan tại cửa khẩu Hữu Nghị.',
+      data: { orderId: order.id, orderNo: order.orderNo },
+    },
+    {
+      userId: participantUser.id,
+      event: 'campaign.stage_advanced',
+      title: 'Lô hàng tham gia đã chuyển bước Kiểm định QC',
+      body: 'Đội kiểm định CVC đã cập nhật biên bản kiểm tra chất lượng trước xuất xưởng.',
+      data: {},
+    },
+    {
+      userId: retailerUser.id,
+      event: 'retail.allocation_ready',
+      title: 'Có đợt phân bổ hàng bán giùm mới về điểm bán ST01',
+      body: 'Vui lòng kiểm đếm thực nhận và xác nhận trên màn Nhận hàng điều phối.',
+      data: {},
+    },
+    {
+      userId: supplierUser.id,
+      event: 'supplier.store_approved',
+      title: 'Gian hàng của bạn đã được duyệt hiển thị công khai',
+      body: 'Gian hàng đã xuất bản tại /gian-hang/hai-chau-textile và sẵn sàng nhận yêu cầu báo giá.',
+      data: { slug: 'hai-chau-textile' },
+    },
+    {
+      userId: salesUser.id,
+      event: 'sourcing.request_created',
+      title: 'Yêu cầu tìm nguồn mới cần tiếp nhận',
+      body: 'Khách hàng vừa gửi yêu cầu báo giá mới trên hệ thống, vui lòng kiểm tra SLA.',
+      data: {},
+    },
+    {
+      userId: inspectorUser.id,
+      event: 'inspection.assigned',
+      title: 'Lịch kiểm kê thực địa điểm bán ST01',
+      body: 'Phiếu kiểm kê định kỳ cửa hàng ST01 đã sẵn sàng để đối chiếu tồn thực tế.',
+      data: {},
+    },
+    {
+      userId: adminId,
+      event: 'supplier.store_submitted',
+      title: 'Gian hàng Ningbo Homeware OEM đang chờ duyệt',
+      body: 'Có 1 hồ sơ gian hàng nhà cung cấp mới trong hàng đợi Admin Catalog.',
+      data: {},
+    },
+  ];
+  for (const rn of roleNotifSeeds) {
+    const exists = await prisma.notification.findFirst({
+      where: { userId: rn.userId, event: rn.event },
+    });
+    if (!exists) {
+      await prisma.notification.create({
+        data: {
+          userId: rn.userId,
+          event: rn.event,
+          title: rn.title,
+          body: rn.body,
+          data: rn.data,
+        },
+      });
+    }
+  }
+
+  // 14) Record clean MoneyConservationRun (OK) so Admin Dashboard & Finance Ledger show healthy status
+  const consCount = await prisma.moneyConservationRun.count();
+  if (consCount === 0) {
+    await prisma.moneyConservationRun.create({
+      data: {
+        source: 'SEED_BOOTSTRAP',
+        status: 'OK',
+        ledgerBalanced: true,
+        debitTotal: 0,
+        creditTotal: 0,
+        walletsChecked: 10,
+        walletMismatches: 0,
       },
     });
   }
 
   console.log(
-    'Dev seed done: 18 suppliers, 30 products, 20 stores, 3 campaigns, 2 participations, 4 allocations, 4 sales.',
+    'Full dev seed completed: 7 role accounts (Dev@123456), 18 suppliers, 4 storefronts, 30 searchable products, 20 stores, 3 campaigns, RFQs/quotes, active Order + Deal Room, POS sales, CRM, QC & conservation OK.',
   );
 }
 
 async function main(): Promise<void> {
-  // Bootstrap data for every environment (admin, roles, settings, FX rate).
-  await ensureAdmin();
-  await ensureSettings();
-
-  if (process.env.NODE_ENV === 'production') {
-    console.log('Production seed done: admin + roles + system settings only (no demo data).');
+  if (isProductionSeedMode()) {
+    const { adminResult } = await runProductionSeed(prisma, process.env);
+    const appUrl = (process.env.APP_URL ?? 'https://cvc.vn').replace(/\/+$/, '');
+    if (adminResult?.setupToken) {
+      console.log(
+        JSON.stringify({
+          mode: 'production',
+          adminEmail: adminResult.email,
+          created: adminResult.created,
+          setupUrl: `${appUrl}/reset-password?token=${adminResult.setupToken}`,
+        }),
+      );
+    }
+    console.log(
+      'Production seed done: system settings + FX rate + v2 contract templates (zero sample catalog/accounts, no default passwords).',
+    );
     return;
   }
-  await seedDemo();
+
+  await ensureSettings(prisma);
+  await ensureContractTemplates(prisma);
+  await seedDevDataset();
 }
 
-main()
-  .catch((error) => {
-    console.error(error);
-    process.exit(1);
-  })
-  .finally(() => {
-    void prisma.$disconnect();
-  });
+if (require.main === module) {
+  main()
+    .catch((error) => {
+      console.error(error);
+      process.exit(1);
+    })
+    .finally(() => {
+      void prisma.$disconnect();
+    });
+}

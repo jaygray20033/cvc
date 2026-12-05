@@ -51,8 +51,9 @@ export class NotificationsService {
   async emit(event: string, userId: string, data: Record<string, unknown> = {}): Promise<void> {
     const template = NOTIFICATION_TEMPLATES[event];
     const mandatory = Boolean(template?.mandatory);
+    const unsubscribeUrl = mandatory ? null : this.buildUnsubscribeUrl(userId);
     const rendered = template
-      ? template.render(data)
+      ? template.render({ ...data, unsubscribeUrl })
       : {
           title: 'Thông báo từ CVC',
           body: JSON.stringify(data).slice(0, 400),
@@ -78,6 +79,8 @@ export class NotificationsService {
         event,
         title: rendered.title,
         body: rendered.body,
+        data,
+        isMandatory: mandatory,
         createdAt: row.createdAt,
       });
     }
@@ -166,18 +169,57 @@ export class NotificationsService {
     }
   }
 
-  // GET /notifications — own list with unread count.
-  async list(userId: string, page: number, limit: number) {
-    const [items, total, unreadCount] = await Promise.all([
+  // GET /notifications — own list with unread count, optional unreadOnly & category filters.
+  async list(
+    userId: string,
+    page: number,
+    limit: number,
+    filters: { unreadOnly?: boolean; category?: string } = {},
+  ) {
+    const categoryPrefixes: Record<string, string[]> = {
+      security: ['security.', 'kyc.', 'auth.'],
+      order: [
+        'sourcing.',
+        'deal.',
+        'order.',
+        'sample.',
+        'contract.',
+        'shipment.',
+        'claim.',
+        'inspection.',
+      ],
+      campaign: ['campaign.', 'participation.', 'return.'],
+      finance: ['payment.', 'withdrawal.', 'settlement.', 'payout.', 'invoice.', 'fx.'],
+      retail: ['retail.', 'allocation.', 'pos.'],
+      support: ['support.'],
+      store: ['supplier.'],
+    };
+
+    const prefixes = filters.category ? categoryPrefixes[filters.category] : undefined;
+    const where = {
+      userId,
+      ...(filters.unreadOnly ? { readAt: null } : {}),
+      ...(prefixes && prefixes.length > 0
+        ? { OR: prefixes.map((prefix) => ({ event: { startsWith: prefix } })) }
+        : {}),
+    };
+
+    const [rawItems, total, unreadCount] = await Promise.all([
       this.prisma.notification.findMany({
-        where: { userId },
+        where,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
         take: limit,
       }),
-      this.prisma.notification.count({ where: { userId } }),
+      this.prisma.notification.count({ where }),
       this.prisma.notification.count({ where: { userId, readAt: null } }),
     ]);
+
+    const items = rawItems.map((item) => ({
+      ...item,
+      isMandatory: Boolean(NOTIFICATION_TEMPLATES[item.event]?.mandatory),
+    }));
+
     return { items, total, unreadCount, page, limit };
   }
 
@@ -192,35 +234,70 @@ export class NotificationsService {
       });
     }
     assertOwned(userId, notification.userId, 'thông báo');
+    const readAt = notification.readAt ?? new Date();
     if (!notification.readAt) {
       await this.prisma.notification.update({
         where: { id: notificationId },
-        data: { readAt: new Date() },
+        data: { readAt },
+      });
+      const unreadCount = await this.prisma.notification.count({
+        where: { userId, readAt: null },
+      });
+      this.realtime.toUser(userId, 'notification.read', {
+        id: notificationId,
+        all: false,
+        readAt,
+        unreadCount,
       });
     }
     return { message: 'Đã đánh dấu đã đọc.' };
   }
 
   async markAllRead(userId: string) {
+    const readAt = new Date();
     const res = await this.prisma.notification.updateMany({
       where: { userId, readAt: null },
-      data: { readAt: new Date() },
+      data: { readAt },
     });
+    if (res.count > 0) {
+      this.realtime.toUser(userId, 'notification.read', {
+        all: true,
+        readAt,
+        unreadCount: 0,
+      });
+    }
     return { message: `Đã đọc ${res.count} thông báo.` };
   }
 
   async getPreferences(userId: string) {
-    const row = await this.prisma.notificationPreference.upsert({
-      where: { userId },
-      create: { userId },
-      update: {},
-      select: {
-        userId: true,
-        email: true,
-        inApp: true,
-        updatedAt: true,
-      },
-    });
+    const prefSelect = {
+      userId: true,
+      email: true,
+      inApp: true,
+      updatedAt: true,
+    } as const;
+    let row =
+      typeof this.prisma.notificationPreference.findUnique === 'function'
+        ? await this.prisma.notificationPreference.findUnique({
+            where: { userId },
+            select: prefSelect,
+          })
+        : null;
+    if (!row) {
+      try {
+        row = await this.prisma.notificationPreference.upsert({
+          where: { userId },
+          create: { userId },
+          update: {},
+          select: prefSelect,
+        });
+      } catch {
+        row = await this.prisma.notificationPreference.findUniqueOrThrow({
+          where: { userId },
+          select: prefSelect,
+        });
+      }
+    }
     return {
       ...row,
       availableChannels: [...ACTIVE_NOTIFICATION_CHANNELS],

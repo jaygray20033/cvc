@@ -6,6 +6,7 @@ import { Icon } from '@/components/icons/Icon';
 import type { IconName } from '@/components/icons/icon-paths';
 import { Button, Card } from '@/components/ui';
 import { ApiClientError } from '@/lib/api-client';
+import { captureClientException } from '@/lib/telemetry';
 
 function StatusScreen({
   icon,
@@ -138,8 +139,12 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBo
     return { error };
   }
 
-  componentDidCatch(_error: Error, _info: ErrorInfo): void {
-    // Error boundary displays requestId cleanly without leaking stack traces to users.
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    // F60 — Report sanitized error + requestId to telemetry without leaking stack traces in UI.
+    captureClientException(error, {
+      requestId: error instanceof ApiClientError ? error.requestId : undefined,
+      context: { componentStack: info.componentStack ?? '' },
+    });
   }
 
   render() {

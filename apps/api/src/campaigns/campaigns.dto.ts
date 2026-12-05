@@ -160,3 +160,12 @@ export const receiveGoodsSchema = z.object({
     .max(50),
 });
 export type ReceiveGoodsInput = z.infer<typeof receiveGoodsSchema>;
+
+export const adminCampaignQuerySchema = z.object({
+  status: z.enum(['DRAFT', 'ACTIVE', 'CLOSED', 'CANCELLED']).optional(),
+  stage: campaignStageSchema.optional(),
+  q: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type AdminCampaignQueryInput = z.infer<typeof adminCampaignQuerySchema>;

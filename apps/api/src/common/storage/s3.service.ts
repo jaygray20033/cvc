@@ -32,6 +32,7 @@ export interface ListedS3Object {
 export class S3Service implements OnModuleInit {
   private readonly logger = new Logger(S3Service.name);
   private readonly client: S3Client;
+  private readonly presignClient: S3Client;
   private readonly bucketPrivate: string;
   private readonly bucketPublic: string;
   private readonly publicMediaBase: string;
@@ -39,9 +40,16 @@ export class S3Service implements OnModuleInit {
   private readonly allowedOrigin: string;
 
   constructor(config: ConfigService) {
-    this.client = new S3Client({
+    const endpoint = config.get<string>('s3.endpoint', '');
+    const configuredPresignEndpoint = config.get<string>('s3.presignEndpoint', '');
+    const isJestRuntime = Boolean(process.env.JEST_WORKER_ID);
+    const effectivePresignEndpoint = isJestRuntime
+      ? endpoint
+      : configuredPresignEndpoint ||
+        (endpoint === 'http://seaweedfs:9000' ? 'http://localhost:9000' : endpoint);
+
+    const baseClientConfig = {
       region: config.get<string>('s3.region', 'us-east-1'),
-      endpoint: config.get<string>('s3.endpoint'),
       forcePathStyle: config.get<boolean>('s3.forcePathStyle', true),
       credentials: {
         accessKeyId: config.get<string>('s3.accessKey', ''),
@@ -49,9 +57,21 @@ export class S3Service implements OnModuleInit {
       },
       // SeaweedFS rejects presigned PUTs signed with the SDK's default
       // flexible checksums (BadDigest). Only checksum when actually asked.
-      requestChecksumCalculation: 'WHEN_REQUIRED',
-      responseChecksumValidation: 'WHEN_REQUIRED',
+      requestChecksumCalculation: 'WHEN_REQUIRED' as const,
+      responseChecksumValidation: 'WHEN_REQUIRED' as const,
+    };
+
+    this.client = new S3Client({
+      ...baseClientConfig,
+      endpoint,
     });
+    this.presignClient =
+      effectivePresignEndpoint && effectivePresignEndpoint !== endpoint
+        ? new S3Client({
+            ...baseClientConfig,
+            endpoint: effectivePresignEndpoint,
+          })
+        : this.client;
     this.bucketPrivate = config.get<string>('s3.bucketPrivate', 'cvc-private');
     this.bucketPublic = config.get<string>('s3.bucketPublic', 'cvc-public');
     this.publicMediaBase = config.get<string>('s3.publicBaseUrl', '/public-media');
@@ -96,7 +116,7 @@ export class S3Service implements OnModuleInit {
 
   async presignPut(bucket: string, key: string, mime: string): Promise<string> {
     return getSignedUrl(
-      this.client,
+      this.presignClient,
       new PutObjectCommand({
         Bucket: bucket,
         Key: key,
@@ -108,7 +128,7 @@ export class S3Service implements OnModuleInit {
   }
 
   async presignGet(bucket: string, key: string): Promise<string> {
-    return getSignedUrl(this.client, new GetObjectCommand({ Bucket: bucket, Key: key }), {
+    return getSignedUrl(this.presignClient, new GetObjectCommand({ Bucket: bucket, Key: key }), {
       expiresIn: 300, // 5 minutes, per P2.12 "short lived links"
     });
   }

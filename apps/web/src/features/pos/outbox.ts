@@ -180,6 +180,17 @@ export function createDefaultOutboxStorage(): PosOutboxStorage {
 export interface PosSyncBatchResponse {
   recorded?: number;
   skippedDuplicates?: number;
+  created?: number;
+  skipped?: number;
+  failed?: number;
+  results?: Array<{
+    externalId: string;
+    status: 'CREATED' | 'SKIPPED' | 'FAILED';
+    saleId?: string;
+    saleNo?: string | null;
+    code?: string;
+    message?: string;
+  }>;
   errors?: Array<{ externalId?: string; message?: string }>;
 }
 
@@ -330,6 +341,14 @@ export class PosOutboxManager {
           for (const err of res.errors ?? []) {
             if (err.externalId) {
               rejectedByExtId.set(err.externalId, err.message ?? 'Rejected by server');
+            }
+          }
+          for (const item of res.results ?? []) {
+            if (item.status === 'FAILED' && item.externalId) {
+              rejectedByExtId.set(
+                item.externalId,
+                item.message ?? item.code ?? 'Rejected by server',
+              );
             }
           }
 

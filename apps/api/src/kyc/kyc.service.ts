@@ -230,7 +230,32 @@ export class KycService {
     const submission = await this.prisma.kycSubmission.findUnique({
       where: { id: submissionId },
       include: {
-        user: { select: { id: true, email: true, profile: { select: { displayName: true } } } },
+        user: {
+          select: {
+            id: true,
+            email: true,
+            profile: {
+              select: {
+                displayName: true,
+                orgType: true,
+                taxId: true,
+                businessRegNo: true,
+                representativeName: true,
+                address: true,
+              },
+            },
+            bankAccounts: {
+              select: {
+                id: true,
+                bankName: true,
+                holderName: true,
+                accountNoLast4: true,
+                isDefault: true,
+                verificationStatus: true,
+              },
+            },
+          },
+        },
         documents: {
           select: {
             id: true,
@@ -255,6 +280,14 @@ export class KycService {
       ? decryptCccdNumber(submission.cccdNumberEnc, this.encryptionKey)
       : null;
     await this.addEvent(submission.id, 'CCCD_ACCESSED', admin.sub, admin.role);
+    await this.audit.log({
+      actorId: admin.sub,
+      actorRole: admin.role,
+      action: 'kyc.cccd_accessed',
+      entityType: 'kyc_submission',
+      entityId: submission.id,
+      after: { ownerId: submission.user.id },
+    });
 
     return {
       id: submission.id,
@@ -489,8 +522,16 @@ export class KycService {
       });
     }
     const url = await this.s3.presignGet(document.bucket, document.s3Key);
-    // Access log (P2.12 DoD): who fetched a link, never any file content.
+    // Access log (P2.12 + F50 DoD): who fetched a link, never any file content.
     await this.addEvent(document.submissionId, 'DOCUMENT_ACCESSED', actorId, actorRole);
+    await this.audit.log({
+      actorId,
+      actorRole,
+      action: 'kyc.document_accessed',
+      entityType: 'kyc_document',
+      entityId: document.id,
+      after: { submissionId: document.submissionId, docType: document.type },
+    });
     this.logger.warn(
       { event: 'kyc_document_accessed', documentId, actorId, actorRole },
       'kyc document download link issued',

@@ -10,6 +10,29 @@ import type { ProductQueryInput } from './catalog.dto';
 const CACHE_PREFIX = 'catalog:public:';
 const CACHE_TTL_MS = 30_000;
 
+const PUBLIC_PRODUCT_STORE_INCLUDE = {
+  where: {
+    storeVisible: true,
+    approvedAt: { not: null },
+    supplier: {
+      status: 'ACTIVE' as const,
+      deletedAt: null,
+      store: { status: 'APPROVED' as const, publishedAt: { not: null } },
+    },
+  },
+  take: 1,
+  orderBy: { approvedAt: 'desc' as const },
+  select: {
+    supplier: {
+      select: {
+        store: {
+          select: { slug: true, name: true, verifiedBadge: true },
+        },
+      },
+    },
+  },
+};
+
 type ProductWithRelations = {
   id: string;
   sku: string;
@@ -27,6 +50,11 @@ type ProductWithRelations = {
     fileObject: { s3Key: string } | null;
   }>;
   specs: Array<{ key: string; value: string; sortIndex: number }>;
+  supplierProducts?: Array<{
+    supplier: {
+      store: { slug: string; name: string; verifiedBadge: boolean } | null;
+    };
+  }>;
 };
 
 // Public catalog (P4.2) + published sourcing cases (P4.3). Responses carry a
@@ -68,7 +96,12 @@ export class PublicCatalogService {
           orderBy: { publishedAt: 'desc' },
           skip: (page - 1) * limit,
           take: limit,
-          include: { category: true, specs: true, images: { include: { fileObject: true } } },
+          include: {
+            category: true,
+            specs: true,
+            images: { include: { fileObject: true } },
+            supplierProducts: PUBLIC_PRODUCT_STORE_INCLUDE,
+          },
         }),
       ]);
       return { items: rows.map((row) => this.mapProduct(row)), page, limit, total };
@@ -80,7 +113,12 @@ export class PublicCatalogService {
     return this.cached(key, async () => {
       const product = await this.prisma.product.findFirst({
         where: { sku, status: 'PUBLISHED', deletedAt: null },
-        include: { category: true, specs: true, images: { include: { fileObject: true } } },
+        include: {
+          category: true,
+          specs: true,
+          images: { include: { fileObject: true } },
+          supplierProducts: PUBLIC_PRODUCT_STORE_INCLUDE,
+        },
       });
       if (!product) throw new NotFoundException('Sản phẩm không tồn tại.');
       return this.mapProduct(product);
@@ -150,16 +188,29 @@ export class PublicCatalogService {
     ).replace(/\/+$/, '');
 
     return this.cached(`${CACHE_PREFIX}sitemap`, async () => {
-      const products = await this.prisma.product.findMany({
-        where: { status: 'PUBLISHED', deletedAt: null },
-        orderBy: { publishedAt: 'desc' },
-        take: 1000,
-        select: { sku: true, name: true, updatedAt: true, publishedAt: true },
-      });
+      const [products, stores] = await Promise.all([
+        this.prisma.product.findMany({
+          where: { status: 'PUBLISHED', deletedAt: null },
+          orderBy: { publishedAt: 'desc' },
+          take: 1000,
+          select: { sku: true, name: true, updatedAt: true, publishedAt: true },
+        }),
+        this.prisma.supplierStore.findMany({
+          where: {
+            status: 'APPROVED',
+            publishedAt: { not: null },
+            supplier: { status: 'ACTIVE', deletedAt: null },
+          },
+          orderBy: { publishedAt: 'desc' },
+          take: 500,
+          select: { slug: true, updatedAt: true, publishedAt: true },
+        }),
+      ]);
 
       const staticPaths = [
         '/',
         '/market',
+        '/gian-hang',
         '/services',
         '/contact',
         '/showroom',
@@ -176,7 +227,7 @@ export class PublicCatalogService {
 
       const staticEntries = staticPaths.map(
         (p) =>
-          `  <url>\n    <loc>${escapeXml(`${baseUrl}${p}`)}</loc>\n    <changefreq>${p === '/' || p === '/market' ? 'daily' : 'weekly'}</changefreq>\n    <priority>${p === '/' ? '1.0' : '0.8'}</priority>\n  </url>`,
+          `  <url>\n    <loc>${escapeXml(`${baseUrl}${p}`)}</loc>\n    <changefreq>${p === '/' || p === '/market' || p === '/gian-hang' ? 'daily' : 'weekly'}</changefreq>\n    <priority>${p === '/' ? '1.0' : '0.8'}</priority>\n  </url>`,
       );
 
       const productEntries = products.map((prod) => {
@@ -187,10 +238,16 @@ export class PublicCatalogService {
         return `  <url>\n    <loc>${escapeXml(`${baseUrl}/san-pham/${slug}`)}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.7</priority>\n  </url>`;
       });
 
+      const storeEntries = stores.map((st) => {
+        const lastmod = (st.updatedAt ?? st.publishedAt ?? new Date()).toISOString().slice(0, 10);
+        return `  <url>\n    <loc>${escapeXml(`${baseUrl}/gian-hang/${st.slug}`)}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.75</priority>\n  </url>`;
+      });
+
       return [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
         ...staticEntries,
+        ...storeEntries,
         ...productEntries,
         '</urlset>',
       ].join('\n');
@@ -202,7 +259,10 @@ export class PublicCatalogService {
   }
 
   // Whitelist mapper: the only way product data reaches public responses.
+  // G5 update: exposes `store: { slug, name, verifiedBadge }` ONLY when linked to
+  // an APPROVED live storefront (`storeVisible = true`); never exposes supplierId or cost.
   mapProduct(product: ProductWithRelations) {
+    const linkedStore = product.supplierProducts?.[0]?.supplier?.store ?? null;
     return {
       id: product.id,
       sku: product.sku,
@@ -213,8 +273,16 @@ export class PublicCatalogService {
       category: product.category
         ? { id: product.category.id, name: product.category.name, slug: product.category.slug }
         : null,
+      store: linkedStore
+        ? {
+            slug: linkedStore.slug,
+            name: linkedStore.name,
+            verifiedBadge: linkedStore.verifiedBadge,
+          }
+        : null,
       images: product.images.map((image) => ({
         id: image.id,
+        fileObjectId: image.fileObjectId ?? null,
         s3Key: image.fileObject?.s3Key ?? null,
         alt: image.alt,
         sortIndex: image.sortIndex,

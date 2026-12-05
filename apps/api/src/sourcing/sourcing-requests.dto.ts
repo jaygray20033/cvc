@@ -23,6 +23,9 @@ export const createSourcingRequestSchema = z.object({
   categoryId: z.string().cuid().optional(),
   // P4.11: reference catalogue product + immediate guided experience.
   referenceProductId: z.string().cuid().optional(),
+  // G6: Targeted RFQ originating from a public SupplierStore ("Gửi yêu cầu báo giá cho gian hàng này").
+  sourceStoreId: z.string().cuid().optional(),
+  sourceStoreSlug: z.string().trim().max(120).optional(),
   startExperience: z.boolean().optional(),
   targetPrice: z.number().min(0).optional(),
   currency: z.enum(['VND', 'CNY']).optional(),
@@ -41,6 +44,8 @@ export type SourcingRequestQueryInput = z.infer<typeof sourcingRequestQuerySchem
 
 export const adminSourcingRequestQuerySchema = sourcingRequestQuerySchema.extend({
   assignee: z.string().cuid().optional(),
+  assignedOnly: z.enum(['true', 'false']).optional(),
+  overdueOnly: z.enum(['true', 'false']).optional(),
 });
 export type AdminSourcingRequestQueryInput = z.infer<typeof adminSourcingRequestQuerySchema>;
 
@@ -72,7 +77,9 @@ export const updateQuoteSchema = createQuoteSchema.partial();
 export type UpdateQuoteInput = z.infer<typeof updateQuoteSchema>;
 
 export const supplierRequestQuerySchema = z.object({
-  status: z.enum(['OPEN', 'QUOTED']).optional(),
+  status: z
+    .enum(['OPEN', 'QUOTED', 'SELECTED', 'CONVERTED', 'EXPIRED', 'CLOSED', 'ALL'])
+    .optional(),
   page: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(50).optional(),
 });

@@ -340,11 +340,15 @@ function findColumn(headers: string[], aliases: string[], used: Set<number>): nu
   return -1;
 }
 
-function toTableRows(buffer: Buffer, fileName: string): string[][] {
+export function parseSpreadsheetBuffer(buffer: Buffer, fileName: string): string[][] {
   const isXlsx = buffer.length > 4 && buffer.readUInt32LE(0) === 0x04034b50;
   if (isXlsx || /\.xlsx$/i.test(fileName)) return readXlsxRows(buffer);
   const text = buffer.toString('utf8').replace(/^\uFEFF/, '');
   return parseDelimited(text, detectDelimiter(text));
+}
+
+function toTableRows(buffer: Buffer, fileName: string): string[][] {
+  return parseSpreadsheetBuffer(buffer, fileName);
 }
 
 export function parseBankStatement(buffer: Buffer, fileName: string): ParsedStatementRow[] {

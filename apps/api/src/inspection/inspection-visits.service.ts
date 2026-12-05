@@ -146,7 +146,59 @@ export class InspectionVisitsService {
   async detail(actor: AccessPayload, visitId: string) {
     const visit = await this.loadVisit(actor, visitId, false);
     const [view] = await this.formatVisits([visit]);
-    return view;
+    const storeLots = await this.listInspectableLots({ storeId: visit.storeId ?? '' });
+    return { ...view, storeLots: storeLots.items };
+  }
+
+  async listInspectableLots(filter: { storeId?: string; campaignId?: string }) {
+    if (filter.storeId !== undefined) {
+      const balances = await this.prisma.inventoryBalance.findMany({
+        where: {
+          storeId: filter.storeId.trim(),
+          ...(filter.campaignId ? { lot: { campaignId: filter.campaignId } } : {}),
+        },
+        include: {
+          lot: {
+            include: {
+              product: { select: { id: true, sku: true, name: true } },
+              campaign: { select: { id: true, name: true } },
+            },
+          },
+        },
+        orderBy: { updatedAt: 'desc' },
+        take: 100,
+      });
+      return {
+        items: balances.map((b) => ({
+          lotId: b.lotId,
+          lotNo: b.lot.lotNo,
+          expiryAt: b.lot.expiryAt,
+          storeId: b.storeId,
+          product: b.lot.product,
+          campaign: b.lot.campaign,
+        })),
+      };
+    }
+
+    const lots = await this.prisma.inventoryLot.findMany({
+      where: filter.campaignId ? { campaignId: filter.campaignId } : {},
+      include: {
+        product: { select: { id: true, sku: true, name: true } },
+        campaign: { select: { id: true, name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    return {
+      items: lots.map((lot) => ({
+        lotId: lot.id,
+        lotNo: lot.lotNo,
+        expiryAt: lot.expiryAt,
+        storeId: null,
+        product: lot.product,
+        campaign: lot.campaign,
+      })),
+    };
   }
 
   async submitCounts(actor: AccessPayload, visitId: string, input: SubmitInspectionCountsInput) {

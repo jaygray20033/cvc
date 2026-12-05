@@ -16,6 +16,7 @@ x-api-env: &api-env
   JWT_REFRESH_TTL: 30d
   ENCRYPTION_KEY: dev-encryption-key-change-me-please-32
   S3_ENDPOINT: http://seaweedfs:9000
+  S3_PRESIGN_ENDPOINT: http://localhost:9000
   S3_REGION: us-east-1
   S3_BUCKET_PUBLIC: cvc-public
   S3_BUCKET_PRIVATE: cvc-private

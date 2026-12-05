@@ -44,6 +44,12 @@ export class InspectorVisitsController {
     return this.visits.listVisits(actor, query);
   }
 
+  @Get('lots')
+  @ApiOperation({ summary: 'Danh sách lô hàng (InventoryLot) tại điểm bán hoặc chiến dịch (F48)' })
+  listLots(@Query('storeId') storeId?: string, @Query('campaignId') campaignId?: string) {
+    return this.visits.listInspectableLots({ storeId, campaignId });
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Chi tiết phiên kiểm tra + báo cáo chênh lệch' })
   detail(@CurrentUser() actor: AccessPayload, @Param('id') id: string) {

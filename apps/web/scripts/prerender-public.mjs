@@ -31,6 +31,15 @@ const PUBLIC_ROUTES = [
       'Tra cứu sản phẩm theo danh mục, thông số kỹ thuật, MOQ tham khảo và gửi yêu cầu tìm nguồn trực tiếp tới đội ngũ CVC.',
   },
   {
+    route: '/gian-hang',
+    title: 'Gian hàng nhà cung cấp & Xưởng sản xuất đã thẩm định | CVC',
+    description:
+      'Khám phá gian hàng các nhà máy, xưởng sản xuất đã được CVC kiểm duyệt năng lực và gửi yêu cầu báo giá an toàn qua CVC.',
+    heading: 'Danh sách Gian hàng Nhà cung cấp trên CVC',
+    summary:
+      'Tra cứu hồ sơ năng lực nhà máy, chứng chỉ chất lượng, danh mục sản phẩm mẫu và gửi yêu cầu báo giá trực tiếp cho gian hàng thông qua CVC.',
+  },
+  {
     route: '/services',
     title: 'Giới thiệu 3 dịch vụ: Tìm nguồn hàng, Mua hộ, Bán giùm | CVC',
     description:

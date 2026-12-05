@@ -1,8 +1,8 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "rootDir": "prisma",
-    "outDir": "dist",
+    "rootDir": ".",
+    "outDir": "dist-seed",
     "declaration": false,
     "noEmit": false,
     "paths": {}

@@ -65,7 +65,7 @@ import {
 } from './vcontract-codec';
 
 const CONTRACT_INCLUDE = {
-  template: { select: { id: true, type: true, version: true, title: true } },
+  template: { select: { id: true, type: true, version: true, title: true, locale: true } },
   parties: { orderBy: { signOrder: 'asc' } },
   signatures: true,
   signedFile: {
@@ -114,6 +114,7 @@ interface OwnerContractData {
   templateType: PrismaContractType;
   valueAmount: Prisma.Decimal | number | string;
   currency: string;
+  supplierCountry?: string | null;
   vars: ContractVariables;
   parties: OwnerContractParty[];
 }
@@ -150,7 +151,15 @@ export class ContractsService {
       ownerId: query.ownerId,
     };
     if (!this.isStaff(actor)) {
-      where.parties = { some: { userId: actor.sub } };
+      const supplierOrderIds = await this.supplierOrderIdsFor(actor);
+      if (supplierOrderIds.length > 0) {
+        where.OR = [
+          { parties: { some: { userId: actor.sub } } },
+          { ownerType: 'sourcing_order', ownerId: { in: supplierOrderIds } },
+        ];
+      } else {
+        where.parties = { some: { userId: actor.sub } };
+      }
     }
     const [items, total] = await Promise.all([
       this.prisma.contract.findMany({
@@ -172,13 +181,13 @@ export class ContractsService {
 
   async detail(actor: AccessPayload, contractId: string) {
     const contract = await this.loadContract(contractId);
-    this.assertCanView(actor, contract);
+    await this.assertCanView(actor, contract);
     return this.contractView(contract, actor);
   }
 
   async documentUrl(actor: AccessPayload, contractId: string) {
     const contract = await this.loadContract(contractId);
-    this.assertCanView(actor, contract);
+    await this.assertCanView(actor, contract);
     if (!contract.documentFileKey) {
       throw this.badRequest('CONTRACT_DOCUMENT_MISSING', 'Hợp đồng chưa có file PDF gốc.');
     }
@@ -188,7 +197,7 @@ export class ContractsService {
 
   async signedFileUrl(actor: AccessPayload, contractId: string) {
     const contract = await this.loadContract(contractId);
-    this.assertCanView(actor, contract);
+    await this.assertCanView(actor, contract);
     const file = contract.signedFile;
     if (!file) {
       throw this.badRequest('CONTRACT_SIGNED_FILE_MISSING', 'Chưa có bản hợp đồng đã ký.');
@@ -231,6 +240,8 @@ export class ContractsService {
       type: template.type,
       version: template.version,
       title: template.title,
+      locale: template.locale,
+      hasBilingualContent: Boolean(template.bilingualContent),
       isActive: template.isActive,
       signatureLayout: template.signatureLayout,
       legalApprovedBy: template.legalApprovedBy,
@@ -256,7 +267,9 @@ export class ContractsService {
         type: input.type,
         version,
         title: input.title,
+        locale: input.bilingualContent ? 'vi-en' : (input.locale ?? 'vi'),
         content: input.content,
+        bilingualContent: input.bilingualContent ?? null,
         signatureLayout: input.signatureLayout
           ? (input.signatureLayout as unknown as Prisma.InputJsonValue)
           : Prisma.JsonNull,
@@ -356,11 +369,20 @@ export class ContractsService {
         message: 'Không tìm thấy mẫu hợp đồng.',
       });
     }
+    let owner: OwnerContractData | null = null;
+    try {
+      owner = await this.loadOwnerContractData(contract.ownerType, contract.ownerId);
+    } catch {
+      owner = null;
+    }
+    const useBilingual = this.shouldUseBilingualContent(template, owner, input);
+    const sourceTemplate =
+      useBilingual && template.bilingualContent ? template.bilingualContent : template.content;
     const content =
       input.content ??
       renderContractTemplate(
-        template.content,
-        await this.buildContractVariables(contract, undefined, template.id),
+        sourceTemplate,
+        await this.buildContractVariables(contract, owner, template.id),
       );
     const rendered = await this.renderAndStoreVersion(contract, template, content);
     await this.audit.log({
@@ -375,15 +397,20 @@ export class ContractsService {
         pdfSizeBytes: rendered.pdfSizeBytes,
         templateId: template.id,
         templateVersion: template.version,
+        locale: useBilingual ? 'vi-en' : 'vi',
       },
     });
     const fresh = await this.loadContract(contract.id);
-    return { ...this.contractView(fresh, actor), renderedVersion: rendered.version };
+    return {
+      ...this.contractView(fresh, actor),
+      renderedVersion: rendered.version,
+      renderedLocale: useBilingual ? 'vi-en' : 'vi',
+    };
   }
 
   async listVersions(actor: AccessPayload, contractId: string) {
     const contract = await this.loadContract(contractId);
-    this.assertCanView(actor, contract);
+    await this.assertCanView(actor, contract);
     const versions = await this.prisma.contractVersion.findMany({
       where: { contractId },
       orderBy: { version: 'desc' },
@@ -411,7 +438,7 @@ export class ContractsService {
 
   async versionDocumentUrl(actor: AccessPayload, contractId: string, version: number) {
     const contract = await this.loadContract(contractId);
-    this.assertCanView(actor, contract);
+    await this.assertCanView(actor, contract);
     const row = await this.prisma.contractVersion.findUnique({
       where: { contractId_version: { contractId, version } },
     });
@@ -452,7 +479,10 @@ export class ContractsService {
       );
     }
     const contractNo = `CVC-${owner.templateType.slice(0, 2)}-${randomBytes(4).toString('hex').toUpperCase()}`;
-    const content = renderContractTemplate(template.content, {
+    const useBilingual = this.shouldUseBilingualContent(template, owner, input);
+    const sourceTemplate =
+      useBilingual && template.bilingualContent ? template.bilingualContent : template.content;
+    const content = renderContractTemplate(sourceTemplate, {
       ...owner.vars,
       contractNo,
       signedDate: formatDateVn(new Date()),
@@ -489,7 +519,10 @@ export class ContractsService {
       after: { ownerType: input.ownerType, ownerId: input.ownerId, templateId: template.id },
     });
     if (input.autoRender !== false) {
-      await this.renderDocument(actor, created.id, {});
+      await this.renderDocument(actor, created.id, {
+        bilingual: input.bilingual,
+        locale: input.locale,
+      });
     }
     return this.detail(actor, created.id);
   }
@@ -560,7 +593,19 @@ export class ContractsService {
         select: { content: true },
       });
       const vars = await this.buildContractVariables(contract, undefined, template.id);
-      const content = renderContractTemplate(latest?.content ?? template.content, vars);
+      let ownerForLocale: OwnerContractData | null = null;
+      if (!latest?.content) {
+        try {
+          ownerForLocale = await this.loadOwnerContractData(contract.ownerType, contract.ownerId);
+        } catch {
+          ownerForLocale = null;
+        }
+      }
+      const fallbackRaw =
+        this.shouldUseBilingualContent(template, ownerForLocale, {}) && template.bilingualContent
+          ? template.bilingualContent
+          : template.content;
+      const content = renderContractTemplate(latest?.content ?? fallbackRaw, vars);
       const rendered = await this.renderAndStoreVersion(contract, template, content);
       document = {
         key: rendered.pdfFileKey,
@@ -706,7 +751,7 @@ export class ContractsService {
 
   async signLink(actor: AccessPayload, contractId: string, partyId?: string) {
     const contract = await this.loadContract(contractId);
-    this.assertCanView(actor, contract);
+    await this.assertCanView(actor, contract);
     if (!contract.providerRequestCode || !contract.providerContractCode) {
       throw this.conflict('CONTRACT_NOT_SENT', 'Hợp đồng chưa được gửi cho nhà cung cấp.');
     }
@@ -828,9 +873,65 @@ export class ContractsService {
     return this.detail(actor, created.id);
   }
 
+  async prepareRetailRegistrationContract(actor: AccessPayload, registrationId: string) {
+    const registration = await this.prisma.retailRegistration.findUnique({
+      where: { id: registrationId },
+      select: { id: true, userId: true, status: true },
+    });
+    if (!registration) {
+      throw new NotFoundException({
+        code: ErrorCode.NotFound,
+        message: 'Không tìm thấy đăng ký nhận bán.',
+      });
+    }
+    if (!this.isStaff(actor) && registration.userId !== actor.sub) {
+      throw new NotFoundException({
+        code: ErrorCode.NotFound,
+        message: 'Không tìm thấy đăng ký nhận bán.',
+      });
+    }
+
+    const existing = await this.prisma.contract.findFirst({
+      where: {
+        ownerType: 'retail_registration',
+        ownerId: registrationId,
+        status: { notIn: ['CANCELLED', 'EXPIRED', 'REJECTED', 'DECLINED'] },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, status: true },
+    });
+
+    const internalStaffActor: AccessPayload = {
+      ...actor,
+      role: 'admin',
+    };
+
+    if (existing) {
+      if (existing.status === 'DRAFT') {
+        await this.send(internalStaffActor, existing.id, { autoStart: true });
+      }
+      return this.detail(actor, existing.id);
+    }
+
+    if (registration.status !== 'PENDING_SIGN') {
+      throw this.conflict(
+        'RETAIL_NOT_READY_TO_SIGN',
+        'Đăng ký chưa được admin duyệt hoặc đã ký trước đó.',
+      );
+    }
+
+    const created = await this.createFromOwner(internalStaffActor, {
+      ownerType: 'retail_registration',
+      ownerId: registrationId,
+      autoRender: true,
+    });
+    await this.send(internalStaffActor, created.id, { autoStart: true });
+    return this.detail(actor, created.id);
+  }
+
   async partyUploadSignedFile(actor: AccessPayload, contractId: string, input: SignedFileInput) {
     const contract = await this.loadContract(contractId);
-    this.assertCanView(actor, contract);
+    await this.assertCanView(actor, contract);
     if (isTerminalContractStatus(contract.status)) {
       throw this.conflict('CONTRACT_TERMINAL', 'Hợp đồng đã kết thúc, không thay bản ký.');
     }
@@ -1464,6 +1565,19 @@ export class ContractsService {
     return { version, pdfFileKey, pdfFileHash, pdfSizeBytes: buffer.length };
   }
 
+  private shouldUseBilingualContent(
+    template: { type: PrismaContractType; bilingualContent?: string | null },
+    owner: OwnerContractData | null,
+    opts: { bilingual?: boolean; locale?: 'vi' | 'vi-en' },
+  ): boolean {
+    if (template.type !== PrismaContractType.SOURCING) return false;
+    if (!template.bilingualContent || template.bilingualContent.trim().length === 0) return false;
+    if (opts.bilingual === false || opts.locale === 'vi') return false;
+    if (opts.bilingual === true || opts.locale === 'vi-en') return true;
+    const country = owner?.supplierCountry?.trim().toUpperCase();
+    return Boolean(country && country !== 'VN');
+  }
+
   private async nextVersion(contractId: string): Promise<number> {
     const max = await this.prisma.contractVersion.aggregate({
       where: { contractId },
@@ -1509,6 +1623,7 @@ export class ContractsService {
       participantName: buyer?.displayName ?? '',
       participantId: buyer?.userId ?? '',
       supplierName: supplier?.displayName ?? '',
+      supplierCountry: '',
       supplierAddress: supplier?.contactAddress ?? '',
       supplierContact: [supplier?.contactPhone, supplier?.contactEmail].filter(Boolean).join(' · '),
       productName: 'Hàng hóa theo thỏa thuận',
@@ -1568,22 +1683,40 @@ export class ContractsService {
         .filter(Boolean)
         .join(' · ');
       const buyerDocument = info.taxId ?? this.decryptOrderDocument(info.cccdNumberEnc);
+      const baseSpec = String(terms.specification ?? terms.spec ?? '').trim();
+      const customSpecsList = Array.isArray(terms.customSpecs)
+        ? (terms.customSpecs as Array<{ name?: unknown; value?: unknown }>)
+            .filter(
+              (item) =>
+                item &&
+                typeof item === 'object' &&
+                typeof item.name === 'string' &&
+                typeof item.value === 'string' &&
+                item.name.trim().length > 0 &&
+                item.value.trim().length > 0,
+            )
+            .map((item) => `${String(item.name).trim()}: ${String(item.value).trim()}`)
+        : [];
+      const extraSpecs = customSpecsList.filter((pair) => !baseSpec.includes(pair));
+      const mergedProductSpec = [baseSpec, ...extraSpecs].filter(Boolean).join('; ');
       return {
         templateType: PrismaContractType.SOURCING,
         valueAmount: order.totalAmount,
         currency: order.currency,
+        supplierCountry: order.supplier.country,
         vars: {
           buyerName: info.legalName,
           buyerTaxId: buyerDocument ?? '',
           buyerAddress: info.address,
           buyerRepresentative: info.representativeName ?? info.legalName,
           supplierName: order.supplier.name,
+          supplierCountry: order.supplier.country,
           supplierAddress: order.supplier.address ?? order.supplier.province ?? '',
           supplierContact,
           productName: String(
             terms.productName ?? order.sourcingRequest?.title ?? `Đơn hàng ${order.orderNo}`,
           ),
-          productSpec: String(terms.specification ?? terms.spec ?? ''),
+          productSpec: mergedProductSpec,
           quantity,
           unitPrice: formatVnd(unitPrice),
           totalAmount: formatVnd(total),
@@ -2605,15 +2738,21 @@ export class ContractsService {
           message: 'Không tìm thấy bên ký.',
         });
       if (!this.isStaff(actor) && party.userId !== actor.sub) {
-        throw new ForbiddenException({
-          code: ErrorCode.Forbidden,
-          message: 'Bạn không phải bên ký này.',
-        });
+        if (!(actor.role === 'supplier' && party.role === 'supplier')) {
+          throw new ForbiddenException({
+            code: ErrorCode.Forbidden,
+            message: 'Bạn không phải bên ký này.',
+          });
+        }
       }
       return party;
     }
     const own = contract.parties.find((party) => party.userId === actor.sub);
     if (own) return own;
+    if (actor.role === 'supplier') {
+      const supplierParty = contract.parties.find((party) => party.role === 'supplier');
+      if (supplierParty) return supplierParty;
+    }
     const candidate = contract.parties.find((party) => party.role.toLowerCase() !== 'cvc');
     if (!candidate) {
       throw this.badRequest('CONTRACT_PARTY_MISSING', 'Hợp đồng chưa có bên ký.');
@@ -2691,14 +2830,42 @@ export class ContractsService {
     };
   }
 
-  private assertCanView(actor: AccessPayload, contract: Contract & { parties: ContractParty[] }) {
+  private async supplierOrderIdsFor(actor: AccessPayload): Promise<string[]> {
+    const account = await this.prisma.supplierAccount.findUnique({
+      where: { userId: actor.sub },
+      select: { supplierId: true, status: true },
+    });
+    if (!account || account.status !== 'ACTIVE') return [];
+    const orders = await this.prisma.order.findMany({
+      where: { supplierId: account.supplierId },
+      select: { id: true },
+    });
+    return orders.map((order) => order.id);
+  }
+
+  private async assertCanView(
+    actor: AccessPayload,
+    contract: Contract & { parties: ContractParty[] },
+  ) {
     if (this.isStaff(actor)) return;
-    if (!contract.parties.some((party) => party.userId === actor.sub)) {
-      throw new NotFoundException({
-        code: ErrorCode.NotFound,
-        message: 'Không tìm thấy hợp đồng.',
+    if (contract.parties.some((party) => party.userId === actor.sub)) return;
+    if (contract.ownerType === 'sourcing_order') {
+      const account = await this.prisma.supplierAccount.findUnique({
+        where: { userId: actor.sub },
+        select: { supplierId: true, status: true },
       });
+      if (account && account.status === 'ACTIVE') {
+        const order = await this.prisma.order.findUnique({
+          where: { id: contract.ownerId },
+          select: { supplierId: true },
+        });
+        if (order && order.supplierId === account.supplierId) return;
+      }
     }
+    throw new NotFoundException({
+      code: ErrorCode.NotFound,
+      message: 'Không tìm thấy hợp đồng.',
+    });
   }
 
   private assertCanManage(

@@ -41,6 +41,9 @@ export const createFundingApplicationSchema = z.object({
   contactName: z.string().trim().max(191).optional(),
   contactPhone: z.string().trim().max(32).optional(),
   contactEmail: z.string().trim().email().max(191).optional(),
+  // Optional linked sourcing order & applicant's own capital (tests.mjs #8).
+  orderId: z.string().trim().min(1).max(64).optional(),
+  ownCapital: z.coerce.number().min(0).max(1_000_000_000_000).optional(),
   // Demo amounts are in CNY (see P4.50); VND stays available for local use.
   amountRequested: z.coerce.number().positive().max(1_000_000_000_000),
   currency: z.enum(['CNY', 'VND']).default('CNY'),

@@ -22,6 +22,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
 import type {
   AddCampaignLinesInput,
+  AdminCampaignQueryInput,
   CreateCampaignInput,
   JoinCampaignInput,
   ListCampaignsQueryInput,
@@ -868,6 +869,100 @@ export class CampaignsService {
       participantCount: campaign._count.participations,
       createdAt: campaign.createdAt,
       updatedAt: campaign.updatedAt,
+    };
+  }
+
+  async listAdmin(actor: AccessPayload, query: AdminCampaignQueryInput) {
+    const where: Prisma.CampaignWhereInput = {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.stage ? { stage: query.stage } : {}),
+      ...(query.q ? { name: { contains: query.q } } : {}),
+      // F47 DoD: sales only sees campaigns created/owned by themselves
+      ...(actor.role === 'sales' ? { createdById: actor.sub } : {}),
+    };
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.campaign.count({ where }),
+      this.prisma.campaign.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+        include: {
+          ...CAMPAIGN_INCLUDE,
+          supplier: { select: { id: true, name: true } },
+        },
+      }),
+    ]);
+
+    const ids = rows.map((r) => r.id);
+    const partRows =
+      ids.length > 0
+        ? await this.prisma.participation.findMany({
+            where: { campaignId: { in: ids } },
+            select: { campaignId: true, status: true, unitsBought: true, amountPaid: true },
+          })
+        : [];
+    const committedByCamp = new Map<string, number>();
+    const paidAmountByCamp = new Map<string, Prisma.Decimal>();
+    for (const p of partRows) {
+      if (holdsParticipationCapacity(p.status)) {
+        committedByCamp.set(p.campaignId, (committedByCamp.get(p.campaignId) ?? 0) + p.unitsBought);
+      }
+      if (['PAID', 'CONFIRMED', 'COMPLETED'].includes(p.status)) {
+        const cur = paidAmountByCamp.get(p.campaignId) ?? new Prisma.Decimal(0);
+        paidAmountByCamp.set(p.campaignId, cur.add(p.amountPaid));
+      }
+    }
+
+    return {
+      items: rows.map((row) => ({
+        ...this.adminView(row),
+        supplier: row.supplier ?? null,
+        createdById: row.createdById,
+        committed: committedByCamp.get(row.id) ?? 0,
+        paidAmount: (paidAmountByCamp.get(row.id) ?? new Prisma.Decimal(0)).toFixed(0),
+      })),
+      page: query.page,
+      limit: query.limit,
+      total,
+    };
+  }
+
+  async getAdminDetail(actor: AccessPayload, id: string) {
+    const row = await this.prisma.campaign.findUnique({
+      where: { id },
+      include: {
+        ...CAMPAIGN_INCLUDE,
+        supplier: { select: { id: true, name: true } },
+        stageLogs: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!row) throw new NotFoundException('Lô hàng không tồn tại.');
+    if (actor.role === 'sales' && row.createdById !== actor.sub) {
+      throw new NotFoundException('Lô hàng không tồn tại.');
+    }
+    const partRows = await this.prisma.participation.findMany({
+      where: { campaignId: id },
+      select: { status: true, unitsBought: true, amountPaid: true },
+    });
+    let committed = 0;
+    let paidUnits = 0;
+    let paidAmount = new Prisma.Decimal(0);
+    for (const p of partRows) {
+      if (holdsParticipationCapacity(p.status)) committed += p.unitsBought;
+      if (['PAID', 'CONFIRMED', 'COMPLETED'].includes(p.status)) {
+        paidUnits += p.unitsBought;
+        paidAmount = paidAmount.add(p.amountPaid);
+      }
+    }
+    return {
+      ...this.adminView(row),
+      supplier: row.supplier ?? null,
+      createdById: row.createdById,
+      committed,
+      paidUnits,
+      paidAmount: paidAmount.toFixed(0),
+      stageLogs: row.stageLogs,
     };
   }
 

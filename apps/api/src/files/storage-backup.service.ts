@@ -42,11 +42,13 @@ export interface StorageBackupOptions {
   encrypt?: boolean;
   passphrase?: string;
   prefix?: string;
+  targetBucket?: 'private' | 'public';
 }
 
 export interface StorageRestoreOptions {
   passphrase?: string;
   overwrite?: boolean;
+  targetBucket?: 'private' | 'public';
 }
 
 @Injectable()
@@ -62,6 +64,17 @@ export class StorageBackupService {
     this.defaultKey = config.get<string>('s3.backupKey', '');
   }
 
+  async createPublicBucketBackup(options: Omit<StorageBackupOptions, 'targetBucket'> = {}) {
+    return this.createPrivateBucketBackup({ ...options, targetBucket: 'public' });
+  }
+
+  async restorePublicBucketBackup(
+    archive: Buffer,
+    options: Omit<StorageRestoreOptions, 'targetBucket'> = {},
+  ) {
+    return this.restorePrivateBucketBackup(archive, { ...options, targetBucket: 'public' });
+  }
+
   async createPrivateBucketBackup(options: StorageBackupOptions = {}): Promise<{
     archive: Buffer;
     objectCount: number;
@@ -69,7 +82,7 @@ export class StorageBackupService {
     manifestSha256: string;
     encrypted: boolean;
   }> {
-    const bucket = this.s3.privateBucket;
+    const bucket = options.targetBucket === 'public' ? this.s3.publicBucket : this.s3.privateBucket;
     const listed = await this.s3.listObjects(bucket, options.prefix);
     listed.sort((a, b) => a.key.localeCompare(b.key));
 
@@ -224,7 +237,8 @@ export class StorageBackupService {
       });
     }
 
-    const targetBucket = this.s3.privateBucket;
+    const targetBucket =
+      options.targetBucket === 'public' ? this.s3.publicBucket : this.s3.privateBucket;
     const overwrite = options.overwrite !== false;
     let restoredCount = 0;
     let skippedCount = 0;

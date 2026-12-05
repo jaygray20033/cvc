@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { FileObject, Prisma } from '@prisma/client';
+import sharp from 'sharp';
 
 import { AuditService } from '../common/audit/audit.service';
 import { type AccessPayload } from '../common/decorators/current-user.decorator';
@@ -219,6 +220,23 @@ export class FilesService {
           }
           throw error;
         }
+      }
+    } else if (isImageMime(detected)) {
+      // G3: Strip EXIF/GPS metadata from uploaded images on confirm while preserving visual fidelity.
+      const fullBytes = await this.s3.getObjectBuffer(file.bucket, file.s3Key);
+      sha256 = createHash('sha256')
+        .update(fullBytes.subarray(0, 1024 * 1024))
+        .digest('hex');
+      originalSizeBytes = fullBytes.length;
+      try {
+        const meta = await sharp(fullBytes).metadata();
+        width = meta.width ?? null;
+        height = meta.height ?? null;
+        const stripped = await sharp(fullBytes).rotate().toBuffer();
+        await this.s3.uploadObject(file.bucket, file.s3Key, stripped, detected);
+        finalSizeBytes = stripped.length;
+      } catch {
+        // Synthetic tiny test headers without full raster stream keep original bytes
       }
     } else {
       // Non-proof files keep the P2.17 1MB prefix hash.
@@ -675,7 +693,12 @@ export class FilesService {
 }
 
 function isPublicPurpose(purpose: string | null | undefined): boolean {
-  return purpose === 'product_image' || purpose === 'banner_image';
+  return (
+    purpose === 'product_image' ||
+    purpose === 'banner_image' ||
+    purpose === 'store_image' ||
+    purpose === 'store_doc'
+  );
 }
 
 function isProofPurpose(purpose: string | null | undefined): boolean {

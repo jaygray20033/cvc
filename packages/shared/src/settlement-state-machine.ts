@@ -34,7 +34,7 @@ export const SETTLEMENT_ACTOR_ROLES = ['retailer', 'sales', 'admin', 'finance', 
 
 export type SettlementActorRole = (typeof SETTLEMENT_ACTOR_ROLES)[number];
 
-const SETTLEMENT_ACTORS: Record<
+export const SETTLEMENT_TRANSITION_ACTORS: Record<
   SettlementStatusCode,
   Partial<Record<SettlementStatusCode, readonly SettlementActorRole[]>>
 > = {
@@ -87,7 +87,7 @@ export function settlementTransition(
       message: `Không thể chuyển trạng thái đối soát từ ${from} sang ${to}.`,
     };
   }
-  const roles = SETTLEMENT_ACTORS[from]?.[to] ?? [];
+  const roles = SETTLEMENT_TRANSITION_ACTORS[from]?.[to] ?? [];
   if (!roles.includes(actor.role)) {
     return {
       ok: false,

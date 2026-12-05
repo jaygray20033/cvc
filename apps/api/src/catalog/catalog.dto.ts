@@ -35,6 +35,11 @@ export type VisibilityInput = z.infer<typeof visibilitySchema>;
 export const productImagesSchema = z.object({
   // Must reference confirmed file objects (READY, not infected).
   fileObjectIds: z.array(z.string().cuid()).min(1).max(20),
+  // C2 — optional image license provenance metadata.
+  sourceUrl: z.string().trim().max(500).optional(),
+  licenseType: z.string().trim().max(64).optional(),
+  licenseHolder: z.string().trim().max(191).optional(),
+  licenseVerifiedAt: z.coerce.date().optional(),
 });
 export type ProductImagesInput = z.infer<typeof productImagesSchema>;
 
@@ -60,5 +65,21 @@ export type ProductQueryInput = z.infer<typeof productQuerySchema>;
 // Admin list filters.
 export const adminProductQuerySchema = productQuerySchema.extend({
   status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional(),
+  supplierPending: z.enum(['true', 'false']).optional(),
 });
 export type AdminProductQueryInput = z.infer<typeof adminProductQuerySchema>;
+
+export const createCategorySchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  slug: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug chỉ gồm chữ thường, số và dấu gạch ngang.'),
+  sortIndex: z.number().int().min(0).max(9999).optional(),
+});
+export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
+
+export const updateCategorySchema = createCategorySchema.partial();
+export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;

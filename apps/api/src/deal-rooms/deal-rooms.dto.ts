@@ -87,19 +87,17 @@ export type CounterOfferInput = CreateOfferInput;
 
 // Terms are structured JSON, bounded so a single edit cannot bloat the
 // immutable snapshot. Versioning happens in the service.
+const customSpecItemSchema = z.object({
+  name: z.string().trim().min(1, 'Nhập đủ tên thông số.').max(100),
+  value: z.string().trim().min(1, 'Nhập đủ giá trị thông số.').max(500),
+});
+
 const termsValue = z.union([
   z.string().max(2000),
   z.number(),
   z.boolean(),
   z.null(),
-  z
-    .array(
-      z.object({
-        name: z.string().trim().min(1).max(100),
-        value: z.string().trim().min(1).max(500),
-      }),
-    )
-    .max(50),
+  z.array(customSpecItemSchema).max(50),
 ]);
 
 export const saveDealTermsSchema = z
@@ -111,6 +109,21 @@ export const saveDealTermsSchema = z
       .length(3)
       .transform((value) => value.toUpperCase())
       .optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (
+      'customSpecs' in input.terms &&
+      input.terms.customSpecs !== null &&
+      input.terms.customSpecs !== undefined
+    ) {
+      if (!Array.isArray(input.terms.customSpecs)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Thông số sản phẩm tùy chỉnh phải là danh sách cặp { name, value }.',
+          path: ['terms', 'customSpecs'],
+        });
+      }
+    }
   })
   .refine((input) => Object.keys(input.terms).length <= 30, {
     message: 'Quá nhiều trường điều khoản.',

@@ -325,10 +325,10 @@ export function FileUpload({
       return;
     }
     setFileName(file.name);
-    if (file.type.startsWith('image/')) {
+    if (file.type.startsWith('image/') && typeof URL.createObjectURL === 'function') {
       const url = URL.createObjectURL(file);
       setPreviewUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
+        if (prev && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(prev);
         return url;
       });
     } else {

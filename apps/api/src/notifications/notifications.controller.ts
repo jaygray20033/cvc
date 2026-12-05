@@ -33,11 +33,13 @@ export class NotificationsController {
 
   @Roles()
   @Get('notifications')
-  @ApiOperation({ summary: 'Danh sách thông báo của tôi + số chưa đọc' })
+  @ApiOperation({ summary: 'Danh sách thông báo của tôi + số chưa đọc (?unreadOnly=&category=)' })
   list(@CurrentUser() user: AccessPayload, @Query() query: Record<string, string | undefined>) {
     const page = Math.max(1, Number(query.page ?? 1) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit ?? 20) || 20));
-    return this.notifications.list(user.sub, page, limit);
+    const unreadOnly = query.unreadOnly === 'true' || query.unreadOnly === '1';
+    const category = query.category?.trim() || undefined;
+    return this.notifications.list(user.sub, page, limit, { unreadOnly, category });
   }
 
   @Roles()

@@ -80,6 +80,72 @@ export class FundingService {
     const documents = input.documents ?? [];
     await this.validateFiles(actor, documents);
 
+    let linkedOrderNo: string | null = null;
+    if (input.orderId) {
+      const order = await this.prisma.order.findFirst({
+        where: {
+          id: input.orderId,
+          ...(this.isAdmin(actor) ? {} : { buyerId: actor.sub }),
+        },
+        select: {
+          id: true,
+          orderNo: true,
+          status: true,
+          totalAmount: true,
+          currency: true,
+          LockedTerms: { select: { id: true } },
+          dealRoom: {
+            select: {
+              offers: { where: { status: 'ACCEPTED' }, take: 1, select: { id: true } },
+            },
+          },
+        },
+      });
+      if (!order) {
+        throw new NotFoundException({
+          code: 'ORDER_NOT_FOUND',
+          message: 'Đơn hàng liên kết không tồn tại.',
+        });
+      }
+      if (order.status === 'CANCELLED') {
+        throw new ConflictException({
+          code: 'ORDER_CANCELLED',
+          message: 'Đơn hàng đã huỷ, không thể lập hồ sơ hỗ trợ vốn.',
+        });
+      }
+      const hasAcceptedOffer = (order.dealRoom?.offers?.length ?? 0) > 0;
+      const priceAgreed =
+        order.totalAmount.gt(0) &&
+        (order.status !== 'NEGOTIATING' || Boolean(order.LockedTerms) || hasAcceptedOffer);
+      if (!priceAgreed) {
+        throw new ConflictException({
+          code: 'ORDER_PRICE_NOT_AGREED',
+          message:
+            'Đơn hàng chưa chốt giá thỏa thuận; cần chấp nhận báo giá hoặc khóa điều khoản trước khi đề nghị hỗ trợ vốn.',
+        });
+      }
+      const requested = new Prisma.Decimal(input.amountRequested.toFixed(2));
+      const own = new Prisma.Decimal((input.ownCapital ?? 0).toFixed(2));
+      if (requested.gt(order.totalAmount) || requested.plus(own).gt(order.totalAmount)) {
+        throw new BadRequestException({
+          code: 'FUNDING_EXCEEDS_ORDER_VALUE',
+          message: 'Số vốn đề nghị (cộng vốn tự có) không được vượt tổng giá trị đơn hàng đã chốt.',
+        });
+      }
+      linkedOrderNo = order.orderNo;
+    }
+
+    const submittedNoteParts: string[] = [];
+    if (input.orderId) {
+      submittedNoteParts.push(
+        `orderId=${input.orderId}${linkedOrderNo ? ` (${linkedOrderNo})` : ''}`,
+      );
+    }
+    if (input.ownCapital !== undefined) {
+      submittedNoteParts.push(`ownCapital=${input.ownCapital.toFixed(2)}`);
+    }
+    const submittedNote = submittedNoteParts.length > 0 ? submittedNoteParts.join('; ') : null;
+
     const applicationNo = `CVC-FND-${randomBytes(5).toString('hex').toUpperCase()}`;
     const application = await this.prisma.fundingApplication.create({
       data: {
@@ -111,6 +177,7 @@ export class FundingService {
           create: {
             action: 'submitted',
             toStatus: 'SUBMITTED',
+            note: submittedNote,
             actorId: actor.sub,
           },
         },
@@ -130,6 +197,8 @@ export class FundingService {
         amountRequested: application.amountRequested.toFixed(2),
         currency: application.currency,
         status: application.status,
+        ...(input.orderId ? { orderId: input.orderId } : {}),
+        ...(input.ownCapital !== undefined ? { ownCapital: input.ownCapital.toFixed(2) } : {}),
       },
     });
     await this.notifyReviewers('funding.application_submitted', {
@@ -138,7 +207,11 @@ export class FundingService {
       amount: application.amountRequested.toFixed(2),
       currency: application.currency,
     });
-    return this.mapDetail(application);
+    return {
+      ...this.mapDetail(application),
+      ...(input.orderId ? { orderId: input.orderId } : {}),
+      ...(input.ownCapital !== undefined ? { ownCapital: input.ownCapital.toFixed(2) } : {}),
+    };
   }
 
   async listMine(actor: AccessPayload, query: ListFundingApplicationsQueryInput) {

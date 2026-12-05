@@ -113,9 +113,11 @@ const ACCESS: Record<ReportType, AccessRule> = {
   buyer: { roles: [Role.Participant] },
   retailer: { roles: [Role.Retailer] },
   supplier: { roles: [Role.Supplier] },
+  sales: { roles: [Role.Sales, Role.Admin] },
   'admin-overview': { roles: [Role.Admin], groups: ['admin_ops', 'admin_super'] },
   'admin-finance': { roles: [Role.Admin], groups: ['admin_finance', 'admin_super'] },
   'admin-operations': { roles: [Role.Admin], groups: ['admin_ops', 'admin_super'] },
+  'admin-sales': { roles: [Role.Admin], groups: ['admin_ops', 'admin_super', 'admin_finance'] },
 };
 
 const TITLES: Record<ReportType, string> = {
@@ -123,9 +125,11 @@ const TITLES: Record<ReportType, string> = {
   buyer: 'Báo cáo người mua hộ — lô, lợi nhuận và hoàn tiền',
   retailer: 'Báo cáo bán giùm — doanh thu, tiền hưởng và tồn kho',
   supplier: 'Báo cáo nhà cung cấp — đơn hàng và doanh thu',
+  sales: 'Báo cáo kinh doanh cá nhân — yêu cầu, đơn và CRM',
   'admin-overview': 'Báo cáo tổng quan vận hành',
   'admin-finance': 'Báo cáo tài chính (sổ cái)',
   'admin-operations': 'Báo cáo vận hành kho và chăm sóc khách hàng',
+  'admin-sales': 'Báo cáo kinh doanh toàn hệ thống — chuyển đổi & doanh số',
 };
 
 const MIME: Record<ReportExportFormat, string> = {
@@ -384,12 +388,16 @@ export class ReportHubService {
         return this.retailerReport(ownerId, period);
       case 'supplier':
         return this.supplierReport(ownerId, period);
+      case 'sales':
+        return this.salesReport(ownerId, period, false);
       case 'admin-overview':
         return this.adminOverviewReport(period);
       case 'admin-finance':
         return this.adminFinanceReport(period);
       case 'admin-operations':
         return this.adminOperationsReport(period);
+      case 'admin-sales':
+        return this.salesReport(ownerId, period, true);
     }
   }
 
@@ -796,7 +804,7 @@ export class ReportHubService {
     const storeIds = stores.map((store) => store.id);
     const storeName = new Map(stores.map((store) => [store.id, store.name]));
 
-    const [sales, settlements, movements] = await Promise.all([
+    const [sales, saleLines, settlements, movements] = await Promise.all([
       storeIds.length
         ? this.prisma.sale.findMany({
             where: {
@@ -813,6 +821,21 @@ export class ReportHubService {
               soldAt: true,
             },
             orderBy: { soldAt: 'desc' },
+          })
+        : Promise.resolve([]),
+      storeIds.length
+        ? this.prisma.saleLine.findMany({
+            where: {
+              sale: {
+                storeId: { in: storeIds },
+                soldAt: { gte: period.from, lte: period.to },
+              },
+            },
+            select: {
+              productId: true,
+              quantity: true,
+              sale: { select: { kind: true } },
+            },
           })
         : Promise.resolve([]),
       this.prisma.settlement.findMany({
@@ -857,6 +880,14 @@ export class ReportHubService {
           ? netSales.minus(sale.totalAmount)
           : netSales.plus(sale.totalAmount);
     }
+    const soldByProduct = new Map<string, number>();
+    for (const line of saleLines) {
+      const sign = line.sale.kind === 'REVERSAL' ? -1 : 1;
+      soldByProduct.set(
+        line.productId,
+        (soldByProduct.get(line.productId) ?? 0) + sign * line.quantity,
+      );
+    }
     let earnings = zero();
     let reconciled = zero();
     let returned = zero();
@@ -878,6 +909,19 @@ export class ReportHubService {
       stockByProduct.set(productId, bucket);
     }
     const stockTotal = [...stockByProduct.values()].reduce((sum, row) => sum + row.quantity, 0);
+    const slowMovingRows = [...stockByProduct.entries()]
+      .filter(([productId, row]) => {
+        if (row.quantity <= 0) return false;
+        const sold = Math.max(0, soldByProduct.get(productId) ?? 0);
+        return sold <= Math.max(2, Math.floor(row.quantity * 0.1));
+      })
+      .map(([productId, row]) => ({
+        sku: row.sku,
+        name: row.name,
+        quantity: row.quantity,
+        soldUnits: Math.max(0, soldByProduct.get(productId) ?? 0),
+      }))
+      .sort((a, b) => a.soldUnits - b.soldUnits || b.quantity - a.quantity);
 
     return this.reportOf(
       'retailer',
@@ -889,6 +933,7 @@ export class ReportHubService {
         { key: 'reconciledRevenue', label: 'Doanh thu đã đối soát', value: money(reconciled) },
         { key: 'returned', label: 'Giá trị hàng trả', value: money(returned) },
         { key: 'stockUnits', label: 'Tồn kho hiện tại', value: stockTotal },
+        { key: 'slowMovingSkus', label: 'Mã hàng bán chậm', value: slowMovingRows.length },
       ],
       [
         {
@@ -953,6 +998,17 @@ export class ReportHubService {
             quantity: row.quantity,
           })),
           totals: { sku: 'Tổng', name: '', quantity: stockTotal },
+        },
+        {
+          key: 'slowMoving',
+          title: 'Hàng bán chậm',
+          columns: [
+            { key: 'sku', label: 'SKU' },
+            { key: 'name', label: 'Sản phẩm' },
+            { key: 'quantity', label: 'Tồn hiện tại' },
+            { key: 'soldUnits', label: 'Đã bán trong kỳ' },
+          ],
+          rows: slowMovingRows,
         },
       ],
     );
@@ -1427,6 +1483,117 @@ export class ReportHubService {
             status: count.status,
             reason: count.reason ?? '',
             countedAt: count.countedAt.toISOString(),
+          })),
+        },
+      ],
+    );
+  }
+
+  private async salesReport(
+    ownerId: string,
+    period: Period,
+    allSales: boolean,
+  ): Promise<HubReport> {
+    const rfqWhere: Prisma.SourcingRequestWhereInput = {
+      deletedAt: null,
+      createdAt: { gte: period.from, lte: period.to },
+      ...(allSales ? {} : { assignedToId: ownerId }),
+    };
+    const [rfqs, orders, crmContacts, campaigns] = await Promise.all([
+      this.prisma.sourcingRequest.findMany({
+        where: rfqWhere,
+        include: { assignedTo: { select: { email: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      }),
+      this.prisma.order.findMany({
+        where: {
+          createdAt: { gte: period.from, lte: period.to },
+          ...(allSales
+            ? {}
+            : {
+                OR: [
+                  { sourcingRequest: { assignedToId: ownerId } },
+                  { dealRoom: { members: { some: { userId: ownerId } } } },
+                ],
+              }),
+        },
+        include: { supplier: { select: { name: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      }),
+      this.prisma.crmContact.findMany({
+        where: {
+          deletedAt: null,
+          createdAt: { gte: period.from, lte: period.to },
+          ...(allSales ? {} : { assignedToId: ownerId }),
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      }),
+      this.prisma.campaign.findMany({
+        where: {
+          createdAt: { gte: period.from, lte: period.to },
+          ...(allSales ? {} : { createdById: ownerId }),
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      }),
+    ]);
+
+    const convertedRfqs = rfqs.filter(
+      (r) => r.status === 'SELECTED' || r.status === 'CONVERTED',
+    ).length;
+    const totalOrderValue = orders.reduce((acc, o) => acc.add(o.totalAmount), zero());
+    const wonContacts = crmContacts.filter((c) => c.stage === 'WON').length;
+
+    return this.reportOf(
+      allSales ? 'admin-sales' : 'sales',
+      period,
+      [
+        { key: 'rfqsHandled', label: 'Yêu cầu tìm nguồn trong kỳ', value: rfqs.length },
+        { key: 'rfqsConverted', label: 'Yêu cầu đã chốt / chuyển đơn', value: convertedRfqs },
+        { key: 'ordersCount', label: 'Đơn hàng phát sinh', value: orders.length },
+        { key: 'orderValue', label: 'Tổng giá trị đơn hàng', value: money(totalOrderValue) },
+        { key: 'crmContacts', label: 'Khách hàng CRM mới', value: crmContacts.length },
+        { key: 'crmWon', label: 'Cơ hội CRM chốt thành công', value: wonContacts },
+        { key: 'campaignsCreated', label: 'Lô mua hộ khởi tạo', value: campaigns.length },
+      ],
+      [
+        {
+          key: 'rfqs',
+          title: 'Chi tiết yêu cầu tìm nguồn',
+          columns: [
+            { key: 'requestNo', label: 'Mã YC' },
+            { key: 'title', label: 'Tiêu đề' },
+            { key: 'status', label: 'Trạng thái' },
+            { key: 'assignee', label: 'Phụ trách' },
+            { key: 'createdAt', label: 'Ngày tạo' },
+          ],
+          rows: rfqs.map((r) => ({
+            requestNo: r.requestNo,
+            title: r.title,
+            status: r.status,
+            assignee: r.assignedTo?.email ?? '—',
+            createdAt: r.createdAt.toISOString(),
+          })),
+        },
+        {
+          key: 'orders',
+          title: 'Đơn hàng phát sinh trong kỳ',
+          columns: [
+            { key: 'orderNo', label: 'Mã đơn' },
+            { key: 'supplier', label: 'Nhà cung cấp' },
+            { key: 'status', label: 'Trạng thái' },
+            { key: 'totalAmount', label: 'Giá trị' },
+            { key: 'currency', label: 'Tiền tệ' },
+          ],
+          rows: orders.map((o) => ({
+            orderNo: o.orderNo,
+            supplier: o.supplier.name,
+            status: o.status,
+            totalAmount: money(o.totalAmount),
+            currency: o.currency,
           })),
         },
       ],

@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { Icon } from '@/components/icons/Icon';
+import { CookieConsentBanner } from '@/components/privacy/CookieConsentBanner';
 import {
   Avatar,
   Badge,
@@ -14,10 +16,17 @@ import {
 } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
 import { usePosOutbox } from '@/features/pos/hooks';
+import { inboxApi, useNotificationsSyncSubscription } from '@/features/shared/inbox-api';
 import { cn } from '@/lib/cn';
+import { useRealtimeSubscription } from '@/lib/realtime';
 
 import { Logo } from './Logo';
-import { ACCOUNT_NAV_ITEMS, getRoleNavItems, roleHomePath } from './role-nav';
+import {
+  ACCOUNT_NAV_ITEMS,
+  getRoleNavItems,
+  roleHomePath,
+  roleNotificationsPath,
+} from './role-nav';
 import { RoleSwitcher } from './RoleSwitcher';
 import { ThemeAndLocaleControls } from './ThemeAndLocaleControls';
 
@@ -28,6 +37,33 @@ export function AppLayout() {
   const { me, activeRole, signOut } = useAuth();
   const { isOnline, pendingCount, syncing, syncNow } = usePosOutbox();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const queryClient = useQueryClient();
+
+  const headerNotifQuery = useQuery({
+    queryKey: ['shared', 'notifications', 'header-unread'],
+    queryFn: ({ signal }) => inboxApi.listNotifications({ page: 1, limit: 1 }, signal),
+    enabled: Boolean(me),
+    staleTime: 20_000,
+  });
+
+  const refreshUnreadCounts = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['shared', 'notifications'] });
+    void queryClient.invalidateQueries({ queryKey: ['buyer', 'notifications'] });
+  }, [queryClient]);
+
+  useRealtimeSubscription({
+    enabled: Boolean(me),
+    onEvent: (event) => {
+      if (event === 'notification.new' || event === 'notification.read') {
+        refreshUnreadCounts();
+      }
+    },
+  });
+
+  useNotificationsSyncSubscription(refreshUnreadCounts);
+
+  const unreadCount = headerNotifQuery.data?.unreadCount ?? 0;
+  const notificationsPath = roleNotificationsPath(activeRole);
 
   const navItems = useMemo(() => getRoleNavItems(activeRole), [activeRole]);
   const allItems = useMemo(() => [...navItems, ...ACCOUNT_NAV_ITEMS], [navItems]);
@@ -63,15 +99,20 @@ export function AppLayout() {
               onClick={onSelect}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-3 rounded-md px-3 py-2.5 text-xs font-medium transition-colors',
+                  'flex items-center justify-between gap-3 rounded-md px-3 py-2.5 text-xs font-medium transition-colors',
                   isActive
                     ? 'bg-mint font-bold text-teal'
                     : 'text-muted hover:bg-surface-alt hover:text-ink',
                 )
               }
             >
-              <Icon name={item.icon} size={17} />
-              <span>{t(item.labelKey)}</span>
+              <span className="flex items-center gap-3">
+                <Icon name={item.icon} size={17} />
+                <span>{t(item.labelKey)}</span>
+              </span>
+              {item.key === 'notifications' && unreadCount > 0 ? (
+                <Badge tone="teal">{unreadCount > 99 ? '99+' : unreadCount}</Badge>
+              ) : null}
             </NavLink>
           ))}
         </div>
@@ -142,6 +183,24 @@ export function AppLayout() {
 
             <RoleSwitcher />
             <ThemeAndLocaleControls />
+
+            <button
+              type="button"
+              data-testid="header-notifications-bell"
+              aria-label={t('sharedInbox.notifications.headerBellAria', { count: unreadCount })}
+              onClick={() => navigate(notificationsPath)}
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-line bg-surface text-ink transition-colors hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal"
+            >
+              <Icon name="bell" size={18} />
+              {unreadCount > 0 ? (
+                <span
+                  data-testid="header-unread-badge"
+                  className="absolute -top-1.5 -right-1.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-danger px-1 py-0.5 text-[10px] font-extrabold leading-none text-white"
+                >
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              ) : null}
+            </button>
 
             {me ? (
               <div className="hidden items-center gap-2 border-l border-line pl-3 md:flex">
@@ -221,6 +280,7 @@ export function AppLayout() {
           <span className="truncate max-w-[72px]">{t('nav.accountProfile')}</span>
         </NavLink>
       </nav>
+      <CookieConsentBanner />
     </div>
   );
 }

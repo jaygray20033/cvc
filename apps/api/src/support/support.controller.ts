@@ -56,4 +56,14 @@ export class SupportController {
   ) {
     return this.support.addMessage(actor, id, body);
   }
+
+  @Get('tickets/:id/attachments/:attachmentId/download')
+  @ApiOperation({ summary: 'Lấy liên kết tải tệp đính kèm của ticket hỗ trợ thuộc tôi' })
+  downloadAttachment(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id') id: string,
+    @Param('attachmentId') attachmentId: string,
+  ) {
+    return this.support.downloadAttachmentMine(actor, id, attachmentId);
+  }
 }

@@ -111,28 +111,8 @@ export class PayoutsService {
     const bankAccount = await this.validateBankAccount(input.bankAccountId, supplier);
 
     const amount = new Prisma.Decimal(input.amount);
-    const committed = await this.prisma.payout.aggregate({
-      where: {
-        payeeType: 'supplier',
-        purposeType: 'order',
-        purposeId: order.id,
-        status: { in: COMMITTED_STATUSES },
-      },
-      _sum: { amount: true },
-    });
-    const already = committed._sum.amount ?? new Prisma.Decimal(0);
-    if (already.plus(amount).gt(order.totalAmount)) {
-      throw this.conflict(
-        'PAYOUT_EXCEEDS_ORDER',
-        `Tổng chi cho đơn vượt giá trị đơn (đã lên lệnh ${already} ${order.currency}).`,
-      );
-    }
-
-    const payoutNo = await this.uniqueValue('payoutNo', () => `CVC-PO-${hex(6)}`);
-    const referenceCode = await this.uniqueReference();
-
-    const payout = await this.prisma.$transaction(async (tx) => {
-      const latestCommitted = await tx.payout.aggregate({
+    const [committed, claimRefunds, manualOrderRefunds] = await Promise.all([
+      this.prisma.payout.aggregate({
         where: {
           payeeType: 'supplier',
           purposeType: 'order',
@@ -140,12 +120,82 @@ export class PayoutsService {
           status: { in: COMMITTED_STATUSES },
         },
         _sum: { amount: true },
-      });
+      }),
+      this.prisma.refund.aggregate({
+        where: {
+          orderId: order.id,
+          status: { in: ['PENDING', 'PROCESSING', 'COMPLETED'] },
+          currency: order.currency,
+        },
+        _sum: { amount: true },
+      }),
+      this.prisma.payout.aggregate({
+        where: {
+          purposeType: 'order_refund',
+          purposeId: order.id,
+          status: { in: COMMITTED_STATUSES },
+        },
+        _sum: { amount: true },
+      }),
+    ]);
+    const already = committed._sum.amount ?? new Prisma.Decimal(0);
+    const totalRefunded = (claimRefunds._sum.amount ?? new Prisma.Decimal(0)).plus(
+      manualOrderRefunds._sum.amount ?? new Prisma.Decimal(0),
+    );
+    const netOrderCeiling = Prisma.Decimal.max(
+      new Prisma.Decimal(0),
+      order.totalAmount.minus(totalRefunded),
+    );
+    if (netOrderCeiling.lte(0) || already.plus(amount).gt(netOrderCeiling)) {
+      throw this.conflict(
+        'PAYOUT_EXCEEDS_ORDER',
+        `Tổng chi cho đơn vượt giá trị thực nhận sau hoàn tiền (trần chi còn lại ${Prisma.Decimal.max(new Prisma.Decimal(0), netOrderCeiling.minus(already))} ${order.currency}).`,
+      );
+    }
+
+    const payoutNo = await this.uniqueValue('payoutNo', () => `CVC-PO-${hex(6)}`);
+    const referenceCode = await this.uniqueReference();
+
+    const payout = await this.prisma.$transaction(async (tx) => {
+      const [latestCommitted, latestClaimRefunds, latestManualRefunds] = await Promise.all([
+        tx.payout.aggregate({
+          where: {
+            payeeType: 'supplier',
+            purposeType: 'order',
+            purposeId: order.id,
+            status: { in: COMMITTED_STATUSES },
+          },
+          _sum: { amount: true },
+        }),
+        tx.refund.aggregate({
+          where: {
+            orderId: order.id,
+            status: { in: ['PENDING', 'PROCESSING', 'COMPLETED'] },
+            currency: order.currency,
+          },
+          _sum: { amount: true },
+        }),
+        tx.payout.aggregate({
+          where: {
+            purposeType: 'order_refund',
+            purposeId: order.id,
+            status: { in: COMMITTED_STATUSES },
+          },
+          _sum: { amount: true },
+        }),
+      ]);
       const latestAlready = latestCommitted._sum.amount ?? new Prisma.Decimal(0);
-      if (latestAlready.plus(amount).gt(order.totalAmount)) {
+      const latestRefunded = (latestClaimRefunds._sum.amount ?? new Prisma.Decimal(0)).plus(
+        latestManualRefunds._sum.amount ?? new Prisma.Decimal(0),
+      );
+      const latestCeiling = Prisma.Decimal.max(
+        new Prisma.Decimal(0),
+        order.totalAmount.minus(latestRefunded),
+      );
+      if (latestCeiling.lte(0) || latestAlready.plus(amount).gt(latestCeiling)) {
         throw this.conflict(
           'PAYOUT_EXCEEDS_ORDER',
-          `Tổng chi cho đơn vượt giá trị đơn (đã lên lệnh ${latestAlready} ${order.currency}).`,
+          `Tổng chi cho đơn vượt giá trị thực nhận sau hoàn tiền (trần chi còn lại ${Prisma.Decimal.max(new Prisma.Decimal(0), latestCeiling.minus(latestAlready))} ${order.currency}).`,
         );
       }
 
@@ -1363,6 +1413,7 @@ export class PayoutsService {
         bankName: true,
         holderName: true,
         accountNoLast4: true,
+        verificationStatus: true,
       },
     });
     if (!account) throw new NotFoundException('Tài khoản nhận tiền không tồn tại.');
@@ -1370,6 +1421,12 @@ export class PayoutsService {
       throw this.badRequest(
         'PAYOUT_BANK_ACCOUNT_NOT_VERIFIED',
         'Tài khoản nhận tiền không thuộc người dùng đã xác minh của nhà cung cấp.',
+      );
+    }
+    if (account.verificationStatus && account.verificationStatus !== 'VERIFIED') {
+      throw this.conflict(
+        'PAYOUT_BANK_ACCOUNT_PENDING_VERIFICATION',
+        'Tài khoản nhận tiền của nhà cung cấp đang chờ xác minh lại trước khi chi tiền.',
       );
     }
     const allowed = [supplier.name, supplier.contactName].filter((value): value is string =>

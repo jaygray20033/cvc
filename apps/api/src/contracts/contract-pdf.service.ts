@@ -152,10 +152,16 @@ export class ContractPdfService {
         doc.moveDown(0.45);
         continue;
       }
-      const isHeading = /^(Điều\s+\d+|CỘNG HÒA|Độc lập|HỢP ĐỒNG|THỎA THUẬN|ĐẠI DIỆN)/i.test(text);
+      const isHeading =
+        /^(Điều\s+\d+|Article\s+\d+|CỘNG HÒA|SOCIALIST REPUBLIC|Độc lập|HỢP ĐỒNG|SOURCING FACILITATION|THỎA THUẬN|ĐẠI DIỆN|FOR AND ON BEHALF)/i.test(
+          text,
+        );
       if (isHeading) {
         doc.font('NotoSans-Bold').fontSize(10.5);
-        doc.text(text, { align: text.startsWith('Điều') ? 'left' : 'center', lineGap: 1.5 });
+        doc.text(text, {
+          align: /^(Điều|Article)\b/i.test(text) ? 'left' : 'center',
+          lineGap: 1.5,
+        });
         doc.font('NotoSans').fontSize(10);
       } else {
         doc.text(text, { align: 'justify', lineGap: 2.5, paragraphGap: 2 });

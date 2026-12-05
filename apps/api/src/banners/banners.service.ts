@@ -29,17 +29,26 @@ export class BannersService {
   async create(actor: AccessPayload, input: CreatePartnerBannerInput) {
     this.assertWindow(input.startsAt, input.endsAt);
     if (input.logoFileObjectId) await this.validateLogo(input.logoFileObjectId);
+    if (input.consentFileObjectId) await this.validateConsentFile(input.consentFileObjectId);
+    if (input.storeId) await this.validateStore(input.storeId);
+    const consentConfirmedAt =
+      input.consentConfirmedAt ??
+      (input.consentReference || input.consentFileObjectId ? new Date() : undefined);
     const banner = await this.prisma.partnerBanner.create({
       data: {
         partnerType: input.partnerType,
         name: input.name,
         logoFileObjectId: input.logoFileObjectId,
+        storeId: input.storeId ?? null,
         linkUrl: input.linkUrl,
         position: input.position,
         isActive: input.isActive ?? true,
         sortIndex: input.sortIndex ?? 0,
         startsAt: input.startsAt,
         endsAt: input.endsAt,
+        consentReference: input.consentReference ?? null,
+        consentConfirmedAt: consentConfirmedAt ?? null,
+        consentFileObjectId: input.consentFileObjectId ?? null,
       },
     });
     await this.bustCache();
@@ -71,18 +80,32 @@ export class BannersService {
     const endsAt = input.endsAt ?? banner.endsAt;
     this.assertWindow(startsAt, endsAt);
     if (input.logoFileObjectId) await this.validateLogo(input.logoFileObjectId);
+    if (input.consentFileObjectId) await this.validateConsentFile(input.consentFileObjectId);
+    if (input.storeId) await this.validateStore(input.storeId);
     const updated = await this.prisma.partnerBanner.update({
       where: { id },
       data: {
         partnerType: input.partnerType,
         name: input.name,
         logoFileObjectId: input.logoFileObjectId,
+        ...(input.storeId !== undefined ? { storeId: input.storeId } : {}),
         linkUrl: input.linkUrl,
         position: input.position,
         isActive: input.isActive,
         sortIndex: input.sortIndex,
         startsAt: input.startsAt,
         endsAt: input.endsAt,
+        ...(input.consentReference !== undefined
+          ? { consentReference: input.consentReference }
+          : {}),
+        ...(input.consentConfirmedAt !== undefined
+          ? { consentConfirmedAt: input.consentConfirmedAt }
+          : input.consentReference && !banner.consentConfirmedAt
+            ? { consentConfirmedAt: new Date() }
+            : {}),
+        ...(input.consentFileObjectId !== undefined
+          ? { consentFileObjectId: input.consentFileObjectId }
+          : {}),
       },
     });
     await this.bustCache();
@@ -118,17 +141,29 @@ export class BannersService {
         ],
       },
       orderBy: [{ sortIndex: 'asc' }, { createdAt: 'desc' }],
-      include: { logoFile: { select: { id: true, s3Key: true } } },
+      include: {
+        logoFile: { select: { id: true, s3Key: true } },
+        store: {
+          select: { slug: true, name: true, status: true, publishedAt: true, verifiedBadge: true },
+        },
+      },
     });
-    const items = rows.map((row) => ({
-      id: row.id,
-      partnerType: row.partnerType,
-      name: row.name,
-      logo: row.logoFile ? { id: row.logoFile.id, s3Key: row.logoFile.s3Key } : null,
-      linkUrl: row.linkUrl,
-      position: row.position,
-      sortIndex: row.sortIndex,
-    }));
+    const items = rows.map((row) => {
+      const liveStore =
+        row.store && row.store.status === 'APPROVED' && row.store.publishedAt !== null
+          ? { slug: row.store.slug, name: row.store.name, verifiedBadge: row.store.verifiedBadge }
+          : null;
+      return {
+        id: row.id,
+        partnerType: row.partnerType,
+        name: row.name,
+        logo: row.logoFile ? { id: row.logoFile.id, s3Key: row.logoFile.s3Key } : null,
+        linkUrl: row.linkUrl ?? (liveStore ? `/gian-hang/${liveStore.slug}` : null),
+        store: liveStore,
+        position: row.position,
+        sortIndex: row.sortIndex,
+      };
+    });
     await this.redis.setWithTtl(key, JSON.stringify({ items }), CACHE_TTL_MS);
     return { items };
   }
@@ -160,17 +195,43 @@ export class BannersService {
     }
   }
 
+  private async validateConsentFile(fileObjectId: string): Promise<void> {
+    const file = await this.prisma.fileObject.findUnique({
+      where: { id: fileObjectId },
+      select: { status: true, scanStatus: true },
+    });
+    if (!file) throw new BadRequestException('Tệp văn bản đồng ý của đối tác không tồn tại.');
+    if (file.status !== 'READY') {
+      throw new BadRequestException('Tệp văn bản đồng ý chưa hoàn tất tải lên (chưa READY).');
+    }
+    if (file.scanStatus === 'INFECTED' || file.scanStatus === 'ERROR') {
+      throw new BadRequestException('Tệp văn bản đồng ý không qua được quét an toàn.');
+    }
+  }
+
+  private async validateStore(storeId: string): Promise<void> {
+    const store = await this.prisma.supplierStore.findUnique({
+      where: { id: storeId },
+      select: { id: true },
+    });
+    if (!store) throw new BadRequestException('Gian hàng liên kết không tồn tại.');
+  }
+
   private mapAdmin(banner: {
     id: string;
     partnerType: string;
     name: string;
     logoFileObjectId: string | null;
+    storeId: string | null;
     linkUrl: string | null;
     position: string;
     isActive: boolean;
     sortIndex: number;
     startsAt: Date | null;
     endsAt: Date | null;
+    consentReference: string | null;
+    consentConfirmedAt: Date | null;
+    consentFileObjectId: string | null;
     createdAt: Date;
     updatedAt: Date;
   }) {
@@ -179,12 +240,16 @@ export class BannersService {
       partnerType: banner.partnerType,
       name: banner.name,
       logoFileObjectId: banner.logoFileObjectId,
+      storeId: banner.storeId,
       linkUrl: banner.linkUrl,
       position: banner.position,
       isActive: banner.isActive,
       sortIndex: banner.sortIndex,
       startsAt: banner.startsAt,
       endsAt: banner.endsAt,
+      consentReference: banner.consentReference,
+      consentConfirmedAt: banner.consentConfirmedAt,
+      consentFileObjectId: banner.consentFileObjectId,
       createdAt: banner.createdAt,
       updatedAt: banner.updatedAt,
     };

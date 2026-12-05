@@ -147,17 +147,42 @@ export class LedgerService {
     }
 
     for (const line of lines) {
-      const account = await tx.ledgerAccount.upsert({
-        where: { code: line.accountCode },
-        create: {
-          code: line.accountCode,
-          name: line.accountName,
-          type: line.accountType,
-          currency,
-        },
-        update: {},
-        select: { id: true, type: true, currency: true, isActive: true },
-      });
+      const accountSelect = { id: true, type: true, currency: true, isActive: true } as const;
+      let account =
+        typeof tx.ledgerAccount.findUnique === 'function'
+          ? await tx.ledgerAccount.findUnique({
+              where: { code: line.accountCode },
+              select: accountSelect,
+            })
+          : null;
+      if (!account) {
+        try {
+          account = await tx.ledgerAccount.upsert({
+            where: { code: line.accountCode },
+            create: {
+              code: line.accountCode,
+              name: line.accountName,
+              type: line.accountType,
+              currency,
+            },
+            update: {},
+            select: accountSelect,
+          });
+        } catch (err) {
+          if (
+            err instanceof Prisma.PrismaClientKnownRequestError &&
+            err.code === 'P2002' &&
+            typeof tx.ledgerAccount.findUniqueOrThrow === 'function'
+          ) {
+            account = await tx.ledgerAccount.findUniqueOrThrow({
+              where: { code: line.accountCode },
+              select: accountSelect,
+            });
+          } else {
+            throw err;
+          }
+        }
+      }
       if (account.currency !== currency) {
         throw new BadRequestException({
           code: 'LEDGER_ACCOUNT_CURRENCY_MISMATCH',

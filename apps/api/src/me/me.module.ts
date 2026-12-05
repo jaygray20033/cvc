@@ -5,10 +5,12 @@ import { JwtModule } from '@nestjs/jwt';
 import { TokenService } from '../auth/token.service';
 import { MeController } from './me.controller';
 import { MeService } from './me.service';
+import { PrivacyTelemetryController } from './privacy-telemetry.controller';
+import { PrivacyTelemetryService } from './privacy-telemetry.service';
 import { ProfileController } from './profile.controller';
 import { ProfileService } from './profile.service';
 
-// Multi-role endpoints (P2.9) + profile/addresses/bank accounts (P2.11).
+// Multi-role endpoints (P2.9) + profile/addresses/bank accounts (P2.11) + privacy/telemetry (F60/F61).
 // Prisma and MailService are global; TokenService needs JwtModule (same
 // secret/TTL setup as the auth module).
 @Module({
@@ -21,7 +23,7 @@ import { ProfileService } from './profile.service';
       }),
     }),
   ],
-  controllers: [MeController, ProfileController],
-  providers: [MeService, ProfileService, TokenService],
+  controllers: [MeController, ProfileController, PrivacyTelemetryController],
+  providers: [MeService, ProfileService, PrivacyTelemetryService, TokenService],
 })
 export class MeModule {}

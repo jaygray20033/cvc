@@ -790,6 +790,96 @@
         ]
       }
     },
+    "/me/privacy": {
+      "get": {
+        "operationId": "PrivacyTelemetryController_overview",
+        "summary": "Tổng quan quyền riêng tư, lịch sử đồng ý & điều kiện xóa tài khoản (F61)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "privacy-telemetry"
+        ]
+      }
+    },
+    "/me/privacy/export": {
+      "get": {
+        "operationId": "PrivacyTelemetryController_exportData",
+        "summary": "Xuất toàn bộ dữ liệu cá nhân dạng JSON (không lộ khóa bí mật - F61)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "privacy-telemetry"
+        ]
+      }
+    },
+    "/me/privacy/delete-request": {
+      "post": {
+        "operationId": "PrivacyTelemetryController_requestDeletion",
+        "summary": "Gửi yêu cầu xóa tài khoản & dữ liệu cá nhân (F61)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "privacy-telemetry"
+        ]
+      }
+    },
+    "/me/privacy/cookies": {
+      "post": {
+        "operationId": "PrivacyTelemetryController_saveAuthenticatedCookieConsent",
+        "summary": "Lưu tùy chọn đồng ý cookie cho người dùng đã đăng nhập (F61)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "privacy-telemetry"
+        ]
+      }
+    },
+    "/public/cookie-consent": {
+      "post": {
+        "operationId": "PrivacyTelemetryController_savePublicCookieConsent",
+        "summary": "Ghi nhận tùy chọn đồng ý cookie theo từng nhóm (F61)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "privacy-telemetry"
+        ]
+      }
+    },
+    "/public/client-errors": {
+      "post": {
+        "operationId": "PrivacyTelemetryController_captureClientError",
+        "summary": "Thu nhận lỗi frontend (tương thích Sentry) kèm requestId, tự ẩn PII (F60)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "privacy-telemetry"
+        ]
+      }
+    },
     "/me/kyc": {
       "get": {
         "operationId": "KycController_listMine",
@@ -1970,7 +2060,7 @@
     "/notifications": {
       "get": {
         "operationId": "NotificationsController_list",
-        "summary": "Danh sách thông báo của tôi + số chưa đọc",
+        "summary": "Danh sách thông báo của tôi + số chưa đọc (?unreadOnly=&category=)",
         "parameters": [],
         "responses": {
           "200": {
@@ -2300,7 +2390,22 @@
     "/admin/sourcing-requests": {
       "get": {
         "operationId": "AdminSourcingController_list",
-        "summary": "Danh sách yêu cầu (lọc status, assignee)",
+        "summary": "Danh sách yêu cầu (lọc status, assignee, phạm vi sales)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-sourcing-requests"
+        ]
+      }
+    },
+    "/admin/sourcing-requests/staff": {
+      "get": {
+        "operationId": "AdminSourcingController_listStaff",
+        "summary": "Danh sách nhân sự nội bộ (sales / inspector / admin) để phân công",
         "parameters": [],
         "responses": {
           "200": {
@@ -2315,7 +2420,7 @@
     "/admin/sourcing-requests/{id}": {
       "get": {
         "operationId": "AdminSourcingController_detail",
-        "summary": "Chi tiết yêu cầu (kèm ghi chú nội bộ)",
+        "summary": "Chi tiết yêu cầu (kèm ghi chú nội bộ, danh sách báo giá & NCC đã mời)",
         "parameters": [
           {
             "name": "id",
@@ -3977,6 +4082,19 @@
       }
     },
     "/admin/campaigns": {
+      "get": {
+        "operationId": "AdminCampaignsController_listAdmin",
+        "summary": "Danh sách lô mua hộ (gồm nháp/đã hủy; sales chỉ thấy lô của mình)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      },
       "post": {
         "operationId": "AdminCampaignsController_create",
         "summary": "Tạo lô mua hộ ở trạng thái nháp (kèm hàng, rủi ro, khảo sát)",
@@ -3991,11 +4109,20 @@
         ]
       }
     },
-    "/admin/campaigns/preview-economics": {
-      "post": {
-        "operationId": "AdminCampaignsController_previewEconomics",
-        "summary": "Xem trước công thức kinh tế theo tham số nhập tay (không lưu)",
-        "parameters": [],
+    "/admin/campaigns/{id}": {
+      "get": {
+        "operationId": "AdminCampaignsController_detailAdmin",
+        "summary": "Chi tiết lô mua hộ cho admin/sales/inspector (F47, F48, F52)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -4004,9 +4131,7 @@
         "tags": [
           "admin"
         ]
-      }
-    },
-    "/admin/campaigns/{id}": {
+      },
       "put": {
         "operationId": "AdminCampaignsController_update",
         "summary": "Sửa lô; chặn sửa giá sau khi có người tham gia",
@@ -4020,6 +4145,21 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/campaigns/preview-economics": {
+      "post": {
+        "operationId": "AdminCampaignsController_previewEconomics",
+        "summary": "Xem trước công thức kinh tế theo tham số nhập tay (không lưu)",
+        "parameters": [],
         "responses": {
           "200": {
             "description": ""
@@ -5275,6 +5415,30 @@
         "parameters": [
           {
             "name": "participationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "contracts"
+        ]
+      }
+    },
+    "/contracts/owner/retail-registration/{registrationId}": {
+      "post": {
+        "operationId": "ContractsController_prepareRetailRegistrationContract",
+        "summary": "Điểm bán khởi tạo/mở luồng ký thỏa thuận nhận bán giùm (manual hoặc vContract — F39)",
+        "parameters": [
+          {
+            "name": "registrationId",
             "required": true,
             "in": "path",
             "schema": {
@@ -6740,6 +6904,80 @@
         ]
       }
     },
+    "/admin/categories": {
+      "get": {
+        "operationId": "AdminProductsController_listCategories",
+        "summary": "Danh sách danh mục sản phẩm (admin - F51)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "post": {
+        "operationId": "AdminProductsController_createCategory",
+        "summary": "Tạo danh mục sản phẩm mới (F51)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/categories/{id}": {
+      "put": {
+        "operationId": "AdminProductsController_updateCategory",
+        "summary": "Cập nhật danh mục sản phẩm (F51)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminProductsController_removeCategory",
+        "summary": "Xóa mềm danh mục sản phẩm (F51)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
     "/admin/sourcing-cases/{id}/publish": {
       "post": {
         "operationId": "AdminProductsController_publishCase",
@@ -7025,6 +7263,49 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/stores": {
+      "get": {
+        "operationId": "RetailStoresController_listMine",
+        "summary": "Danh sách điểm bán của tôi (staff xem toàn bộ điểm bán hoạt động)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      },
+      "post": {
+        "operationId": "RetailStoresController_create",
+        "summary": "Đăng ký điểm bán mới cho tài khoản bán giùm",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "retail"
+        ]
+      }
+    },
+    "/retail/stores/directory": {
+      "get": {
+        "operationId": "RetailStoresController_directory",
+        "summary": "Danh bạ điểm bán đang hoạt động (chọn điểm nhận khi chuyển kho)",
+        "parameters": [],
         "responses": {
           "200": {
             "description": ""
@@ -8053,7 +8334,7 @@
     "/supplier/products/{id}/visibility": {
       "patch": {
         "operationId": "SupplierPortalController_setVisibility",
-        "summary": "Ẩn/hiện sản phẩm (hiện cần admin duyệt trước)",
+        "summary": "Ẩn/hiện sản phẩm trên danh mục công khai hoặc gian hàng",
         "parameters": [
           {
             "name": "id",
@@ -8074,7 +8355,307 @@
         ]
       }
     },
+    "/supplier/products/{id}/images": {
+      "post": {
+        "operationId": "SupplierPortalController_addImages",
+        "summary": "Thêm ảnh cho sản phẩm của chính mình (F43)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/products/{id}/images/{imageId}": {
+      "delete": {
+        "operationId": "SupplierPortalController_removeImage",
+        "summary": "Xóa ảnh sản phẩm của chính mình (F43)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/products/{id}/specs": {
+      "put": {
+        "operationId": "SupplierPortalController_replaceSpecs",
+        "summary": "Cập nhật bộ thông số kỹ thuật sản phẩm của chính mình (F43)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/store": {
+      "get": {
+        "operationId": "SupplierPortalController_getStore",
+        "summary": "Xem gian hàng của nhà cung cấp đang đăng nhập (G10)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      },
+      "put": {
+        "operationId": "SupplierPortalController_updateStore",
+        "summary": "Lưu bản nháp gian hàng (chặn thông tin liên hệ trực tiếp — G10)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/store/media": {
+      "post": {
+        "operationId": "SupplierPortalController_addStoreMedia",
+        "summary": "Thêm ảnh nhà máy / chứng chỉ PDF / link video vào gian hàng (G10)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/store/media/order": {
+      "put": {
+        "operationId": "SupplierPortalController_reorderStoreMedia",
+        "summary": "Sắp xếp thứ tự và cập nhật chú thích tư liệu gian hàng (G3/G10)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/store/media/{mediaId}": {
+      "put": {
+        "operationId": "SupplierPortalController_updateStoreMediaCaption",
+        "summary": "Cập nhật chú thích tư liệu gian hàng (G3)",
+        "parameters": [
+          {
+            "name": "mediaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      },
+      "delete": {
+        "operationId": "SupplierPortalController_removeStoreMedia",
+        "summary": "Xóa tư liệu khỏi gian hàng (G3/G10)",
+        "parameters": [
+          {
+            "name": "mediaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/store/accept-terms": {
+      "post": {
+        "operationId": "SupplierPortalController_acceptStoreTerms",
+        "summary": "Chấp nhận điều khoản mở gian hàng nhà cung cấp (G7/G10)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/store/submit": {
+      "post": {
+        "operationId": "SupplierPortalController_submitStore",
+        "summary": "Gửi gian hàng để CVC kiểm duyệt (G3/G10)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/store/status": {
+      "get": {
+        "operationId": "SupplierPortalController_getStoreStatus",
+        "summary": "Xem trạng thái duyệt và lịch sử kiểm duyệt gian hàng (G3)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/store/stats": {
+      "get": {
+        "operationId": "SupplierPortalController_getStoreStats",
+        "summary": "Số liệu cơ bản của gian hàng: lượt xem, số yêu cầu báo giá (G3)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/profile": {
+      "get": {
+        "operationId": "SupplierPortalController_getProfile",
+        "summary": "Xem thông tin pháp lý doanh nghiệp và tài khoản nhận tiền NCC (F46)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      },
+      "put": {
+        "operationId": "SupplierPortalController_updateProfile",
+        "summary": "Cập nhật thông tin doanh nghiệp nhà cung cấp (F46)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
+    "/supplier/bank-account": {
+      "put": {
+        "operationId": "SupplierPortalController_updateBankAccount",
+        "summary": "Cập nhật tài khoản nhận tiền NCC — đổi số TK tự động chuyển chờ xác minh lại (F46)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "supplier-products"
+        ]
+      }
+    },
     "/admin/suppliers": {
+      "get": {
+        "operationId": "AdminSuppliersController_listSuppliers",
+        "summary": "Danh sách nhà cung cấp cho Admin & Sales (F47, F51)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      },
       "post": {
         "operationId": "AdminSuppliersController_createSupplier",
         "summary": "Tạo nhà cung cấp",
@@ -8089,7 +8670,44 @@
         ]
       }
     },
+    "/admin/suppliers/{id}": {
+      "put": {
+        "operationId": "AdminSuppliersController_updateSupplier",
+        "summary": "Cập nhật thông tin nhà cung cấp (F51)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
     "/admin/supplier-accounts": {
+      "get": {
+        "operationId": "AdminSuppliersController_listAccounts",
+        "summary": "Danh sách tài khoản đăng nhập của các nhà cung cấp (F51)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      },
       "post": {
         "operationId": "AdminSuppliersController_createAccount",
         "summary": "Tạo tài khoản đăng nhập NCC + gửi email mời (createAccount)",
@@ -8125,6 +8743,426 @@
         },
         "tags": [
           "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/supplier-stores": {
+      "get": {
+        "operationId": "AdminSuppliersController_listStores",
+        "summary": "Hàng đợi duyệt & quản lý gian hàng nhà cung cấp (G11)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/supplier-stores/{id}": {
+      "get": {
+        "operationId": "AdminSuppliersController_getStore",
+        "summary": "Chi tiết gian hàng NCC để duyệt / đối chiếu nháp — live (G11)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/supplier-stores/{id}/review": {
+      "post": {
+        "operationId": "AdminSuppliersController_reviewStore",
+        "summary": "Duyệt, từ chối, yêu cầu sửa hoặc khóa/mở gian hàng NCC (G11)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/stores": {
+      "get": {
+        "operationId": "AdminSuppliersController_listStoresAlias",
+        "summary": "Hàng đợi duyệt & quản lý gian hàng nhà cung cấp (G4)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/stores/{id}": {
+      "get": {
+        "operationId": "AdminSuppliersController_getStoreAlias",
+        "summary": "Chi tiết gian hàng nhà cung cấp kèm bản nháp & báo cáo (G4)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/stores/{id}/diff": {
+      "get": {
+        "operationId": "AdminSuppliersController_getStoreDiff",
+        "summary": "So sánh bản nháp chờ duyệt với bản đang xuất bản công khai (G4)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/stores/{id}/approve": {
+      "post": {
+        "operationId": "AdminSuppliersController_approveStore",
+        "summary": "Phê duyệt xuất bản gian hàng / bản nháp mới (G4)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/stores/{id}/reject": {
+      "post": {
+        "operationId": "AdminSuppliersController_rejectStore",
+        "summary": "Từ chối duyệt gian hàng kèm lý do bắt buộc (G4)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/stores/{id}/request-changes": {
+      "post": {
+        "operationId": "AdminSuppliersController_requestStoreChanges",
+        "summary": "Yêu cầu nhà cung cấp chỉnh sửa gian hàng (G4)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/stores/{id}/suspend": {
+      "post": {
+        "operationId": "AdminSuppliersController_suspendStore",
+        "summary": "Tạm ngưng / gỡ khẩn cấp gian hàng công khai kèm xóa cache (G4)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/stores/{id}/restore": {
+      "post": {
+        "operationId": "AdminSuppliersController_restoreStore",
+        "summary": "Mở lại gian hàng đã tạm ngưng (G4)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/stores/{id}/sponsor": {
+      "patch": {
+        "operationId": "AdminSuppliersController_updateStoreSponsor",
+        "summary": "Cấu hình ưu tiên tài trợ cho gian hàng trên trang danh sách (G8)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/store-reports": {
+      "get": {
+        "operationId": "AdminSuppliersController_listStoreReports",
+        "summary": "Hàng đợi báo cáo vi phạm gian hàng từ trang công khai (G7/G11)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/store-reports/{id}/resolve": {
+      "post": {
+        "operationId": "AdminSuppliersController_resolveStoreReport",
+        "summary": "Xử lý báo cáo vi phạm gian hàng (G7/G11)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/admin/suppliers/{id}/verify-bank": {
+      "post": {
+        "operationId": "AdminSuppliersController_verifyBank",
+        "summary": "Xác minh lại tài khoản ngân hàng nhận tiền của NCC (F46)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-suppliers"
+        ]
+      }
+    },
+    "/public/stores": {
+      "get": {
+        "operationId": "PublicStoresController_list",
+        "summary": "Danh sách gian hàng nhà cung cấp đã được CVC phê duyệt (?q=&category=&province=&page=)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-stores"
+        ]
+      }
+    },
+    "/public/stores/{slug}": {
+      "get": {
+        "operationId": "PublicStoresController_detail",
+        "summary": "Chi tiết gian hàng nhà cung cấp công khai theo slug",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-stores"
+        ]
+      }
+    },
+    "/public/stores/{slug}/products": {
+      "get": {
+        "operationId": "PublicStoresController_products",
+        "summary": "Danh sách sản phẩm trưng bày trên gian hàng nhà cung cấp công khai",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-stores"
+        ]
+      }
+    },
+    "/public/stores/{slug}/report": {
+      "post": {
+        "operationId": "PublicStoresController_report",
+        "summary": "Báo cáo vi phạm gian hàng nhà cung cấp từ trang công khai (G7)",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-stores"
         ]
       }
     },
@@ -8981,6 +10019,38 @@
         "operationId": "InspectorVisitsController_list",
         "summary": "Danh sách phiên kiểm tra thực địa",
         "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "inspection"
+        ]
+      }
+    },
+    "/inspector/visits/lots": {
+      "get": {
+        "operationId": "InspectorVisitsController_listLots",
+        "summary": "Danh sách lô hàng (InventoryLot) tại điểm bán hoặc chiến dịch (F48)",
+        "parameters": [
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -9953,6 +11023,38 @@
         ]
       }
     },
+    "/support/tickets/{id}/attachments/{attachmentId}/download": {
+      "get": {
+        "operationId": "SupportController_downloadAttachment",
+        "summary": "Lấy liên kết tải tệp đính kèm của ticket hỗ trợ thuộc tôi",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "support"
+        ]
+      }
+    },
     "/admin/support/tickets": {
       "get": {
         "operationId": "AdminSupportController_list",
@@ -10064,6 +11166,38 @@
         ]
       }
     },
+    "/admin/support/tickets/{id}/attachments/{attachmentId}/download": {
+      "get": {
+        "operationId": "AdminSupportController_downloadAttachment",
+        "summary": "Lấy liên kết tải tệp đính kèm của ticket hỗ trợ (admin)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/public/contact": {
       "post": {
         "operationId": "PublicContactController_submit",
@@ -10076,6 +11210,210 @@
         },
         "tags": [
           "public-contact"
+        ]
+      }
+    },
+    "/admin/dashboard": {
+      "get": {
+        "operationId": "AdminPortalController_dashboard",
+        "summary": "Bảng điều khiển Admin tổng hợp KPI, dòng tiền, cảnh báo & biểu đồ (F49)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users": {
+      "get": {
+        "operationId": "AdminPortalController_listUsers",
+        "summary": "Danh sách người dùng hệ thống (lọc vai trò, trạng thái - F50)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users/{id}": {
+      "get": {
+        "operationId": "AdminPortalController_userDetail",
+        "summary": "Chi tiết hồ sơ, vai trò & tài khoản ngân hàng của người dùng (F50)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users/{id}/status": {
+      "patch": {
+        "operationId": "AdminPortalController_updateStatus",
+        "summary": "Khóa hoặc mở khóa tài khoản người dùng (ghi AuditLog - F50)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users/{id}/roles": {
+      "put": {
+        "operationId": "AdminPortalController_updateRoles",
+        "summary": "Cấp / đổi vai trò và nhóm quyền admin (chỉ admin_super - F50)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users/{id}/login-history": {
+      "get": {
+        "operationId": "AdminPortalController_loginHistory",
+        "summary": "Lịch sử phiên đăng nhập & sự kiện bảo mật của người dùng (F50)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/notification-templates": {
+      "get": {
+        "operationId": "AdminPortalController_notificationTemplates",
+        "summary": "Danh mục mẫu thông báo in-app & email của hệ thống (F55)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/client-errors": {
+      "get": {
+        "operationId": "AdminPortalController_clientErrors",
+        "summary": "Nhật ký lỗi frontend đã lọc dữ liệu nhạy cảm kèm requestId (F60)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/imports/{entity}/template": {
+      "get": {
+        "operationId": "AdminImportController_getTemplate",
+        "summary": "Tải file CSV mẫu & hướng dẫn cột dữ liệu thật (C1)",
+        "parameters": [
+          {
+            "name": "entity",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-imports"
+        ]
+      }
+    },
+    "/admin/imports/{entity}": {
+      "post": {
+        "operationId": "AdminImportController_runImport",
+        "summary": "Kiểm tra trước (dryRun) hoặc import hàng loạt CSV/XLSX (C1)",
+        "parameters": [
+          {
+            "name": "entity",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-imports"
         ]
       }
     }

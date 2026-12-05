@@ -58,6 +58,8 @@ export default function BuyerCreateRfqPage() {
 
   const prefillTitle = searchParams.get('title') ?? searchParams.get('sku') ?? '';
   const prefillQty = Number(searchParams.get('quantity') ?? '0');
+  const sourceStoreSlug = searchParams.get('store')?.trim() ?? '';
+  const sourceStoreName = searchParams.get('storeName')?.trim() ?? sourceStoreSlug;
 
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFileResult[]>(
     () => inMemoryRfqDraft?.files ?? [],
@@ -157,6 +159,7 @@ export default function BuyerCreateRfqPage() {
         currency: values.currency,
         targetPrice: parsedTarget,
         expiresAt: parsedExpires,
+        sourceStoreSlug: sourceStoreSlug || undefined,
         fileObjectIds: uploadedFiles.length > 0 ? uploadedFiles.map((f) => f.fileId) : undefined,
       });
       inMemoryRfqDraft = null;
@@ -202,6 +205,12 @@ export default function BuyerCreateRfqPage() {
           </Button>
         </div>
       </div>
+
+      {sourceStoreSlug ? (
+        <Notice variant="info">
+          {t('publicStores.targetedRfqBanner', { name: sourceStoreName })}
+        </Notice>
+      ) : null}
 
       {hasRestoredDraft ? (
         <Notice variant="info">

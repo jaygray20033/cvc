@@ -552,6 +552,10 @@ export class ParticipationsService {
       if (ledger.alreadyPosted) {
         throw this.conflict('PAYMENT_ALREADY_POSTED', 'Khoản này đã được ghi sổ cái.');
       }
+      await tx.wallet.updateMany({
+        where: { userId: participation.userId },
+        data: { balance: { increment: received } },
+      });
 
       // paid -> active only when the lot share is fully covered.
       const totalPaid = participation.amountPaid.plus(received);
@@ -879,6 +883,12 @@ export class ParticipationsService {
       },
       data: { status: 'EXPIRED', expiredAt: new Date() },
     });
+    if (!ledger.alreadyPosted) {
+      await tx.wallet.updateMany({
+        where: { userId: participation.userId },
+        data: { balance: { decrement: amount } },
+      });
+    }
     return ledger.alreadyPosted ? 0 : amount.toNumber();
   }
 

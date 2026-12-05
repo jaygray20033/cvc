@@ -1,6 +1,7 @@
 # Build context is the repo root (monorepo). Keep secrets and heavy/irrelevant files out.
 **/node_modules
 **/dist
+**/dist-seed
 **/coverage
 **/*.tsbuildinfo
 legacy

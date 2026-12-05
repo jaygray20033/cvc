@@ -54,7 +54,7 @@ export class ProductionService {
     }
     this.assertInProduction(order);
 
-    await this.assertFiles(actor, input.fileObjectIds);
+    const kindByFileId = await this.assertFiles(actor, input.fileObjectIds);
     const report = await this.prisma.$transaction(async (tx) => {
       const created = await tx.productionReport.create({
         data: {
@@ -64,7 +64,7 @@ export class ProductionService {
           media: {
             create: input.fileObjectIds.map((fileObjectId) => ({
               fileObjectId,
-              kind: 'PHOTO',
+              kind: kindByFileId.get(fileObjectId) ?? 'PHOTO',
             })),
           },
         },
@@ -104,7 +104,7 @@ export class ProductionService {
       throw new ForbiddenException('Chỉ nhà cung cấp của đơn được báo hoàn tất sản xuất.');
     }
     this.assertInProduction(order);
-    await this.assertFiles(actor, input.fileObjectIds);
+    const kindByFileId = await this.assertFiles(actor, input.fileObjectIds);
 
     const report = await this.prisma.$transaction(async (tx) => {
       const created = await tx.productionReport.create({
@@ -118,7 +118,7 @@ export class ProductionService {
                 media: {
                   create: input.fileObjectIds.map((fileObjectId) => ({
                     fileObjectId,
-                    kind: 'PHOTO',
+                    kind: kindByFileId.get(fileObjectId) ?? 'PHOTO',
                   })),
                 },
               }
@@ -216,11 +216,21 @@ export class ProductionService {
     }
   }
 
-  private async assertFiles(actor: AccessPayload, fileObjectIds: string[]): Promise<void> {
+  private async assertFiles(
+    actor: AccessPayload,
+    fileObjectIds: string[],
+  ): Promise<Map<string, 'PHOTO' | 'VIDEO'>> {
+    const kindByFileId = new Map<string, 'PHOTO' | 'VIDEO'>();
     for (const fileObjectId of fileObjectIds) {
       const file = await this.prisma.fileObject.findUnique({
         where: { id: fileObjectId },
-        select: { ownerId: true, status: true, scanStatus: true },
+        select: {
+          ownerId: true,
+          status: true,
+          scanStatus: true,
+          declaredMime: true,
+          detectedMime: true,
+        },
       });
       if (!file) throw new NotFoundException('Tệp báo cáo không tồn tại.');
       if (file.ownerId !== actor.sub) {
@@ -232,7 +242,10 @@ export class ProductionService {
           message: 'Tệp báo cáo chưa sẵn sàng hoặc không an toàn.',
         });
       }
+      const mime = (file.detectedMime ?? file.declaredMime ?? '').toLowerCase();
+      kindByFileId.set(fileObjectId, mime.startsWith('video/') ? 'VIDEO' : 'PHOTO');
     }
+    return kindByFileId;
   }
 
   private view(report: ReportWithMedia, role: ViewerRole, order: OrderRef) {

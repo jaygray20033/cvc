@@ -326,11 +326,18 @@ export class RetailSalesService {
             }
             throw error;
           }
+          const inferredRowCampaignIds = new Set(
+            plan.map((p) => p.balance.campaignId).filter((cid): cid is string => Boolean(cid)),
+          );
+          const resolvedRowCampaignId =
+            input.campaignId ??
+            (inferredRowCampaignIds.size === 1 ? [...inferredRowCampaignIds][0] : null);
+
           const sale = await tx.sale.create({
             data: {
               saleNo: this.nextSaleNo(),
               storeId: store.id,
-              campaignId: input.campaignId ?? null,
+              campaignId: resolvedRowCampaignId,
               saleImportId: batch.id,
               soldById: actor.sub,
               soldAt: row.soldAt ?? new Date(),
@@ -362,6 +369,7 @@ export class RetailSalesService {
             note: 'Bán hàng nhập từ tệp',
             actorId: actor.sub,
           });
+          await this.shrinkConsignedListings(tx, store.id, plan);
         }
         const status = errors.length > 0 ? 'PARTIAL' : 'COMPLETED';
         await tx.saleImport.update({
@@ -480,6 +488,14 @@ export class RetailSalesService {
             note: 'Hoàn tồn do đảo giao dịch bán',
             actorId: actor.sub,
           });
+        }
+        if (sale.campaignId) {
+          await this.restoreConsignedListings(
+            tx,
+            sale.storeId,
+            sale.campaignId,
+            sale.lines.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+          );
         }
         const reversal = await tx.sale.create({
           data: {
@@ -649,11 +665,19 @@ export class RetailSalesService {
             throw error;
           }
         }
+        const inferredCampaignIds = new Set(
+          plans
+            .flatMap((item) => item.plan.map((p) => p.balance.campaignId))
+            .filter((cid): cid is string => Boolean(cid)),
+        );
+        const resolvedCampaignId =
+          input.campaignId ?? (inferredCampaignIds.size === 1 ? [...inferredCampaignIds][0] : null);
+
         const sale = await tx.sale.create({
           data: {
             saleNo: this.nextSaleNo(),
             storeId: store.id,
-            campaignId: input.campaignId ?? null,
+            campaignId: resolvedCampaignId,
             soldById: actor.sub,
             soldAt: input.soldAt ?? new Date(),
             totalAmount: this.money(totalCents / 100),
@@ -683,6 +707,7 @@ export class RetailSalesService {
             note: 'Bán hàng tại điểm bán',
             actorId: actor.sub,
           });
+          await this.shrinkConsignedListings(tx, store.id, item.plan);
         }
         return sale.id;
       });
@@ -930,6 +955,89 @@ export class RetailSalesService {
       }
     }
     return { code: 'SALE_FAILED', message: 'Không ghi được giao dịch.' };
+  }
+
+  private async shrinkConsignedListings(
+    tx: Prisma.TransactionClient,
+    storeId: string,
+    plan: Array<{ balance: LockedBalance; take: number }>,
+  ): Promise<void> {
+    for (const { balance, take } of plan) {
+      if (!balance.campaignId || take <= 0) continue;
+      const listings = await tx.resaleListing.findMany({
+        where: {
+          storeId,
+          productId: balance.productId,
+          campaignId: balance.campaignId,
+          deletedAt: null,
+          quantityRemaining: { gt: 0 },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, quantityRemaining: true },
+      });
+      let remaining = take;
+      for (const listing of listings) {
+        if (remaining <= 0) break;
+        const deduct = Math.min(listing.quantityRemaining, remaining);
+        if (deduct > 0) {
+          await tx.resaleListing.update({
+            where: { id: listing.id },
+            data: { quantityRemaining: { decrement: deduct } },
+          });
+          remaining -= deduct;
+        }
+      }
+    }
+  }
+
+  private async restoreConsignedListings(
+    tx: Prisma.TransactionClient,
+    storeId: string,
+    campaignId: string,
+    lines: Array<{ productId: string; quantity: number }>,
+  ): Promise<void> {
+    for (const line of lines) {
+      if (line.quantity <= 0) continue;
+      const listings = await tx.resaleListing.findMany({
+        where: {
+          storeId,
+          productId: line.productId,
+          campaignId,
+          deletedAt: null,
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, participationId: true, quantityRemaining: true },
+      });
+      let toRestore = line.quantity;
+      for (const listing of listings) {
+        if (toRestore <= 0) break;
+        let cap = line.quantity + listing.quantityRemaining;
+        if (listing.participationId) {
+          const allocAgg = await tx.allocationLine.aggregate({
+            where: {
+              productId: line.productId,
+              allocation: {
+                participationId: listing.participationId,
+                storeId,
+                kind: 'RESALE',
+                status: { not: 'CANCELLED' },
+              },
+            },
+            _sum: { quantity: true },
+          });
+          cap = Math.max(listing.quantityRemaining, allocAgg._sum.quantity ?? 0);
+        }
+        const headroom = Math.max(0, cap - listing.quantityRemaining);
+        const add = Math.min(toRestore, headroom);
+        if (add > 0) {
+          await tx.resaleListing.update({
+            where: { id: listing.id },
+            data: { quantityRemaining: { increment: add } },
+          });
+          toRestore -= add;
+        }
+      }
+    }
   }
 
   private conflict(

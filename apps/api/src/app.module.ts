@@ -5,6 +5,7 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 
+import { AdminPortalModule } from './admin/admin-portal.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AUTH_LIMITS } from './auth/auth.constants';
@@ -122,6 +123,7 @@ import { WithdrawalsModule } from './withdrawals/withdrawals.module';
     CrmModule,
     ShowroomModule,
     SupportModule,
+    AdminPortalModule,
   ],
   controllers: [AppController],
   providers: [
