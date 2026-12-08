@@ -10,13 +10,28 @@ export const passwordSchema = z
   .min(8, 'Mật khẩu tối thiểu 8 ký tự.')
   .max(64, 'Mật khẩu tối đa 64 ký tự.');
 
+export function normalizePhoneNumber(raw: string): string | null {
+  const cleaned = raw.trim().replace(/[\s.()-]/g, '');
+  if (!cleaned) return null;
+  const vnDomestic = /^0([1-9][0-9]{7,9})$/.exec(cleaned);
+  if (vnDomestic) return `+84${vnDomestic[1]}`;
+  const vnNoPlus = /^84([1-9][0-9]{7,9})$/.exec(cleaned);
+  if (vnNoPlus) return `+84${vnNoPlus[1]}`;
+  if (/^\+[1-9][0-9]{7,14}$/.test(cleaned)) return cleaned;
+  return null;
+}
+
 export const registerSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
   phone: z
     .string()
-    .regex(/^\+[0-9]{8,15}$/, 'SĐT định dạng +84xxxxxxxxx')
-    .optional(),
+    .trim()
+    .optional()
+    .refine((v) => !v || normalizePhoneNumber(v) !== null, {
+      message: 'Số điện thoại không hợp lệ (ví dụ: 0987165399 hoặc +84901234567).',
+    })
+    .transform((v) => (v ? (normalizePhoneNumber(v) ?? undefined) : undefined)),
   acceptTerms: z.boolean().optional(),
   termsVersion: z.string().trim().min(1).max(32).optional(),
 });
@@ -92,7 +107,7 @@ export class RegisterDto {
   static schema = registerSchema;
   @ApiProperty({ example: 'user@example.com' }) email!: string;
   @ApiProperty({ example: 'my-strong-pass' }) password!: string;
-  @ApiProperty({ required: false, example: '+84901234567' }) phone?: string;
+  @ApiProperty({ required: false, example: '0987165399' }) phone?: string;
   @ApiProperty({ required: false, example: true }) acceptTerms?: boolean;
   @ApiProperty({ required: false, example: '2026.12.1' }) termsVersion?: string;
 }

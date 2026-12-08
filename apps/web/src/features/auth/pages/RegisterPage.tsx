@@ -11,6 +11,17 @@ import { ApiClientError } from '@/lib/api-client';
 
 import { authApi } from '../api';
 
+function normalizePhoneInput(raw: string): string | null {
+  const cleaned = raw.trim().replace(/[\s.()-]/g, '');
+  if (!cleaned) return null;
+  const vnDomestic = /^0([1-9][0-9]{7,9})$/.exec(cleaned);
+  if (vnDomestic) return `+84${vnDomestic[1]}`;
+  const vnNoPlus = /^84([1-9][0-9]{7,9})$/.exec(cleaned);
+  if (vnNoPlus) return `+84${vnNoPlus[1]}`;
+  if (/^\+[1-9][0-9]{7,14}$/.test(cleaned)) return cleaned;
+  return null;
+}
+
 const registerFormSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(8).max(64),
@@ -18,7 +29,7 @@ const registerFormSchema = z.object({
     .string()
     .trim()
     .optional()
-    .refine((v) => !v || /^\+[0-9]{8,15}$/.test(v)),
+    .refine((v) => !v || normalizePhoneInput(v) !== null),
   acceptTerms: z.literal(true),
 });
 
@@ -45,7 +56,7 @@ export default function RegisterPage() {
       const res = await authApi.register({
         email: values.email,
         password: values.password,
-        phone: values.phone?.trim() ? values.phone.trim() : undefined,
+        phone: values.phone?.trim() ? (normalizePhoneInput(values.phone) ?? undefined) : undefined,
         acceptTerms: true,
         termsVersion: CURRENT_TERMS_VERSION,
       });
@@ -125,7 +136,7 @@ export default function RegisterPage() {
 
         <FormField
           label={t('auth.phoneLabel')}
-          error={form.formState.errors.phone ? t('auth.phonePlaceholder') : undefined}
+          error={form.formState.errors.phone ? t('auth.phoneInvalid') : undefined}
         >
           {(props) => (
             <Input
