@@ -68,6 +68,35 @@ export function roleMessagesPath(role: Role | string | null | undefined): string
   }
 }
 
+/**
+ * H1.2 — Quick links shown inside the public-header account menu for customer
+ * roles. Everything points into that role's own workspace.
+ */
+export function customerQuickLinks(
+  role: Role | string | null | undefined,
+): Array<{ key: string; labelKey: string; to: string }> {
+  switch (role) {
+    case Role.Participant:
+      return [
+        { key: 'my-programmes', labelKey: 'nav.campaigns', to: '/app/participant/campaigns' },
+        { key: 'wallet', labelKey: 'nav.wallet', to: '/app/participant/wallet' },
+        { key: 'returns', labelKey: 'nav.returns45d', to: '/app/participant/returns' },
+      ];
+    case Role.Retailer:
+      return [
+        { key: 'my-store', labelKey: 'nav.retail', to: '/app/retailer/store' },
+        { key: 'retail-catalog', labelKey: 'nav.retailCatalog', to: '/app/retailer/catalog' },
+        { key: 'settlements', labelKey: 'nav.settlements', to: '/app/retailer/settlements' },
+      ];
+    case Role.Buyer:
+    default:
+      return [
+        { key: 'my-orders', labelKey: 'nav.myOrders', to: '/app/buyer/orders' },
+        { key: 'my-rfqs', labelKey: 'nav.myRfqs', to: '/app/buyer/rfqs' },
+      ];
+  }
+}
+
 export function getRoleNavItems(role: Role | string | null | undefined): NavItemConfig[] {
   switch (role) {
     case Role.Participant:

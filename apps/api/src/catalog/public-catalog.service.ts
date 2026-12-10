@@ -10,6 +10,45 @@ import type { ProductQueryInput } from './catalog.dto';
 const CACHE_PREFIX = 'catalog:public:';
 const CACHE_TTL_MS = 30_000;
 
+const PUBLIC_PRODUCT_MEDIA_INCLUDE = {
+  specs: { orderBy: { sortIndex: 'asc' as const } },
+  images: { orderBy: { sortIndex: 'asc' as const }, include: { fileObject: true } },
+};
+
+/**
+ * H1.4 — Defensive reader for the `Product.options` JSON column. Anything that
+ * is not `[{ label: string, values: string[] }]` is dropped so malformed rows can
+ * never break the public product page.
+ */
+export function normalizeProductOptions(
+  value: unknown,
+): Array<{ label: string; values: string[] }> {
+  if (!Array.isArray(value)) return [];
+  const result: Array<{ label: string; values: string[] }> = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue;
+    const label = (raw as { label?: unknown }).label;
+    const values = (raw as { values?: unknown }).values;
+    if (typeof label !== 'string' || !label.trim() || !Array.isArray(values)) continue;
+    const cleanValues = values
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim())
+      .slice(0, 20);
+    if (cleanValues.length) result.push({ label: label.trim(), values: cleanValues });
+  }
+  return result.slice(0, 5);
+}
+
+function safeHttpsUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 const PUBLIC_PRODUCT_STORE_INCLUDE = {
   where: {
     storeVisible: true,
@@ -41,6 +80,12 @@ type ProductWithRelations = {
   moq: number;
   leadTimeDays: number | null;
   publishedAt: Date | null;
+  description?: string | null;
+  options?: unknown;
+  packagingInfo?: string | null;
+  deliveryInfo?: string | null;
+  certificationInfo?: string | null;
+  videoUrl?: string | null;
   category: { id: string; name: string; slug: string } | null;
   images: Array<{
     id: string;
@@ -98,8 +143,7 @@ export class PublicCatalogService {
           take: limit,
           include: {
             category: true,
-            specs: true,
-            images: { include: { fileObject: true } },
+            ...PUBLIC_PRODUCT_MEDIA_INCLUDE,
             supplierProducts: PUBLIC_PRODUCT_STORE_INCLUDE,
           },
         }),
@@ -115,8 +159,7 @@ export class PublicCatalogService {
         where: { sku, status: 'PUBLISHED', deletedAt: null },
         include: {
           category: true,
-          specs: true,
-          images: { include: { fileObject: true } },
+          ...PUBLIC_PRODUCT_MEDIA_INCLUDE,
           supplierProducts: PUBLIC_PRODUCT_STORE_INCLUDE,
         },
       });
@@ -161,7 +204,7 @@ export class PublicCatalogService {
           take: limit,
           include: {
             caseProduct: {
-              include: { category: true, specs: true, images: { include: { fileObject: true } } },
+              include: { category: true, ...PUBLIC_PRODUCT_MEDIA_INCLUDE },
             },
           },
         }),
@@ -288,6 +331,13 @@ export class PublicCatalogService {
         sortIndex: image.sortIndex,
       })),
       specs: product.specs.map((spec) => ({ key: spec.key, value: spec.value })),
+      // H1.4 — detail-page content. Descriptive only: never price/cost/supplier.
+      description: product.description ?? null,
+      options: normalizeProductOptions(product.options),
+      packagingInfo: product.packagingInfo ?? null,
+      deliveryInfo: product.deliveryInfo ?? null,
+      certificationInfo: product.certificationInfo ?? null,
+      videoUrl: safeHttpsUrl(product.videoUrl),
       publishedAt: product.publishedAt,
     };
   }

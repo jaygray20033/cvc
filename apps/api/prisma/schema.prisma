@@ -139,56 +139,56 @@ model User {
   ContractParty                 ContractParty[]
 
   // Money (P3.9 / P5.9).
-  wallet                             Wallet?
-  ledgerTransactionsCreated          LedgerTransaction[]
-  receivingAccountsCreated           ReceivingAccount[]              @relation("ReceivingAccountCreator")
-  receivingAccountsUpdated           ReceivingAccount[]              @relation("ReceivingAccountUpdater")
-  receivingAccountChangesRequested   ReceivingAccountChangeRequest[] @relation("ReceivingAccountChangeRequester")
-  receivingAccountChangesApproved    ReceivingAccountChangeRequest[] @relation("ReceivingAccountChangeApprover")
-  receivingAccountChangesRejected    ReceivingAccountChangeRequest[] @relation("ReceivingAccountChangeRejecter")
-  receivingAccountChangesCancelled   ReceivingAccountChangeRequest[] @relation("ReceivingAccountChangeCanceller")
-  paymentsMade                       Payment[]                       @relation("PaymentPayer")
-  paymentsConfirmed                  Payment[]                       @relation("PaymentConfirmer")
-  paymentProofsUploaded              PaymentProof[]
-  payoutsApproved              Payout[]                  @relation("PayoutApprover")
-  payoutProofsUploaded         PayoutProof[]
-  bankStatementImportsUploaded BankStatementImport[]
-  reconciliationRunsRun        ReconciliationRun[]
-  reconciliationItemsResolved  ReconciliationItem[]      @relation("ReconResolver")
+  wallet                           Wallet?
+  ledgerTransactionsCreated        LedgerTransaction[]
+  receivingAccountsCreated         ReceivingAccount[]              @relation("ReceivingAccountCreator")
+  receivingAccountsUpdated         ReceivingAccount[]              @relation("ReceivingAccountUpdater")
+  receivingAccountChangesRequested ReceivingAccountChangeRequest[] @relation("ReceivingAccountChangeRequester")
+  receivingAccountChangesApproved  ReceivingAccountChangeRequest[] @relation("ReceivingAccountChangeApprover")
+  receivingAccountChangesRejected  ReceivingAccountChangeRequest[] @relation("ReceivingAccountChangeRejecter")
+  receivingAccountChangesCancelled ReceivingAccountChangeRequest[] @relation("ReceivingAccountChangeCanceller")
+  paymentsMade                     Payment[]                       @relation("PaymentPayer")
+  paymentsConfirmed                Payment[]                       @relation("PaymentConfirmer")
+  paymentProofsUploaded            PaymentProof[]
+  payoutsApproved                  Payout[]                        @relation("PayoutApprover")
+  payoutProofsUploaded             PayoutProof[]
+  bankStatementImportsUploaded     BankStatementImport[]
+  reconciliationRunsRun            ReconciliationRun[]
+  reconciliationItemsResolved      ReconciliationItem[]            @relation("ReconResolver")
   // Misc (P3.10).
-  fundingApplications          FundingApplication[]
-  fundingApplicationsReviewed  FundingApplication[]      @relation("FundingReviewer")
+  fundingApplications              FundingApplication[]
+  fundingApplicationsReviewed      FundingApplication[]            @relation("FundingReviewer")
   // P4.50 — who forwarded the file to an appraisal partner and who recorded
   // the partner's decision.
-  fundingApplicationsForwarded FundingApplication[]      @relation("FundingForwarder")
-  fundingApplicationsDecided   FundingApplication[]      @relation("FundingDecider")
-  fundingApplicationEvents     FundingApplicationEvent[]
-  crmActivitiesBy              CrmActivity[]
+  fundingApplicationsForwarded     FundingApplication[]            @relation("FundingForwarder")
+  fundingApplicationsDecided       FundingApplication[]            @relation("FundingDecider")
+  fundingApplicationEvents         FundingApplicationEvent[]
+  crmActivitiesBy                  CrmActivity[]
   // P4.51 — showroom visits: who booked, who confirmed/cancelled and the
   // legacy generic actor link used by the P3.10 schema test.
-  showroomVisitsBy             ShowroomVisit[] @relation("ShowroomVisitActor")
-  showroomVisitsBooked         ShowroomVisit[] @relation("ShowroomVisitBooker")
-  showroomVisitsConfirmed      ShowroomVisit[] @relation("ShowroomVisitConfirmer")
-  showroomVisitsCancelled      ShowroomVisit[] @relation("ShowroomVisitCanceller")
+  showroomVisitsBy                 ShowroomVisit[]                 @relation("ShowroomVisitActor")
+  showroomVisitsBooked             ShowroomVisit[]                 @relation("ShowroomVisitBooker")
+  showroomVisitsConfirmed          ShowroomVisit[]                 @relation("ShowroomVisitConfirmer")
+  showroomVisitsCancelled          ShowroomVisit[]                 @relation("ShowroomVisitCanceller")
   // P4.52 — support tickets and their chat messages/events.
-  supportTickets               SupportTicket[] @relation("SupportTicketOwner")
-  supportTicketsAssigned       SupportTicket[] @relation("SupportTicketAssignee")
-  supportTicketsResolved       SupportTicket[] @relation("SupportTicketResolver")
-  supportMessages              SupportMessage[] @relation("SupportMessageAuthor")
-  supportTicketEvents          SupportTicketEvent[] @relation("SupportTicketEventActor")
-  reportsGenerated             Report[]
+  supportTickets                   SupportTicket[]                 @relation("SupportTicketOwner")
+  supportTicketsAssigned           SupportTicket[]                 @relation("SupportTicketAssignee")
+  supportTicketsResolved           SupportTicket[]                 @relation("SupportTicketResolver")
+  supportMessages                  SupportMessage[]                @relation("SupportMessageAuthor")
+  supportTicketEvents              SupportTicketEvent[]            @relation("SupportTicketEventActor")
+  reportsGenerated                 Report[]
   // P4.53 — background report exports (owner-scoped, never shared).
-  reportExports                ReportExport[] @relation("ReportExportOwner")
-  crmContactsOwned             CrmContact[]
+  reportExports                    ReportExport[]                  @relation("ReportExportOwner")
+  crmContactsOwned                 CrmContact[]
   // P4.49 — contacts assigned to this sales user (CRM pipeline).
-  crmContactsAssigned          CrmContact[]              @relation("CrmContactAssignee")
-  publishedSourcingCases       SourcingCase[]            @relation("SourcingCasePublisher")
-  shipmentsCreated             Shipment[]                @relation("ShipmentCreator")
-  productionReportsMade        ProductionReport[]        @relation("ProductionReportAuthor")
+  crmContactsAssigned              CrmContact[]                    @relation("CrmContactAssignee")
+  publishedSourcingCases           SourcingCase[]                  @relation("SourcingCasePublisher")
+  shipmentsCreated                 Shipment[]                      @relation("ShipmentCreator")
+  productionReportsMade            ProductionReport[]              @relation("ProductionReportAuthor")
   // P5.20 / P5.22 — manual invoices, exemptions & manual Deal Room translations.
-  manualTranslations           Translation[]             @relation("ManualTranslationAuthor")
-  invoicesCreated              Invoice[]                 @relation("InvoiceCreator")
-  invoiceExemptionsMarked      InvoiceExemption[]        @relation("InvoiceExemptionMarker")
+  manualTranslations               Translation[]                   @relation("ManualTranslationAuthor")
+  invoicesCreated                  Invoice[]                       @relation("InvoiceCreator")
+  invoiceExemptionsMarked          InvoiceExemption[]              @relation("InvoiceExemptionMarker")
 
   @@map("users")
 }
@@ -378,20 +378,20 @@ model Address {
 }
 
 model BankAccount {
-  id             String        @id @default(cuid())
+  id                 String        @id @default(cuid())
   // Owned by a user (default) or an organization (P3.1); at least one must be
   // set — enforced in the service layer (MySQL disallows a CHECK constraint
   // on FK columns that carry referential actions like CASCADE/SET NULL).
-  userId         String?
-  user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  organizationId String?
-  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  bankName       String        @db.VarChar(100)
-  holderName     String        @db.VarChar(191)
+  userId             String?
+  user               User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId     String?
+  organization       Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  bankName           String        @db.VarChar(100)
+  holderName         String        @db.VarChar(191)
   // AES-256-GCM encrypted account number; never selected into API responses.
-  accountNoEnc   String        @db.VarChar(255)
+  accountNoEnc       String        @db.VarChar(255)
   // Display-only: last 4 digits, e.g. "1234" -> "****1234".
-  accountNoLast4 String        @db.VarChar(4)
+  accountNoLast4     String        @db.VarChar(4)
   // SHA-256 of the number: uniqueness check without decryption.
   accountNoHash      String        @unique @db.VarChar(64)
   isDefault          Boolean       @default(false)
@@ -400,7 +400,7 @@ model BankAccount {
   verifiedAt         DateTime?
   verifiedById       String?       @db.VarChar(64)
   createdAt          DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  updatedAt          DateTime      @updatedAt
 
   refunds     Refund[]
   payouts     Payout[]
@@ -530,15 +530,15 @@ enum ScanStatus {
 }
 
 model FileObject {
-  id           String     @id @default(cuid())
-  ownerType    String     @db.VarChar(32)
-  ownerId      String     @db.VarChar(64)
-  bucket       String     @db.VarChar(100)
-  s3Key        String     @db.VarChar(255)
-  purpose      String?    @db.VarChar(64)
-  declaredMime String     @db.VarChar(100)
+  id                String     @id @default(cuid())
+  ownerType         String     @db.VarChar(32)
+  ownerId           String     @db.VarChar(64)
+  bucket            String     @db.VarChar(100)
+  s3Key             String     @db.VarChar(255)
+  purpose           String?    @db.VarChar(64)
+  declaredMime      String     @db.VarChar(100)
   // Real MIME from magic bytes; mismatch with declaredMime -> rejected.
-  detectedMime String?    @db.VarChar(100)
+  detectedMime      String?    @db.VarChar(100)
   sizeBytes         Int
   // P5.11: original dimensions & size tracking for compressed proof images.
   originalSizeBytes Int?
@@ -551,12 +551,12 @@ model FileObject {
   sseAlgorithm      String?    @db.VarChar(32)
   status            FileStatus @default(UPLOADING)
   // Download requires READY + CLEAN; PENDING blocks download (P2.17 DoD).
-  scanStatus   ScanStatus @default(NOT_SCANNED)
-  scanAt       DateTime?
-  thumbnailKey String?    @db.VarChar(255)
-  sha256       String?    @db.VarChar(64)
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  scanStatus        ScanStatus @default(NOT_SCANNED)
+  scanAt            DateTime?
+  thumbnailKey      String?    @db.VarChar(255)
+  sha256            String?    @db.VarChar(64)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
 
   // P3.2/P3.3 loose owners keep a hard FK where the reference is first-class.
   productImages              ProductImage[]
@@ -566,7 +566,7 @@ model FileObject {
   returnShipments            ReturnShipment[]
   // P3.4-P3.8 file references.
   messageAttachments         MessageAttachment[]
-  samplePhotos               Sample[]                    @relation("SamplePhoto")
+  samplePhotos               Sample[]                      @relation("SamplePhoto")
   signedContracts            Contract[]
   transferReceipts           TransferReceipt[]
   inspectionPhotos           InspectionPhoto[]
@@ -578,7 +578,7 @@ model FileObject {
   withdrawalProofs           Withdrawal[]
   productionReportMedia      ProductionReportMedia[]
   invoices                   Invoice[]
-  invoiceXmls                Invoice[]                   @relation("InvoiceXmlFile")
+  invoiceXmls                Invoice[]                     @relation("InvoiceXmlFile")
   // P4.22 claim evidence photos/videos.
   claimEvidence              ClaimEvidence[]
   // P4.34 campaign progress media.
@@ -590,10 +590,10 @@ model FileObject {
   // P5.14 international / CNY settlement vouchers.
   intlSettlementFiles        InternationalSettlementFile[]
   // G10 / F43 supplier storefront assets & F62 support attachments.
-  supplierStoreLogos         SupplierStore[]             @relation("SupplierStoreLogo")
-  supplierStoreBanners       SupplierStore[]             @relation("SupplierStoreBanner")
-  supplierStoreMedia         SupplierStoreMedia[]        @relation("SupplierStoreMediaFile")
-  supportMessageAttachments  SupportMessageAttachment[]  @relation("SupportMessageAttachmentFile")
+  supplierStoreLogos         SupplierStore[]               @relation("SupplierStoreLogo")
+  supplierStoreBanners       SupplierStore[]               @relation("SupplierStoreBanner")
+  supplierStoreMedia         SupplierStoreMedia[]          @relation("SupplierStoreMediaFile")
+  supportMessageAttachments  SupportMessageAttachment[]    @relation("SupportMessageAttachmentFile")
 
   @@index([ownerType, ownerId, createdAt])
   @@index([sha256])
@@ -790,23 +790,31 @@ enum ProductStatus {
 }
 
 model Product {
-  id           String        @id @default(cuid())
-  categoryId   String
-  category     Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  id                String        @id @default(cuid())
+  categoryId        String
+  category          Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   // Human-facing SKU, format "CVC-001" (P3.2).
-  sku          String        @unique @db.VarChar(32)
-  name         String        @db.VarChar(200)
-  spec         String?       @db.VarChar(500)
-  moq          Int           @default(1)
-  leadTimeDays Int?
+  sku               String        @unique @db.VarChar(32)
+  name              String        @db.VarChar(200)
+  spec              String?       @db.VarChar(500)
+  moq               Int           @default(1)
+  leadTimeDays      Int?
+  // H1.4 — Alibaba-style product detail content (all public-safe, no cost/supplier data).
+  description       String?       @db.Text
+  // [{ label: "Dung tích", values: ["500 ml", "700 ml"] }]
+  options           Json?
+  packagingInfo     String?       @db.VarChar(1000)
+  deliveryInfo      String?       @db.VarChar(1000)
+  certificationInfo String?       @db.VarChar(1000)
+  videoUrl          String?       @db.VarChar(500)
   // Internal reference price; never returned by public APIs (P3.2).
-  priceRef     Decimal?      @db.Decimal(18, 2)
-  currency     String        @default("VND") @db.VarChar(3)
-  status       ProductStatus @default(DRAFT)
-  publishedAt  DateTime?
-  deletedAt    DateTime? // soft delete: orders reference products
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  priceRef          Decimal?      @db.Decimal(18, 2)
+  currency          String        @default("VND") @db.VarChar(3)
+  status            ProductStatus @default(DRAFT)
+  publishedAt       DateTime?
+  deletedAt         DateTime? // soft delete: orders reference products
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   images                    ProductImage[]
   specs                     ProductSpec[]
@@ -1149,29 +1157,29 @@ enum SourcingRequestWorkflow {
 }
 
 model SourcingRequest {
-  id                 String                  @id @default(cuid())
+  id                  String                  @id @default(cuid())
   // Business number, format "CVC-RFQ-..." (P3.3).
-  requestNo          String                  @unique @db.VarChar(32)
-  buyerId            String
-  buyer              User                    @relation(fields: [buyerId], references: [id], onDelete: Restrict)
-  title              String                  @db.VarChar(200)
-  content            String?                 @db.VarChar(2000)
-  quantity           Int?
+  requestNo           String                  @unique @db.VarChar(32)
+  buyerId             String
+  buyer               User                    @relation(fields: [buyerId], references: [id], onDelete: Restrict)
+  title               String                  @db.VarChar(200)
+  content             String?                 @db.VarChar(2000)
+  quantity            Int?
   // P4.7: target sales market (e.g. "Việt Nam", "EU").
-  market             String?                 @db.VarChar(100)
+  market              String?                 @db.VarChar(100)
   // Buyer target price for negotiation.
-  targetPrice        Decimal?                @db.Decimal(18, 2)
-  currency           String                  @default("VND") @db.VarChar(3)
-  expiresAt          DateTime?
-  status             SourcingRequestStatus   @default(OPEN)
+  targetPrice         Decimal?                @db.Decimal(18, 2)
+  currency            String                  @default("VND") @db.VarChar(3)
+  expiresAt           DateTime?
+  status              SourcingRequestStatus   @default(OPEN)
   // P4.9: category lets matching suppliers see the RFQ without an invite.
-  categoryId         String?
-  category           Category?               @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  categoryId          String?
+  category            Category?               @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   // P4.11: concierge requests store walk-in contact info and a catalogue
   // reference product used to match the supplier.
-  workflow           SourcingRequestWorkflow @default(STANDARD)
-  contactName        String?                 @db.VarChar(100)
-  contactPhone       String?                 @db.VarChar(20)
+  workflow            SourcingRequestWorkflow @default(STANDARD)
+  contactName         String?                 @db.VarChar(100)
+  contactPhone        String?                 @db.VarChar(20)
   referenceProductId  String?
   referenceProduct    Product?                @relation("SourcingReferenceProduct", fields: [referenceProductId], references: [id], onDelete: SetNull)
   // G6: storefront attribution & targeted supplier invitation lock
@@ -1180,13 +1188,13 @@ model SourcingRequest {
   isTargeted          Boolean                 @default(false)
   targetedSupplierIds Json?
   // P4.8: sales assignment + SLA (internal only, never in buyer responses).
-  assignedToId       String?
-  assignedTo         User?                   @relation("SourcingRequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  slaDueAt           DateTime?
-  slaRemindedAt      DateTime?
-  deletedAt          DateTime? // soft delete: quotes/order reference RFQs
-  createdAt          DateTime                @default(now())
-  updatedAt          DateTime                @updatedAt
+  assignedToId        String?
+  assignedTo          User?                   @relation("SourcingRequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  slaDueAt            DateTime?
+  slaRemindedAt       DateTime?
+  deletedAt           DateTime? // soft delete: quotes/order reference RFQs
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
 
   attachments   SourcingRequestAttachment[]
   quotes        Quote[]
@@ -2059,27 +2067,27 @@ enum ContractSignMethod {
 }
 
 model ContractTemplate {
-  id               String       @id @default(cuid())
-  type             ContractType
-  version          Int
-  title            String       @db.VarChar(200)
+  id                String       @id @default(cuid())
+  type              ContractType
+  version           Int
+  title             String       @db.VarChar(200)
   // C5 — language mode ('vi' | 'vi-en') and optional bilingual body for foreign suppliers.
-  locale           String       @default("vi") @db.VarChar(16)
+  locale            String       @default("vi") @db.VarChar(16)
   // Body with {{variable}} placeholders.
-  content          String       @db.Text
-  bilingualContent String?      @db.LongText
+  content           String       @db.Text
+  bilingualContent  String?      @db.LongText
   // P5.4 - fixed signature slots. JSON array of
   // { role, page, x, y, width, height }: page is 1-based inside the signature
   // block, which always starts on a fresh page after the contract body.
-  signatureLayout Json?
+  signatureLayout   Json?
   // P5.4/C5 - legal approval is a manual prerequisite. Templates can be
   // seeded/rendered before approval; the metadata records who/when approved.
-  legalApprovedBy   String?   @db.VarChar(191)
+  legalApprovedBy   String?      @db.VarChar(191)
   legalApprovedAt   DateTime?
-  legalApprovalNote String?   @db.VarChar(500)
-  isActive  Boolean      @default(true)
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  legalApprovalNote String?      @db.VarChar(500)
+  isActive          Boolean      @default(true)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
   contracts Contract[]
 
@@ -2088,45 +2096,45 @@ model ContractTemplate {
 }
 
 model Contract {
-  id                 String           @id @default(cuid())
+  id                   String           @id @default(cuid())
   // Loose owner reference: sourcing_order | campaign | consignment | ...
-  ownerType          String           @db.VarChar(32)
-  ownerId            String           @db.VarChar(64)
-  templateId         String
-  template           ContractTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
-  templateVersion    Int
-  status             ContractStatus   @default(DRAFT)
-  providerRef        String?          @db.VarChar(64)
-  signedFileObjectId String?
-  signedFile         FileObject?      @relation(fields: [signedFileObjectId], references: [id], onDelete: SetNull)
-  fileHash           String?          @db.VarChar(64)
+  ownerType            String           @db.VarChar(32)
+  ownerId              String           @db.VarChar(64)
+  templateId           String
+  template             ContractTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  templateVersion      Int
+  status               ContractStatus   @default(DRAFT)
+  providerRef          String?          @db.VarChar(64)
+  signedFileObjectId   String?
+  signedFile           FileObject?      @relation(fields: [signedFileObjectId], references: [id], onDelete: SetNull)
+  fileHash             String?          @db.VarChar(64)
   // P5.3 — adapter state. `manual` is the default until the vContract account
   // is renewed and the IP/cpCode are ready (CONTRACT_PROVIDER env).
-  provider             String    @default("manual") @db.VarChar(32)
-  providerRequestCode  String?   @db.VarChar(64)
-  providerContractCode String?   @db.VarChar(64)
-  providerStatus       String?   @db.VarChar(32)
+  provider             String           @default("manual") @db.VarChar(32)
+  providerRequestCode  String?          @db.VarChar(64)
+  providerContractCode String?          @db.VarChar(64)
+  providerStatus       String?          @db.VarChar(32)
   providerPayload      Json?
   sentAt               DateTime?
   signedAt             DateTime?
   expiresAt            DateTime?
-  declinedReason       String?   @db.VarChar(500)
+  declinedReason       String?          @db.VarChar(500)
   // PDF rendered by CVC (P5.4) or uploaded for the manual driver.
-  documentFileKey      String?   @db.VarChar(255)
-  documentFileHash     String?   @db.VarChar(64)
+  documentFileKey      String?          @db.VarChar(255)
+  documentFileHash     String?          @db.VarChar(64)
   // P5.4 - version of the rendered document currently stored in documentFileKey.
-  documentVersion      Int       @default(0)
+  documentVersion      Int              @default(0)
   // P5.5 - reminder/expiry bookkeeping. The cron only reminds once per day and
   // only expires a pending contract once.
-  reminderCount        Int       @default(0)
+  reminderCount        Int              @default(0)
   lastReminderAt       DateTime?
   expiredAt            DateTime?
   // Used by the manual two-person confirmation threshold.
-  valueAmount          Decimal   @default(0) @db.Decimal(18, 2)
-  currency             String    @default("VND") @db.VarChar(3)
+  valueAmount          Decimal          @default(0) @db.Decimal(18, 2)
+  currency             String           @default("VND") @db.VarChar(3)
   lastSyncedAt         DateTime?
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
 
   versions   ContractVersion[]
   parties    ContractParty[]
@@ -2142,11 +2150,11 @@ model Contract {
 // Append-only content history; after SIGNED the contract never gets a new
 // version (service-level rule, P3.5).
 model ContractVersion {
-  id         String   @id @default(cuid())
-  contractId String
-  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  version    Int
-  content    String   @db.Text
+  id              String    @id @default(cuid())
+  contractId      String
+  contract        Contract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  version         Int
+  content         String    @db.Text
   // P5.4 - exact template snapshot and generated PDF for this version. Old
   // versions stay downloadable even after the contract gets a newer document.
   templateId      String?   @db.VarChar(64)
@@ -2155,44 +2163,44 @@ model ContractVersion {
   pdfFileHash     String?   @db.VarChar(64)
   pdfSizeBytes    Int?
   renderedAt      DateTime?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@unique([contractId, version])
   @@map("contract_versions")
 }
 
 model ContractParty {
-  id          String   @id @default(cuid())
-  contractId  String
-  contract    Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  id                  String    @id @default(cuid())
+  contractId          String
+  contract            Contract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
   // buyer | supplier | cvc | witness | ...
-  role        String   @db.VarChar(32)
-  displayName String   @db.VarChar(191)
+  role                String    @db.VarChar(32)
+  displayName         String    @db.VarChar(191)
   // Platform user when the party is an account, null for external parties.
-  userId      String?
-  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  contact     String?  @db.VarChar(191)
+  userId              String?
+  user                User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  contact             String?   @db.VarChar(191)
   // P5.3 — vContract partner mapping + manual confirmation. documentNumber is
   // the CCCD (individual) or MST (organization) sent as the signing identity.
-  partyType         String?   @db.VarChar(16)
-  documentNumber    String?   @db.VarChar(20)
-  contactAddress    String?   @db.VarChar(255)
-  contactPhone      String?   @db.VarChar(20)
-  contactEmail      String?   @db.VarChar(191)
-  identityIssuedAt  DateTime?
-  identityIssuedPlace String? @db.VarChar(191)
-  taxCode           String?   @db.VarChar(14)
-  signOrder         Int       @default(1)
-  signFree          Boolean   @default(false)
-  signStatus        String    @default("PENDING") @db.VarChar(20)
-  signerUsername    String?   @db.VarChar(64)
-  confirmedBy       String?   @db.VarChar(64)
-  confirmedAt       DateTime?
-  secondConfirmedBy String?   @db.VarChar(64)
-  secondConfirmedAt DateTime?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  partyType           String?   @db.VarChar(16)
+  documentNumber      String?   @db.VarChar(20)
+  contactAddress      String?   @db.VarChar(255)
+  contactPhone        String?   @db.VarChar(20)
+  contactEmail        String?   @db.VarChar(191)
+  identityIssuedAt    DateTime?
+  identityIssuedPlace String?   @db.VarChar(191)
+  taxCode             String?   @db.VarChar(14)
+  signOrder           Int       @default(1)
+  signFree            Boolean   @default(false)
+  signStatus          String    @default("PENDING") @db.VarChar(20)
+  signerUsername      String?   @db.VarChar(64)
+  confirmedBy         String?   @db.VarChar(64)
+  confirmedAt         DateTime?
+  secondConfirmedBy   String?   @db.VarChar(64)
+  secondConfirmedAt   DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   signatures ContractSignature[]
 
@@ -2222,21 +2230,21 @@ model ContractSignature {
 // P5.3 — raw provider callbacks are persisted before any business processing
 // (audit/replay safety). dedupeKey makes re-delivery idempotent.
 model ProviderEvent {
-  id          String    @id @default(cuid())
-  provider    String    @db.VarChar(32)
-  eventType   String    @db.VarChar(32)
-  notiType    String?   @db.VarChar(32)
-  notiStatus  String?   @db.VarChar(64)
-  requestCode String?   @db.VarChar(64)
-  contractCode String?  @db.VarChar(64)
-  dedupeKey   String    @unique @db.VarChar(191)
-  payload     Json
-  signatureOk Boolean   @default(false)
-  ip          String?   @db.VarChar(64)
-  processStatus String  @default("RECEIVED") @db.VarChar(16)
-  error       String?   @db.VarChar(1000)
-  receivedAt  DateTime  @default(now())
-  processedAt DateTime?
+  id            String    @id @default(cuid())
+  provider      String    @db.VarChar(32)
+  eventType     String    @db.VarChar(32)
+  notiType      String?   @db.VarChar(32)
+  notiStatus    String?   @db.VarChar(64)
+  requestCode   String?   @db.VarChar(64)
+  contractCode  String?   @db.VarChar(64)
+  dedupeKey     String    @unique @db.VarChar(191)
+  payload       Json
+  signatureOk   Boolean   @default(false)
+  ip            String?   @db.VarChar(64)
+  processStatus String    @default("RECEIVED") @db.VarChar(16)
+  error         String?   @db.VarChar(1000)
+  receivedAt    DateTime  @default(now())
+  processedAt   DateTime?
 
   @@index([provider, contractCode])
   @@index([processStatus, receivedAt])
@@ -2246,9 +2254,9 @@ model ProviderEvent {
 // P5.3 — offline mirror of vContract's mandatory city/district/ward catalog.
 // Addresses keep the selected codes so input-contract never guesses names.
 model VcontractCity {
-  code     String   @id @db.VarChar(20)
-  name     String   @db.VarChar(191)
-  syncedAt DateTime @default(now())
+  code      String   @id @db.VarChar(20)
+  name      String   @db.VarChar(191)
+  syncedAt  DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   districts VcontractDistrict[]
@@ -2257,12 +2265,12 @@ model VcontractCity {
 }
 
 model VcontractDistrict {
-  code     String   @id @db.VarChar(20)
-  name     String   @db.VarChar(191)
-  cityCode String   @db.VarChar(20)
-  city     VcontractCity @relation(fields: [cityCode], references: [code], onDelete: Cascade)
-  syncedAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  code      String        @id @db.VarChar(20)
+  name      String        @db.VarChar(191)
+  cityCode  String        @db.VarChar(20)
+  city      VcontractCity @relation(fields: [cityCode], references: [code], onDelete: Cascade)
+  syncedAt  DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
 
   wards VcontractWard[]
 
@@ -2271,12 +2279,12 @@ model VcontractDistrict {
 }
 
 model VcontractWard {
-  code         String   @id @db.VarChar(20)
-  name         String   @db.VarChar(191)
-  districtCode String   @db.VarChar(20)
+  code         String            @id @db.VarChar(20)
+  name         String            @db.VarChar(191)
+  districtCode String            @db.VarChar(20)
   district     VcontractDistrict @relation(fields: [districtCode], references: [code], onDelete: Cascade)
-  syncedAt     DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  syncedAt     DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
 
   @@index([districtCode])
   @@map("vcontract_wards")
@@ -3640,33 +3648,33 @@ model ReceivingAccount {
 // Only admin_super may propose; a DIFFERENT admin_super must approve before
 // changes touch `receiving_accounts`.
 model ReceivingAccountChangeRequest {
-  id                 String                        @id @default(cuid())
+  id                 String                       @id @default(cuid())
   action             ReceivingAccountChangeAction
   receivingAccountId String?
-  receivingAccount   ReceivingAccount?             @relation(fields: [receivingAccountId], references: [id], onDelete: SetNull)
-  status             ReceivingAccountChangeStatus  @default(PENDING_APPROVAL)
+  receivingAccount   ReceivingAccount?            @relation(fields: [receivingAccountId], references: [id], onDelete: SetNull)
+  status             ReceivingAccountChangeStatus @default(PENDING_APPROVAL)
   // Non-sensitive proposed fields (never contains raw accountNo).
   payload            Json
-  accountNoEnc       String?                       @db.VarChar(255)
-  accountNoLast4     String?                       @db.VarChar(4)
-  accountNoHash      String?                       @db.VarChar(64)
-  reason             String                        @db.VarChar(500)
+  accountNoEnc       String?                      @db.VarChar(255)
+  accountNoLast4     String?                      @db.VarChar(4)
+  accountNoHash      String?                      @db.VarChar(64)
+  reason             String                       @db.VarChar(500)
   requestedById      String?
-  requestedBy        User?                         @relation("ReceivingAccountChangeRequester", fields: [requestedById], references: [id], onDelete: SetNull)
-  requestedAt        DateTime                      @default(now())
+  requestedBy        User?                        @relation("ReceivingAccountChangeRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  requestedAt        DateTime                     @default(now())
   approvedById       String?
-  approvedBy         User?                         @relation("ReceivingAccountChangeApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedBy         User?                        @relation("ReceivingAccountChangeApprover", fields: [approvedById], references: [id], onDelete: SetNull)
   approvedAt         DateTime?
   rejectedById       String?
-  rejectedBy         User?                         @relation("ReceivingAccountChangeRejecter", fields: [rejectedById], references: [id], onDelete: SetNull)
+  rejectedBy         User?                        @relation("ReceivingAccountChangeRejecter", fields: [rejectedById], references: [id], onDelete: SetNull)
   rejectedAt         DateTime?
-  rejectionReason    String?                       @db.VarChar(500)
+  rejectionReason    String?                      @db.VarChar(500)
   cancelledById      String?
-  cancelledBy        User?                         @relation("ReceivingAccountChangeCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  cancelledBy        User?                        @relation("ReceivingAccountChangeCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
   cancelledAt        DateTime?
   appliedAt          DateTime?
-  createdAt          DateTime                      @default(now())
-  updatedAt          DateTime                      @updatedAt
+  createdAt          DateTime                     @default(now())
+  updatedAt          DateTime                     @updatedAt
 
   histories ReceivingAccountHistory[]
 
@@ -3722,29 +3730,29 @@ enum OrderPaymentKind {
 
 // Manual transfer from a user to a receiving account (D13).
 model Payment {
-  id                 String           @id @default(cuid())
-  paymentNo          String           @unique @db.VarChar(32) // CVC-PAY-...
-  userId             String
-  user               User             @relation("PaymentPayer", fields: [userId], references: [id], onDelete: Restrict)
+  id                     String           @id @default(cuid())
+  paymentNo              String           @unique @db.VarChar(32) // CVC-PAY-...
+  userId                 String
+  user                   User             @relation("PaymentPayer", fields: [userId], references: [id], onDelete: Restrict)
   // Loose business purpose, e.g. order deposit / campaign participation.
-  purposeType        String?          @db.VarChar(32)
-  purposeId          String?          @db.VarChar(64)
-  receivingAccountId String
-  receivingAccount   ReceivingAccount @relation(fields: [receivingAccountId], references: [id], onDelete: Restrict)
-  amount             Decimal          @db.Decimal(18, 2)
+  purposeType            String?          @db.VarChar(32)
+  purposeId              String?          @db.VarChar(64)
+  receivingAccountId     String
+  receivingAccount       ReceivingAccount @relation(fields: [receivingAccountId], references: [id], onDelete: Restrict)
+  amount                 Decimal          @db.Decimal(18, 2)
   // P4.19: requestedAmount is the original ask; on a partial approval
   // `amount` becomes the amount actually received and approvedAmount records
   // it too. A follow-up request covers the remainder.
-  requestedAmount    Decimal?         @db.Decimal(18, 2)
-  approvedAmount     Decimal?         @db.Decimal(18, 2)
-  kind               OrderPaymentKind @default(DEPOSIT)
+  requestedAmount        Decimal?         @db.Decimal(18, 2)
+  approvedAmount         Decimal?         @db.Decimal(18, 2)
+  kind                   OrderPaymentKind @default(DEPOSIT)
   // Unique transfer content the customer must put in the bank memo.
-  referenceCode      String?          @unique @db.VarChar(32)
-  dueAt              DateTime?
-  proofSubmittedAt   DateTime?
-  expiredAt          DateTime?
-  currency           String           @default("VND") @db.VarChar(3)
-  status             PaymentStatus    @default(PENDING)
+  referenceCode          String?          @unique @db.VarChar(32)
+  dueAt                  DateTime?
+  proofSubmittedAt       DateTime?
+  expiredAt              DateTime?
+  currency               String           @default("VND") @db.VarChar(3)
+  status                 PaymentStatus    @default(PENDING)
   confirmedById          String?
   confirmedBy            User?            @relation("PaymentConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
   receivedAt             DateTime? // when the bank transfer was made
@@ -3820,20 +3828,20 @@ model PaymentProof {
 // P5.11: 1..N images/PDFs attached to one PaymentProof submission.
 // Global unique sha256 + DB triggers guarantee no image reuse and immutability.
 model PaymentProofFile {
-  id           String      @id @default(cuid())
+  id           String       @id @default(cuid())
   proofId      String
   proof        PaymentProof @relation(fields: [proofId], references: [id], onDelete: Cascade)
   paymentId    String
-  payment      Payment     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  payment      Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   fileObjectId String?
-  fileObject   FileObject? @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
-  sha256       String      @unique @db.VarChar(64)
-  mime         String      @db.VarChar(100)
+  fileObject   FileObject?  @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+  sha256       String       @unique @db.VarChar(64)
+  mime         String       @db.VarChar(100)
   sizeBytes    Int
   width        Int?
   height       Int?
-  sortOrder    Int         @default(0)
-  createdAt    DateTime    @default(now())
+  sortOrder    Int          @default(0)
+  createdAt    DateTime     @default(now())
 
   @@index([proofId, sortOrder])
   @@index([paymentId])
@@ -4573,43 +4581,43 @@ enum ShowroomVisitStatus {
 }
 
 model ShowroomVisit {
-  id          String              @id @default(cuid())
+  id              String              @id @default(cuid())
   // P4.51 — a visit may come from the CRM (sales-assisted) or directly from a
   // buyer/supplier account, so the contact link is optional.
-  contactId   String?
-  contact     CrmContact?         @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  storeId     String?
-  store       Store?              @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  contactId       String?
+  contact         CrmContact?         @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  storeId         String?
+  store           Store?              @relation(fields: [storeId], references: [id], onDelete: SetNull)
   // Account that booked the visit (user-facing booking flow).
-  bookerId    String?
-  booker      User?               @relation("ShowroomVisitBooker", fields: [bookerId], references: [id], onDelete: SetNull)
-  scheduledAt DateTime
+  bookerId        String?
+  booker          User?               @relation("ShowroomVisitBooker", fields: [bookerId], references: [id], onDelete: SetNull)
+  scheduledAt     DateTime
   // P4.51 — normalized start of the capacity slot. Capacity is summed over
   // active visits sharing this value (see ShowroomService).
-  slotStart   DateTime
-  partySize   Int                 @default(1)
-  purpose     String?             @db.VarChar(500)
-  visitedAt   DateTime?
-  status      ShowroomVisitStatus @default(SCHEDULED)
-  note        String?             @db.VarChar(500)
+  slotStart       DateTime
+  partySize       Int                 @default(1)
+  purpose         String?             @db.VarChar(500)
+  visitedAt       DateTime?
+  status          ShowroomVisitStatus @default(SCHEDULED)
+  note            String?             @db.VarChar(500)
   // Admin confirmation.
-  confirmedAt   DateTime?
-  confirmedById String?
-  confirmedBy   User?             @relation("ShowroomVisitConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
+  confirmedAt     DateTime?
+  confirmedById   String?
+  confirmedBy     User?               @relation("ShowroomVisitConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
   // Cancellation (admin or booker).
-  cancelledAt   DateTime?
-  cancelledById String?
-  cancelledBy   User?             @relation("ShowroomVisitCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
-  cancelReason  String?           @db.VarChar(500)
+  cancelledAt     DateTime?
+  cancelledById   String?
+  cancelledBy     User?               @relation("ShowroomVisitCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  cancelReason    String?             @db.VarChar(500)
   // Reschedule history (last move only; audit log keeps the full chain).
   rescheduledAt   DateTime?
   rescheduledFrom DateTime?
   // P4.51 — reminder sweep marker so a visit is reminded only once.
-  reminderSentAt DateTime?
-  actorId       String?
-  actor         User?             @relation("ShowroomVisitActor", fields: [actorId], references: [id], onDelete: SetNull)
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  reminderSentAt  DateTime?
+  actorId         String?
+  actor           User?               @relation("ShowroomVisitActor", fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
 
   @@index([contactId])
   @@index([bookerId, scheduledAt])
@@ -4645,18 +4653,18 @@ model SupportTicket {
   guestEmail     String?               @db.VarChar(191)
   guestPhone     String?               @db.VarChar(32)
   subject        String                @db.VarChar(200)
-  category     String                @default("OTHER") @db.VarChar(32)
-  status       SupportTicketStatus   @default(OPEN)
-  priority     SupportTicketPriority @default(NORMAL)
-  assignedToId String?
-  assignedTo   User?                 @relation("SupportTicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  lastMessageAt DateTime             @default(now())
-  resolvedAt    DateTime?
-  resolvedById  String?
-  resolvedBy    User?                @relation("SupportTicketResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
-  resolutionNote String?             @db.VarChar(1000)
-  createdAt    DateTime              @default(now())
-  updatedAt    DateTime              @updatedAt
+  category       String                @default("OTHER") @db.VarChar(32)
+  status         SupportTicketStatus   @default(OPEN)
+  priority       SupportTicketPriority @default(NORMAL)
+  assignedToId   String?
+  assignedTo     User?                 @relation("SupportTicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  lastMessageAt  DateTime              @default(now())
+  resolvedAt     DateTime?
+  resolvedById   String?
+  resolvedBy     User?                 @relation("SupportTicketResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolutionNote String?               @db.VarChar(1000)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
 
   messages SupportMessage[]
   events   SupportTicketEvent[]
@@ -4667,17 +4675,17 @@ model SupportTicket {
 }
 
 model SupportMessage {
-  id        String       @id @default(cuid())
+  id        String        @id @default(cuid())
   ticketId  String
   ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   authorId  String?
-  author    User?        @relation("SupportMessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  author    User?         @relation("SupportMessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
   // true when written by CVC staff (admin). The owner always sees these.
-  fromStaff Boolean      @default(false)
+  fromStaff Boolean       @default(false)
   // Staff-only note; never returned to the ticket owner.
-  internal  Boolean      @default(false)
-  body      String       @db.Text
-  createdAt DateTime     @default(now())
+  internal  Boolean       @default(false)
+  body      String        @db.Text
+  createdAt DateTime      @default(now())
 
   attachments SupportMessageAttachment[]
 
@@ -4699,16 +4707,16 @@ model SupportMessageAttachment {
 }
 
 model SupportTicketEvent {
-  id         String       @id @default(cuid())
+  id         String        @id @default(cuid())
   ticketId   String
   ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  action     String       @db.VarChar(64)
-  fromStatus String?      @db.VarChar(32)
-  toStatus   String?      @db.VarChar(32)
-  note       String?      @db.VarChar(1000)
+  action     String        @db.VarChar(64)
+  fromStatus String?       @db.VarChar(32)
+  toStatus   String?       @db.VarChar(32)
+  note       String?       @db.VarChar(1000)
   actorId    String?
-  actor      User?        @relation("SupportTicketEventActor", fields: [actorId], references: [id], onDelete: SetNull)
-  createdAt  DateTime     @default(now())
+  actor      User?         @relation("SupportTicketEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt  DateTime      @default(now())
 
   @@index([ticketId, createdAt])
   @@map("support_ticket_events")

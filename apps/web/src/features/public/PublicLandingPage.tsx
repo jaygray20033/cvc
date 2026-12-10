@@ -1,109 +1,91 @@
 import { useQuery } from '@tanstack/react-query';
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { Icon } from '@/components/icons/Icon';
 import { buildFaqJsonLd, buildOrganizationJsonLd, SeoHead } from '@/components/seo/SeoHead';
-import { Button, Card, IconButton, Notice, Skeleton } from '@/components/ui';
-import { cn } from '@/lib/cn';
+import { AsyncStateView, Button, Card, EmptyState, Notice, Skeleton } from '@/components/ui';
 
 import { publicApi } from './api';
+import { CategoryRail } from './components/CategoryRail';
+import { DiscoveryHighlights } from './components/DiscoveryHighlights';
+import { type DiscoveryMode, DiscoverySearchBar } from './components/DiscoverySearchBar';
 import { PartnerBannerStrip } from './components/PartnerBannerStrip';
-import { ProductCard } from './components/ProductCard';
+import { ServiceBannerCarousel } from './components/ServiceBannerCarousel';
+import { SourcingProductGrid, SourcingProductTile } from './components/SourcingProductTile';
+import { SupplierStoreCard } from './components/SupplierStoresExplorer';
+import { buildRfqPrefillPath, RFQ_NEW_PATH } from './rfq-prefill';
 
-function getInitialReducedMotion(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return false;
-  }
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
+const GOODS_PAGE = 12;
+const SUPPLIERS_PAGE = 9;
 
+/**
+ * F13 + H1.3 — Home page rebuilt from the client's 10/12/2026 design:
+ *   1. CVC 3-service banner at the very top.
+ *   2. Wide 2-tab search (Nguồn hàng / Nhà cung cấp).
+ *   3. Category rail beside "Đã xem gần đây / Sản phẩm nổi bật".
+ *   4. Full-width 6-column "Sản phẩm CVC đã tìm nguồn" grid (2 cols on phones).
+ *   5. Partner ads, then services, process, FAQ and showroom.
+ * The search state lives in the URL (?tab=&q=&category=) so results are shareable.
+ */
 export default function PublicLandingPage() {
   const { t } = useTranslation();
-  const carouselRef = useRef<HTMLDivElement | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const mode: DiscoveryMode = searchParams.get('tab') === 'suppliers' ? 'suppliers' : 'goods';
+  const q = searchParams.get('q')?.trim() ?? '';
+  const category = searchParams.get('category')?.trim() ?? '';
+  const [limit, setLimit] = useState(GOODS_PAGE);
 
-  const [slide, setSlide] = useState(0);
-  const [manualPaused, setManualPaused] = useState<boolean>(getInitialReducedMotion);
-  const [hovering, setHovering] = useState(false);
-  const [focusedWithin, setFocusedWithin] = useState(false);
-  const [docHidden, setDocHidden] = useState(false);
-
-  const slides = [
-    {
-      img: '/assets/banners/service-1.webp',
-      alt: t('home.banner1Alt'),
-      title: t('services.sourcing'),
-      desc: t('services.sourcingDesc'),
-      ctaLabel: t('publicPages.home.serviceCtaSourcing'),
-      to: '/market',
-    },
-    {
-      img: '/assets/banners/service-2.webp',
-      alt: t('home.banner2Alt'),
-      title: t('services.purchasing'),
-      desc: t('services.purchasingDesc'),
-      ctaLabel: t('publicPages.home.serviceCtaPurchasing'),
-      to: '/services?tab=purchasing',
-    },
-    {
-      img: '/assets/banners/service-3.webp',
-      alt: t('home.banner3Alt'),
-      title: t('services.consignment'),
-      desc: t('services.consignmentDesc'),
-      ctaLabel: t('publicPages.home.serviceCtaConsignment'),
-      to: '/services?tab=consignment',
-    },
-  ];
-
-  useEffect(() => {
-    const onVisibility = () => setDocHidden(document.hidden);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return undefined;
-    }
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = (e: MediaQueryListEvent) => {
-      if (e.matches) setManualPaused(true);
+  const updateParams = (patch: { tab?: DiscoveryMode; q?: string; category?: string }) => {
+    const next = new URLSearchParams(searchParams);
+    const merged = {
+      tab: patch.tab ?? mode,
+      q: patch.q ?? q,
+      category: patch.category ?? category,
     };
-    mq.addEventListener?.('change', onChange);
-    return () => mq.removeEventListener?.('change', onChange);
-  }, []);
-
-  const effectivelyPaused = manualPaused || hovering || focusedWithin || docHidden;
-
-  useEffect(() => {
-    if (effectivelyPaused) return undefined;
-    const id = setInterval(() => {
-      setSlide((prev) => (prev + 1) % slides.length);
-    }, 6000);
-    return () => clearInterval(id);
-  }, [effectivelyPaused, slides.length]);
-
-  const handleCarouselKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      setManualPaused(true);
-      setSlide((prev) => (prev + 1) % slides.length);
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      setManualPaused(true);
-      setSlide((prev) => (prev - 1 + slides.length) % slides.length);
-    }
+    if (merged.tab === 'suppliers') next.set('tab', 'suppliers');
+    else next.delete('tab');
+    if (merged.q) next.set('q', merged.q);
+    else next.delete('q');
+    if (merged.category) next.set('category', merged.category);
+    else next.delete('category');
+    setLimit(merged.tab === 'suppliers' ? SUPPLIERS_PAGE : GOODS_PAGE);
+    setSearchParams(next, { replace: true, preventScrollReset: true });
   };
 
+  const categoriesQuery = useQuery({
+    queryKey: ['public', 'categories'],
+    queryFn: ({ signal }) => publicApi.listCategories(signal),
+    staleTime: 5 * 60_000,
+  });
+
+  const productsQuery = useQuery({
+    queryKey: ['public', 'products', 'home', q, category, limit],
+    queryFn: ({ signal }) =>
+      publicApi.listProducts({ q: q || undefined, category: category || undefined, limit }, signal),
+    enabled: mode === 'goods',
+    placeholderData: (prev) => prev,
+  });
+
   const featuredQuery = useQuery({
-    queryKey: ['public', 'featured-products'],
-    queryFn: ({ signal }) => publicApi.listProducts({ limit: 4, page: 1 }, signal),
+    queryKey: ['public', 'products', 'featured'],
+    queryFn: ({ signal }) => publicApi.listProducts({ limit: 6, page: 1 }, signal),
+    staleTime: 5 * 60_000,
+  });
+
+  const storesQuery = useQuery({
+    queryKey: ['public', 'stores', 'home', q, category, limit],
+    queryFn: ({ signal }) =>
+      publicApi.listStores({ q: q || undefined, category: category || undefined, limit }, signal),
+    enabled: mode === 'suppliers',
+    placeholderData: (prev) => prev,
   });
 
   const bannersQuery = useQuery({
     queryKey: ['public', 'partner-banners', 'home'],
     queryFn: ({ signal }) => publicApi.listPartnerBanners(undefined, signal),
+    staleTime: 5 * 60_000,
   });
 
   const faqItems = useMemo(
@@ -130,10 +112,17 @@ export default function PublicLandingPage() {
     [faqItems, t],
   );
 
-  const current = slides[slide] ?? slides[0];
+  const categories = Array.isArray(categoriesQuery.data) ? categoriesQuery.data : [];
+  const activeCategoryName = categories.find((c) => c.slug === category)?.name;
+  const goods = productsQuery.data;
+  const stores = storesQuery.data;
+
+  const goodsSubtitle = q
+    ? t('publicPages.discovery.resultsFor', { count: goods?.total ?? 0, query: q })
+    : t('publicPages.discovery.goodsSubtitle');
 
   return (
-    <div className="space-y-14 py-8">
+    <div className="space-y-10 pb-12 pt-4 sm:pt-6">
       <SeoHead
         title={t('publicPages.home.seoTitle')}
         description={t('publicPages.home.seoDesc')}
@@ -141,131 +130,186 @@ export default function PublicLandingPage() {
         jsonLd={jsonLd}
       />
 
-      {/* Hero + 3-service banner carousel */}
+      {/* 1 — CVC 3-service banner (PDF page 1) */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6">
-        <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
-          <div className="space-y-5 lg:col-span-5">
-            <div className="inline-flex items-center gap-2 text-[11px] font-bold tracking-widest uppercase text-teal">
-              <span aria-hidden="true" className="h-0.5 w-5 bg-teal" />
-              {t('home.heroEyebrow')}
-            </div>
-            <h1 className="text-3xl font-extrabold leading-tight sm:text-4xl">
-              {t('home.heroTitle')}
-            </h1>
-            <p className="text-sm leading-relaxed text-muted">{t('home.heroSubtitle')}</p>
-            <div className="flex flex-wrap items-center gap-3">
-              <Link to="/register">
-                <Button size="lg" iconRight="arrow">
-                  {t('home.ctaStart')}
-                </Button>
-              </Link>
-              <Link to="/market">
-                <Button variant="secondary" size="lg" icon="search">
-                  {t('home.ctaExplore')}
-                </Button>
-              </Link>
-            </div>
-          </div>
-
-          <div
-            ref={carouselRef}
-            role="region"
-            aria-roledescription="carousel"
-            aria-label={t('services.chooserAria')}
-            tabIndex={0}
-            onKeyDown={handleCarouselKeyDown}
-            onMouseEnter={() => setHovering(true)}
-            onMouseLeave={() => setHovering(false)}
-            onFocusCapture={() => setFocusedWithin(true)}
-            onBlurCapture={(e) => {
-              if (!carouselRef.current?.contains(e.relatedTarget as Node | null)) {
-                setFocusedWithin(false);
-              }
-            }}
-            className="rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-teal lg:col-span-7"
-          >
-            <div className="relative overflow-hidden rounded-xl border border-line bg-surface shadow-elevated">
-              <Link to={current.to} className="block">
-                <img
-                  src={current.img}
-                  alt={current.alt}
-                  width={1440}
-                  height={576}
-                  loading="eager"
-                  decoding="async"
-                  className="aspect-[2.45/1] w-full object-cover"
-                />
-              </Link>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-4 py-3">
-                <div className="min-w-0" aria-live="polite">
-                  <div className="text-sm font-bold text-ink">{current.title}</div>
-                  <div className="truncate text-xs text-muted">{current.desc}</div>
-                  <span className="sr-only">
-                    {t('publicPages.home.slideCountAria', {
-                      current: slide + 1,
-                      total: slides.length,
-                    })}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <IconButton
-                    size="sm"
-                    icon="chevronLeft"
-                    aria-label={t('home.prevSlide')}
-                    onClick={() => {
-                      setManualPaused(true);
-                      setSlide((s) => (s - 1 + slides.length) % slides.length);
-                    }}
-                  />
-                  <IconButton
-                    size="sm"
-                    icon="chevronRight"
-                    aria-label={t('home.nextSlide')}
-                    onClick={() => {
-                      setManualPaused(true);
-                      setSlide((s) => (s + 1) % slides.length);
-                    }}
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setManualPaused((p) => !p)}
-                    aria-label={
-                      effectivelyPaused ? t('home.resumeCarousel') : t('home.pauseCarousel')
-                    }
-                  >
-                    {effectivelyPaused ? '▶' : '❚❚'}
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-3 grid grid-cols-3 gap-2.5">
-              {slides.map((s, idx) => (
-                <button
-                  key={s.to}
-                  type="button"
-                  aria-pressed={idx === slide}
-                  onClick={() => {
-                    setManualPaused(true);
-                    setSlide(idx);
-                  }}
-                  className={cn(
-                    'rounded-md border px-3 py-2.5 text-left transition',
-                    idx === slide
-                      ? 'border-teal bg-mint font-bold text-teal'
-                      : 'border-line bg-surface text-ink hover:border-teal/60',
-                  )}
-                >
-                  <div className="text-xs font-bold">{s.title}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        <h1 className="sr-only">{t('publicPages.home.seoTitle')}</h1>
+        <ServiceBannerCarousel />
       </section>
 
-      {/* 3 core service cards + prominent risk disclosure */}
+      {/* 2–4 — Discovery hub (PDF pages 2–4, 9) */}
+      <section
+        aria-label={t('publicPages.discovery.hubAria')}
+        className="mx-auto max-w-7xl space-y-5 px-4 sm:px-6"
+      >
+        <DiscoverySearchBar
+          mode={mode}
+          query={q}
+          onModeChange={(tab) => updateParams({ tab, q: '', category: '' })}
+          onSearch={(nextQ) => updateParams({ q: nextQ })}
+        />
+
+        {mode === 'goods' ? (
+          <>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+              <CategoryRail
+                categories={categories}
+                activeSlug={category}
+                onSelect={(slug) => updateParams({ category: slug })}
+              />
+              <DiscoveryHighlights
+                featured={featuredQuery.data?.items ?? []}
+                loading={featuredQuery.isLoading}
+              />
+            </div>
+
+            <div id="sourcing-products" className="space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-extrabold text-ink sm:text-2xl">
+                    {activeCategoryName ?? t('publicPages.discovery.goodsTitle')}
+                  </h2>
+                  <p className="mt-1 text-xs text-muted">{goodsSubtitle}</p>
+                </div>
+                <Link to={buildRfqPrefillPath({ title: q })}>
+                  <Button variant="secondary" size="sm" icon="search">
+                    {t('publicPages.discovery.sendRequest')}
+                  </Button>
+                </Link>
+              </div>
+
+              <AsyncStateView
+                isLoading={productsQuery.isLoading}
+                error={productsQuery.error}
+                onRetry={() => void productsQuery.refetch()}
+                loadingFallback={
+                  <SourcingProductGrid>
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <Skeleton key={i} className="aspect-[3/4]" />
+                    ))}
+                  </SourcingProductGrid>
+                }
+              >
+                {goods && goods.items.length > 0 ? (
+                  <>
+                    <SourcingProductGrid>
+                      {goods.items.map((product, index) => (
+                        <SourcingProductTile
+                          key={product.id}
+                          product={product}
+                          priority={index < 2}
+                        />
+                      ))}
+                    </SourcingProductGrid>
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                      {goods.total > goods.items.length ? (
+                        <Button
+                          variant="secondary"
+                          loading={productsQuery.isFetching}
+                          onClick={() => setLimit((prev) => Math.min(prev + GOODS_PAGE, 48))}
+                          disabled={limit >= 48}
+                        >
+                          {t('publicPages.discovery.loadMore')}
+                        </Button>
+                      ) : null}
+                      <Link
+                        to={`/market${category ? `?category=${encodeURIComponent(category)}` : ''}`}
+                        className="text-sm font-bold text-teal hover:underline"
+                      >
+                        {t('publicPages.discovery.goToMarket')} →
+                      </Link>
+                    </div>
+                  </>
+                ) : (
+                  <EmptyState
+                    title={t('publicPages.discovery.emptyGoodsTitle')}
+                    description={t('publicPages.discovery.emptyGoodsBody')}
+                    action={
+                      <Link to={buildRfqPrefillPath({ title: q })}>
+                        <Button iconRight="arrow">{t('publicPages.discovery.askCvcToFind')}</Button>
+                      </Link>
+                    }
+                  />
+                )}
+              </AsyncStateView>
+            </div>
+          </>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+            <CategoryRail
+              categories={categories}
+              activeSlug={category}
+              onSelect={(slug) => updateParams({ category: slug })}
+              className="self-start"
+            />
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-extrabold text-ink sm:text-2xl">
+                    {t('publicPages.discovery.suppliersTitle')}
+                  </h2>
+                  <p className="mt-1 text-xs text-muted">
+                    {q
+                      ? t('publicPages.discovery.resultsFor', {
+                          count: stores?.total ?? 0,
+                          query: q,
+                        })
+                      : t('publicPages.discovery.suppliersSubtitle')}
+                  </p>
+                </div>
+                <Link to="/gian-hang" className="text-sm font-bold text-teal hover:underline">
+                  {t('publicPages.discovery.viewDirectory')} →
+                </Link>
+              </div>
+              <AsyncStateView
+                isLoading={storesQuery.isLoading}
+                error={storesQuery.error}
+                onRetry={() => void storesQuery.refetch()}
+              >
+                {stores && stores.items.length > 0 ? (
+                  <>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                      {stores.items.map((store) => (
+                        <SupplierStoreCard key={store.id} store={store} />
+                      ))}
+                    </div>
+                    {stores.total > stores.items.length ? (
+                      <div className="flex justify-center pt-2">
+                        <Button
+                          variant="secondary"
+                          loading={storesQuery.isFetching}
+                          onClick={() => setLimit((prev) => Math.min(prev + SUPPLIERS_PAGE, 45))}
+                          disabled={limit >= 45}
+                        >
+                          {t('publicPages.discovery.loadMore')}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </>
+                ) : (
+                  <EmptyState
+                    title={t('publicPages.discovery.emptySuppliersTitle')}
+                    description={t('publicPages.discovery.emptySuppliersBody')}
+                    action={
+                      <Link to={RFQ_NEW_PATH}>
+                        <Button iconRight="arrow">{t('publicPages.discovery.askCvcToFind')}</Button>
+                      </Link>
+                    }
+                  />
+                )}
+              </AsyncStateView>
+            </div>
+          </div>
+        )}
+
+        {/* Partner ads under the grid */}
+        {bannersQuery.data && bannersQuery.data.items.length > 0 ? (
+          <PartnerBannerStrip banners={bannersQuery.data.items} />
+        ) : null}
+
+        <p className="text-center text-[11px] text-muted">{t('publicPages.catalog.privacyNote')}</p>
+      </section>
+
+      {/* 3 core services + prominent risk disclosure */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6">
         <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
           {[
@@ -338,51 +382,6 @@ export default function PublicLandingPage() {
             </Card>
           ))}
         </div>
-      </section>
-
-      {/* Featured public catalog products */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6">
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-2xl font-extrabold text-ink">
-              {t('publicPages.home.featuredTitle')}
-            </h2>
-            <p className="mt-1 text-xs text-muted">{t('publicPages.home.featuredSubtitle')}</p>
-          </div>
-          <Link to="/market">
-            <Button variant="secondary" size="sm" iconRight="arrow">
-              {t('publicPages.home.viewAllCatalog')}
-            </Button>
-          </Link>
-        </div>
-
-        {featuredQuery.isLoading ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Skeleton className="h-64" />
-            <Skeleton className="h-64" />
-            <Skeleton className="h-64" />
-            <Skeleton className="h-64" />
-          </div>
-        ) : featuredQuery.data && featuredQuery.data.items.length > 0 ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {featuredQuery.data.items.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
-          </div>
-        ) : null}
-      </section>
-
-      {/* Partner banners */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6">
-        <div className="mb-4">
-          <h2 className="text-xl font-extrabold text-ink">{t('publicPages.home.partnersTitle')}</h2>
-          <p className="mt-1 text-xs text-muted">{t('publicPages.home.partnersSubtitle')}</p>
-        </div>
-        {bannersQuery.data && bannersQuery.data.items.length > 0 ? (
-          <PartnerBannerStrip banners={bannersQuery.data.items} />
-        ) : (
-          <p className="text-xs text-muted">{t('publicPages.home.partnersEmpty')}</p>
-        )}
       </section>
 
       {/* Concise FAQ + Showroom callout */}

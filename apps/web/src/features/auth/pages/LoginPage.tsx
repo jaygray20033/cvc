@@ -5,12 +5,12 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { z } from 'zod';
 
-import { roleHomePath } from '@/components/layout/role-nav';
 import { Button, Card, FormField, Input, Notice, Tabs } from '@/components/ui';
 import { ApiClientError } from '@/lib/api-client';
 
 import { authApi } from '../api';
 import { useAuth } from '../AuthContext';
+import { appendReturnTo, resolvePostLoginPath } from '../post-login';
 
 const passwordLoginSchema = z.object({
   email: z.string().trim().email(),
@@ -58,13 +58,14 @@ export default function LoginPage() {
 
   const finishLogin = async (accessToken: string, refreshToken: string) => {
     const me = await establishSession(accessToken, refreshToken);
-    const nextParam = searchParams.get('next');
-    const safeNext =
-      nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')
-        ? nextParam
-        : roleHomePath(me.activeRole);
-    navigate(safeNext, { replace: true });
+    // H1.2 — honour a deep returnTo (e.g. product page or in-progress RFQ);
+    // otherwise keep customer roles on the public home page like Alibaba/Taobao.
+    navigate(resolvePostLoginPath({ role: me.activeRole, next: searchParams.get('next') }), {
+      replace: true,
+    });
   };
+
+  const registerHref = appendReturnTo('/register', searchParams.get('next'));
 
   const onSubmitPassword = pwForm.handleSubmit(async (values) => {
     setServerError(null);
@@ -345,7 +346,7 @@ export default function LoginPage() {
 
       <p className="mt-5 border-t border-line pt-4 text-center text-xs text-muted">
         {t('auth.noAccount')}{' '}
-        <Link to="/register" className="font-bold text-teal hover:underline">
+        <Link to={registerHref} className="font-bold text-teal hover:underline">
           {t('nav.register')}
         </Link>
       </p>

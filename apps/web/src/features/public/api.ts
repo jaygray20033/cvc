@@ -29,6 +29,11 @@ export interface PublicProductStoreBadge {
   verifiedBadge: boolean;
 }
 
+export interface PublicProductOption {
+  label: string;
+  values: string[];
+}
+
 export interface PublicProductItem {
   id: string;
   sku: string;
@@ -40,6 +45,13 @@ export interface PublicProductItem {
   store?: PublicProductStoreBadge | null;
   images: PublicProductImage[];
   specs: PublicProductSpec[];
+  // H1.4 — detail-page content (optional: older API builds omit them).
+  description?: string | null;
+  options?: PublicProductOption[];
+  packagingInfo?: string | null;
+  deliveryInfo?: string | null;
+  certificationInfo?: string | null;
+  videoUrl?: string | null;
   publishedAt: string | null;
 }
 

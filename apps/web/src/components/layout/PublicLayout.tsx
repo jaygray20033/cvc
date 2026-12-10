@@ -1,15 +1,17 @@
 import { CURRENT_TERMS_VERSION } from '@cvc/shared';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 
 import { CookieConsentBanner } from '@/components/privacy/CookieConsentBanner';
 import { Badge, Button, Drawer, IconButton } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
+import { appendReturnTo, isCustomerRole } from '@/features/auth/post-login';
 import { cn } from '@/lib/cn';
 import { PwaInstallBanner } from '@/lib/pwa';
 
 import { Logo } from './Logo';
+import { PublicAccountDrawerLinks, PublicAccountMenu } from './PublicAccountMenu';
 import { roleHomePath } from './role-nav';
 import { ThemeAndLocaleControls } from './ThemeAndLocaleControls';
 
@@ -18,6 +20,17 @@ export function PublicLayout() {
   const location = useLocation();
   const { isAuthenticated, activeRole } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const isCustomer = isCustomerRole(activeRole);
+
+  // New page → start at the top (query-string changes keep the scroll position).
+  useEffect(() => {
+    if (typeof window.scrollTo === 'function') window.scrollTo({ top: 0, left: 0 });
+  }, [location.pathname]);
+
+  // H1.2 — signing in from any public page brings the visitor back to it.
+  const currentPath = `${location.pathname}${location.search}`;
+  const loginHref = appendReturnTo('/login', currentPath === '/' ? null : currentPath);
+  const registerHref = appendReturnTo('/register', currentPath === '/' ? null : currentPath);
 
   const publicLinks = [
     { to: '/', label: t('nav.home') },
@@ -71,7 +84,9 @@ export function PublicLayout() {
 
           <div className="flex items-center gap-2.5">
             <ThemeAndLocaleControls />
-            {isAuthenticated ? (
+            {isAuthenticated && isCustomer ? (
+              <PublicAccountMenu />
+            ) : isAuthenticated ? (
               <Link to={roleHomePath(activeRole)} className="hidden sm:inline-flex">
                 <Button size="sm" iconRight="arrow">
                   {t('nav.dashboard')}
@@ -79,12 +94,12 @@ export function PublicLayout() {
               </Link>
             ) : (
               <div className="hidden items-center gap-2 sm:flex">
-                <Link to="/login">
+                <Link to={loginHref}>
                   <Button variant="secondary" size="sm">
                     {t('nav.login')}
                   </Button>
                 </Link>
-                <Link to="/register">
+                <Link to={registerHref}>
                   <Button variant="primary" size="sm" iconRight="arrow">
                     {t('nav.register')}
                   </Button>
@@ -156,7 +171,9 @@ export function PublicLayout() {
             </NavLink>
           ))}
           <div className="mt-4 flex flex-col gap-2 border-t border-line pt-4">
-            {isAuthenticated ? (
+            {isAuthenticated && isCustomer ? (
+              <PublicAccountDrawerLinks onNavigate={() => setDrawerOpen(false)} />
+            ) : isAuthenticated ? (
               <Link to={roleHomePath(activeRole)} onClick={() => setDrawerOpen(false)}>
                 <Button fullWidth iconRight="arrow">
                   {t('nav.dashboard')}
@@ -164,12 +181,12 @@ export function PublicLayout() {
               </Link>
             ) : (
               <>
-                <Link to="/login" onClick={() => setDrawerOpen(false)}>
+                <Link to={loginHref} onClick={() => setDrawerOpen(false)}>
                   <Button variant="secondary" fullWidth>
                     {t('nav.login')}
                   </Button>
                 </Link>
-                <Link to="/register" onClick={() => setDrawerOpen(false)}>
+                <Link to={registerHref} onClick={() => setDrawerOpen(false)}>
                   <Button variant="primary" fullWidth>
                     {t('nav.register')}
                   </Button>

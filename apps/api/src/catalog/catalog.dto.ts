@@ -12,6 +12,22 @@ const specItemSchema = z.object({
   value: z.string().trim().min(1).max(255),
 });
 
+// H1.4 — selectable configuration shown on the product detail page
+// (e.g. "Dung tích: 500 ml | 700 ml"). Purely descriptive; never priced.
+export const productOptionSchema = z.object({
+  label: z.string().trim().min(1).max(60),
+  values: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
+});
+export type ProductOption = z.infer<typeof productOptionSchema>;
+
+// Only https links are ever rendered publicly (no javascript:/data: URLs).
+const httpsUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .url()
+  .refine((value) => value.startsWith('https://'), 'Đường dẫn video phải bắt đầu bằng https://');
+
 export const createProductSchema = z.object({
   sku: skuSchema,
   name: z.string().trim().min(1).max(200),
@@ -22,6 +38,12 @@ export const createProductSchema = z.object({
   priceRef: z.number().min(0).optional(),
   currency: z.enum(['VND', 'CNY']).optional(),
   specs: z.array(specItemSchema).max(50).optional(),
+  description: z.string().trim().max(5000).optional(),
+  options: z.array(productOptionSchema).max(5).optional(),
+  packagingInfo: z.string().trim().max(1000).optional(),
+  deliveryInfo: z.string().trim().max(1000).optional(),
+  certificationInfo: z.string().trim().max(1000).optional(),
+  videoUrl: httpsUrlSchema.optional(),
 });
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 

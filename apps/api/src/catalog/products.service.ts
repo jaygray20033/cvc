@@ -22,9 +22,35 @@ import type {
   UpdateProductInput,
   VisibilityInput,
 } from './catalog.dto';
-import { PublicCatalogService } from './public-catalog.service';
+import { normalizeProductOptions, PublicCatalogService } from './public-catalog.service';
 
 const MAX_IMAGES_PER_PRODUCT = 20;
+
+// H1.4 — optional detail-page content; `undefined` leaves the column untouched
+// on update, an empty string clears it.
+function productDetailContentData(input: {
+  description?: string;
+  options?: Array<{ label: string; values: string[] }>;
+  packagingInfo?: string;
+  deliveryInfo?: string;
+  certificationInfo?: string;
+  videoUrl?: string;
+}) {
+  const text = (value: string | undefined) => (value === undefined ? undefined : value || null);
+  return {
+    description: text(input.description),
+    packagingInfo: text(input.packagingInfo),
+    deliveryInfo: text(input.deliveryInfo),
+    certificationInfo: text(input.certificationInfo),
+    videoUrl: text(input.videoUrl),
+    options:
+      input.options === undefined
+        ? undefined
+        : input.options.length
+          ? (input.options as Prisma.InputJsonValue)
+          : Prisma.DbNull,
+  };
+}
 
 const ADMIN_PRODUCT_INCLUDE = Prisma.validator<Prisma.ProductInclude>()({
   category: true,
@@ -66,6 +92,7 @@ export class ProductsService {
         priceRef: input.priceRef,
         currency: input.currency ?? 'VND',
         categoryId: input.categoryId,
+        ...productDetailContentData(input),
         specs: input.specs
           ? { create: input.specs.map((spec, index) => ({ ...spec, sortIndex: index })) }
           : undefined,
@@ -226,6 +253,7 @@ export class ProductsService {
         priceRef: input.priceRef,
         currency: input.currency,
         categoryId: input.categoryId,
+        ...productDetailContentData(input),
       },
       include: ADMIN_PRODUCT_INCLUDE,
     });
@@ -484,6 +512,12 @@ export class ProductsService {
     status: string;
     publishedAt: Date | null;
     deletedAt: Date | null;
+    description?: string | null;
+    options?: unknown;
+    packagingInfo?: string | null;
+    deliveryInfo?: string | null;
+    certificationInfo?: string | null;
+    videoUrl?: string | null;
     category: { id: string; name: string; slug: string } | null;
     specs: Array<{ key: string; value: string; sortIndex: number }>;
     images: Array<{
@@ -520,6 +554,12 @@ export class ProductsService {
       status: product.status,
       publishedAt: product.publishedAt,
       deletedAt: product.deletedAt,
+      description: product.description ?? null,
+      options: normalizeProductOptions(product.options),
+      packagingInfo: product.packagingInfo ?? null,
+      deliveryInfo: product.deliveryInfo ?? null,
+      certificationInfo: product.certificationInfo ?? null,
+      videoUrl: product.videoUrl ?? null,
       category: product.category
         ? { id: product.category.id, name: product.category.name, slug: product.category.slug }
         : null,

@@ -23,6 +23,7 @@ import {
   useToast,
 } from '@/components/ui';
 import { publicApi } from '@/features/public/api';
+import { readRfqPrefillExtras } from '@/features/public/rfq-prefill';
 import { ApiClientError } from '@/lib/api-client';
 import { type UploadedFileResult, uploadPlatformFile } from '@/lib/files-upload';
 import { formatMoney } from '@/lib/format';
@@ -58,6 +59,8 @@ export default function BuyerCreateRfqPage() {
 
   const prefillTitle = searchParams.get('title') ?? searchParams.get('sku') ?? '';
   const prefillQty = Number(searchParams.get('quantity') ?? '0');
+  // H1.4 — note + selected configuration carried over from the product page.
+  const prefillExtras = readRfqPrefillExtras(searchParams);
   const sourceStoreSlug = searchParams.get('store')?.trim() ?? '';
   const sourceStoreName = searchParams.get('storeName')?.trim() ?? sourceStoreSlug;
 
@@ -79,8 +82,8 @@ export default function BuyerCreateRfqPage() {
     defaultValues: inMemoryRfqDraft ?? {
       title: prefillTitle,
       categoryId: '',
-      description: '',
-      specs: '',
+      description: prefillExtras.note,
+      specs: prefillExtras.options.join('\n'),
       quantity: prefillQty > 0 ? prefillQty : 500,
       currency: 'VND',
       targetPrice: '',

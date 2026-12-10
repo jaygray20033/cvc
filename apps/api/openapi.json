@@ -11452,7 +11452,7 @@
           },
           "phone": {
             "type": "string",
-            "example": "+84901234567"
+            "example": "0987165399"
           },
           "acceptTerms": {
             "type": "boolean",

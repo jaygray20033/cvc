@@ -539,6 +539,7 @@ export function AsyncStateView({
   isEmpty = false,
   emptyTitle,
   onRetry,
+  loadingFallback,
   children,
 }: {
   isLoading: boolean;
@@ -546,12 +547,14 @@ export function AsyncStateView({
   isEmpty?: boolean;
   emptyTitle?: string;
   onRetry?: () => void;
+  /** Optional skeleton matching the final layout (defaults to PageSkeleton). */
+  loadingFallback?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
 
   if (isLoading) {
-    return <PageSkeleton />;
+    return loadingFallback ? <>{loadingFallback}</> : <PageSkeleton />;
   }
 
   if (error) {

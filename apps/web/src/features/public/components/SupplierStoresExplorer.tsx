@@ -33,6 +33,7 @@ export function SupplierStoreCard({ store }: { store: PublicStoreSummary }) {
       <div>
         <Link
           to={detailPath}
+          aria-label={store.name}
           className="relative block h-28 w-full bg-gradient-to-r from-teal/25 via-mint to-surface-alt"
         >
           {bannerSrc ? (

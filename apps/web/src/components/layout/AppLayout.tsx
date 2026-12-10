@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { Icon } from '@/components/icons/Icon';
 import { CookieConsentBanner } from '@/components/privacy/CookieConsentBanner';
@@ -15,6 +15,7 @@ import {
   IconButton,
 } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
+import { isCustomerRole } from '@/features/auth/post-login';
 import { usePosOutbox } from '@/features/pos/hooks';
 import { inboxApi, useNotificationsSyncSubscription } from '@/features/shared/inbox-api';
 import { cn } from '@/lib/cn';
@@ -35,6 +36,7 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { me, activeRole, signOut } = useAuth();
+  const isCustomer = isCustomerRole(activeRole);
   const { isOnline, pendingCount, syncing, syncNow } = usePosOutbox();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const queryClient = useQueryClient();
@@ -82,7 +84,7 @@ export function AppLayout() {
 
   const handleLogout = async () => {
     await signOut();
-    navigate('/login', { replace: true });
+    navigate(isCustomer ? '/' : '/login', { replace: true });
   };
 
   const renderSidebarLinks = (onSelect?: () => void) => (
@@ -158,7 +160,19 @@ export function AppLayout() {
               className="lg:hidden"
               onClick={() => setDrawerOpen(true)}
             />
-            <Logo to={roleHomePath(activeRole)} />
+            <Logo to={isCustomer ? '/' : roleHomePath(activeRole)} />
+            {isCustomer ? (
+              // H1.2 — one tap back to browsing products from the account area.
+              <Link
+                to="/"
+                data-testid="back-to-storefront"
+                className="inline-flex items-center gap-1.5 rounded-md border border-teal/40 bg-mint px-2.5 py-1.5 text-xs font-bold text-teal transition-colors hover:bg-teal hover:text-white"
+              >
+                <Icon name="arrowLeft" size={14} />
+                <span className="hidden sm:inline">{t('nav.backToStore')}</span>
+                <span className="sm:hidden">{t('nav.home')}</span>
+              </Link>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-2.5">

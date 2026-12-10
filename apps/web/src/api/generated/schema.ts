@@ -8288,7 +8288,7 @@ export interface components {
             email: string;
             /** @example my-strong-pass */
             password: string;
-            /** @example +84901234567 */
+            /** @example 0987165399 */
             phone?: string;
             /** @example true */
             acceptTerms?: boolean;

@@ -636,6 +636,13 @@ export const adminApi = {
     moq: number;
     leadTimeDays?: number;
     spec?: string;
+    // H1.4 — product detail page content.
+    description?: string;
+    options?: Array<{ label: string; values: string[] }>;
+    packagingInfo?: string;
+    deliveryInfo?: string;
+    certificationInfo?: string;
+    videoUrl?: string;
   }) =>
     apiRequest<AdminProductItem>('/api/v1/admin/products', {
       method: 'POST',

@@ -13,16 +13,18 @@ import {
   Input,
   Notice,
   Pagination,
-  Select,
+  Skeleton,
   Tabs,
 } from '@/components/ui';
 
 import { publicApi } from './api';
+import { CategoryRail } from './components/CategoryRail';
 import { PartnerBannerStrip } from './components/PartnerBannerStrip';
-import { ProductCard } from './components/ProductCard';
+import { SourcingProductGrid, SourcingProductTile } from './components/SourcingProductTile';
 import { SupplierStoresExplorer } from './components/SupplierStoresExplorer';
+import { buildRfqPrefillPath, RFQ_NEW_PATH } from './rfq-prefill';
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 24;
 
 export default function CatalogPage() {
   const { t } = useTranslation();
@@ -67,6 +69,7 @@ export default function CatalogPage() {
   const categoriesQuery = useQuery({
     queryKey: ['public', 'categories'],
     queryFn: ({ signal }) => publicApi.listCategories(signal),
+    staleTime: 5 * 60_000,
   });
 
   const bannersQuery = useQuery({
@@ -103,106 +106,101 @@ export default function CatalogPage() {
         <PartnerBannerStrip banners={bannersQuery.data.items} />
       ) : null}
 
-      <Card>
-        <form
-          onSubmit={handleSearchSubmit}
-          className="grid grid-cols-1 items-end gap-4 md:grid-cols-12"
-        >
-          <div className="md:col-span-6">
-            <FormField label={t('publicPages.catalog.searchLabel')}>
-              {(props) => (
-                <Input
-                  {...props}
-                  type="search"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder={t('publicPages.catalog.searchPlaceholder')}
-                />
-              )}
-            </FormField>
-          </div>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <CategoryRail
+          categories={Array.isArray(categoriesQuery.data) ? categoriesQuery.data : []}
+          activeSlug={categoryParam}
+          onSelect={(slug) => updateParams({ category: slug, page: 1 })}
+          className="self-start lg:sticky lg:top-[84px]"
+        />
 
-          <div className="md:col-span-4">
-            <FormField label={t('publicPages.catalog.detailCategoryLabel')}>
-              {(props) => (
-                <Select
-                  {...props}
-                  value={categoryParam}
-                  onChange={(e) => updateParams({ category: e.target.value, page: 1 })}
-                  options={[
-                    { value: '', label: t('publicPages.catalog.categoryAll') },
-                    ...(categoriesQuery.data ?? []).map((cat) => ({
-                      value: cat.slug,
-                      label: `${cat.name} (${cat.productCount})`,
-                    })),
-                  ]}
-                />
-              )}
-            </FormField>
-          </div>
-
-          <div className="flex items-center gap-2 md:col-span-2">
-            <Button type="submit" icon="search" fullWidth>
-              {t('publicPages.catalog.searchAction')}
-            </Button>
-          </div>
-        </form>
-
-        {qParam || categoryParam ? (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs">
-            <span className="text-muted">{t('publicPages.catalog.resultSummary', { total })}</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setSearchInput('');
-                updateParams({ q: '', category: '', page: 1 });
-              }}
+        <div className="min-w-0 space-y-5">
+          <Card>
+            <form
+              onSubmit={handleSearchSubmit}
+              role="search"
+              className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]"
             >
-              {t('publicPages.catalog.clearFilters')}
-            </Button>
-          </div>
-        ) : null}
-      </Card>
+              <FormField label={t('publicPages.catalog.searchLabel')}>
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="search"
+                    value={searchInput}
+                    onChange={(e) => setSearchInput(e.target.value)}
+                    placeholder={t('publicPages.catalog.searchPlaceholder')}
+                  />
+                )}
+              </FormField>
+              <Button type="submit" icon="search">
+                {t('publicPages.catalog.searchAction')}
+              </Button>
+            </form>
 
-      <Notice variant="info">{t('publicPages.catalog.privacyNote')}</Notice>
+            {qParam || categoryParam ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs">
+                <span className="text-muted">
+                  {t('publicPages.catalog.resultSummary', { total })}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setSearchInput('');
+                    updateParams({ q: '', category: '', page: 1 });
+                  }}
+                >
+                  {t('publicPages.catalog.clearFilters')}
+                </Button>
+              </div>
+            ) : null}
+          </Card>
 
-      <AsyncStateView
-        isLoading={productsQuery.isLoading}
-        error={productsQuery.error}
-        isEmpty={(productsQuery.data?.items.length ?? 0) === 0}
-        emptyTitle={t('publicPages.catalog.emptyProductsTitle')}
-        onRetry={() => void productsQuery.refetch()}
-      >
-        {productsQuery.data && productsQuery.data.items.length > 0 ? (
-          <>
-            <div className="text-xs font-medium text-muted">
-              {t('publicPages.catalog.resultSummary', { total })}
-            </div>
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {productsQuery.data.items.map((item) => (
-                <ProductCard key={item.id} product={item} />
-              ))}
-            </div>
-            <Pagination
-              page={pageParam}
-              totalPages={totalPages}
-              onPageChange={(nextPage) => updateParams({ page: nextPage })}
-            />
-          </>
-        ) : (
-          <EmptyState
-            title={t('publicPages.catalog.emptyProductsTitle')}
-            description={t('publicPages.catalog.emptyProductsBody')}
-            action={
-              <Link to="/app/buyer/rfqs">
-                <Button iconRight="arrow">{t('publicPages.catalog.requestSourcingCta')}</Button>
-              </Link>
+          <Notice variant="info">{t('publicPages.catalog.privacyNote')}</Notice>
+
+          <AsyncStateView
+            isLoading={productsQuery.isLoading}
+            error={productsQuery.error}
+            onRetry={() => void productsQuery.refetch()}
+            loadingFallback={
+              <SourcingProductGrid>
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <Skeleton key={i} className="aspect-[3/4]" />
+                ))}
+              </SourcingProductGrid>
             }
-          />
-        )}
-      </AsyncStateView>
+          >
+            {productsQuery.data && productsQuery.data.items.length > 0 ? (
+              <>
+                <div className="text-xs font-medium text-muted">
+                  {t('publicPages.catalog.resultSummary', { total })}
+                </div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4 2xl:grid-cols-5">
+                  {productsQuery.data.items.map((item, index) => (
+                    <SourcingProductTile key={item.id} product={item} priority={index < 2} />
+                  ))}
+                </div>
+                <Pagination
+                  page={pageParam}
+                  totalPages={totalPages}
+                  onPageChange={(nextPage) => updateParams({ page: nextPage })}
+                />
+              </>
+            ) : (
+              <EmptyState
+                title={t('publicPages.catalog.emptyProductsTitle')}
+                description={t('publicPages.catalog.emptyProductsBody')}
+                action={
+                  <Link to={buildRfqPrefillPath({ title: qParam })}>
+                    <Button iconRight="arrow">{t('publicPages.catalog.requestSourcingCta')}</Button>
+                  </Link>
+                }
+              />
+            )}
+          </AsyncStateView>
+        </div>
+      </div>
     </div>
   );
 
@@ -230,7 +228,7 @@ export default function CatalogPage() {
           </p>
         </div>
 
-        <Link to="/app/buyer/rfqs">
+        <Link to={RFQ_NEW_PATH}>
           <Button iconRight="arrow">{t('publicPages.catalog.requestSourcingCta')}</Button>
         </Link>
       </div>

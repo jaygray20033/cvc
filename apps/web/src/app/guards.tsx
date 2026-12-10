@@ -24,6 +24,7 @@ export function RequireAuth({ children }: { children?: ReactNode }) {
 }
 
 export function RequireRole({ allow, children }: { allow: Role[]; children?: ReactNode }) {
+  const location = useLocation();
   const { initialized, isAuthenticated, activeRole } = useAuth();
 
   if (!initialized) {
@@ -31,7 +32,8 @@ export function RequireRole({ allow, children }: { allow: Role[]; children?: Rea
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    const next = encodeURIComponent(`${location.pathname}${location.search}`);
+    return <Navigate to={`/login?next=${next}`} replace />;
   }
 
   if (!activeRole || !allow.includes(activeRole)) {

@@ -19,12 +19,13 @@
     <link rel="apple-touch-icon" href="/pwa-192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preload" as="image" href="/assets/banners/service-1.webp" type="image/webp" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Roboto:wght@400;500;700&display=swap"
-    />
+    <!--
+      H1.1 — Fonts are self-hosted from this origin (see src/styles/fonts.css).
+      Never re-add the Google Fonts CDN here: it is
+      blocked by the Great Firewall and stalls first paint for 20–30s in mainland China.
+    -->
+    <link rel="preload" as="font" href="/fonts/roboto-vietnamese.woff2" type="font/woff2" crossorigin />
+    <link rel="preload" as="font" href="/fonts/montserrat-vietnamese.woff2" type="font/woff2" crossorigin />
     <title>CVC — Tìm nguồn hàng · Mua hộ · Bán giùm</title>
     <!-- Runtime config (generated at container start in prod; dev default in public/). -->
     <script src="/config.js"></script>

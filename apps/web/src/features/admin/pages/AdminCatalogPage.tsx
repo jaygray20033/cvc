@@ -53,6 +53,15 @@ export default function AdminCatalogPage() {
   const [prodName, setProdName] = useState('');
   const [prodCatId, setProdCatId] = useState('');
   const [prodMoq, setProdMoq] = useState(100);
+  // H1.4 — optional product detail page content.
+  const [prodDetail, setProdDetail] = useState({
+    description: '',
+    options: '',
+    packagingInfo: '',
+    deliveryInfo: '',
+    certificationInfo: '',
+    videoUrl: '',
+  });
 
   // Create category state
   const [catName, setCatName] = useState('');
@@ -143,10 +152,19 @@ export default function AdminCatalogPage() {
         name: prodName.trim(),
         categoryId: prodCatId,
         moq: prodMoq,
+        ...buildProductDetailPayload(prodDetail),
       }),
     onSuccess: () => {
       setPageError(null);
       setProdName('');
+      setProdDetail({
+        description: '',
+        options: '',
+        packagingInfo: '',
+        deliveryInfo: '',
+        certificationInfo: '',
+        videoUrl: '',
+      });
       pushToast(t('supplier.products.savedToast'));
       void productsQuery.refetch();
     },
@@ -464,6 +482,66 @@ export default function AdminCatalogPage() {
               {t('common.add')}
             </Button>
           </div>
+          <details className="rounded-md border border-line p-3 sm:col-span-2 lg:col-span-5">
+            <summary className="cursor-pointer text-xs font-bold text-ink">
+              {t('admin.catalog.detailContentTitle')}
+            </summary>
+            <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
+              <FormField label={t('admin.catalog.detailDescription')}>
+                {(props) => (
+                  <Textarea
+                    {...props}
+                    rows={3}
+                    maxLength={5000}
+                    value={prodDetail.description}
+                    onChange={(e) => setProdDetail((d) => ({ ...d, description: e.target.value }))}
+                  />
+                )}
+              </FormField>
+              <FormField
+                label={t('admin.catalog.detailOptions')}
+                hint={t('admin.catalog.detailOptionsHint')}
+              >
+                {(props) => (
+                  <Textarea
+                    {...props}
+                    rows={3}
+                    value={prodDetail.options}
+                    onChange={(e) => setProdDetail((d) => ({ ...d, options: e.target.value }))}
+                  />
+                )}
+              </FormField>
+              {(
+                [
+                  ['packagingInfo', 'publicPages.productDetail.packaging'],
+                  ['deliveryInfo', 'publicPages.productDetail.delivery'],
+                  ['certificationInfo', 'publicPages.productDetail.certification'],
+                ] as const
+              ).map(([key, labelKey]) => (
+                <FormField key={key} label={t(labelKey)}>
+                  {(props) => (
+                    <Input
+                      {...props}
+                      maxLength={1000}
+                      value={prodDetail[key]}
+                      onChange={(e) => setProdDetail((d) => ({ ...d, [key]: e.target.value }))}
+                    />
+                  )}
+                </FormField>
+              ))}
+              <FormField label={t('admin.catalog.detailVideoUrl')}>
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="url"
+                    placeholder="https://"
+                    value={prodDetail.videoUrl}
+                    onChange={(e) => setProdDetail((d) => ({ ...d, videoUrl: e.target.value }))}
+                  />
+                )}
+              </FormField>
+            </div>
+          </details>
         </form>
       </Card>
 
@@ -1337,4 +1415,41 @@ export default function AdminCatalogPage() {
       </Drawer>
     </div>
   );
+}
+
+/**
+ * H1.4 — Converts the admin "detail content" inputs into the API payload.
+ * Options use one line per option: "Dung tích: 500 ml | 700 ml | 1000 ml".
+ */
+function buildProductDetailPayload(input: {
+  description: string;
+  options: string;
+  packagingInfo: string;
+  deliveryInfo: string;
+  certificationInfo: string;
+  videoUrl: string;
+}) {
+  const text = (value: string) => value.trim() || undefined;
+  const options = input.options
+    .split('\n')
+    .map((line) => {
+      const match = line.match(/^([^:]{1,60}):(.+)$/);
+      if (!match) return null;
+      const values = match[2]
+        .split('|')
+        .map((value) => value.trim())
+        .filter(Boolean)
+        .slice(0, 20);
+      return values.length ? { label: match[1].trim(), values } : null;
+    })
+    .filter((option): option is { label: string; values: string[] } => option !== null)
+    .slice(0, 5);
+  return {
+    description: text(input.description),
+    options: options.length ? options : undefined,
+    packagingInfo: text(input.packagingInfo),
+    deliveryInfo: text(input.deliveryInfo),
+    certificationInfo: text(input.certificationInfo),
+    videoUrl: text(input.videoUrl),
+  };
 }

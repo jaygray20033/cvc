@@ -3,13 +3,14 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { z } from 'zod';
 
 import { Button, Card, Checkbox, FormField, Input, Notice } from '@/components/ui';
 import { ApiClientError } from '@/lib/api-client';
 
 import { authApi } from '../api';
+import { appendReturnTo } from '../post-login';
 
 function normalizePhoneInput(raw: string): string | null {
   const cleaned = raw.trim().replace(/[\s.()-]/g, '');
@@ -37,8 +38,13 @@ type RegisterFormValues = z.infer<typeof registerFormSchema>;
 
 export default function RegisterPage() {
   const { t } = useTranslation();
+  const [searchParams] = useSearchParams();
   const [doneMessage, setDoneMessage] = useState<string | null>(null);
   const [serverError, setServerError] = useState<ApiClientError | null>(null);
+
+  // H1.2 — carry the deep returnTo through register → verify-email → login.
+  const returnTo = searchParams.get('next');
+  const loginHref = appendReturnTo('/login', returnTo);
 
   const form = useForm<RegisterFormValues>({
     resolver: zodResolver(registerFormSchema),
@@ -79,7 +85,7 @@ export default function RegisterPage() {
       <Card>
         <Notice variant="info" title={t('auth.registerSuccessTitle')}>
           <p className="mb-3">{doneMessage}</p>
-          <Link to="/login">
+          <Link to={loginHref}>
             <Button size="sm" iconRight="arrow">
               {t('nav.login')}
             </Button>

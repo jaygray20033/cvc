@@ -216,7 +216,7 @@ describe('Phase 6A.2 Public Pages & DoD Phase 6A (F13 – F18)', () => {
     await user.click(productLink);
 
     expect(await screen.findByText('Polyester phủ PU')).toBeInTheDocument();
-    expect(screen.getAllByText(/Gửi yêu cầu tìm nguồn/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Gửi yêu cầu tìm hàng/i).length).toBeGreaterThan(0);
 
     // Verify F18 SEO head tags & Product JSON-LD
     await waitFor(() => {
@@ -541,10 +541,19 @@ describe('Phase 6A.2 Public Pages & DoD Phase 6A (F13 – F18)', () => {
     );
     await user.click(screen.getByRole('button', { name: /^Đăng nhập$/i }));
 
-    // Lands in authenticated BuyerOverviewPage; open KYC via account sidebar link
+    // H1.2 — customers stay on the storefront after signing in (Alibaba/Shopee
+    // style) and open their account overview deliberately from the header menu.
+    await waitFor(() => expect(screen.getByTestId('router-url').textContent).toBe('/'), {
+      timeout: 5000,
+    });
+    await user.click(await screen.findByTestId('public-account-trigger'));
+    await user.click(screen.getByRole('menuitem', { name: /Tổng quan tài khoản/i }));
+
     expect(
       await screen.findByRole('heading', { name: /Tổng quan Khách tìm nguồn/i }, { timeout: 5000 }),
     ).toBeInTheDocument();
+    // …and one tap brings them back to browsing products.
+    expect(screen.getByTestId('back-to-storefront')).toHaveAttribute('href', '/');
     const kycLink = screen.getAllByRole('link', { name: /Xác minh danh tính \(KYC\)/i })[0]!;
     await user.click(kycLink);
 
