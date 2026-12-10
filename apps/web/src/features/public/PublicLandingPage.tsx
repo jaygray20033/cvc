@@ -1,3 +1,4 @@
+import { COMPANY_CAPABILITIES } from '@cvc/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +9,7 @@ import { buildFaqJsonLd, buildOrganizationJsonLd, SeoHead } from '@/components/s
 import { AsyncStateView, Button, Card, EmptyState, Notice, Skeleton } from '@/components/ui';
 
 import { publicApi } from './api';
+import { capabilityLabel } from './company-profile-ui';
 import { CategoryRail } from './components/CategoryRail';
 import { DiscoveryHighlights } from './components/DiscoveryHighlights';
 import { type DiscoveryMode, DiscoverySearchBar } from './components/DiscoverySearchBar';
@@ -35,14 +37,21 @@ export default function PublicLandingPage() {
   const mode: DiscoveryMode = searchParams.get('tab') === 'suppliers' ? 'suppliers' : 'goods';
   const q = searchParams.get('q')?.trim() ?? '';
   const category = searchParams.get('category')?.trim() ?? '';
+  const capability = searchParams.get('capability')?.trim() ?? '';
   const [limit, setLimit] = useState(GOODS_PAGE);
 
-  const updateParams = (patch: { tab?: DiscoveryMode; q?: string; category?: string }) => {
+  const updateParams = (patch: {
+    tab?: DiscoveryMode;
+    q?: string;
+    category?: string;
+    capability?: string;
+  }) => {
     const next = new URLSearchParams(searchParams);
     const merged = {
       tab: patch.tab ?? mode,
       q: patch.q ?? q,
       category: patch.category ?? category,
+      capability: patch.capability ?? capability,
     };
     if (merged.tab === 'suppliers') next.set('tab', 'suppliers');
     else next.delete('tab');
@@ -50,6 +59,8 @@ export default function PublicLandingPage() {
     else next.delete('q');
     if (merged.category) next.set('category', merged.category);
     else next.delete('category');
+    if (merged.tab === 'suppliers' && merged.capability) next.set('capability', merged.capability);
+    else next.delete('capability');
     setLimit(merged.tab === 'suppliers' ? SUPPLIERS_PAGE : GOODS_PAGE);
     setSearchParams(next, { replace: true, preventScrollReset: true });
   };
@@ -75,9 +86,17 @@ export default function PublicLandingPage() {
   });
 
   const storesQuery = useQuery({
-    queryKey: ['public', 'stores', 'home', q, category, limit],
+    queryKey: ['public', 'stores', 'home', q, category, capability, limit],
     queryFn: ({ signal }) =>
-      publicApi.listStores({ q: q || undefined, category: category || undefined, limit }, signal),
+      publicApi.listStores(
+        {
+          q: q || undefined,
+          category: category || undefined,
+          capability: capability || undefined,
+          limit,
+        },
+        signal,
+      ),
     enabled: mode === 'suppliers',
     placeholderData: (prev) => prev,
   });
@@ -144,7 +163,7 @@ export default function PublicLandingPage() {
         <DiscoverySearchBar
           mode={mode}
           query={q}
-          onModeChange={(tab) => updateParams({ tab, q: '', category: '' })}
+          onModeChange={(tab) => updateParams({ tab, q: '', category: '', capability: '' })}
           onSearch={(nextQ) => updateParams({ q: nextQ })}
         />
 
@@ -235,12 +254,29 @@ export default function PublicLandingPage() {
           </>
         ) : (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-            <CategoryRail
-              categories={categories}
-              activeSlug={category}
-              onSelect={(slug) => updateParams({ category: slug })}
-              className="self-start"
-            />
+            <div className="space-y-3 self-start">
+              <CategoryRail
+                categories={categories}
+                activeSlug={category}
+                onSelect={(slug) => updateParams({ category: slug })}
+              />
+              <label className="block rounded-lg border border-line bg-surface p-3 text-xs font-bold text-ink">
+                {t('companyProfile.directory.capabilityLabel')}
+                <select
+                  value={capability}
+                  onChange={(e) => updateParams({ capability: e.target.value })}
+                  data-testid="home-capability-filter"
+                  className="mt-1.5 block w-full rounded-md border border-line bg-surface px-2.5 py-2 text-sm font-normal text-ink"
+                >
+                  <option value="">{t('companyProfile.directory.capabilityAll')}</option>
+                  {COMPANY_CAPABILITIES.map((cap) => (
+                    <option key={cap} value={cap}>
+                      {capabilityLabel(t, cap)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <div className="space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
@@ -267,7 +303,7 @@ export default function PublicLandingPage() {
               >
                 {stores && stores.items.length > 0 ? (
                   <>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                       {stores.items.map((store) => (
                         <SupplierStoreCard key={store.id} store={store} />
                       ))}

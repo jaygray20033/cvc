@@ -54,6 +54,7 @@ export type KycLevel = (typeof KYC_LEVELS)[number];
 export * from './campaign-economics';
 export * from './campaign-stage-machine';
 export * from './claim-state-machine';
+export * from './company-profile';
 export * from './fulfillment';
 export * from './goods-split';
 export * from './inventory-state-machines';

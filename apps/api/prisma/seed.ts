@@ -577,6 +577,53 @@ async function seedDevDataset(): Promise<void> {
   for (const sf of storefrontSeeds) {
     const sup = suppliers[sf.idx];
     const now = new Date();
+    // H2 — demo company profile (capabilities + dynamic sections, one custom section).
+    const profile = {
+      capabilities:
+        sf.idx % 2 === 0
+          ? ['SAMPLE_MAKING', 'PRIVATE_LABEL', 'OEM']
+          : ['SAMPLE_MAKING', 'CUSTOM_DRAWING', 'ODM'],
+      profileGroups: [
+        {
+          key: 'intro',
+          title: 'Giới thiệu công ty',
+          fields: [
+            {
+              key: 'workingLanguages',
+              label: 'Ngôn ngữ làm việc',
+              value: 'Tiếng Trung, Tiếng Anh',
+            },
+          ],
+          attachmentFileIds: [],
+        },
+        {
+          key: 'capacity',
+          title: 'Năng lực sản xuất',
+          fields: [
+            {
+              key: 'monthlyOutput',
+              label: 'Công suất',
+              value: `${(sf.idx + 2) * 50000} sản phẩm/tháng`,
+            },
+            { key: 'productionTime', label: 'Thời gian sản xuất', value: sf.lead },
+          ],
+          attachmentFileIds: [],
+        },
+        {
+          key: 'certification',
+          title: 'Chứng nhận',
+          fields: [
+            { key: 'certificateScope', label: 'Tên và phạm vi chứng nhận', value: sf.certs },
+          ],
+          attachmentFileIds: [],
+        },
+        {
+          title: 'Phòng thí nghiệm nội bộ',
+          fields: [{ label: 'Thiết bị kiểm tra', value: 'Máy đo độ bền kéo, tủ thử lão hóa' }],
+          attachmentFileIds: [],
+        },
+      ],
+    };
     const savedStore = await prisma.supplierStore.upsert({
       where: { supplierId: sup.id },
       update: {
@@ -587,6 +634,8 @@ async function seedDevDataset(): Promise<void> {
         approvedById: sf.status === 'APPROVED' ? adminId : null,
         industrySummary: sf.industry,
         certificatesSummary: sf.certs,
+        capabilities: profile.capabilities,
+        profileGroups: profile.profileGroups,
         termsVersion: '2026.12.1',
         termsAcceptedAt: now,
         isSponsored: sf.sponsored,
@@ -605,6 +654,8 @@ async function seedDevDataset(): Promise<void> {
         factoryScale: sf.scale,
         industrySummary: sf.industry,
         certificatesSummary: sf.certs,
+        capabilities: profile.capabilities,
+        profileGroups: profile.profileGroups,
         moqSummary: sf.moq,
         leadTimeSummary: sf.lead,
         status: sf.status,

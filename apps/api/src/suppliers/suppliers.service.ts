@@ -1,6 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { CURRENT_STOREFRONT_TERMS_VERSION, Role } from '@cvc/shared';
+import {
+  type CompanyCapability,
+  type CompanyProfileGroup,
+  CURRENT_STOREFRONT_TERMS_VERSION,
+  findCompanyProfileProblems,
+  normalizeCompanyCapabilities,
+  normalizeCompanyProfileGroups,
+  pruneCompanyProfileGroups,
+  Role,
+} from '@cvc/shared';
 import {
   BadRequestException,
   ConflictException,
@@ -73,6 +82,32 @@ export interface StoreDraftSnapshot {
   leadTimeSummary?: string | null;
   industrySummary?: string | null;
   certificatesSummary?: string | null;
+  // H2 — dynamic company profile.
+  capabilities?: CompanyCapability[];
+  profileGroups?: CompanyProfileGroup[];
+  videoUrl?: string | null;
+  tour360Url?: string | null;
+}
+
+type ProfileAttachment = {
+  id: string;
+  s3Key: string;
+  mime: string;
+  isPublic: boolean;
+};
+
+function safeHttpsLink(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function collectAttachmentIds(groups: CompanyProfileGroup[]): string[] {
+  return [...new Set(groups.flatMap((group) => group.attachmentFileIds))];
 }
 
 const OWN_PRODUCT_INCLUDE = Prisma.validator<Prisma.SupplierProductInclude>()({
@@ -370,6 +405,13 @@ export class SuppliersService {
     const draft = (store.draftData as StoreDraftSnapshot | null) ?? null;
     const isLivePublished = store.status === 'APPROVED' && store.publishedAt !== null;
     const hasWorkingDraft = isLivePublished && draft !== null && store.draftStatus !== 'NONE';
+    const editorProfileGroups =
+      hasWorkingDraft && draft.profileGroups !== undefined
+        ? normalizeCompanyProfileGroups(draft.profileGroups)
+        : normalizeCompanyProfileGroups(store.profileGroups);
+    const editorAttachments = await this.loadProfileAttachments(
+      collectAttachmentIds(editorProfileGroups),
+    );
 
     return {
       id: store.id,
@@ -414,6 +456,21 @@ export class SuppliersService {
         hasWorkingDraft && draft.certificatesSummary !== undefined
           ? draft.certificatesSummary
           : store.certificatesSummary,
+      // H2 — dynamic company profile (draft-aware like the fields above).
+      capabilities:
+        hasWorkingDraft && draft.capabilities !== undefined
+          ? draft.capabilities
+          : normalizeCompanyCapabilities(store.capabilities),
+      profileGroups: editorProfileGroups,
+      videoUrl: hasWorkingDraft && draft.videoUrl !== undefined ? draft.videoUrl : store.videoUrl,
+      tour360Url:
+        hasWorkingDraft && draft.tour360Url !== undefined ? draft.tour360Url : store.tour360Url,
+      profileAttachments: Object.fromEntries(
+        [...editorAttachments.values()].map((file) => [
+          file.id,
+          { s3Key: file.s3Key, mime: file.mime },
+        ]),
+      ),
       status: store.status,
       draftStatus: store.draftStatus,
       hasPendingDraft: hasWorkingDraft,
@@ -586,6 +643,8 @@ export class SuppliersService {
       certificatesSummary: sanitized.certificatesSummary,
     });
 
+    const profile = await this.prepareCompanyProfileInput(actor.sub, input);
+
     if (input.logoFileId) {
       const [logoFile] = await this.validateOwnedFiles(actor.sub, [input.logoFileId]);
       const mime = logoFile.detectedMime ?? logoFile.declaredMime;
@@ -646,6 +705,10 @@ export class SuppliersService {
             sanitized.certificatesSummary !== undefined
               ? sanitized.certificatesSummary
               : baseDraft.certificatesSummary,
+          capabilities: profile.capabilities ?? baseDraft.capabilities,
+          profileGroups: profile.profileGroups ?? baseDraft.profileGroups,
+          videoUrl: profile.videoUrl !== undefined ? profile.videoUrl : baseDraft.videoUrl,
+          tour360Url: profile.tour360Url !== undefined ? profile.tour360Url : baseDraft.tour360Url,
         };
         await tx.supplierStore.update({
           where: { id: store.id },
@@ -688,6 +751,14 @@ export class SuppliersService {
               sanitized.certificatesSummary !== undefined
                 ? sanitized.certificatesSummary
                 : store.certificatesSummary,
+            ...(profile.capabilities !== undefined
+              ? { capabilities: profile.capabilities as Prisma.InputJsonValue }
+              : {}),
+            ...(profile.profileGroups !== undefined
+              ? { profileGroups: profile.profileGroups as unknown as Prisma.InputJsonValue }
+              : {}),
+            ...(profile.videoUrl !== undefined ? { videoUrl: profile.videoUrl } : {}),
+            ...(profile.tour360Url !== undefined ? { tour360Url: profile.tour360Url } : {}),
             status: nextStatus,
           },
         });
@@ -911,6 +982,14 @@ export class SuppliersService {
     for (const media of store.media) {
       this.assertNoDirectContactInfo({ caption: media.caption });
     }
+    // H2 — the dynamic profile is re-checked at submission time as well.
+    this.assertProfileGroupsClean(
+      normalizeCompanyProfileGroups(
+        isLivePublished && draft?.profileGroups !== undefined
+          ? draft.profileGroups
+          : store.profileGroups,
+      ),
+    );
 
     const now = new Date();
     if (isLivePublished) {
@@ -1060,6 +1139,11 @@ export class SuppliersService {
       orderBy: { createdAt: 'desc' },
     });
     const diff = this.computeStoreDiff(store);
+    const draftSnapshot = (store.draftData as StoreDraftSnapshot | null) ?? null;
+    const adminAttachments = await this.loadProfileAttachments([
+      ...collectAttachmentIds(normalizeCompanyProfileGroups(store.profileGroups)),
+      ...collectAttachmentIds(normalizeCompanyProfileGroups(draftSnapshot?.profileGroups)),
+    ]);
     return {
       id: store.id,
       supplierId: store.supplierId,
@@ -1078,6 +1162,16 @@ export class SuppliersService {
       leadTimeSummary: store.leadTimeSummary,
       industrySummary: store.industrySummary,
       certificatesSummary: store.certificatesSummary,
+      capabilities: normalizeCompanyCapabilities(store.capabilities),
+      profileGroups: normalizeCompanyProfileGroups(store.profileGroups),
+      videoUrl: store.videoUrl,
+      tour360Url: store.tour360Url,
+      profileAttachments: Object.fromEntries(
+        [...adminAttachments.values()].map((file) => [
+          file.id,
+          { s3Key: file.s3Key, mime: file.mime },
+        ]),
+      ),
       status: store.status,
       draftStatus: store.draftStatus,
       publishedAt: store.publishedAt,
@@ -1192,6 +1286,14 @@ export class SuppliersService {
         ...(promoted.certificatesSummary !== undefined
           ? { certificatesSummary: promoted.certificatesSummary }
           : {}),
+        ...(promoted.capabilities !== undefined
+          ? { capabilities: promoted.capabilities as Prisma.InputJsonValue }
+          : {}),
+        ...(promoted.profileGroups !== undefined
+          ? { profileGroups: promoted.profileGroups as unknown as Prisma.InputJsonValue }
+          : {}),
+        ...(promoted.videoUrl !== undefined ? { videoUrl: promoted.videoUrl } : {}),
+        ...(promoted.tour360Url !== undefined ? { tour360Url: promoted.tour360Url } : {}),
         ...(input.verifiedBadge !== undefined ? { verifiedBadge: input.verifiedBadge } : {}),
       };
       eventName = 'supplier.store_approved';
@@ -1400,7 +1502,7 @@ export class SuppliersService {
   // -------------------------------------- G5 / G7 / G8: Public Storefront APIs
 
   async listPublicStores(query: PublicStoresQueryInput) {
-    const key = `${PUBLIC_STORE_CACHE_PREFIX}list:${query.q ?? ''}:${query.category ?? ''}:${query.province ?? ''}:${query.page}:${query.limit}`;
+    const key = `${PUBLIC_STORE_CACHE_PREFIX}list:${query.q ?? ''}:${query.category ?? ''}:${query.province ?? ''}:${query.capability ?? ''}:${query.page}:${query.limit}`;
     const hit = await this.redis.get(key);
     if (hit) return JSON.parse(hit) as unknown;
 
@@ -1474,11 +1576,18 @@ export class SuppliersService {
         : {}),
     };
 
-    const allMatching = await this.prisma.supplierStore.findMany({
+    const allMatchingRaw = await this.prisma.supplierStore.findMany({
       where,
       include: {
         logoFile: { select: { s3Key: true } },
         bannerFile: { select: { s3Key: true } },
+        // H2 — factory photo preview on directory cards.
+        media: {
+          where: { type: 'GALLERY', approvalStatus: 'APPROVED' },
+          orderBy: { sortOrder: 'asc' },
+          take: 1,
+          include: { fileObject: { select: { id: true, s3Key: true } } },
+        },
         supplier: {
           select: {
             _count: {
@@ -1498,6 +1607,12 @@ export class SuppliersService {
     });
 
     const now = new Date();
+    // H2 — capability filter ("Làm mẫu", "Theo bản vẽ", "In logo / nhãn riêng"…).
+    const allMatching = query.capability
+      ? allMatchingRaw.filter((row) =>
+          normalizeCompanyCapabilities(row.capabilities).includes(query.capability!),
+        )
+      : allMatchingRaw;
     // G8: Active sponsored storefronts sort first by sponsoredOrder ASC; expired ones sort normally.
     allMatching.sort((a, b) => {
       const aSpon = this.isStoreSponsoredActive(a, now);
@@ -1515,17 +1630,57 @@ export class SuppliersService {
     const total = allMatching.length;
     const slice = allMatching.slice((query.page - 1) * query.limit, query.page * query.limit);
 
+    // H2 — up to 3 representative products per card (public-safe fields only).
+    const previews = await Promise.all(
+      slice.map((row) =>
+        this.prisma.supplierProduct.findMany({
+          where: {
+            supplierId: row.supplierId,
+            storeVisible: true,
+            approvedAt: { not: null },
+            product: { status: 'PUBLISHED', deletedAt: null },
+          },
+          orderBy: { approvedAt: 'desc' },
+          take: 3,
+          select: {
+            product: {
+              select: {
+                sku: true,
+                name: true,
+                images: {
+                  orderBy: { sortIndex: 'asc' },
+                  take: 1,
+                  select: { fileObjectId: true, fileObject: { select: { s3Key: true } } },
+                },
+              },
+            },
+          },
+        }),
+      ),
+    );
+
     // Strict public whitelist: NEVER include supplierId, contact, address, taxId, costPrice, draftData!
     const payload = {
-      items: slice.map((row) => {
+      items: slice.map((row, index) => {
         const sponsored = this.isStoreSponsoredActive(row, now);
+        const cover = row.media[0];
         return {
           id: row.id,
           slug: row.slug,
           name: row.name,
           tagline: row.tagline,
+          introText: (row.description ?? '').slice(0, 220) || null,
           logoS3Key: row.logoFile?.s3Key ?? null,
           bannerS3Key: row.bannerFile?.s3Key ?? null,
+          coverS3Key: cover?.fileObject?.s3Key ?? null,
+          coverFileObjectId: cover?.fileObject?.id ?? null,
+          capabilities: normalizeCompanyCapabilities(row.capabilities),
+          previewProducts: (previews[index] ?? []).map((sp) => ({
+            sku: sp.product.sku,
+            name: sp.product.name,
+            imageS3Key: sp.product.images[0]?.fileObject?.s3Key ?? null,
+            imageFileObjectId: sp.product.images[0]?.fileObjectId ?? null,
+          })),
           province: row.province,
           country: row.country,
           establishedYear: row.establishedYear,
@@ -1607,12 +1762,36 @@ export class SuppliersService {
       }
 
       const sponsored = this.isStoreSponsoredActive(store);
+      // H2 — only non-empty sections/fields and public, clean attachments.
+      const publicGroups = pruneCompanyProfileGroups(
+        normalizeCompanyProfileGroups(store.profileGroups),
+      );
+      const attachmentMap = await this.loadProfileAttachments(collectAttachmentIds(publicGroups));
+      const profileGroups = publicGroups
+        .map((group) => ({
+          key: group.key ?? null,
+          title: group.title,
+          fields: group.fields.map((field) => ({
+            key: field.key ?? null,
+            label: field.label,
+            value: field.value,
+          })),
+          attachments: group.attachmentFileIds
+            .map((id) => attachmentMap.get(id))
+            .filter((file): file is ProfileAttachment => Boolean(file?.isPublic))
+            .map((file) => ({ fileObjectId: file.id, s3Key: file.s3Key, mime: file.mime })),
+        }))
+        .filter((group) => group.fields.length > 0 || group.attachments.length > 0);
       payload = {
         id: store.id,
         slug: store.slug,
         name: store.name,
         tagline: store.tagline,
         description: store.description,
+        capabilities: normalizeCompanyCapabilities(store.capabilities),
+        profileGroups,
+        videoUrl: safeHttpsLink(store.videoUrl),
+        tour360Url: safeHttpsLink(store.tour360Url),
         logoS3Key: store.logoFile?.s3Key ?? null,
         bannerS3Key: store.bannerFile?.s3Key ?? null,
         province: store.province,
@@ -2426,6 +2605,10 @@ export class SuppliersService {
     leadTimeSummary: string | null;
     industrySummary: string | null;
     certificatesSummary: string | null;
+    capabilities?: Prisma.JsonValue | null;
+    profileGroups?: Prisma.JsonValue | null;
+    videoUrl?: string | null;
+    tour360Url?: string | null;
   }): StoreDraftSnapshot {
     return {
       name: store.name,
@@ -2441,7 +2624,112 @@ export class SuppliersService {
       leadTimeSummary: store.leadTimeSummary,
       industrySummary: store.industrySummary,
       certificatesSummary: store.certificatesSummary,
+      capabilities: normalizeCompanyCapabilities(store.capabilities),
+      profileGroups: normalizeCompanyProfileGroups(store.profileGroups),
+      videoUrl: store.videoUrl ?? null,
+      tour360Url: store.tour360Url ?? null,
     };
+  }
+
+  /**
+   * H2 — Validates + sanitizes the dynamic profile part of an update payload.
+   * Returns `undefined` for fields the caller did not send (leave untouched).
+   */
+  private async prepareCompanyProfileInput(
+    userId: string,
+    input: UpdateSupplierStoreInput,
+  ): Promise<{
+    capabilities?: CompanyCapability[];
+    profileGroups?: CompanyProfileGroup[];
+    videoUrl?: string | null;
+    tour360Url?: string | null;
+  }> {
+    let profileGroups: CompanyProfileGroup[] | undefined;
+    if (input.profileGroups !== undefined) {
+      profileGroups = normalizeCompanyProfileGroups(
+        input.profileGroups.map((group) => ({
+          ...group,
+          title: sanitizeStorefrontText(group.title),
+          fields: group.fields.map((field) => ({
+            ...field,
+            label: sanitizeStorefrontText(field.label),
+            value: sanitizeStorefrontText(field.value),
+          })),
+        })),
+      );
+      const problems = findCompanyProfileProblems(profileGroups);
+      if (problems.length > 0) {
+        throw new BadRequestException({
+          code: 'COMPANY_PROFILE_INVALID',
+          message:
+            problems[0]!.code === 'GROUP_TITLE_REQUIRED'
+              ? 'Đặt tên cho mục hồ sơ mới.'
+              : 'Đặt tên cho thông tin đã nhập.',
+          details: { problems },
+        });
+      }
+      this.assertProfileGroupsClean(profileGroups);
+
+      const attachmentIds = collectAttachmentIds(profileGroups);
+      if (attachmentIds.length > 0) {
+        const files = await this.validateOwnedFiles(userId, attachmentIds);
+        for (const file of files) {
+          const mime = file.detectedMime ?? file.declaredMime;
+          if (!mime.startsWith('image/') && mime !== 'application/pdf') {
+            throw new BadRequestException({
+              code: 'COMPANY_PROFILE_ATTACHMENT_TYPE',
+              message: 'Tệp đính kèm hồ sơ chỉ nhận ảnh (JPG/PNG/WebP) hoặc PDF.',
+            });
+          }
+        }
+      }
+    }
+    return {
+      capabilities:
+        input.capabilities !== undefined
+          ? normalizeCompanyCapabilities(input.capabilities)
+          : undefined,
+      profileGroups,
+      videoUrl: input.videoUrl !== undefined ? safeHttpsLink(input.videoUrl) : undefined,
+      tour360Url: input.tour360Url !== undefined ? safeHttpsLink(input.tour360Url) : undefined,
+    };
+  }
+
+  /** Every title/label/value of the dynamic profile goes through the contact filter. */
+  private assertProfileGroupsClean(groups: CompanyProfileGroup[]): void {
+    groups.forEach((group, groupIndex) => {
+      this.assertNoDirectContactInfo({ [`profileGroups.${groupIndex}.title`]: group.title });
+      group.fields.forEach((field, fieldIndex) => {
+        this.assertNoDirectContactInfo({
+          [`profileGroups.${groupIndex}.fields.${fieldIndex}.label`]: field.label,
+          [`profileGroups.${groupIndex}.fields.${fieldIndex}.value`]: field.value,
+        });
+      });
+    });
+  }
+
+  private async loadProfileAttachments(ids: string[]): Promise<Map<string, ProfileAttachment>> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Map();
+    const files = await this.prisma.fileObject.findMany({
+      where: {
+        id: { in: unique },
+        status: 'READY',
+        scanStatus: { notIn: ['INFECTED', 'ERROR'] },
+      },
+      select: { id: true, s3Key: true, declaredMime: true, detectedMime: true, isPublic: true },
+    });
+    return new Map(
+      files.map((file) => [
+        file.id,
+        {
+          id: file.id,
+          s3Key: file.s3Key,
+          mime: file.detectedMime ?? file.declaredMime,
+          isPublic: file.isPublic,
+        },
+      ]),
+    );
   }
 
   private computeStoreDiff(store: {
@@ -2458,6 +2746,10 @@ export class SuppliersService {
     leadTimeSummary: string | null;
     industrySummary: string | null;
     certificatesSummary: string | null;
+    capabilities?: Prisma.JsonValue | null;
+    profileGroups?: Prisma.JsonValue | null;
+    videoUrl?: string | null;
+    tour360Url?: string | null;
     draftData: Prisma.JsonValue | null;
   }) {
     if (!store.draftData || typeof store.draftData !== 'object' || Array.isArray(store.draftData)) {
@@ -2467,12 +2759,23 @@ export class SuppliersService {
     const live = this.extractLiveSnapshot(store);
     const fields = Object.keys(live) as Array<keyof StoreDraftSnapshot>;
     const changes: Array<{ field: string; liveValue: unknown; draftValue: unknown }> = [];
+    // H2 — arrays/objects (capabilities, profileGroups) compare structurally.
+    const same = (a: unknown, b: unknown) =>
+      typeof a === 'object' || typeof b === 'object'
+        ? JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+        : a === b;
     for (const field of fields) {
-      if (draft[field] !== undefined && draft[field] !== live[field]) {
+      const draftValue =
+        field === 'profileGroups'
+          ? draft.profileGroups !== undefined
+            ? normalizeCompanyProfileGroups(draft.profileGroups)
+            : undefined
+          : draft[field];
+      if (draftValue !== undefined && !same(draftValue, live[field])) {
         changes.push({
           field,
           liveValue: live[field] ?? null,
-          draftValue: draft[field] ?? null,
+          draftValue: draftValue ?? null,
         });
       }
     }

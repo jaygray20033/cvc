@@ -1,3 +1,5 @@
+import type { CompanyProfileGroup } from '@cvc/shared';
+
 import type {
   OrderDetailRecord,
   OrderSummaryItem,
@@ -99,6 +101,12 @@ export interface SupplierStorefrontView {
   updatedAt: string;
   media: SupplierStoreMediaItem[];
   products: SupplierOwnProduct[];
+  // H2 — dynamic company profile.
+  capabilities?: string[];
+  profileGroups?: CompanyProfileGroup[];
+  videoUrl?: string | null;
+  tour360Url?: string | null;
+  profileAttachments?: Record<string, { s3Key: string; mime: string }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -319,6 +327,10 @@ export const supplierApi = {
     leadTimeSummary?: string | null;
     industrySummary?: string | null;
     certificatesSummary?: string | null;
+    capabilities?: string[];
+    profileGroups?: CompanyProfileGroup[];
+    videoUrl?: string | null;
+    tour360Url?: string | null;
     displayedProductIds?: string[];
     acceptTerms?: boolean;
   }) =>

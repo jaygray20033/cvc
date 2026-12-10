@@ -1,3 +1,4 @@
+import { normalizeCompanyProfileGroups } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,6 +25,7 @@ import { ApiClientError } from '@/lib/api-client';
 import { uploadPlatformFile } from '@/lib/files-upload';
 
 import { supplierApi, type SupplierStoreMediaItem } from '../api';
+import { CompanyProfileEditor, CompanyProfilePreview } from '../components/CompanyProfileEditor';
 
 // Client-side mirror of G3/G10 anti-circumvention detector
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
@@ -46,7 +48,7 @@ export default function SupplierStorefrontPage() {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<'edit' | 'preview' | 'guidelines'>('edit');
+  const [tab, setTab] = useState<'edit' | 'profile' | 'preview' | 'guidelines'>('edit');
   const [pageError, setPageError] = useState<string | null>(null);
 
   // Storefront draft fields
@@ -618,6 +620,18 @@ export default function SupplierStorefrontPage() {
             </div>
           </div>
         ) : null}
+
+        {/* H2 — dynamic company profile exactly as it will appear publicly. */}
+        <div className="space-y-3 border-t border-line pt-4">
+          <h3 className="text-sm font-extrabold text-ink">
+            {t('companyProfile.profile.profileHeading')}
+          </h3>
+          <CompanyProfilePreview
+            groups={normalizeCompanyProfileGroups(store.profileGroups)}
+            capabilities={store.capabilities ?? []}
+            attachments={store.profileAttachments ?? {}}
+          />
+        </div>
       </div>
     </Card>
   ) : null;
@@ -692,9 +706,14 @@ export default function SupplierStorefrontPage() {
 
             <Tabs
               value={tab}
-              onChange={(v) => setTab(v as 'edit' | 'preview' | 'guidelines')}
+              onChange={(v) => setTab(v as 'edit' | 'profile' | 'preview' | 'guidelines')}
               items={[
                 { key: 'edit', label: t('supplier.storefront.tabEdit'), content: editPanel },
+                {
+                  key: 'profile',
+                  label: t('companyProfile.editor.heading'),
+                  content: <CompanyProfileEditor store={store} />,
+                },
                 {
                   key: 'preview',
                   label: t('supplier.storefront.tabPreview'),

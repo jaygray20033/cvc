@@ -1,4 +1,4 @@
-import type { AdminGroup, Role } from '@cvc/shared';
+import type { AdminGroup, CompanyProfileGroup, Role } from '@cvc/shared';
 
 import type { HubReportPayload, ReportExportItem } from '@/features/participant/api';
 import type { AdminCampaignItem, InspectionVisitView, QcReportItem } from '@/features/staff/api';
@@ -225,6 +225,12 @@ export interface AdminStoreDetail extends Omit<AdminStoreQueueItem, 'supplierNam
   certificatesSummary?: string | null;
   draftData: Record<string, unknown> | null;
   diff?: Array<{ field: string; liveValue: unknown; draftValue: unknown }>;
+  // H2 — dynamic company profile (live values).
+  capabilities?: string[];
+  profileGroups?: CompanyProfileGroup[];
+  videoUrl?: string | null;
+  tour360Url?: string | null;
+  profileAttachments?: Record<string, { s3Key: string; mime: string }>;
   media: Array<{
     id: string;
     type: string;

@@ -64,3 +64,8 @@ if (typeof window !== 'undefined' && !window.matchMedia) {
     }),
   });
 }
+
+// jsdom does not implement window.scrollTo (used when navigating between public pages).
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, 'scrollTo', { writable: true, value: () => undefined });
+}

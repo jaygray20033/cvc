@@ -65,6 +65,17 @@ export interface PublicStoreSummary {
   tagline: string | null;
   logoS3Key: string | null;
   bannerS3Key: string | null;
+  // H2 — directory card extras (optional for older API builds).
+  introText?: string | null;
+  coverS3Key?: string | null;
+  coverFileObjectId?: string | null;
+  capabilities?: string[];
+  previewProducts?: Array<{
+    sku: string;
+    name: string;
+    imageS3Key: string | null;
+    imageFileObjectId: string | null;
+  }>;
   province: string | null;
   country: string;
   establishedYear: number | null;
@@ -89,11 +100,22 @@ export interface PublicStoreMediaItem {
   sortOrder: number;
 }
 
+export interface PublicCompanyProfileGroup {
+  key: string | null;
+  title: string;
+  fields: Array<{ key: string | null; label: string; value: string }>;
+  attachments: Array<{ fileObjectId: string; s3Key: string; mime: string }>;
+}
+
 export interface PublicStoreDetail extends PublicStoreSummary {
   description: string | null;
   certificatesSummary: string | null;
   categories: Array<{ id: string; name: string; slug: string; count: number }>;
   media: PublicStoreMediaItem[];
+  // H2 — dynamic company profile.
+  profileGroups?: PublicCompanyProfileGroup[];
+  videoUrl?: string | null;
+  tour360Url?: string | null;
 }
 
 export interface PublicStoreListResponse {
@@ -297,13 +319,21 @@ export const publicApi = {
 
   // G5 / G9 — Public Supplier Storefronts
   listStores(
-    query: { q?: string; category?: string; province?: string; page?: number; limit?: number },
+    query: {
+      q?: string;
+      category?: string;
+      province?: string;
+      capability?: string;
+      page?: number;
+      limit?: number;
+    },
     signal?: AbortSignal,
   ) {
     const qs = toSearchString({
       q: query.q,
       category: query.category,
       province: query.province,
+      capability: query.capability,
       page: query.page,
       limit: query.limit,
     });

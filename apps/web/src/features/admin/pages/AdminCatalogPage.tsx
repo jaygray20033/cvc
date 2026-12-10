@@ -1,4 +1,4 @@
-import { slugifySegment } from '@cvc/shared';
+import { normalizeCompanyProfileGroups, slugifySegment } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ChangeEvent, type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,6 +22,7 @@ import {
   Textarea,
   useToast,
 } from '@/components/ui';
+import { CompanyProfilePreview } from '@/features/supplier/components/CompanyProfileEditor';
 import { ApiClientError } from '@/lib/api-client';
 
 import {
@@ -30,6 +31,7 @@ import {
   type AdminImportDryRunResponse,
   type AdminImportEntity,
 } from '../api';
+import { StoreProfileDiff } from '../components/StoreProfileDiff';
 
 export default function AdminCatalogPage() {
   const { t } = useTranslation();
@@ -1127,19 +1129,23 @@ export default function AdminCatalogPage() {
             {storeDetail.diff && storeDetail.diff.length > 0 ? (
               <div className="space-y-2 rounded-md border border-teal/40 bg-mint/20 p-3">
                 <div className="font-bold text-ink">{t('publicStores.diffHeading')}</div>
-                <ul className="space-y-1.5 text-[11px]">
-                  {storeDetail.diff.map((d) => (
-                    <li key={d.field} className="rounded border border-line bg-surface p-2">
-                      <div className="font-mono font-bold text-teal">{d.field}</div>
-                      <div className="text-muted">Live: {String(d.liveValue ?? '—')}</div>
-                      <div className="font-semibold text-ink">
-                        Draft: {String(d.draftValue ?? '—')}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <StoreProfileDiff diff={storeDetail.diff} />
               </div>
             ) : null}
+
+            {/* H2 — live company profile as the public sees it. */}
+            <details className="rounded-md border border-line p-3">
+              <summary className="cursor-pointer font-bold text-ink">
+                {t('companyProfile.profile.profileHeading')}
+              </summary>
+              <div className="mt-3">
+                <CompanyProfilePreview
+                  groups={normalizeCompanyProfileGroups(storeDetail.profileGroups)}
+                  capabilities={storeDetail.capabilities ?? []}
+                  attachments={storeDetail.profileAttachments ?? {}}
+                />
+              </div>
+            </details>
 
             <div className="space-y-2 rounded-md border border-line p-3">
               <Checkbox

@@ -1,3 +1,4 @@
+import { COMPANY_CAPABILITIES, COMPANY_PROFILE_LIMITS } from '@cvc/shared';
 import { z } from 'zod';
 
 // P4A.2 — supplier portal DTOs (P4.4) and admin supplier/account management (P4.5).
@@ -105,6 +106,30 @@ export const supplierProductSpecsSchema = z.object({
 export type SupplierProductSpecsInput = z.infer<typeof supplierProductSpecsSchema>;
 
 // G3 / G10 — Supplier Storefront ("Gian hàng của tôi").
+// H2 — dynamic company profile payload (normalized again server-side).
+const companyProfileFieldSchema = z.object({
+  key: z.string().trim().max(40).optional(),
+  label: z.string().trim().max(COMPANY_PROFILE_LIMITS.labelMax),
+  value: z.string().trim().max(COMPANY_PROFILE_LIMITS.valueMax),
+});
+
+const companyProfileGroupSchema = z.object({
+  key: z.string().trim().max(40).optional(),
+  title: z.string().trim().max(COMPANY_PROFILE_LIMITS.titleMax),
+  fields: z.array(companyProfileFieldSchema).max(COMPANY_PROFILE_LIMITS.maxFieldsPerGroup),
+  attachmentFileIds: z
+    .array(z.string().cuid())
+    .max(COMPANY_PROFILE_LIMITS.maxAttachmentsPerGroup)
+    .default([]),
+});
+
+const httpsLinkSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .url()
+  .refine((value) => value.startsWith('https://'), 'Đường dẫn cần bắt đầu bằng https://');
+
 export const updateSupplierStoreSchema = z.object({
   name: z.string().trim().min(2).max(191).optional(),
   tagline: z.string().trim().max(300).nullable().optional(),
@@ -119,6 +144,13 @@ export const updateSupplierStoreSchema = z.object({
   leadTimeSummary: z.string().trim().max(191).nullable().optional(),
   industrySummary: z.string().trim().max(191).nullable().optional(),
   certificatesSummary: z.string().trim().max(300).nullable().optional(),
+  capabilities: z.array(z.enum(COMPANY_CAPABILITIES)).max(COMPANY_CAPABILITIES.length).optional(),
+  profileGroups: z
+    .array(companyProfileGroupSchema)
+    .max(COMPANY_PROFILE_LIMITS.maxGroups)
+    .optional(),
+  videoUrl: httpsLinkSchema.nullable().optional(),
+  tour360Url: httpsLinkSchema.nullable().optional(),
   displayedProductIds: z.array(z.string().cuid()).max(100).optional(),
   acceptTerms: z.boolean().optional(),
 });
@@ -287,6 +319,7 @@ export const publicStoresQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   category: z.string().trim().max(120).optional(),
   province: z.string().trim().max(100).optional(),
+  capability: z.enum(COMPANY_CAPABILITIES).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(48).default(12),
 });

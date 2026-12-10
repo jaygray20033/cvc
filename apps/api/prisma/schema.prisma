@@ -1006,6 +1006,11 @@ model SupplierStore {
   factoryScale        String?             @db.VarChar(191)
   industrySummary     String?             @db.VarChar(300)
   certificatesSummary String?             @db.VarChar(500)
+  // H2 — dynamic company profile (see packages/shared/src/company-profile.ts).
+  capabilities        Json?
+  profileGroups       Json?
+  videoUrl            String?             @db.VarChar(500)
+  tour360Url          String?             @db.VarChar(500)
   moqSummary          String?             @db.VarChar(191)
   leadTimeSummary     String?             @db.VarChar(191)
   status              SupplierStoreStatus @default(DRAFT)
