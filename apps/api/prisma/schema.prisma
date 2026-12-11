@@ -768,6 +768,12 @@ model Category {
   name      String     @db.VarChar(100)
   slug      String     @unique @db.VarChar(120)
   sortIndex Int        @default(0)
+  // H3 — bilingual labels, search keywords and the Chinese sourcing team
+  // (CN01..CN09) used by the H4 RFQ form / H5 re-quote routing.
+  nameZh     String? @db.VarChar(100)
+  nameEn     String? @db.VarChar(150)
+  keywords   Json?
+  cnTeamCode String? @db.VarChar(8)
   deletedAt DateTime? // soft delete: products reference categories
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
@@ -809,6 +815,12 @@ model Product {
   videoUrl          String?       @db.VarChar(500)
   // Internal reference price; never returned by public APIs (P3.2).
   priceRef          Decimal?      @db.Decimal(18, 2)
+  // H3 — internal CNY cost extracted from `demo sản phẩm mua hộ bán giùm.xlsx`
+  // and the exact source cell so staff can trace/re-quote it. Public APIs never
+  // select or serialise this column.
+  costPriceCny      Decimal?      @db.Decimal(18, 2)
+  sourceSheet       String?       @db.VarChar(100)
+  sourceRow         Int?
   currency          String        @default("VND") @db.VarChar(3)
   status            ProductStatus @default(DRAFT)
   publishedAt       DateTime?

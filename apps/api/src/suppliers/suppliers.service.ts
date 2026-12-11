@@ -1650,7 +1650,11 @@ export class SuppliersService {
                 images: {
                   orderBy: { sortIndex: 'asc' },
                   take: 1,
-                  select: { fileObjectId: true, fileObject: { select: { s3Key: true } } },
+                  select: {
+                    fileObjectId: true,
+                    sourceUrl: true,
+                    fileObject: { select: { s3Key: true } },
+                  },
                 },
               },
             },
@@ -1678,7 +1682,8 @@ export class SuppliersService {
           previewProducts: (previews[index] ?? []).map((sp) => ({
             sku: sp.product.sku,
             name: sp.product.name,
-            imageS3Key: sp.product.images[0]?.fileObject?.s3Key ?? null,
+            imageS3Key:
+              sp.product.images[0]?.fileObject?.s3Key ?? sp.product.images[0]?.sourceUrl ?? null,
             imageFileObjectId: sp.product.images[0]?.fileObjectId ?? null,
           })),
           province: row.province,

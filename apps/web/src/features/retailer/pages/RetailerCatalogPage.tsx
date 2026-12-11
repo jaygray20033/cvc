@@ -16,7 +16,7 @@ import {
   Pagination,
   Select,
 } from '@/components/ui';
-import { publicApi } from '@/features/public/api';
+import { publicApi, resolvePublicMediaUrl } from '@/features/public/api';
 import { formatMoney } from '@/lib/format';
 
 import { retailerApi, type RetailListingItem } from '../api';
@@ -26,10 +26,19 @@ const PAGE_SIZE = 12;
 function ResaleCard({ item, lang }: { item: RetailListingItem; lang: string }) {
   const { t } = useTranslation();
   const maxQty = item.cooperationTerms.maxQuantity ?? item.cooperationTerms.maxQuantityAvailable;
+  const imageSrc = resolvePublicMediaUrl(item.imageS3Key);
 
   return (
     <Card className="flex h-full flex-col justify-between space-y-4">
       <div className="space-y-3">
+        {imageSrc ? (
+          <img
+            src={imageSrc}
+            alt={item.product.name}
+            loading="lazy"
+            className="aspect-[16/9] w-full rounded-md border border-line bg-surface-alt object-cover"
+          />
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-mono text-xs font-semibold text-muted">{item.product.sku}</span>
           {item.cooperationTerms.depositRequired === true &&

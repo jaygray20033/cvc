@@ -70,6 +70,7 @@ export interface RetailCooperationTerms {
 export interface RetailListingItem {
   id: string;
   title: string | null;
+  imageS3Key?: string | null;
   product: {
     id: string;
     sku: string;

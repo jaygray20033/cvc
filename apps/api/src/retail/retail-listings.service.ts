@@ -27,6 +27,11 @@ const LISTING_INCLUDE = Prisma.validator<Prisma.ResaleListingInclude>()({
       name: true,
       spec: true,
       category: { select: { id: true, name: true, slug: true } },
+      images: {
+        orderBy: { sortIndex: 'asc' as const },
+        take: 1,
+        select: { sourceUrl: true, fileObject: { select: { s3Key: true } } },
+      },
     },
   },
   store: {
@@ -159,7 +164,15 @@ export class RetailListingsService {
     return {
       id: row.id,
       title: row.title,
-      product: row.product,
+      product: {
+        id: row.product.id,
+        sku: row.product.sku,
+        name: row.product.name,
+        spec: row.product.spec,
+        category: row.product.category,
+      },
+      imageS3Key:
+        row.product.images[0]?.fileObject?.s3Key ?? row.product.images[0]?.sourceUrl ?? null,
       store: row.store,
       campaign: row.campaign
         ? { id: row.campaign.id, name: row.campaign.name, stage: row.campaign.stage }

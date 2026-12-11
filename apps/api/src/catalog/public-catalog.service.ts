@@ -91,6 +91,7 @@ type ProductWithRelations = {
     id: string;
     fileObjectId: string | null;
     alt: string | null;
+    sourceUrl?: string | null;
     sortIndex: number;
     fileObject: { s3Key: string } | null;
   }>;
@@ -131,8 +132,11 @@ export class PublicCatalogService {
       const where = {
         status: 'PUBLISHED' as const,
         deletedAt: null,
+        category: {
+          deletedAt: null,
+          ...(query.category ? { slug: query.category } : {}),
+        },
         ...(ids ? { id: { in: ids } } : {}),
-        ...(query.category ? { category: { slug: query.category } } : {}),
       };
       const [total, rows] = await this.prisma.$transaction([
         this.prisma.product.count({ where }),
@@ -156,7 +160,7 @@ export class PublicCatalogService {
     const key = `${CACHE_PREFIX}detail:${sku}`;
     return this.cached(key, async () => {
       const product = await this.prisma.product.findFirst({
-        where: { sku, status: 'PUBLISHED', deletedAt: null },
+        where: { sku, status: 'PUBLISHED', deletedAt: null, category: { deletedAt: null } },
         include: {
           category: true,
           ...PUBLIC_PRODUCT_MEDIA_INCLUDE,
@@ -326,7 +330,7 @@ export class PublicCatalogService {
       images: product.images.map((image) => ({
         id: image.id,
         fileObjectId: image.fileObjectId ?? null,
-        s3Key: image.fileObject?.s3Key ?? null,
+        s3Key: image.fileObject?.s3Key ?? image.sourceUrl ?? null,
         alt: image.alt,
         sortIndex: image.sortIndex,
       })),
@@ -355,6 +359,7 @@ export class PublicCatalogService {
       id: string;
       fileObjectId: string | null;
       alt: string | null;
+      sourceUrl?: string | null;
       sortIndex: number;
       fileObject: { s3Key: string } | null;
     }>;

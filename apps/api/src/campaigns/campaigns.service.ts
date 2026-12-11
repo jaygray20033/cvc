@@ -78,6 +78,7 @@ const CAMPAIGN_INCLUDE = Prisma.validator<Prisma.CampaignInclude>()({
           images: {
             select: {
               alt: true,
+              sourceUrl: true,
               sortIndex: true,
               fileObject: { select: { s3Key: true } },
             },
@@ -391,6 +392,7 @@ export class CampaignsService {
                 images: {
                   select: {
                     alt: true,
+                    sourceUrl: true,
                     sortIndex: true,
                     fileObject: { select: { s3Key: true } },
                   },
@@ -415,6 +417,7 @@ export class CampaignsService {
       const registrationOpen = this.registrationOpen(row) && !isFull;
       const coverS3Key =
         row.lines.find((l) => l.product.images.length > 0)?.product.images[0]?.fileObject?.s3Key ??
+        row.lines.find((l) => l.product.images.length > 0)?.product.images[0]?.sourceUrl ??
         null;
       const progressPercent =
         row.capacity > 0 ? Math.min(100, Math.round((committed / row.capacity) * 100)) : 0;
@@ -972,7 +975,9 @@ export class CampaignsService {
     const remaining = Math.max(0, campaign.capacity - committed);
     const coverS3Key =
       campaign.lines.find((line) => line.product.images.length > 0)?.product.images[0]?.fileObject
-        ?.s3Key ?? null;
+        ?.s3Key ??
+      campaign.lines.find((line) => line.product.images.length > 0)?.product.images[0]?.sourceUrl ??
+      null;
     return {
       id: campaign.id,
       name: campaign.name,
@@ -995,7 +1000,8 @@ export class CampaignsService {
         sku: line.product.sku,
         name: line.product.name,
         spec: line.product.spec,
-        imageS3Key: line.product.images[0]?.fileObject?.s3Key ?? null,
+        imageS3Key:
+          line.product.images[0]?.fileObject?.s3Key ?? line.product.images[0]?.sourceUrl ?? null,
         plannedQty: line.plannedQty,
         unitPrice: line.unitPrice ?? campaign.retailPrice,
         currency: line.currency,

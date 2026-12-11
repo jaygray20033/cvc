@@ -1,7 +1,9 @@
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 
 import { hash } from '@node-rs/argon2';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 
 import {
   ensureContractTemplates,
@@ -55,6 +57,126 @@ function searchNormalize(value: unknown): string {
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// ---------------------------------------------------------------------------
+// H3 — real Excel catalogue seed (`docs/demo sản phẩm mua hộ bán giùm.xlsx`).
+// The extractor writes `prisma/seed-data/excel-catalog.json` + WebP images under
+// `apps/web/public/seed/excel`. Seeding stays idempotent and only runs in
+// dev/staging (production short-circuits before seedDevDataset()).
+// ---------------------------------------------------------------------------
+
+type ExcelSeedImage = {
+  src: string;
+  thumb: string;
+  source: 'excel' | 'category' | 'placeholder';
+  imageId?: number;
+};
+
+type ExcelSeedProduct = {
+  sku: string;
+  name: string;
+  categorySlug: string;
+  sheetName: string;
+  rowIndex: number;
+  costPriceCny: number | null;
+  supplierName: string | null;
+  moq: number;
+  leadTimeDays: number;
+  spec: string;
+  description: string;
+  specs: Array<{ label: string; value: string }>;
+  options: Array<{ label: string; values: string[] }>;
+  packagingInfo: string | null;
+  deliveryInfo: string | null;
+  certificationInfo: string | null;
+  images: ExcelSeedImage[];
+};
+
+type ExcelSeedCategory = {
+  sortIndex: number;
+  name: string;
+  slug: string;
+  nameZh: string;
+  nameEn: string;
+  keywords: string[];
+  cnTeamCode: string;
+  productCount: number;
+};
+
+type ExcelSeedSupplier = { name: string; productCount: number; sampleSkus: string[] };
+
+type ExcelCatalogSeed = {
+  version: number;
+  generatedAt: string;
+  fx: { currency: 'CNY'; defaultRate: number };
+  categories: ExcelSeedCategory[];
+  suppliers: ExcelSeedSupplier[];
+  products: ExcelSeedProduct[];
+  stats: {
+    categories: number;
+    products: number;
+    suppliers: number;
+    embeddedImagesTotal: number;
+    embeddedImagesProcessed: number;
+    productsWithEmbeddedImage: number;
+    productsUsingCategoryImage: number;
+    productsUsingPlaceholder: number;
+    failedImages: number;
+  };
+};
+
+function loadExcelCatalog(): ExcelCatalogSeed | null {
+  const candidates = [
+    path.resolve(process.cwd(), 'prisma/seed-data/excel-catalog.json'),
+    path.resolve(__dirname, 'seed-data/excel-catalog.json'),
+    path.resolve(__dirname, '../../prisma/seed-data/excel-catalog.json'),
+  ];
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    return JSON.parse(readFileSync(candidate, 'utf8')) as ExcelCatalogSeed;
+  }
+  console.warn(
+    '[seed] excel-catalog.json not found; run `pnpm --filter api seed:extract:excel` first. Skipping Excel catalogue.',
+  );
+  return null;
+}
+
+// Legacy demo catalogue category -> one of the 40 Excel categories. This keeps
+// the CVC-001..030 baseline products (and tests) intact while the public
+// category rail shows exactly the 40 real sourcing categories.
+const LEGACY_CATEGORY_TO_EXCEL: Record<string, string> = {
+  'May mặc': 'det-may-phu-lieu',
+  'Điện tử': 'dien-tu-linh-kien',
+  'Mẹ & bé': 'me-be',
+  'Gia dụng': 'gia-dung-do-dung-nha-bep',
+  'Hàng tiêu dùng': 'gia-dung-do-dung-nha-bep',
+  'Giày dép': 'thoi-trang-giay-dep-tui-xach',
+  'Đồ chơi': 'do-choi-mo-hinh-suu-tam',
+  'Bao bì': 'bao-bi-in-an-dong-goi',
+  'Mỹ phẩm/phụ kiện': 'my-pham-cham-soc-ca-nhan',
+};
+
+function legacyCategorySlug(name: string): string {
+  return searchNormalize(name).replace(/[^a-z0-9]+/g, '-');
+}
+
+async function getCnyVndRate(fallback: number): Promise<number> {
+  const setting = await prisma.systemSetting.findUnique({
+    where: { key: 'fx.cny_vnd.default' },
+    select: { value: true },
+  });
+  const value = setting?.value as { rate?: unknown } | null;
+  const rate = Number(value?.rate);
+  return Number.isFinite(rate) && rate > 0 ? rate : fallback;
+}
+
+function toVnd(cny: number, rate: number): number {
+  return Math.max(1000, Math.round((cny * rate) / 1000) * 1000);
+}
+
+function toVndRetail(costVnd: number, markup = 1.35): number {
+  return Math.max(1000, Math.round((costVnd * markup) / 1000) * 1000);
 }
 
 const catalog: [string, string, number, number][] = [
@@ -328,6 +450,7 @@ async function seedDevDataset(): Promise<void> {
   const admin = await ensureDevAdmin();
   const adminId = admin.id;
   const passwordHash = await hash('Dev@123456', ARGON2_OPTIONS);
+  const excelCatalog = loadExcelCatalog();
 
   // 1) Dedicated test accounts for all 7 roles + multi-role + 1 pending KYC
   const buyerUser = await ensureRoleUser({
@@ -515,8 +638,40 @@ async function seedDevDataset(): Promise<void> {
     },
   });
 
-  // 5) Supplier Storefronts (3 APPROVED live + 1 PENDING_REVIEW for G10/G11/G12)
-  const storefrontSeeds = [
+  // 4b) H3 — suppliers named in the Excel `Nhà cung cấp` column. Their
+  // internal cost rows are created together with the products below.
+  const excelSuppliers = new Map<string, { id: string; name: string }>();
+  if (excelCatalog) {
+    for (let i = 0; i < excelCatalog.suppliers.length; i += 1) {
+      const supplierName = excelCatalog.suppliers[i].name;
+      const supplier = await ensureSupplier(
+        supplierName,
+        supplierNames.length + i,
+        encSecret,
+        adminId,
+      );
+      excelSuppliers.set(supplierName, { id: supplier.id, name: supplier.name });
+    }
+  }
+
+  // 5) Supplier Storefronts — 8 APPROVED live company profiles for the public
+  // directory (3 legacy + 5 H3 Excel/industry profiles) + 1 PENDING_REVIEW for G10/G11/G12.
+  type StorefrontSeed = {
+    idx?: number;
+    supplierName?: string;
+    slug: string;
+    tagline: string;
+    industry: string;
+    certs: string;
+    scale: string;
+    moq: string;
+    lead: string;
+    status: 'APPROVED' | 'PENDING_REVIEW';
+    verified: boolean;
+    sponsored: boolean;
+    sponsoredOrder: number;
+  };
+  const storefrontSeeds: StorefrontSeed[] = [
     {
       idx: 0,
       slug: 'hai-chau-textile',
@@ -573,14 +728,91 @@ async function seedDevDataset(): Promise<void> {
       sponsored: false,
       sponsoredOrder: 0,
     },
+    {
+      idx: 9,
+      slug: 'yiwu-packaging',
+      tagline: 'Bao bì kraft, túi zip & giải pháp đóng gói xuất khẩu',
+      industry: 'Bao bì giấy, màng ghép & in ấn theo yêu cầu',
+      certs: 'ISO 9001 · FSC · FDA Food Contact',
+      scale: '180 công nhân • 8 dây chuyền in flexo',
+      moq: 'Từ 1.000 sản phẩm',
+      lead: '10 – 15 ngày',
+      status: 'APPROVED' as const,
+      verified: true,
+      sponsored: false,
+      sponsoredOrder: 0,
+    },
+    {
+      idx: 12,
+      slug: 'foshan-lighting',
+      tagline: 'Đèn pha, đèn đường & đèn năng lượng mặt trời OEM',
+      industry: 'Chiếu sáng LED, đèn năng lượng mặt trời & linh kiện',
+      certs: 'CE · RoHS · IP66 · IEC 62133',
+      scale: '420 công nhân • 5 dây chuyền SMT',
+      moq: 'Từ 100 bộ',
+      lead: '12 – 18 ngày',
+      status: 'APPROVED' as const,
+      verified: true,
+      sponsored: true,
+      sponsoredOrder: 2,
+    },
+    {
+      idx: 15,
+      slug: 'yongkang-kitchen',
+      tagline: 'Nồi chảo chống dính, bình giữ nhiệt & gia dụng nhà bếp',
+      industry: 'Gia dụng nhà bếp, nồi chảo & bình giữ nhiệt',
+      certs: 'LFGB · FDA · ISO 9001 · SGS',
+      scale: '260 công nhân • 3 dây chuyền dập kim loại',
+      moq: 'Từ 200 bộ',
+      lead: '14 – 20 ngày',
+      status: 'APPROVED' as const,
+      verified: true,
+      sponsored: false,
+      sponsoredOrder: 0,
+    },
+    {
+      supplierName: 'Công ty TNHH Công nghệ Năng lượng mới Kiến Quốc',
+      slug: 'kien-quoc-energy',
+      tagline: 'Pin lithium, ắc quy & trạm điện lưu trữ cho nhà nhập khẩu',
+      industry: 'Pin Lithium, Ắc quy & Hệ thống lưu trữ năng lượng',
+      certs: 'UN38.3 · IEC 62133 · CE · MSDS',
+      scale: '600 công nhân • 4 dây chuyền đóng gói cell',
+      moq: 'Từ 50 bộ',
+      lead: '18 – 25 ngày',
+      status: 'APPROVED' as const,
+      verified: true,
+      sponsored: true,
+      sponsoredOrder: 3,
+    },
+    {
+      supplierName: 'Công ty TNHH Công nghệ Năng lượng xanh Quốc Hoằng Chiết Giang',
+      slug: 'quoc-hoang-energy',
+      tagline: 'Cell pin, BMS & giải pháp năng lượng xanh xuất khẩu',
+      industry: 'Cell pin Lithium, BMS & Năng lượng tái tạo',
+      certs: 'ISO 14001 · UN38.3 · CE · RoHS',
+      scale: '750 công nhân • 6 dây chuyền cell & BMS',
+      moq: 'Từ 100 bộ',
+      lead: '20 – 28 ngày',
+      status: 'APPROVED' as const,
+      verified: true,
+      sponsored: false,
+      sponsoredOrder: 0,
+    },
   ];
-  for (const sf of storefrontSeeds) {
-    const sup = suppliers[sf.idx];
+  for (let sfIndex = 0; sfIndex < storefrontSeeds.length; sfIndex += 1) {
+    const sf = storefrontSeeds[sfIndex];
+    const sup =
+      sf.supplierName != null ? excelSuppliers.get(sf.supplierName) : suppliers[sf.idx ?? sfIndex];
+    if (!sup) {
+      console.warn(`[seed] storefront ${sf.slug} skipped: supplier not found.`);
+      continue;
+    }
     const now = new Date();
+    const profileIndex = sf.idx ?? sfIndex;
     // H2 — demo company profile (capabilities + dynamic sections, one custom section).
     const profile = {
       capabilities:
-        sf.idx % 2 === 0
+        profileIndex % 2 === 0
           ? ['SAMPLE_MAKING', 'PRIVATE_LABEL', 'OEM']
           : ['SAMPLE_MAKING', 'CUSTOM_DRAWING', 'ODM'],
       profileGroups: [
@@ -603,7 +835,7 @@ async function seedDevDataset(): Promise<void> {
             {
               key: 'monthlyOutput',
               label: 'Công suất',
-              value: `${(sf.idx + 2) * 50000} sản phẩm/tháng`,
+              value: `${(profileIndex + 2) * 50000} sản phẩm/tháng`,
             },
             { key: 'productionTime', label: 'Thời gian sản xuất', value: sf.lead },
           ],
@@ -648,9 +880,9 @@ async function seedDevDataset(): Promise<void> {
         name: sup.name,
         tagline: sf.tagline,
         description: `${sup.name} cung cấp giải pháp sản xuất OEM/ODM trọn gói qua trung gian đảm bảo chất lượng (QC), hợp đồng và thanh toán của CVC.`,
-        province: supplierProvinces[sf.idx % supplierProvinces.length],
+        province: supplierProvinces[profileIndex % supplierProvinces.length],
         country: 'CN',
-        establishedYear: 2015 + sf.idx,
+        establishedYear: 2015 + profileIndex,
         factoryScale: sf.scale,
         industrySummary: sf.industry,
         certificatesSummary: sf.certs,
@@ -669,8 +901,8 @@ async function seedDevDataset(): Promise<void> {
         isSponsored: sf.sponsored,
         sponsoredLabel: sf.sponsored ? 'Đối tác tài trợ' : null,
         sponsoredOrder: sf.sponsoredOrder,
-        viewCount: 120 + sf.idx * 45,
-        rfqCount: 8 + sf.idx * 3,
+        viewCount: 120 + profileIndex * 45,
+        rfqCount: 8 + profileIndex * 3,
       },
     });
 
@@ -694,16 +926,56 @@ async function seedDevDataset(): Promise<void> {
     });
   }
 
-  // 6) Categories (9) + Products (30) + Specs + FULLTEXT SearchDocuments
+  // 6) Categories: the real 40 Excel industries + legacy CVC-001..030 products
+  // mapped onto them. The 9 old demo categories are soft-deleted below, so the
+  // public rail lists exactly the 40 Excel categories.
+  const excelCategories = new Map<string, { id: string; slug: string; name: string }>();
+  if (excelCatalog) {
+    for (const categorySeed of excelCatalog.categories) {
+      const category = await prisma.category.upsert({
+        where: { slug: categorySeed.slug },
+        update: {
+          name: categorySeed.name,
+          sortIndex: categorySeed.sortIndex,
+          nameZh: categorySeed.nameZh,
+          nameEn: categorySeed.nameEn,
+          keywords: categorySeed.keywords,
+          cnTeamCode: categorySeed.cnTeamCode,
+          deletedAt: null,
+        },
+        create: {
+          name: categorySeed.name,
+          slug: categorySeed.slug,
+          sortIndex: categorySeed.sortIndex,
+          nameZh: categorySeed.nameZh,
+          nameEn: categorySeed.nameEn,
+          keywords: categorySeed.keywords,
+          cnTeamCode: categorySeed.cnTeamCode,
+        },
+      });
+      excelCategories.set(categorySeed.slug, {
+        id: category.id,
+        slug: category.slug,
+        name: category.name,
+      });
+    }
+  }
+
   const categoryNames = [...new Set(catalog.map((p) => p[1]))];
   const categories = new Map<string, { id: string; slug: string }>();
   for (let i = 0; i < categoryNames.length; i++) {
     const name = categoryNames[i];
-    const slug = searchNormalize(name).replace(/[^a-z0-9]+/g, '-');
+    const excelSlug = LEGACY_CATEGORY_TO_EXCEL[name];
+    const mapped = excelSlug ? excelCategories.get(excelSlug) : undefined;
+    if (mapped) {
+      categories.set(name, { id: mapped.id, slug: mapped.slug });
+      continue;
+    }
+    const slug = legacyCategorySlug(name);
     const category = await prisma.category.upsert({
       where: { slug },
-      update: { name, sortIndex: i },
-      create: { name, slug, sortIndex: i },
+      update: { name, sortIndex: 100 + i, deletedAt: null },
+      create: { name, slug, sortIndex: 100 + i },
     });
     categories.set(name, { id: category.id, slug: category.slug });
   }
@@ -777,6 +1049,183 @@ async function seedDevDataset(): Promise<void> {
         approvedAt: new Date(),
         storeVisible: true,
       },
+    });
+  }
+
+  // 6b) H3 — real Excel products: published in Tìm nguồn hàng with WebP images,
+  // specs/options, internal CNY cost + SupplierProduct history. Costs never reach
+  // the public mapper (strict whitelist).
+  const excelProducts: Array<{
+    id: string;
+    sku: string;
+    name: string;
+    categorySlug: string;
+    categoryName: string;
+    costPriceCny: number;
+    supplierId: string;
+  }> = [];
+  if (excelCatalog) {
+    for (let i = 0; i < excelCatalog.products.length; i += 1) {
+      const seed = excelCatalog.products[i];
+      const category = excelCategories.get(seed.categorySlug);
+      if (!category) continue;
+
+      const cost =
+        seed.costPriceCny != null && Number.isFinite(seed.costPriceCny)
+          ? new Prisma.Decimal(seed.costPriceCny.toFixed(2))
+          : null;
+      const product = await prisma.product.upsert({
+        where: { sku: seed.sku },
+        update: {
+          categoryId: category.id,
+          name: seed.name,
+          spec: seed.spec?.slice(0, 500) || null,
+          moq: seed.moq,
+          leadTimeDays: seed.leadTimeDays,
+          description: seed.description || null,
+          options: seed.options.length ? seed.options : undefined,
+          packagingInfo: seed.packagingInfo,
+          deliveryInfo: seed.deliveryInfo,
+          certificationInfo: seed.certificationInfo,
+          priceRef: cost,
+          costPriceCny: cost,
+          sourceSheet: seed.sheetName,
+          sourceRow: seed.rowIndex,
+          currency: 'CNY',
+          status: 'PUBLISHED',
+          publishedAt: new Date(Date.now() - i * 60_000),
+          deletedAt: null,
+        },
+        create: {
+          categoryId: category.id,
+          sku: seed.sku,
+          name: seed.name,
+          spec: seed.spec?.slice(0, 500) || null,
+          moq: seed.moq,
+          leadTimeDays: seed.leadTimeDays,
+          description: seed.description || null,
+          options: seed.options.length ? seed.options : undefined,
+          packagingInfo: seed.packagingInfo,
+          deliveryInfo: seed.deliveryInfo,
+          certificationInfo: seed.certificationInfo,
+          priceRef: cost,
+          costPriceCny: cost,
+          sourceSheet: seed.sheetName,
+          sourceRow: seed.rowIndex,
+          currency: 'CNY',
+          status: 'PUBLISHED',
+          publishedAt: new Date(Date.now() - i * 60_000),
+        },
+      });
+
+      await prisma.productSpec.deleteMany({ where: { productId: product.id } });
+      if (seed.specs.length) {
+        await prisma.productSpec.createMany({
+          data: seed.specs.slice(0, 40).map((spec, specIndex) => ({
+            productId: product.id,
+            key: spec.label.slice(0, 100),
+            value: spec.value.slice(0, 255),
+            sortIndex: specIndex,
+          })),
+        });
+      }
+
+      await prisma.productImage.deleteMany({ where: { productId: product.id } });
+      if (seed.images.length) {
+        await prisma.productImage.createMany({
+          data: seed.images.slice(0, 8).map((image, imageIndex) => ({
+            productId: product.id,
+            sourceUrl: image.src,
+            alt: seed.name.slice(0, 200),
+            licenseType: 'EXCEL_DEMO',
+            licenseHolder: 'CVC demo workbook',
+            sortIndex: imageIndex,
+          })),
+        });
+      }
+
+      // Rows without a supplier name belong to the Excel workbook, not to a
+      // legacy demo supplier. Fall back to an Excel supplier (deterministically)
+      // so their storefront card does not point at an unrelated industry.
+      const excelSupplierList = [...excelSuppliers.values()];
+      const supplier =
+        (seed.supplierName ? excelSuppliers.get(seed.supplierName) : undefined) ??
+        (excelSupplierList.length
+          ? excelSupplierList[i % excelSupplierList.length]
+          : suppliers[i % suppliers.length]);
+      if (cost) {
+        await prisma.supplierProduct.upsert({
+          where: {
+            supplierId_productId: { supplierId: supplier.id, productId: product.id },
+          },
+          update: {
+            costPrice: cost,
+            currency: 'CNY',
+            moq: seed.moq,
+            leadTimeDays: seed.leadTimeDays,
+            listingStatus: 'APPROVED',
+            approvedAt: new Date(),
+            storeVisible: true,
+          },
+          create: {
+            supplierId: supplier.id,
+            productId: product.id,
+            supplierSku: seed.sku,
+            costPrice: cost,
+            currency: 'CNY',
+            moq: seed.moq,
+            leadTimeDays: seed.leadTimeDays,
+            listingStatus: 'APPROVED',
+            approvedAt: new Date(),
+            storeVisible: true,
+          },
+        });
+      }
+
+      const searchText = searchNormalize(
+        [
+          seed.name,
+          category.name,
+          category.name,
+          seed.sku,
+          seed.spec,
+          ...seed.specs.map((spec) => `${spec.label} ${spec.value}`),
+        ].join(' '),
+      ).slice(0, 500);
+      await prisma.searchDocument.upsert({
+        where: { entityType_entityId: { entityType: 'product', entityId: product.id } },
+        update: { title: seed.name, searchText, status: 'published' },
+        create: {
+          entityType: 'product',
+          entityId: product.id,
+          title: seed.name,
+          searchText,
+          data: { sku: seed.sku, categorySlug: seed.categorySlug, source: 'excel' },
+          status: 'published',
+        },
+      });
+
+      if (cost) {
+        excelProducts.push({
+          id: product.id,
+          sku: product.sku,
+          name: product.name,
+          categorySlug: seed.categorySlug,
+          categoryName: category.name,
+          costPriceCny: seed.costPriceCny as number,
+          supplierId: supplier.id,
+        });
+      }
+    }
+  }
+
+  // Soft-delete every category that is not one of the 40 Excel industries so
+  // the public rail shows exactly 40 (legacy demo categories and leftover test
+  // categories are hidden, not physically removed).
+  if (excelCatalog && excelCategories.size > 0) {
+    await prisma.category.updateMany({
+      where: { deletedAt: null, slug: { notIn: [...excelCategories.keys()] } },
+      data: { deletedAt: new Date() },
     });
   }
 
@@ -949,6 +1398,153 @@ async function seedDevDataset(): Promise<void> {
         },
       });
     }
+  }
+
+  // 9b) H3 — Mua hộ campaigns & Bán giùm listings built from real Excel items.
+  // CNY cost is converted with the system FX setting (default 3600), never the
+  // stale Excel 3980 rate. Terms stay 45-day return + 3%; the UI already labels
+  // expected profit as “Lợi nhuận dự kiến / Không cam kết lợi nhuận”.
+  if (excelCatalog && excelProducts.length) {
+    const fxRate = await getCnyVndRate(excelCatalog.fx.defaultRate ?? 3600);
+    const preferredCategories = ['den-thanh-pham', 'pin-ac-quy-nang-luong', 'do-dien'];
+    const chosen: typeof excelProducts = [];
+    for (const slug of preferredCategories) {
+      const found = excelProducts.find(
+        (row) => row.categorySlug === slug && !chosen.some((pick) => pick.id === row.id),
+      );
+      if (found) chosen.push(found);
+    }
+    for (const row of excelProducts) {
+      if (chosen.length >= 3) break;
+      if (!chosen.some((pick) => pick.id === row.id)) chosen.push(row);
+    }
+
+    const campaignProductIds = new Set<string>();
+    for (let idx = 0; idx < chosen.length; idx += 1) {
+      const product = chosen[idx];
+      campaignProductIds.add(product.id);
+      const costVnd = toVnd(product.costPriceCny, fxRate);
+      const retailVnd = toVndRetail(costVnd, idx === 0 ? 1.32 : 1.38);
+      const capacity = 600 + idx * 250;
+      const isOpen = idx === 0;
+      const deadline = new Date(Date.now() + (isOpen ? 60 : -(20 + idx * 15)) * 86_400_000);
+      const name = `Lô Excel — ${product.name}`.slice(0, 200);
+      const existing = await prisma.campaign.findFirst({ where: { name } });
+      const campaignData = {
+        name,
+        capacity,
+        stage: (isOpen ? 'REGISTRATION' : 'DISTRIBUTION') as 'REGISTRATION' | 'DISTRIBUTION',
+        status: (isOpen ? 'ACTIVE' : 'CLOSED') as 'ACTIVE' | 'CLOSED',
+        deadline,
+        supplierId: product.supplierId,
+        createdById: salesUser.id,
+        costPrice: costVnd,
+        retailPrice: retailVnd,
+        currency: 'VND',
+        participantShareRate: 0.4,
+        retailerShareRate: 0.4,
+        cvcFeeRate: 0.2,
+        logisticsCost: 2000,
+        storageCost: 500,
+        otherCost: 0,
+        depositRate: 0.3,
+        returnAfterDays: 45,
+        returnBonusRate: 0.03,
+      };
+      const campaign = existing
+        ? await prisma.campaign.update({ where: { id: existing.id }, data: campaignData })
+        : await prisma.campaign.create({ data: campaignData });
+
+      await prisma.campaignLine.upsert({
+        where: {
+          campaignId_productId: { campaignId: campaign.id, productId: product.id },
+        },
+        update: { plannedQty: capacity, unitPrice: retailVnd },
+        create: {
+          campaignId: campaign.id,
+          productId: product.id,
+          plannedQty: capacity,
+          unitPrice: retailVnd,
+        },
+      });
+
+      const riskCount = await prisma.campaignRisk.count({ where: { campaignId: campaign.id } });
+      if (riskCount === 0) {
+        await prisma.campaignRisk.create({
+          data: {
+            campaignId: campaign.id,
+            kind: 'FX',
+            level: 'MEDIUM',
+            note: 'Lợi nhuận dự kiến — không cam kết lợi nhuận. Tỷ giá CNY/VND có thể biến động.',
+            mitigation:
+              'Chốt tỷ giá theo cấu hình hệ thống trước khi mở bán; hoàn hàng sau 45 ngày + 3% theo thỏa thuận.',
+            recordedById: adminId,
+          },
+        });
+      }
+
+      const listingStores = [stores[idx % stores.length], stores[(idx + 2) % stores.length]];
+      for (const store of listingStores) {
+        const existingListing = await prisma.resaleListing.findFirst({
+          where: { campaignId: campaign.id, productId: product.id, storeId: store.id },
+        });
+        const listingData = {
+          campaignId: campaign.id,
+          productId: product.id,
+          storeId: store.id,
+          title: `Nhận bán giùm ${product.name} (${store.code})`.slice(0, 200),
+          salePrice: retailVnd,
+          retailerShareAmount: Math.round(retailVnd * 0.12),
+          currency: 'VND',
+          quantityRemaining: 120 + idx * 40,
+          isActive: true,
+        };
+        if (existingListing) {
+          await prisma.resaleListing.update({
+            where: { id: existingListing.id },
+            data: listingData,
+          });
+        } else {
+          await prisma.resaleListing.create({ data: listingData });
+        }
+      }
+    }
+
+    // Every other real item is also consigned to a store so Bán giùm has a
+    // full, image-backed shelf (not just the 3 campaign hero SKUs).
+    const bulk = excelProducts.filter((row) => !campaignProductIds.has(row.id));
+    for (let i = 0; i < bulk.length; i += 1) {
+      const product = bulk[i];
+      const store = stores[i % stores.length];
+      const salePrice = toVndRetail(toVnd(product.costPriceCny, fxRate));
+      const existingListing = await prisma.resaleListing.findFirst({
+        where: { campaignId: null, productId: product.id, storeId: store.id },
+      });
+      const listingData = {
+        productId: product.id,
+        storeId: store.id,
+        title: `Nhận bán giùm ${product.name} (${store.code})`.slice(0, 200),
+        salePrice,
+        retailerShareAmount: Math.round(salePrice * 0.12),
+        currency: 'VND',
+        quantityRemaining: 60 + (i % 5) * 20,
+        isActive: true,
+      };
+      if (existingListing) {
+        await prisma.resaleListing.update({
+          where: { id: existingListing.id },
+          data: listingData,
+        });
+      } else {
+        await prisma.resaleListing.create({ data: listingData });
+      }
+    }
+
+    console.log(
+      `[seed] H3 Excel catalogue: ${excelCatalog.categories.length} categories, ${
+        excelCatalog.products.length
+      } products, ${excelProducts.length} with internal CNY cost, ${excelSuppliers.size} Excel suppliers, 3 Mua hộ campaigns @ FX ${fxRate}.`,
+    );
   }
 
   // 10) Participations (for `participant@cvc.dev` + legacy participants)
@@ -1551,7 +2147,7 @@ async function seedDevDataset(): Promise<void> {
   }
 
   console.log(
-    'Full dev seed completed: 7 role accounts (Dev@123456), 18 suppliers, 4 storefronts, 30 searchable products, 20 stores, 3 campaigns, RFQs/quotes, active Order + Deal Room, POS sales, CRM, QC & conservation OK.',
+    'Full dev seed completed: 7 role accounts (Dev@123456), 18 legacy suppliers + Excel suppliers, 8 approved storefronts (+1 pending), 30 legacy products + 116 Excel products with sharp WebP images, 20 stores, 3 legacy + 3 Excel campaigns, retail listings, RFQs/quotes, active Order + Deal Room, POS sales, CRM, QC & conservation OK.',
   );
 }
 
