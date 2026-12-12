@@ -1173,30 +1173,78 @@ enum SourcingRequestWorkflow {
   CONCIERGE
 }
 
+// H4 — target price currency on the paper sourcing-request form.
+enum SourcingTargetCurrency {
+  VND
+  CNY
+  USD
+}
+
+// H4 — individual customer vs registered business.
+enum CustomerEntityType {
+  INDIVIDUAL
+  BUSINESS
+}
+
+// H4 — attachments are split into technical spec documents, product media and
+// legacy/other files so the buyer and admin screens can render each group.
+enum SourcingAttachmentKind {
+  SPEC_DOCUMENT
+  MEDIA
+  OTHER
+}
+
 model SourcingRequest {
   id                  String                  @id @default(cuid())
   // Business number, format "CVC-RFQ-..." (P3.3).
   requestNo           String                  @unique @db.VarChar(32)
   buyerId             String
   buyer               User                    @relation(fields: [buyerId], references: [id], onDelete: Restrict)
+  // H4: name from the 4-part paper form; title stays for legacy callers.
+  productName         String?                 @db.VarChar(200)
   title               String                  @db.VarChar(200)
   content             String?                 @db.VarChar(2000)
   quantity            Int?
+  // H4 — section 3: "Tôi chưa xác định số lượng" allows quantity to be null.
+  quantityUndetermined Boolean                @default(false)
+  quantityUnit        String                  @default("Cái") @db.VarChar(20)
+  // H4 — section 2: specs may be supplied as documents and/or structured rows.
+  specFilesProvided   Boolean                 @default(false)
+  structuredSpecs     Json?
+  additionalRequirements String?              @db.Text
+  // H4 — product sample images/videos (JSON array of FileObject ids).
+  mediaFileIds        Json?
+  referenceLinks      Json?
   // P4.7: target sales market (e.g. "Việt Nam", "EU").
   market              String?                 @db.VarChar(100)
   // Buyer target price for negotiation.
   targetPrice         Decimal?                @db.Decimal(18, 2)
+  // H4 — section 3 target unit price + currency (VND/CNY/USD).
+  targetUnitPrice     Decimal?                @db.Decimal(18, 2)
+  targetCurrency      SourcingTargetCurrency  @default(VND)
   currency            String                  @default("VND") @db.VarChar(3)
   expiresAt           DateTime?
   status              SourcingRequestStatus   @default(OPEN)
   // P4.9: category lets matching suppliers see the RFQ without an invite.
   categoryId          String?
   category            Category?               @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  // H4 — section 1: customer explicitly asked CVC to classify the product.
+  categoryUnknownByCustomer Boolean           @default(false)
+  categoryBreadcrumbSnapshot String?          @db.VarChar(500)
   // P4.11: concierge requests store walk-in contact info and a catalogue
   // reference product used to match the supplier.
   workflow            SourcingRequestWorkflow @default(STANDARD)
+  // H4 — section 4: sender identity, business, reply channels and immutable
+  // snapshot of exactly what the customer submitted.
+  contactFullName     String?                 @db.VarChar(100)
+  customerEntityType  CustomerEntityType      @default(INDIVIDUAL)
+  companyName         String?                 @db.VarChar(200)
+  preferredReplyChannels Json?
   contactName         String?                 @db.VarChar(100)
   contactPhone        String?                 @db.VarChar(20)
+  contactZalo         String?                 @db.VarChar(50)
+  contactEmail        String?                 @db.VarChar(200)
+  customerOriginalPayload Json?
   referenceProductId  String?
   referenceProduct    Product?                @relation("SourcingReferenceProduct", fields: [referenceProductId], references: [id], onDelete: SetNull)
   // G6: storefront attribution & targeted supplier invitation lock
@@ -1269,6 +1317,8 @@ model SourcingRequestAttachment {
   request      SourcingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
   fileObjectId String?
   fileObject   FileObject?     @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+  // H4: SPEC_DOCUMENT / MEDIA / OTHER (legacy attachments default to OTHER).
+  kind         SourcingAttachmentKind @default(OTHER)
   sortIndex    Int             @default(0)
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt

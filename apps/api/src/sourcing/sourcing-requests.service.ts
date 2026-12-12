@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -24,6 +25,25 @@ import type {
 // State machine: OPEN → QUOTED → SELECTED → CONVERTED, with OPEN|QUOTED →
 // EXPIRED when expiresAt passes, and * → CANCELLED by the buyer (before a
 // quote is selected). Buyer responses never include internal notes/assignee.
+const SPEC_DOCUMENT_MIMES = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.oasis.opendocument.text',
+  'application/vnd.oasis.opendocument.spreadsheet',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/zip',
+  'application/octet-stream',
+];
+
+const PRODUCT_MEDIA_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4'];
+
+const toJson = (value: unknown): Prisma.InputJsonValue => value as Prisma.InputJsonValue;
+
 @Injectable()
 export class SourcingRequestsService {
   private readonly logger = new Logger(SourcingRequestsService.name);
@@ -42,7 +62,86 @@ export class SourcingRequestsService {
     if (input.categoryId) await this.assertCategory(input.categoryId);
     if (input.referenceProductId) await this.assertReferenceProduct(input.referenceProductId);
     const fileIds = input.fileObjectIds ?? [];
-    await this.validateFiles(fileIds);
+    const specFileIds = input.specFileObjectIds ?? [];
+    const mediaFileIds = input.mediaFileIds ?? [];
+    await this.validateFiles(fileIds, undefined, 'tệp đính kèm');
+    await this.validateFiles(specFileIds, SPEC_DOCUMENT_MIMES, 'tài liệu thông số kỹ thuật');
+    await this.validateFiles(mediaFileIds, PRODUCT_MEDIA_MIMES, 'ảnh/video sản phẩm mẫu');
+
+    const title = input.title ?? input.productName ?? 'Yêu cầu tìm nguồn hàng';
+    const productName = input.productName ?? input.title ?? null;
+    const quantityUndetermined = input.quantityUndetermined ?? false;
+    const quantity = quantityUndetermined ? null : (input.quantity ?? null);
+    const targetCurrency = input.targetCurrency ?? (input.currency === 'CNY' ? 'CNY' : 'VND');
+    const currency =
+      input.currency ??
+      (input.targetCurrency === 'CNY' || input.targetCurrency === 'USD'
+        ? input.targetCurrency
+        : 'VND');
+    const targetPrice = input.targetPrice ?? input.targetUnitPrice ?? null;
+    const preferredReplyChannels = input.preferredReplyChannels ?? [];
+    const structuredSpecs = input.structuredSpecs ?? [];
+    const referenceLinks = input.referenceLinks ?? [];
+    const submittedAt = new Date().toISOString();
+
+    // H4 — immutable snapshot of exactly what the customer submitted, so VN
+    // staff can always compare "Phiếu khách gửi" with "Phiếu xử lý nội bộ".
+    const customerOriginalPayload = toJson({
+      version: 1,
+      submittedAt,
+      title: input.title ?? null,
+      productName: input.productName ?? null,
+      content: input.content ?? null,
+      quantity,
+      quantityUndetermined,
+      quantityUnit: input.quantityUnit ?? 'Cái',
+      market: input.market ?? null,
+      categoryId: input.categoryId ?? null,
+      categoryUnknownByCustomer: input.categoryUnknownByCustomer ?? false,
+      categoryBreadcrumbSnapshot: input.categoryBreadcrumbSnapshot ?? null,
+      referenceProductId: input.referenceProductId ?? null,
+      sourceStoreId: input.sourceStoreId ?? null,
+      sourceStoreSlug: input.sourceStoreSlug ?? null,
+      targetPrice: input.targetPrice ?? null,
+      targetUnitPrice: input.targetUnitPrice ?? null,
+      currency: input.currency ?? null,
+      targetCurrency,
+      specFilesProvided: input.specFilesProvided ?? specFileIds.length > 0,
+      specFileObjectIds: specFileIds,
+      structuredSpecs,
+      additionalRequirements: input.additionalRequirements ?? null,
+      mediaFileIds,
+      referenceLinks,
+      contactFullName: input.contactFullName ?? null,
+      customerEntityType: input.customerEntityType ?? 'INDIVIDUAL',
+      companyName: input.companyName ?? null,
+      preferredReplyChannels,
+      contactName: input.contactName ?? null,
+      contactPhone: input.contactPhone ?? null,
+      contactZalo: input.contactZalo ?? null,
+      contactEmail: input.contactEmail ?? null,
+      fileObjectIds: fileIds,
+      expiresAt: input.expiresAt?.toISOString() ?? null,
+      startExperience: input.startExperience ?? false,
+    });
+
+    const attachmentCreates = [
+      ...fileIds.map((fileObjectId, index) => ({
+        fileObjectId,
+        kind: 'OTHER' as const,
+        sortIndex: index,
+      })),
+      ...specFileIds.map((fileObjectId, index) => ({
+        fileObjectId,
+        kind: 'SPEC_DOCUMENT' as const,
+        sortIndex: index,
+      })),
+      ...mediaFileIds.map((fileObjectId, index) => ({
+        fileObjectId,
+        kind: 'MEDIA' as const,
+        sortIndex: index,
+      })),
+    ];
 
     let targetStore: {
       id: string;
@@ -78,29 +177,43 @@ export class SourcingRequestsService {
         data: {
           requestNo,
           buyerId: buyer.sub,
-          title: input.title,
+          productName,
+          title,
           content: input.content,
-          quantity: input.quantity,
+          quantity,
+          quantityUndetermined,
+          quantityUnit: input.quantityUnit ?? 'Cái',
+          specFilesProvided: input.specFilesProvided ?? specFileIds.length > 0,
+          structuredSpecs: toJson(structuredSpecs),
+          additionalRequirements: input.additionalRequirements,
+          mediaFileIds: toJson(mediaFileIds),
+          referenceLinks: toJson(referenceLinks),
           market: input.market,
           categoryId: input.categoryId,
+          categoryUnknownByCustomer: input.categoryUnknownByCustomer ?? false,
+          categoryBreadcrumbSnapshot: input.categoryBreadcrumbSnapshot,
           referenceProductId: input.referenceProductId,
           sourceStoreId: targetStore?.id ?? null,
           isTargeted: Boolean(targetStore),
           targetedSupplierIds: targetStore ? [targetStore.supplierId] : undefined,
           // P4.11: guided experience requests are concierge workflow.
           workflow: input.startExperience ? 'CONCIERGE' : 'STANDARD',
-          targetPrice: input.targetPrice,
-          currency: input.currency ?? 'VND',
+          targetPrice,
+          targetUnitPrice: input.targetUnitPrice,
+          targetCurrency,
+          currency,
+          contactFullName: input.contactFullName,
+          customerEntityType: input.customerEntityType ?? 'INDIVIDUAL',
+          companyName: input.companyName,
+          preferredReplyChannels: toJson(preferredReplyChannels),
+          contactName: input.contactName,
+          contactPhone: input.contactPhone,
+          contactZalo: input.contactZalo,
+          contactEmail: input.contactEmail,
+          customerOriginalPayload,
           expiresAt: input.expiresAt,
           status: 'OPEN',
-          attachments: fileIds.length
-            ? {
-                create: fileIds.map((fileObjectId, index) => ({
-                  fileObjectId,
-                  sortIndex: index,
-                })),
-              }
-            : undefined,
+          attachments: attachmentCreates.length ? { create: attachmentCreates } : undefined,
           ...(targetStore
             ? {
                 invitations: {
@@ -495,21 +608,31 @@ export class SourcingRequestsService {
     if (!product) throw new BadRequestException('Sản phẩm tham khảo không tồn tại.');
   }
 
-  private async validateFiles(fileObjectIds: string[]): Promise<void> {
+  private async validateFiles(
+    fileObjectIds: string[],
+    allowedMimes?: readonly string[],
+    label = 'tệp',
+  ): Promise<void> {
     if (fileObjectIds.length === 0) return;
     const files = await this.prisma.fileObject.findMany({
       where: { id: { in: fileObjectIds } },
-      select: { id: true, status: true, scanStatus: true },
+      select: { id: true, status: true, scanStatus: true, declaredMime: true, detectedMime: true },
     });
     if (files.length !== fileObjectIds.length) {
-      throw new BadRequestException('Một số ảnh không tồn tại.');
+      throw new BadRequestException(`Một số ${label} không tồn tại.`);
     }
     for (const file of files) {
       if (file.status !== 'READY') {
-        throw new BadRequestException('Ảnh chưa hoàn tất upload (chưa READY).');
+        throw new BadRequestException(`${label} chưa hoàn tất upload (chưa READY).`);
       }
       if (file.scanStatus === 'INFECTED' || file.scanStatus === 'ERROR') {
-        throw new BadRequestException('Ảnh không qua được quét virus.');
+        throw new BadRequestException(`${label} không qua được quét virus.`);
+      }
+      if (allowedMimes) {
+        const mime = file.detectedMime ?? file.declaredMime;
+        if (!allowedMimes.includes(mime)) {
+          throw new BadRequestException(`${label} có định dạng không được hỗ trợ.`);
+        }
       }
     }
   }
@@ -541,17 +664,38 @@ export class SourcingRequestsService {
     request: {
       id: string;
       requestNo: string;
+      productName?: string | null;
       title: string;
       content: string | null;
       quantity: number | null;
+      quantityUndetermined?: boolean;
+      quantityUnit?: string;
+      specFilesProvided?: boolean;
+      structuredSpecs?: unknown;
+      additionalRequirements?: string | null;
+      mediaFileIds?: unknown;
+      referenceLinks?: unknown;
       market: string | null;
       category?: { id: string; name: string } | null;
+      categoryUnknownByCustomer?: boolean;
+      categoryBreadcrumbSnapshot?: string | null;
       sourceStore?: { slug: string; name: string; verifiedBadge: boolean } | null;
       isTargeted?: boolean;
       workflow?: string;
       dealRoom?: { id: string } | null;
       targetPrice: unknown;
+      targetUnitPrice?: unknown;
       currency: string;
+      targetCurrency?: string;
+      contactFullName?: string | null;
+      customerEntityType?: string;
+      companyName?: string | null;
+      preferredReplyChannels?: unknown;
+      contactName?: string | null;
+      contactPhone?: string | null;
+      contactZalo?: string | null;
+      contactEmail?: string | null;
+      customerOriginalPayload?: unknown;
       expiresAt: Date | null;
       status: string;
       createdAt: Date;
@@ -559,6 +703,7 @@ export class SourcingRequestsService {
       attachments: Array<{
         id: string;
         fileObjectId: string | null;
+        kind?: string;
         sortIndex: number;
         fileObject: { s3Key: string } | null;
       }>;
@@ -568,24 +713,46 @@ export class SourcingRequestsService {
     return {
       id: request.id,
       requestNo: request.requestNo,
+      productName: request.productName ?? null,
       title: request.title,
       content: request.content,
       quantity: request.quantity,
+      quantityUndetermined: Boolean(request.quantityUndetermined),
+      quantityUnit: request.quantityUnit ?? 'Cái',
+      specFilesProvided: Boolean(request.specFilesProvided),
+      structuredSpecs: request.structuredSpecs ?? [],
+      additionalRequirements: request.additionalRequirements ?? null,
+      mediaFileIds: request.mediaFileIds ?? [],
+      referenceLinks: request.referenceLinks ?? [],
       market: request.market,
       category: request.category ?? null,
+      categoryUnknownByCustomer: Boolean(request.categoryUnknownByCustomer),
+      categoryBreadcrumbSnapshot: request.categoryBreadcrumbSnapshot ?? null,
       sourceStore: request.sourceStore ?? null,
       isTargeted: Boolean(request.isTargeted),
       workflow: request.workflow ?? 'STANDARD',
       // P4.11: lets the buyer UI continue in the Deal Room; no supplier leak.
       dealRoomId: request.dealRoom?.id ?? null,
       targetPrice: request.targetPrice,
+      targetUnitPrice: request.targetUnitPrice ?? null,
       currency: request.currency,
+      targetCurrency: request.targetCurrency ?? 'VND',
+      contactFullName: request.contactFullName ?? null,
+      customerEntityType: request.customerEntityType ?? 'INDIVIDUAL',
+      companyName: request.companyName ?? null,
+      preferredReplyChannels: request.preferredReplyChannels ?? [],
+      contactName: request.contactName ?? null,
+      contactPhone: request.contactPhone ?? null,
+      contactZalo: request.contactZalo ?? null,
+      contactEmail: request.contactEmail ?? null,
+      customerOriginalPayload: request.customerOriginalPayload ?? null,
       expiresAt: request.expiresAt,
       status: request.status,
       quoteCount,
       attachments: request.attachments.map((attachment) => ({
         id: attachment.id,
         fileObjectId: attachment.fileObjectId,
+        kind: attachment.kind ?? 'OTHER',
         s3Key: attachment.fileObject?.s3Key ?? null,
         sortIndex: attachment.sortIndex,
       })),
@@ -619,6 +786,7 @@ export class SourcingRequestsService {
     attachments: Array<{
       id: string;
       fileObjectId: string | null;
+      kind?: string;
       sortIndex: number;
       fileObject: { s3Key: string } | null;
     }>;

@@ -94,14 +94,14 @@ describeDb('Sourcing requests (P4.7/P4.8)', () => {
 
   const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.accessToken}` });
 
-  async function createReadyFile(): Promise<string> {
+  async function createReadyFile(declaredMime = 'image/png'): Promise<string> {
     const file = await prisma.fileObject.create({
       data: {
         ownerType: 'sourcing_request',
         ownerId: 'p4d-file-test',
         bucket: 'files',
-        s3Key: `p4d/rfq-${Date.now()}-${Math.floor(Math.random() * 1e9)}.png`,
-        declaredMime: 'image/png',
+        s3Key: `p4d/rfq-${Date.now()}-${Math.floor(Math.random() * 1e9)}.bin`,
+        declaredMime,
         sizeBytes: 512,
         status: 'READY',
         scanStatus: 'CLEAN',
@@ -347,5 +347,156 @@ describeDb('Sourcing requests (P4.7/P4.8)', () => {
       .send({ assigneeId: sales.id, slaDueAt: new Date(Date.now() - 30_000).toISOString() });
     const third = await requestsService.remindOverdueSla();
     expect(third.reminded).toBeGreaterThanOrEqual(1);
+  });
+
+  it('H4: persists the 4-part form, attachment kinds and immutable customer snapshot (DoD)', async () => {
+    const specFileId = await createReadyFile('application/pdf');
+    const mediaFileId = await createReadyFile('image/png');
+
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/sourcing-requests')
+      .set(auth(buyer))
+      .send({
+        productName: 'Đèn pha LED 200W',
+        categoryUnknownByCustomer: true,
+        categoryBreadcrumbSnapshot: 'Đèn và chiếu sáng › Đèn ngoài trời › Đèn pha LED',
+        quantityUndetermined: true,
+        quantityUnit: 'Bộ',
+        targetUnitPrice: 12.5,
+        targetCurrency: 'USD',
+        specFilesProvided: true,
+        specFileObjectIds: [specFileId],
+        structuredSpecs: [
+          { key: 'power', label: 'Công suất', value: '200', unit: 'W' },
+          { key: 'ip', label: 'Cấp chống nước', value: 'IP65' },
+        ],
+        additionalRequirements: 'In logo, đóng gói 1 bộ/thùng',
+        mediaFileIds: [mediaFileId],
+        referenceLinks: ['https://www.1688.com/offer/123.html'],
+        contactFullName: 'Nguyễn Văn A',
+        customerEntityType: 'BUSINESS',
+        companyName: 'Công ty TNHH ABC',
+        preferredReplyChannels: ['PHONE', 'ZALO', 'EMAIL'],
+        contactPhone: '0901234567',
+        contactZalo: '0901234567',
+        contactEmail: 'buyer@abc.vn',
+      });
+    expect(created.status).toBe(201);
+    expect(created.body.productName).toBe('Đèn pha LED 200W');
+    expect(created.body.title).toBe('Đèn pha LED 200W');
+    expect(created.body.quantity).toBeNull();
+    expect(created.body.quantityUndetermined).toBe(true);
+    expect(created.body.quantityUnit).toBe('Bộ');
+    expect(created.body.categoryUnknownByCustomer).toBe(true);
+    expect(created.body.categoryBreadcrumbSnapshot).toContain('Đèn pha LED');
+    expect(created.body.specFilesProvided).toBe(true);
+    expect(created.body.structuredSpecs).toHaveLength(2);
+    expect(created.body.mediaFileIds).toEqual([mediaFileId]);
+    expect(created.body.referenceLinks).toEqual(['https://www.1688.com/offer/123.html']);
+    expect(created.body.targetCurrency).toBe('USD');
+    expect(Number(created.body.targetUnitPrice)).toBe(12.5);
+    expect(created.body.contactFullName).toBe('Nguyễn Văn A');
+    expect(created.body.customerEntityType).toBe('BUSINESS');
+    expect(created.body.companyName).toBe('Công ty TNHH ABC');
+    expect(created.body.preferredReplyChannels).toEqual(['PHONE', 'ZALO', 'EMAIL']);
+
+    // Both spec documents and product media are persisted through FileObject.
+    expect(created.body.attachments).toHaveLength(2);
+    expect(
+      created.body.attachments.map((attachment: { kind: string }) => attachment.kind).sort(),
+    ).toEqual(['MEDIA', 'SPEC_DOCUMENT']);
+
+    // The immutable snapshot exists and contains the exact customer payload.
+    expect(created.body.customerOriginalPayload.productName).toBe('Đèn pha LED 200W');
+    expect(created.body.customerOriginalPayload.quantityUndetermined).toBe(true);
+    expect(created.body.customerOriginalPayload.specFileObjectIds).toEqual([specFileId]);
+    expect(created.body.customerOriginalPayload.contactEmail).toBe('buyer@abc.vn');
+    expect(typeof created.body.customerOriginalPayload.submittedAt).toBe('string');
+
+    const detail = await request(app.getHttpServer())
+      .get(`/api/v1/sourcing-requests/${created.body.id}`)
+      .set(auth(buyer));
+    expect(detail.body.customerOriginalPayload.productName).toBe('Đèn pha LED 200W');
+
+    const adminDetail = await request(app.getHttpServer())
+      .get(`/api/v1/admin/sourcing-requests/${created.body.id}`)
+      .set(auth(admin));
+    expect(adminDetail.status).toBe(200);
+    expect(adminDetail.body.customerOriginalPayload.contactZalo).toBe('0901234567');
+    expect(adminDetail.body.contactEmail).toBe('buyer@abc.vn');
+  });
+
+  it('H4: enforces quantity, spec-file and reply-channel validation (DoD)', async () => {
+    const noQuantity = await request(app.getHttpServer())
+      .post('/api/v1/sourcing-requests')
+      .set(auth(buyer))
+      .send({ productName: 'Quạt công nghiệp' });
+    expect(noQuantity.status).toBe(400);
+
+    const bothQuantity = await request(app.getHttpServer())
+      .post('/api/v1/sourcing-requests')
+      .set(auth(buyer))
+      .send({ productName: 'Quạt công nghiệp', quantity: 10, quantityUndetermined: true });
+    expect(bothQuantity.status).toBe(400);
+
+    const specWithoutFile = await request(app.getHttpServer())
+      .post('/api/v1/sourcing-requests')
+      .set(auth(buyer))
+      .send({ productName: 'Quạt công nghiệp', quantity: 10, specFilesProvided: true });
+    expect(specWithoutFile.status).toBe(400);
+
+    const phoneWithoutNumber = await request(app.getHttpServer())
+      .post('/api/v1/sourcing-requests')
+      .set(auth(buyer))
+      .send({ productName: 'Quạt công nghiệp', quantity: 10, preferredReplyChannels: ['PHONE'] });
+    expect(phoneWithoutNumber.status).toBe(400);
+
+    const zaloWithoutNumber = await request(app.getHttpServer())
+      .post('/api/v1/sourcing-requests')
+      .set(auth(buyer))
+      .send({ productName: 'Quạt công nghiệp', quantity: 10, preferredReplyChannels: ['ZALO'] });
+    expect(zaloWithoutNumber.status).toBe(400);
+
+    const emailWithoutAddress = await request(app.getHttpServer())
+      .post('/api/v1/sourcing-requests')
+      .set(auth(buyer))
+      .send({ productName: 'Quạt công nghiệp', quantity: 10, preferredReplyChannels: ['EMAIL'] });
+    expect(emailWithoutAddress.status).toBe(400);
+
+    const businessWithoutCompany = await request(app.getHttpServer())
+      .post('/api/v1/sourcing-requests')
+      .set(auth(buyer))
+      .send({ productName: 'Quạt công nghiệp', quantity: 10, customerEntityType: 'BUSINESS' });
+    expect(businessWithoutCompany.status).toBe(400);
+
+    const categoryConflict = await request(app.getHttpServer())
+      .post('/api/v1/sourcing-requests')
+      .set(auth(buyer))
+      .send({
+        productName: 'Quạt công nghiệp',
+        quantity: 10,
+        categoryUnknownByCustomer: true,
+        categoryId: 'cmxjy00000000000000000000',
+      });
+    expect(categoryConflict.status).toBe(400);
+
+    const wrongMediaMime = await createReadyFile('application/pdf');
+    const badMedia = await request(app.getHttpServer())
+      .post('/api/v1/sourcing-requests')
+      .set(auth(buyer))
+      .send({ productName: 'Quạt công nghiệp', quantity: 10, mediaFileIds: [wrongMediaMime] });
+    expect(badMedia.status).toBe(400);
+
+    // WEB_CHAT needs no phone/email and is accepted with just a quantity.
+    const webChat = await request(app.getHttpServer())
+      .post('/api/v1/sourcing-requests')
+      .set(auth(buyer))
+      .send({
+        productName: 'Quạt công nghiệp',
+        quantity: 10,
+        preferredReplyChannels: ['WEB_CHAT'],
+      });
+    expect(webChat.status).toBe(201);
+    expect(webChat.body.preferredReplyChannels).toEqual(['WEB_CHAT']);
   });
 });
