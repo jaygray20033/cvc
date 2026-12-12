@@ -495,14 +495,80 @@ async function seedDevDataset(): Promise<void> {
   });
   const salesUser = await ensureRoleUser({
     email: 'sales@cvc.dev',
-    displayName: 'Hoàng Nam (Sales CVC)',
-    roles: ['sales'],
+    displayName: 'Hoàng Nam (Sales / VN Intake CVC)',
+    roles: ['sales', 'vn_intake'],
     passwordHash,
     adminId,
     encSecret,
     cccdPlain: '079095001105',
     bankAccountPlain: '1012003005',
   });
+  const vnLeadUser = await ensureRoleUser({
+    email: 'vn-lead@cvc.dev',
+    displayName: 'Thanh Trúc (Trưởng nhóm Tiếp nhận VN)',
+    roles: ['sales', 'vn_intake_lead'],
+    passwordHash,
+    adminId,
+    encSecret,
+    cccdPlain: '079095001115',
+    bankAccountPlain: '1012003015',
+  });
+  const cnSourcingUser = await ensureRoleUser({
+    email: 'cn-sourcing@cvc.dev',
+    displayName: '林伟 Lin Wei (CN01/CN02 寻源专员)',
+    roles: ['sales', 'cn_sourcing'],
+    passwordHash,
+    adminId,
+    encSecret,
+    cccdPlain: '079095001116',
+    bankAccountPlain: '1012003016',
+  });
+  const cnLeadUser = await ensureRoleUser({
+    email: 'cn-lead@cvc.dev',
+    displayName: '陈静 Chen Jing (中国寻源主管)',
+    roles: ['sales', 'cn_sourcing_lead'],
+    passwordHash,
+    adminId,
+    encSecret,
+    cccdPlain: '079095001117',
+    bankAccountPlain: '1012003017',
+  });
+  await Promise.all([
+    prisma.sourcingStaffProfile.upsert({
+      where: { userId: salesUser.id },
+      update: { sourcingRole: 'VN_INTAKE', isActive: true },
+      create: { userId: salesUser.id, sourcingRole: 'VN_INTAKE', isActive: true },
+    }),
+    prisma.sourcingStaffProfile.upsert({
+      where: { userId: vnLeadUser.id },
+      update: { sourcingRole: 'VN_INTAKE_LEAD', isActive: true },
+      create: { userId: vnLeadUser.id, sourcingRole: 'VN_INTAKE_LEAD', isActive: true },
+    }),
+    prisma.sourcingStaffProfile.upsert({
+      where: { userId: cnSourcingUser.id },
+      update: { sourcingRole: 'CN_SOURCING', cnTeamCodes: ['CN01', 'CN02'], isActive: true },
+      create: {
+        userId: cnSourcingUser.id,
+        sourcingRole: 'CN_SOURCING',
+        cnTeamCodes: ['CN01', 'CN02'],
+        isActive: true,
+      },
+    }),
+    prisma.sourcingStaffProfile.upsert({
+      where: { userId: cnLeadUser.id },
+      update: {
+        sourcingRole: 'CN_SOURCING_LEAD',
+        cnTeamCodes: ['CN01', 'CN02', 'CN03', 'CN04', 'CN05', 'CN06', 'CN07', 'CN08', 'CN09'],
+        isActive: true,
+      },
+      create: {
+        userId: cnLeadUser.id,
+        sourcingRole: 'CN_SOURCING_LEAD',
+        cnTeamCodes: ['CN01', 'CN02', 'CN03', 'CN04', 'CN05', 'CN06', 'CN07', 'CN08', 'CN09'],
+        isActive: true,
+      },
+    }),
+  ]);
   const inspectorUser = await ensureRoleUser({
     email: 'inspector@cvc.dev',
     displayName: 'Quốc Bảo (Inspector CVC)',
@@ -1206,6 +1272,76 @@ async function seedDevDataset(): Promise<void> {
       });
 
       if (cost) {
+        // H5.1 / H3.2 — seed the internal sourcing warehouse & CNY quote history
+        // from the Excel catalogue (never exposed on public or buyer APIs).
+        const whSupplier = await prisma.warehouseSupplier.upsert({
+          where: { supplierId: supplier.id },
+          update: {
+            displayNameVi: supplier.name,
+            province: 'Guangdong',
+            legalVerificationStatus: 'VERIFIED',
+            legalVerifiedById: cnLeadUser.id,
+            legalVerifiedAt: new Date(),
+          },
+          create: {
+            supplierId: supplier.id,
+            legalNameZh: `${supplier.name} (中国制造工厂)`,
+            displayNameVi: supplier.name,
+            province: 'Guangdong',
+            industrialCluster: '珠三角产业带',
+            contactName: '张经理',
+            contactPhone: '+86-13800138000',
+            contactWechat: `wx_${supplier.id.slice(-8)}`,
+            source1688Url: `https://detail.1688.com/offer/${seed.sku.toLowerCase()}.html`,
+            legalVerificationStatus: 'VERIFIED',
+            legalVerifiedById: cnLeadUser.id,
+            legalVerifiedAt: new Date(),
+          },
+        });
+
+        let whProduct = await prisma.warehouseProductSpec.findFirst({
+          where: { catalogProductId: product.id },
+          select: { id: true },
+        });
+        if (!whProduct) {
+          whProduct = await prisma.warehouseProductSpec.create({
+            data: {
+              catalogProductId: product.id,
+              categoryId: category.id,
+              nameVi: product.name,
+              canonicalSpecs: seed.specs as unknown as Prisma.InputJsonValue,
+              searchKeywords: searchText,
+            },
+            select: { id: true },
+          });
+        }
+
+        const existingQuotes = await prisma.warehouseQuoteHistory.count({
+          where: {
+            warehouseSupplierId: whSupplier.id,
+            warehouseProductId: whProduct.id,
+          },
+        });
+        if (existingQuotes === 0) {
+          await prisma.warehouseQuoteHistory.create({
+            data: {
+              warehouseSupplierId: whSupplier.id,
+              warehouseProductId: whProduct.id,
+              quotedByUserId: cnSourcingUser.id,
+              quantity: seed.moq,
+              unit: 'Cái',
+              unitPriceCny: cost,
+              moq: seed.moq,
+              incoterms: 'EXW',
+              taxIncluded: false,
+              leadTimeDays: seed.leadTimeDays,
+              specMatchStatus: 'EXACT_MATCH',
+              exchangeRateVnd: new Prisma.Decimal(excelCatalog.fx.defaultRate),
+              sourceNote: `Excel seed (${seed.sheetName} #${seed.rowIndex})`,
+            },
+          });
+        }
+
         excelProducts.push({
           id: product.id,
           sku: product.sku,

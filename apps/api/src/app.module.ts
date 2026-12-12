@@ -51,6 +51,7 @@ import { ShipmentsModule } from './shipments/shipments.module';
 import { ShowroomModule } from './showroom/showroom.module';
 import { SimulationModule } from './simulation/simulation.module';
 import { SourcingModule } from './sourcing/sourcing.module';
+import { SourcingOpsModule } from './sourcing-ops/sourcing-ops.module';
 import { SuppliersModule } from './suppliers/suppliers.module';
 import { SupportModule } from './support/support.module';
 import { WalletModule } from './wallet/wallet.module';
@@ -104,6 +105,7 @@ import { WithdrawalsModule } from './withdrawals/withdrawals.module';
     RetailModule,
     SuppliersModule,
     BannersModule,
+    SourcingOpsModule,
     SourcingModule,
     DealRoomsModule,
     OrdersModule,

@@ -67,6 +67,7 @@ export * from './return-state-machine';
 export * from './rfq-state-machine';
 export * from './sample-state-machine';
 export * from './settlement-state-machine';
+export * from './sourcing-ops';
 export * from './sourcing-request-form';
 export * from './vietqr';
 export * from './withdrawal-state-machine';

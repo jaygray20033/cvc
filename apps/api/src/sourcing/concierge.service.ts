@@ -13,6 +13,7 @@ import type { AccessPayload } from '../common/decorators/current-user.decorator'
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { SourcingDataSeparationService } from '../sourcing-ops/sourcing-data-separation.service';
 import type { AdminConciergeRequestInput, OpenConciergeRoomInput } from './sourcing-requests.dto';
 import { SourcingRequestsService } from './sourcing-requests.service';
 
@@ -28,9 +29,11 @@ export class ConciergeService {
     private readonly notifications: NotificationsService,
     private readonly requests: SourcingRequestsService,
     private readonly realtime: RealtimeService,
+    private readonly dataSeparation: SourcingDataSeparationService,
   ) {}
 
   async createRequest(actor: AccessPayload, input: AdminConciergeRequestInput) {
+    await this.dataSeparation.assertVnIntakeOrAdmin(actor);
     if (input.expiresAt && input.expiresAt.getTime() <= Date.now()) {
       throw new BadRequestException('Hạn nhận báo giá phải ở tương lai.');
     }
@@ -38,32 +41,51 @@ export class ConciergeService {
     if (input.referenceProductId) await this.assertReferenceProduct(input.referenceProductId);
     const buyer = await this.resolveBuyer(input);
 
-    const request = await this.prisma.sourcingRequest.create({
-      data: {
-        requestNo: `CVC-RFQ-${randomBytes(5).toString('hex').toUpperCase()}`,
-        buyerId: buyer.userId,
-        title: input.title,
-        content: input.content,
+    const request = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.sourcingRequest.create({
+        data: {
+          requestNo: `CVC-RFQ-${randomBytes(5).toString('hex').toUpperCase()}`,
+          buyerId: buyer.userId,
+          title: input.title,
+          content: input.content,
+          quantity: input.quantity,
+          categoryId: input.categoryId,
+          referenceProductId: input.referenceProductId,
+          market: input.market,
+          // No target price ⇒ budgetSpecified = false (P4.11 DoD).
+          targetPrice: input.targetPrice,
+          currency: input.currency ?? 'VND',
+          expiresAt: input.expiresAt,
+          status: 'OPEN',
+          workflow: 'CONCIERGE',
+          contactName: input.buyerName,
+          contactPhone: input.buyerPhone,
+          assignedToId: actor.sub,
+          slaDueAt: new Date(Date.now() + 2 * 86_400_000),
+        },
+        select: { id: true, requestNo: true, title: true, quantity: true, createdAt: true },
+      });
+
+      await this.dataSeparation.createInitialIntakeSheet(tx, {
+        requestId: created.id,
+        createdAt: created.createdAt,
+        productNameVi: input.title,
+        categoryId: input.categoryId ?? null,
         quantity: input.quantity,
-        categoryId: input.categoryId,
-        referenceProductId: input.referenceProductId,
-        market: input.market,
-        // No target price ⇒ budgetSpecified = false (P4.11 DoD).
-        targetPrice: input.targetPrice,
-        currency: input.currency ?? 'VND',
-        expiresAt: input.expiresAt,
-        status: 'OPEN',
-        workflow: 'CONCIERGE',
-        contactName: input.buyerName,
-        contactPhone: input.buyerPhone,
-        assignedToId: actor.sub,
-        slaDueAt: new Date(Date.now() + 2 * 86_400_000),
-      },
-      select: { id: true, requestNo: true, title: true, quantity: true },
+        quantityUnit: 'Cái',
+      });
+
+      return created;
     });
 
     const salesUsers = await this.prisma.user.findMany({
-      where: { status: 'ACTIVE', userRoles: { some: { role: 'sales' } } },
+      where: {
+        status: 'ACTIVE',
+        userRoles: {
+          some: { role: 'sales' },
+          none: { role: { in: ['cn_sourcing', 'cn_sourcing_lead'] } },
+        },
+      },
       select: { id: true },
     });
     for (const sales of salesUsers) {
@@ -87,6 +109,7 @@ export class ConciergeService {
 
   // Sales/admin endpoint: connect the matched (or chosen) supplier.
   async openRoom(actor: AccessPayload, input: OpenConciergeRoomInput) {
+    await this.dataSeparation.assertVnIntakeOrAdmin(actor);
     return this.openRoomInternal(actor, input.requestId, {
       quoteId: input.quoteId,
       supplierId: input.supplierId,

@@ -189,6 +189,16 @@ model User {
   manualTranslations               Translation[]                   @relation("ManualTranslationAuthor")
   invoicesCreated                  Invoice[]                       @relation("InvoiceCreator")
   invoiceExemptionsMarked          InvoiceExemption[]              @relation("InvoiceExemptionMarker")
+  // H5.1 — VN <-> CN sourcing coordination & reusable supplier/quote warehouse.
+  sourcingStaffProfile             SourcingStaffProfile?
+  intakeSheetsClaimed              SourcingIntakeSheet[]           @relation("SourcingIntakeClaimer")
+  sourcingContactLogs              SourcingCustomerContactLog[]    @relation("SourcingContactStaff")
+  cnTasksDispatched                CnSourcingTask[]                @relation("CnTaskDispatcher")
+  cnTasksAccepted                  CnSourcingTask[]                @relation("CnTaskAssignee")
+  cnClarificationsAuthored         CnSourcingClarification[]       @relation("CnClarificationAuthor")
+  warehouseSuppliersVerified       WarehouseSupplier[]             @relation("WarehouseSupplierVerifier")
+  warehouseQuotesEntered           WarehouseQuoteHistory[]         @relation("WarehouseQuoteAuthor")
+  sourcingProposalsPublished       SourcingOptionProposal[]        @relation("SourcingProposalPublisher")
 
   @@map("users")
 }
@@ -594,6 +604,9 @@ model FileObject {
   supplierStoreBanners       SupplierStore[]               @relation("SupplierStoreBanner")
   supplierStoreMedia         SupplierStoreMedia[]          @relation("SupplierStoreMediaFile")
   supportMessageAttachments  SupportMessageAttachment[]    @relation("SupportMessageAttachmentFile")
+  // H5.1 — internal warehouse supplier business cards & business licenses (营业执照).
+  warehouseBusinessCards     WarehouseSupplier[]           @relation("WarehouseBusinessCardFile")
+  warehouseBusinessLicenses  WarehouseSupplier[]           @relation("WarehouseBusinessLicenseFile")
 
   @@index([ownerType, ownerId, createdAt])
   @@index([sha256])
@@ -761,29 +774,32 @@ model TotpSecret {
 // ---------------------------------------------------------------------------
 
 model Category {
-  id        String     @id @default(cuid())
-  parentId  String?
-  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
-  children  Category[] @relation("CategoryTree")
-  name      String     @db.VarChar(100)
-  slug      String     @unique @db.VarChar(120)
-  sortIndex Int        @default(0)
+  id         String     @id @default(cuid())
+  parentId   String?
+  parent     Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children   Category[] @relation("CategoryTree")
+  name       String     @db.VarChar(100)
+  slug       String     @unique @db.VarChar(120)
+  sortIndex  Int        @default(0)
   // H3 — bilingual labels, search keywords and the Chinese sourcing team
   // (CN01..CN09) used by the H4 RFQ form / H5 re-quote routing.
-  nameZh     String? @db.VarChar(100)
-  nameEn     String? @db.VarChar(150)
+  nameZh     String?    @db.VarChar(100)
+  nameEn     String?    @db.VarChar(150)
   keywords   Json?
-  cnTeamCode String? @db.VarChar(8)
-  deletedAt DateTime? // soft delete: products reference categories
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  cnTeamCode String?    @db.VarChar(8)
+  deletedAt  DateTime? // soft delete: products reference categories
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
 
   products Product[]
 
   sourcingRequests SourcingRequest[]
 
   // P4.47 — checklist templates are selected by product category/industry.
-  qcChecklistTemplates QcChecklistTemplate[]
+  qcChecklistTemplates  QcChecklistTemplate[]
+  // H5.1 — confirmed intake category & canonical warehouse product specs.
+  confirmedIntakeSheets SourcingIntakeSheet[]  @relation("ConfirmedIntakeCategory")
+  warehouseProductSpecs WarehouseProductSpec[]
 
   @@index([parentId])
   @@map("categories")
@@ -839,9 +855,10 @@ model Product {
   resaleListings            ResaleListing[]
   inventoryLots             InventoryLot[]
   transfers                 Transfer[]
-  sourcingCaseSources       SourcingCase[]      @relation("SourcingCaseSource")
-  sourcingCaseItems         SourcingCase[]      @relation("SourcingCaseItem")
-  sourcingReferenceRequests SourcingRequest[]   @relation("SourcingReferenceProduct")
+  sourcingCaseSources       SourcingCase[]         @relation("SourcingCaseSource")
+  sourcingCaseItems         SourcingCase[]         @relation("SourcingCaseItem")
+  sourcingReferenceRequests SourcingRequest[]      @relation("SourcingReferenceProduct")
+  warehouseProductSpecs     WarehouseProductSpec[] @relation("CatalogProductWarehouseSpecs")
 
   @@index([categoryId, status])
   @@index([status])
@@ -921,6 +938,7 @@ model Supplier {
   orders              Order[]
   campaigns           Campaign[]
   sourcingInvitations SourcingRequestInvitation[]
+  warehouseSupplier   WarehouseSupplier?
 
   @@index([status])
   @@map("suppliers")
@@ -1195,81 +1213,86 @@ enum SourcingAttachmentKind {
 }
 
 model SourcingRequest {
-  id                  String                  @id @default(cuid())
+  id                         String                  @id @default(cuid())
   // Business number, format "CVC-RFQ-..." (P3.3).
-  requestNo           String                  @unique @db.VarChar(32)
-  buyerId             String
-  buyer               User                    @relation(fields: [buyerId], references: [id], onDelete: Restrict)
+  requestNo                  String                  @unique @db.VarChar(32)
+  buyerId                    String
+  buyer                      User                    @relation(fields: [buyerId], references: [id], onDelete: Restrict)
   // H4: name from the 4-part paper form; title stays for legacy callers.
-  productName         String?                 @db.VarChar(200)
-  title               String                  @db.VarChar(200)
-  content             String?                 @db.VarChar(2000)
-  quantity            Int?
+  productName                String?                 @db.VarChar(200)
+  title                      String                  @db.VarChar(200)
+  content                    String?                 @db.VarChar(2000)
+  quantity                   Int?
   // H4 — section 3: "Tôi chưa xác định số lượng" allows quantity to be null.
-  quantityUndetermined Boolean                @default(false)
-  quantityUnit        String                  @default("Cái") @db.VarChar(20)
+  quantityUndetermined       Boolean                 @default(false)
+  quantityUnit               String                  @default("Cái") @db.VarChar(20)
   // H4 — section 2: specs may be supplied as documents and/or structured rows.
-  specFilesProvided   Boolean                 @default(false)
-  structuredSpecs     Json?
-  additionalRequirements String?              @db.Text
+  specFilesProvided          Boolean                 @default(false)
+  structuredSpecs            Json?
+  additionalRequirements     String?                 @db.Text
   // H4 — product sample images/videos (JSON array of FileObject ids).
-  mediaFileIds        Json?
-  referenceLinks      Json?
+  mediaFileIds               Json?
+  referenceLinks             Json?
   // P4.7: target sales market (e.g. "Việt Nam", "EU").
-  market              String?                 @db.VarChar(100)
+  market                     String?                 @db.VarChar(100)
   // Buyer target price for negotiation.
-  targetPrice         Decimal?                @db.Decimal(18, 2)
+  targetPrice                Decimal?                @db.Decimal(18, 2)
   // H4 — section 3 target unit price + currency (VND/CNY/USD).
-  targetUnitPrice     Decimal?                @db.Decimal(18, 2)
-  targetCurrency      SourcingTargetCurrency  @default(VND)
-  currency            String                  @default("VND") @db.VarChar(3)
-  expiresAt           DateTime?
-  status              SourcingRequestStatus   @default(OPEN)
+  targetUnitPrice            Decimal?                @db.Decimal(18, 2)
+  targetCurrency             SourcingTargetCurrency  @default(VND)
+  currency                   String                  @default("VND") @db.VarChar(3)
+  expiresAt                  DateTime?
+  status                     SourcingRequestStatus   @default(OPEN)
   // P4.9: category lets matching suppliers see the RFQ without an invite.
-  categoryId          String?
-  category            Category?               @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  categoryId                 String?
+  category                   Category?               @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   // H4 — section 1: customer explicitly asked CVC to classify the product.
-  categoryUnknownByCustomer Boolean           @default(false)
-  categoryBreadcrumbSnapshot String?          @db.VarChar(500)
+  categoryUnknownByCustomer  Boolean                 @default(false)
+  categoryBreadcrumbSnapshot String?                 @db.VarChar(500)
   // P4.11: concierge requests store walk-in contact info and a catalogue
   // reference product used to match the supplier.
-  workflow            SourcingRequestWorkflow @default(STANDARD)
+  workflow                   SourcingRequestWorkflow @default(STANDARD)
   // H4 — section 4: sender identity, business, reply channels and immutable
   // snapshot of exactly what the customer submitted.
-  contactFullName     String?                 @db.VarChar(100)
-  customerEntityType  CustomerEntityType      @default(INDIVIDUAL)
-  companyName         String?                 @db.VarChar(200)
-  preferredReplyChannels Json?
-  contactName         String?                 @db.VarChar(100)
-  contactPhone        String?                 @db.VarChar(20)
-  contactZalo         String?                 @db.VarChar(50)
-  contactEmail        String?                 @db.VarChar(200)
-  customerOriginalPayload Json?
-  referenceProductId  String?
-  referenceProduct    Product?                @relation("SourcingReferenceProduct", fields: [referenceProductId], references: [id], onDelete: SetNull)
+  contactFullName            String?                 @db.VarChar(100)
+  customerEntityType         CustomerEntityType      @default(INDIVIDUAL)
+  companyName                String?                 @db.VarChar(200)
+  preferredReplyChannels     Json?
+  contactName                String?                 @db.VarChar(100)
+  contactPhone               String?                 @db.VarChar(20)
+  contactZalo                String?                 @db.VarChar(50)
+  contactEmail               String?                 @db.VarChar(200)
+  customerOriginalPayload    Json?
+  referenceProductId         String?
+  referenceProduct           Product?                @relation("SourcingReferenceProduct", fields: [referenceProductId], references: [id], onDelete: SetNull)
   // G6: storefront attribution & targeted supplier invitation lock
-  sourceStoreId       String?
-  sourceStore         SupplierStore?          @relation("StorefrontSourcingRequests", fields: [sourceStoreId], references: [id], onDelete: SetNull)
-  isTargeted          Boolean                 @default(false)
-  targetedSupplierIds Json?
+  sourceStoreId              String?
+  sourceStore                SupplierStore?          @relation("StorefrontSourcingRequests", fields: [sourceStoreId], references: [id], onDelete: SetNull)
+  isTargeted                 Boolean                 @default(false)
+  targetedSupplierIds        Json?
   // P4.8: sales assignment + SLA (internal only, never in buyer responses).
-  assignedToId        String?
-  assignedTo          User?                   @relation("SourcingRequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  slaDueAt            DateTime?
-  slaRemindedAt       DateTime?
-  deletedAt           DateTime? // soft delete: quotes/order reference RFQs
-  createdAt           DateTime                @default(now())
-  updatedAt           DateTime                @updatedAt
+  assignedToId               String?
+  assignedTo                 User?                   @relation("SourcingRequestAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  slaDueAt                   DateTime?
+  slaRemindedAt              DateTime?
+  deletedAt                  DateTime? // soft delete: quotes/order reference RFQs
+  createdAt                  DateTime                @default(now())
+  updatedAt                  DateTime                @updatedAt
 
-  attachments   SourcingRequestAttachment[]
-  quotes        Quote[]
-  selection     QuoteSelection?
-  dealRoom      DealRoom?
-  orders        Order[]
-  internalNotes SourcingRequestNote[]
-  invitations   SourcingRequestInvitation[]
+  attachments           SourcingRequestAttachment[]
+  quotes                Quote[]
+  selection             QuoteSelection?
+  dealRoom              DealRoom?
+  orders                Order[]
+  internalNotes         SourcingRequestNote[]
+  invitations           SourcingRequestInvitation[]
   // P4.49 — CRM contacts linked to this RFQ (sales pipeline).
-  crmContacts   CrmContact[]
+  crmContacts           CrmContact[]
+  // H5.1 — VN intake sheet, CN sourcing tasks, warehouse quotes & curated buyer options.
+  intakeSheet           SourcingIntakeSheet?
+  cnSourcingTasks       CnSourcingTask[]
+  warehouseQuoteHistory WarehouseQuoteHistory[]
+  optionProposals       SourcingOptionProposal[]
 
   @@index([buyerId, status])
   @@index([status])
@@ -1312,16 +1335,16 @@ model SourcingRequestNote {
 }
 
 model SourcingRequestAttachment {
-  id           String          @id @default(cuid())
+  id           String                 @id @default(cuid())
   requestId    String
-  request      SourcingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  request      SourcingRequest        @relation(fields: [requestId], references: [id], onDelete: Cascade)
   fileObjectId String?
-  fileObject   FileObject?     @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+  fileObject   FileObject?            @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
   // H4: SPEC_DOCUMENT / MEDIA / OTHER (legacy attachments default to OTHER).
   kind         SourcingAttachmentKind @default(OTHER)
-  sortIndex    Int             @default(0)
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  sortIndex    Int                    @default(0)
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
 
   @@index([requestId])
   @@map("sourcing_request_attachments")
@@ -4890,4 +4913,336 @@ model TermsConsent {
   @@index([userId, version])
   @@index([version, acceptedAt])
   @@map("terms_consents")
+}
+
+// ---------------------------------------------------------------------------
+// H5.1 — VN <-> CN 48h Sourcing Coordination & Reusable Supplier/Quote Warehouse
+// ---------------------------------------------------------------------------
+
+enum SourcingStaffRole {
+  VN_INTAKE
+  VN_INTAKE_LEAD
+  CN_SOURCING
+  CN_SOURCING_LEAD
+}
+
+enum SourcingIntakeStatus {
+  NEW
+  IN_REVIEW
+  WAITING_CUSTOMER_INFO
+  READY_FOR_CN
+  SENT_TO_CN
+  CN_ACCEPTED
+  CN_QUOTED
+  PROPOSALS_PUBLISHED
+  DEAL_ROOM_OPENED
+}
+
+enum SourcingContactChannel {
+  PHONE
+  ZALO
+  EMAIL
+  WEB_CHAT
+}
+
+enum CnSourcingTaskKind {
+  FULL_SOURCING
+  REQUOTE_FAST_TRACK
+}
+
+enum SourcingTeamSide {
+  VN
+  CN
+}
+
+enum WarehouseVerificationStatus {
+  VERIFIED
+  PENDING
+  FLAGGED
+}
+
+enum SourcingIncoterms {
+  EXW
+  FOB
+  CIF
+  DDP
+}
+
+enum SpecMatchStatus {
+  EXACT_MATCH
+  MINOR_DIFF
+  ALTERNATIVE
+}
+
+enum SourcingProposalStatus {
+  DRAFT
+  PUBLISHED
+  SELECTED
+  SUPERSEDED
+}
+
+model SourcingStaffProfile {
+  id           String            @id @default(cuid())
+  userId       String            @unique
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourcingRole SourcingStaffRole
+  // JSON string[]: subset of CN01..CN09 assigned to CN_SOURCING staff.
+  cnTeamCodes  Json?
+  isActive     Boolean           @default(true)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([sourcingRole, isActive])
+  @@map("sourcing_staff_profiles")
+}
+
+model SourcingIntakeSheet {
+  id                      String               @id @default(cuid())
+  requestId               String               @unique
+  request                 SourcingRequest      @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  status                  SourcingIntakeStatus @default(NEW)
+  // Atomic claim lock (1 primary VN assignee; VN_INTAKE_LEAD/ADMIN can reassign).
+  claimedByVnUserId       String?
+  claimedByVnUser         User?                @relation("SourcingIntakeClaimer", fields: [claimedByVnUserId], references: [id], onDelete: SetNull)
+  claimedAt               DateTime?
+  // 48h SLA engine.
+  slaDueAt                DateTime
+  slaPausedAt             DateTime?
+  slaPausedTotalMs        Int                  @default(0)
+  slaBreached             Boolean              @default(false)
+  // Normalized internal sheet (strictly PII-free so CN_SOURCING can read safely).
+  normalizedProductNameVi String?              @db.VarChar(200)
+  normalizedProductNameZh String?              @db.VarChar(200)
+  confirmedCategoryId     String?
+  confirmedCategory       Category?            @relation("ConfirmedIntakeCategory", fields: [confirmedCategoryId], references: [id], onDelete: SetNull)
+  targetCnTeamCode        String?              @db.VarChar(8)
+  normalizedSpecs         Json?
+  normalizedQuantity      Int?
+  normalizedUnit          String?              @db.VarChar(32)
+  internalNotesForCn      String?              @db.Text
+  // Mandatory 4-item checklist state before READY_FOR_CN / SENT_TO_CN.
+  checklistState          Json?
+  dispatchedToCnAt        DateTime?
+  proposalsPublishedAt    DateTime?
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+
+  contactLogs SourcingCustomerContactLog[]
+  cnTasks     CnSourcingTask[]
+
+  @@index([status, slaDueAt])
+  @@index([claimedByVnUserId, status])
+  @@index([targetCnTeamCode, status])
+  @@index([slaBreached, status])
+  @@index([confirmedCategoryId])
+  @@map("sourcing_intake_sheets")
+}
+
+model SourcingCustomerContactLog {
+  id            String                 @id @default(cuid())
+  intakeSheetId String
+  intakeSheet   SourcingIntakeSheet    @relation(fields: [intakeSheetId], references: [id], onDelete: Cascade)
+  channel       SourcingContactChannel
+  staffUserId   String
+  staffUser     User                   @relation("SourcingContactStaff", fields: [staffUserId], references: [id], onDelete: Restrict)
+  contactedAt   DateTime               @default(now())
+  summary       String                 @db.Text
+  createdAt     DateTime               @default(now())
+
+  @@index([intakeSheetId, contactedAt])
+  @@index([staffUserId])
+  @@map("sourcing_customer_contact_logs")
+}
+
+model CnSourcingTask {
+  id                   String              @id @default(cuid())
+  intakeSheetId        String
+  intakeSheet          SourcingIntakeSheet @relation(fields: [intakeSheetId], references: [id], onDelete: Cascade)
+  requestId            String
+  request              SourcingRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  teamCode             String              @db.VarChar(8)
+  taskKind             CnSourcingTaskKind  @default(FULL_SOURCING)
+  dispatchedByVnUserId String?
+  dispatchedByVnUser   User?               @relation("CnTaskDispatcher", fields: [dispatchedByVnUserId], references: [id], onDelete: SetNull)
+  dispatchedAt         DateTime            @default(now())
+  acceptedByCnUserId   String?
+  acceptedByCnUser     User?               @relation("CnTaskAssignee", fields: [acceptedByCnUserId], references: [id], onDelete: SetNull)
+  acceptedAt           DateTime?
+  sourcingChannelsUsed Json?
+  cnResultNotes        String?             @db.Text
+  completedAt          DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  clarifications CnSourcingClarification[]
+  quoteHistories WarehouseQuoteHistory[]
+
+  @@index([teamCode, acceptedAt, completedAt])
+  @@index([intakeSheetId])
+  @@index([requestId])
+  @@index([acceptedByCnUserId])
+  @@map("cn_sourcing_tasks")
+}
+
+model CnSourcingClarification {
+  id           String                    @id @default(cuid())
+  cnTaskId     String
+  cnTask       CnSourcingTask            @relation(fields: [cnTaskId], references: [id], onDelete: Cascade)
+  authorUserId String
+  authorUser   User                      @relation("CnClarificationAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+  authorSide   SourcingTeamSide
+  message      String                    @db.Text
+  replyToId    String?
+  replyTo      CnSourcingClarification?  @relation("CnClarificationThread", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      CnSourcingClarification[] @relation("CnClarificationThread")
+  resolvedAt   DateTime?
+  createdAt    DateTime                  @default(now())
+
+  @@index([cnTaskId, createdAt])
+  @@index([authorUserId])
+  @@map("cn_sourcing_clarifications")
+}
+
+model WarehouseSupplier {
+  id                      String                      @id @default(cuid())
+  // Linked to Supplier if the factory has registered an account on CVC.
+  supplierId              String?                     @unique
+  supplier                Supplier?                   @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  legalNameZh             String                      @db.VarChar(191)
+  displayNameVi           String?                     @db.VarChar(191)
+  unifiedSocialCreditCode String?                     @unique @db.VarChar(64)
+  province                String?                     @db.VarChar(100)
+  city                    String?                     @db.VarChar(100)
+  industrialCluster       String?                     @db.VarChar(191)
+  establishedYear         Int?
+  factoryScale            String?                     @db.VarChar(191)
+  certificationsSummary   String?                     @db.VarChar(500)
+  // Internal-only sourcing links, business card & WeChat (NEVER exposed to BUYER).
+  source1688Url           String?                     @db.VarChar(500)
+  websiteUrl              String?                     @db.VarChar(500)
+  contactName             String?                     @db.VarChar(100)
+  contactPhone            String?                     @db.VarChar(64)
+  contactWechat           String?                     @db.VarChar(100)
+  businessCardFileId      String?
+  businessCardFile        FileObject?                 @relation("WarehouseBusinessCardFile", fields: [businessCardFileId], references: [id], onDelete: SetNull)
+  businessLicenseFileId   String?
+  businessLicenseFile     FileObject?                 @relation("WarehouseBusinessLicenseFile", fields: [businessLicenseFileId], references: [id], onDelete: SetNull)
+  legalVerificationStatus WarehouseVerificationStatus @default(PENDING)
+  legalVerifiedById       String?
+  legalVerifiedBy         User?                       @relation("WarehouseSupplierVerifier", fields: [legalVerifiedById], references: [id], onDelete: SetNull)
+  legalVerifiedAt         DateTime?
+  internalNotes           String?                     @db.Text
+  createdAt               DateTime                    @default(now())
+  updatedAt               DateTime                    @updatedAt
+
+  quoteHistories  WarehouseQuoteHistory[]
+  optionProposals SourcingOptionProposal[]
+
+  @@index([legalNameZh])
+  @@index([province, industrialCluster])
+  @@index([legalVerificationStatus])
+  @@map("warehouse_suppliers")
+}
+
+model WarehouseProductSpec {
+  id               String    @id @default(cuid())
+  catalogProductId String?
+  catalogProduct   Product?  @relation("CatalogProductWarehouseSpecs", fields: [catalogProductId], references: [id], onDelete: SetNull)
+  categoryId       String?
+  category         Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  nameVi           String    @db.VarChar(200)
+  nameZh           String?   @db.VarChar(200)
+  canonicalSpecs   Json
+  imageFileIds     Json?
+  searchKeywords   String?   @db.VarChar(500)
+  defaultUnit      String    @default("Cái") @db.VarChar(32)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  quoteHistories WarehouseQuoteHistory[]
+
+  @@index([categoryId])
+  @@index([catalogProductId])
+  @@index([nameVi])
+  @@map("warehouse_product_specs")
+}
+
+model WarehouseQuoteHistory {
+  id                     String               @id @default(cuid())
+  warehouseSupplierId    String
+  warehouseSupplier      WarehouseSupplier    @relation(fields: [warehouseSupplierId], references: [id], onDelete: Restrict)
+  warehouseProductId     String
+  warehouseProduct       WarehouseProductSpec @relation(fields: [warehouseProductId], references: [id], onDelete: Restrict)
+  rfqId                  String?
+  rfq                    SourcingRequest?     @relation(fields: [rfqId], references: [id], onDelete: SetNull)
+  cnTaskId               String?
+  cnTask                 CnSourcingTask?      @relation(fields: [cnTaskId], references: [id], onDelete: SetNull)
+  quotedByUserId         String?
+  quotedByUser           User?                @relation("WarehouseQuoteAuthor", fields: [quotedByUserId], references: [id], onDelete: SetNull)
+  quotedAt               DateTime             @default(now())
+  quantity               Int
+  unit                   String               @default("Cái") @db.VarChar(32)
+  unitPriceCny           Decimal              @db.Decimal(18, 4)
+  tieredPrices           Json?
+  moq                    Int                  @default(1)
+  incoterms              SourcingIncoterms    @default(EXW)
+  taxIncluded            Boolean              @default(false)
+  leadTimeDays           Int?
+  warrantyTerms          String?              @db.VarChar(300)
+  specMatchStatus        SpecMatchStatus      @default(EXACT_MATCH)
+  specDiffNotes          String?              @db.Text
+  quoteAttachmentFileIds Json?
+  exchangeRateVnd        Decimal?             @db.Decimal(18, 2)
+  sourceNote             String?              @db.VarChar(300)
+  createdAt              DateTime             @default(now())
+
+  optionProposals SourcingOptionProposal[]
+
+  @@index([warehouseSupplierId, warehouseProductId, quotedAt])
+  @@index([warehouseProductId, quotedAt])
+  @@index([rfqId])
+  @@index([cnTaskId])
+  @@map("warehouse_quote_histories")
+}
+
+model SourcingOptionProposal {
+  id                        String                 @id @default(cuid())
+  requestId                 String
+  request                   SourcingRequest        @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  quoteHistoryId            String?
+  quoteHistory              WarehouseQuoteHistory? @relation(fields: [quoteHistoryId], references: [id], onDelete: SetNull)
+  warehouseSupplierId       String?
+  warehouseSupplier         WarehouseSupplier?     @relation(fields: [warehouseSupplierId], references: [id], onDelete: SetNull)
+  optionCode                String                 @db.VarChar(32)
+  optionLabel               String                 @db.VarChar(120)
+  displayUnitPriceCny       Decimal?               @db.Decimal(18, 4)
+  displayUnitPriceVnd       Decimal                @db.Decimal(18, 2)
+  displayCurrency           String                 @default("VND") @db.VarChar(3)
+  exchangeRateUsed          Decimal?               @db.Decimal(18, 2)
+  moq                       Int                    @default(1)
+  incoterms                 SourcingIncoterms      @default(EXW)
+  taxIncluded               Boolean                @default(false)
+  leadTimeDays              Int?
+  warrantyTerms             String?                @db.VarChar(300)
+  deliveryConditions        String?                @db.VarChar(500)
+  specMatchStatus           SpecMatchStatus        @default(EXACT_MATCH)
+  specComparisonRows        Json?
+  // Curated factory summary with zero direct contact / WeChat / 1688 URLs.
+  anonymizedSupplierSummary Json
+  mediaFileIds              Json?
+  cvcAdvisorNotes           String?                @db.Text
+  status                    SourcingProposalStatus @default(DRAFT)
+  publishedByUserId         String?
+  publishedByUser           User?                  @relation("SourcingProposalPublisher", fields: [publishedByUserId], references: [id], onDelete: SetNull)
+  publishedAt               DateTime?
+  selectedAt                DateTime?
+  sortOrder                 Int                    @default(0)
+  createdAt                 DateTime               @default(now())
+  updatedAt                 DateTime               @updatedAt
+
+  @@unique([requestId, optionCode])
+  @@index([requestId, status, sortOrder])
+  @@index([quoteHistoryId])
+  @@index([warehouseSupplierId])
+  @@map("sourcing_option_proposals")
 }

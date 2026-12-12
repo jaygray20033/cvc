@@ -37,8 +37,8 @@ export class AdminSourcingController {
 
   @Get('staff')
   @ApiOperation({ summary: 'Danh sách nhân sự nội bộ (sales / inspector / admin) để phân công' })
-  listStaff() {
-    return this.requests.listAssignableStaff();
+  listStaff(@CurrentUser() user: AccessPayload) {
+    return this.requests.listAssignableStaff(user);
   }
 
   @Get(':id')

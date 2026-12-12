@@ -12,6 +12,7 @@ import { Prisma } from '@prisma/client';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SourcingDataSeparationService } from '../sourcing-ops/sourcing-data-separation.service';
 import type {
   AddSourcingNoteInput,
   AdminSourcingRequestQueryInput,
@@ -51,6 +52,7 @@ export class SourcingRequestsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly dataSeparation: SourcingDataSeparationService,
   ) {}
 
   // ---------------------------------------------------------- buyer (P4.7)
@@ -238,6 +240,16 @@ export class SourcingRequestsService {
           data: { rfqCount: { increment: 1 } },
         });
       }
+
+      // H5.1 — automatically create the 1-1 VN SourcingIntakeSheet (48h SLA + CN team routing).
+      await this.dataSeparation.createInitialIntakeSheet(tx, {
+        requestId: created.id,
+        createdAt: created.createdAt,
+        productNameVi: productName ?? title,
+        categoryId: input.categoryId ?? null,
+        quantity,
+        quantityUnit: input.quantityUnit ?? 'Cái',
+      });
       return created;
     });
 
@@ -256,9 +268,23 @@ export class SourcingRequestsService {
       }
     }
 
-    // Notify every active sales user so someone picks the request up.
+    // Notify active VN intake / sales users (exclude CN-only sourcing staff).
     const salesUsers = await this.prisma.user.findMany({
-      where: { status: 'ACTIVE', userRoles: { some: { role: 'sales' } } },
+      where: {
+        status: 'ACTIVE',
+        userRoles: {
+          some: { role: 'sales' },
+          none: { role: { in: ['cn_sourcing', 'cn_sourcing_lead'] } },
+        },
+        OR: [
+          { sourcingStaffProfile: null },
+          {
+            sourcingStaffProfile: {
+              sourcingRole: { in: ['VN_INTAKE', 'VN_INTAKE_LEAD'] },
+            },
+          },
+        ],
+      },
       select: { id: true },
     });
     for (const sales of salesUsers) {
@@ -351,6 +377,7 @@ export class SourcingRequestsService {
   // ----------------------------------------------------- sales/admin (P4.8)
 
   async listAdmin(query: AdminSourcingRequestQueryInput, actor?: AccessPayload) {
+    await this.dataSeparation.assertVnIntakeOrAdmin(actor);
     await this.expireDue();
     const page = Math.max(1, query.page ?? 1);
     const limit = Math.min(50, Math.max(1, query.limit ?? 20));
@@ -397,7 +424,8 @@ export class SourcingRequestsService {
     return { items: rows.map((row) => this.mapAdmin(row)), page, limit, total };
   }
 
-  async listAssignableStaff() {
+  async listAssignableStaff(actor?: AccessPayload) {
+    await this.dataSeparation.assertVnIntakeOrAdmin(actor);
     const users = await this.prisma.user.findMany({
       where: {
         status: 'ACTIVE',
@@ -422,6 +450,7 @@ export class SourcingRequestsService {
   }
 
   async getAdmin(id: string, actor?: AccessPayload) {
+    await this.dataSeparation.assertVnIntakeOrAdmin(actor);
     await this.expireDue();
     const request = await this.prisma.sourcingRequest.findFirst({
       where: { id, deletedAt: null },
@@ -435,6 +464,7 @@ export class SourcingRequestsService {
   }
 
   async assign(actor: AccessPayload, id: string, input: AssignSourcingRequestInput) {
+    await this.dataSeparation.assertVnIntakeOrAdmin(actor);
     const request = await this.prisma.sourcingRequest.findFirst({
       where: { id, deletedAt: null },
       select: { id: true, requestNo: true, title: true },
@@ -475,6 +505,7 @@ export class SourcingRequestsService {
   }
 
   async addNote(actor: AccessPayload, id: string, input: AddSourcingNoteInput) {
+    await this.dataSeparation.assertVnIntakeOrAdmin(actor);
     const request = await this.prisma.sourcingRequest.findFirst({
       where: { id, deletedAt: null },
       select: { id: true, assignedToId: true },
@@ -491,6 +522,7 @@ export class SourcingRequestsService {
 
   // P4.9: sales invites specific suppliers to quote (idempotent per supplier).
   async inviteSuppliers(actor: AccessPayload, id: string, input: InviteSuppliersInput) {
+    await this.dataSeparation.assertVnIntakeOrAdmin(actor);
     const request = await this.prisma.sourcingRequest.findFirst({
       where: { id, deletedAt: null },
       select: { id: true, requestNo: true, title: true, status: true, assignedToId: true },

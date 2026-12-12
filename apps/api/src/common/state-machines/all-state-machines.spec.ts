@@ -106,6 +106,13 @@ import {
   type SettlementActorRole,
   type SettlementStatusCode,
   settlementTransition,
+  SOURCING_INTAKE_ACTOR_ROLES,
+  SOURCING_INTAKE_STATUSES,
+  SOURCING_INTAKE_TRANSITION_ACTORS,
+  SOURCING_INTAKE_TRANSITIONS,
+  type SourcingIntakeActorRole,
+  type SourcingIntakeStatusCode,
+  sourcingIntakeTransition,
   TRANSFER_STATUSES,
   TRANSFER_TRANSITION_ACTORS,
   TRANSFER_TRANSITIONS,
@@ -1105,5 +1112,58 @@ describe('T4 — Exhaustive @cvc/shared State Machines Matrix', () => {
     expectedTripleCount: 31,
     invoke: (from, to, role) =>
       settlementTransition({ status: from }, to, { role: role as SettlementActorRole }),
+  });
+
+  // ---------------------------------------------------------------------------
+  // 10d. SourcingIntake State Machine (H5.1 — 9 statuses, 16 edges, 64 triples)
+  // ---------------------------------------------------------------------------
+  describeExhaustiveMachine<SourcingIntakeStatusCode, SourcingIntakeActorRole>({
+    name: '10d. SourcingIntake',
+    statuses: SOURCING_INTAKE_STATUSES,
+    expectedStatuses: [
+      'NEW',
+      'IN_REVIEW',
+      'WAITING_CUSTOMER_INFO',
+      'READY_FOR_CN',
+      'SENT_TO_CN',
+      'CN_ACCEPTED',
+      'CN_QUOTED',
+      'PROPOSALS_PUBLISHED',
+      'DEAL_ROOM_OPENED',
+    ],
+    actorRoles: SOURCING_INTAKE_ACTOR_ROLES,
+    expectedActorRoles: [
+      'vn_intake',
+      'vn_intake_lead',
+      'cn_sourcing',
+      'cn_sourcing_lead',
+      'buyer',
+      'sales',
+      'admin',
+      'system',
+    ],
+    transitions: SOURCING_INTAKE_TRANSITIONS,
+    transitionActors: SOURCING_INTAKE_TRANSITION_ACTORS,
+    expectedEdges: [
+      'NEW->IN_REVIEW',
+      'IN_REVIEW->WAITING_CUSTOMER_INFO',
+      'IN_REVIEW->READY_FOR_CN',
+      'IN_REVIEW->PROPOSALS_PUBLISHED',
+      'WAITING_CUSTOMER_INFO->IN_REVIEW',
+      'READY_FOR_CN->IN_REVIEW',
+      'READY_FOR_CN->SENT_TO_CN',
+      'READY_FOR_CN->PROPOSALS_PUBLISHED',
+      'SENT_TO_CN->IN_REVIEW',
+      'SENT_TO_CN->CN_ACCEPTED',
+      'CN_ACCEPTED->CN_QUOTED',
+      'CN_QUOTED->CN_ACCEPTED',
+      'CN_QUOTED->PROPOSALS_PUBLISHED',
+      'PROPOSALS_PUBLISHED->IN_REVIEW',
+      'PROPOSALS_PUBLISHED->CN_ACCEPTED',
+      'PROPOSALS_PUBLISHED->DEAL_ROOM_OPENED',
+    ],
+    expectedTripleCount: 64,
+    invoke: (from, to, role) =>
+      sourcingIntakeTransition(from, to, { role: role as SourcingIntakeActorRole }),
   });
 });

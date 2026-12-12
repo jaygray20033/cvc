@@ -1,0 +1,237 @@
+import {
+  type CnTeamCode,
+  computeInitialSlaDueAt,
+  EMPTY_INTAKE_CHECKLIST,
+  isCnTeamCode,
+  type SourcingStaffRoleCode,
+} from '@cvc/shared';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import type { AccessPayload } from '../common/decorators/current-user.decorator';
+import { ErrorCode } from '../common/errors/error-codes';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  assertNoCustomerPiiInCnPayload,
+  assertNoSupplierSecretsInBuyerPayload,
+  BUYER_OPTION_PROPOSAL_SELECT,
+  CN_SOURCING_TASK_SELECT,
+  normalizeAssignedCnTeams,
+} from './sourcing-data-access';
+
+export interface StaffSourcingContext {
+  userId: string;
+  platformRole: string;
+  sourcingRole: SourcingStaffRoleCode | null;
+  cnTeamCodes: CnTeamCode[];
+  isVnSide: boolean;
+  isCnSide: boolean;
+  isCnOnly: boolean;
+}
+
+// H5.1 — Central service enforcing VN <-> CN <-> Buyer data separation and
+// initializing the 1-1 SourcingIntakeSheet on every SourcingRequest.
+@Injectable()
+export class SourcingDataSeparationService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async resolveStaffContext(actor: AccessPayload): Promise<StaffSourcingContext> {
+    if (actor.role === 'admin') {
+      return {
+        userId: actor.sub,
+        platformRole: actor.role,
+        sourcingRole: null,
+        cnTeamCodes: [],
+        isVnSide: true,
+        isCnSide: true,
+        isCnOnly: false,
+      };
+    }
+
+    const [profile, roleRows] = await Promise.all([
+      this.prisma.sourcingStaffProfile.findUnique({
+        where: { userId: actor.sub },
+        select: { sourcingRole: true, cnTeamCodes: true, isActive: true },
+      }),
+      this.prisma.userRole.findMany({
+        where: {
+          userId: actor.sub,
+          role: { in: ['vn_intake', 'vn_intake_lead', 'cn_sourcing', 'cn_sourcing_lead'] },
+        },
+        select: { role: true },
+      }),
+    ]);
+
+    const heldGroups = new Set<string>(roleRows.map((r) => r.role));
+    const activeProfileRole = profile?.isActive ? profile.sourcingRole : null;
+    if (activeProfileRole) {
+      heldGroups.add(activeProfileRole.toLowerCase());
+    }
+
+    const hasVn = heldGroups.has('vn_intake') || heldGroups.has('vn_intake_lead');
+    const hasCn = heldGroups.has('cn_sourcing') || heldGroups.has('cn_sourcing_lead');
+    // Legacy `sales` accounts without an explicit CN profile default to VN intake/sales.
+    const isVnSide = hasVn || (!hasCn && actor.role === 'sales');
+    const isCnSide = hasCn;
+
+    return {
+      userId: actor.sub,
+      platformRole: actor.role,
+      sourcingRole: activeProfileRole,
+      cnTeamCodes: normalizeAssignedCnTeams(profile?.cnTeamCodes),
+      isVnSide,
+      isCnSide,
+      isCnOnly: isCnSide && !isVnSide,
+    };
+  }
+
+  /**
+   * Blocks CN_SOURCING / CN_SOURCING_LEAD accounts from calling VN customer-PII
+   * endpoints (`/admin/sourcing-requests*`, `/admin/concierge*`).
+   */
+  async assertVnIntakeOrAdmin(actor?: AccessPayload): Promise<void> {
+    if (!actor || actor.role === 'admin') return;
+    const ctx = await this.resolveStaffContext(actor);
+    if (ctx.isCnOnly) {
+      throw new ForbiddenException({
+        code: ErrorCode.Forbidden,
+        message:
+          'Tài khoản đội tìm nguồn Trung Quốc không được truy cập dữ liệu khách hàng Việt Nam.',
+      });
+    }
+  }
+
+  /**
+   * Ensures every SourcingRequest has its 1-1 SourcingIntakeSheet initialized
+   * with the 48h SLA clock and category -> CN team routing suggestion.
+   */
+  async createInitialIntakeSheet(
+    tx: Prisma.TransactionClient,
+    input: {
+      requestId: string;
+      createdAt: Date;
+      productNameVi: string | null;
+      categoryId: string | null;
+      quantity: number | null;
+      quantityUnit: string;
+    },
+  ) {
+    let targetCnTeamCode: CnTeamCode | null = null;
+    if (input.categoryId) {
+      const cat = await tx.category.findUnique({
+        where: { id: input.categoryId },
+        select: { cnTeamCode: true },
+      });
+      if (cat?.cnTeamCode && isCnTeamCode(cat.cnTeamCode)) {
+        targetCnTeamCode = cat.cnTeamCode;
+      }
+    }
+
+    return tx.sourcingIntakeSheet.create({
+      data: {
+        requestId: input.requestId,
+        status: 'NEW',
+        slaDueAt: computeInitialSlaDueAt(input.createdAt),
+        normalizedProductNameVi: input.productNameVi,
+        confirmedCategoryId: input.categoryId,
+        targetCnTeamCode,
+        normalizedQuantity: input.quantity,
+        normalizedUnit: input.quantityUnit,
+        checklistState: EMPTY_INTAKE_CHECKLIST as unknown as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  /**
+   * CN-safe task query: enforces CN role + team scoping (`CN01..CN09`) and
+   * uses `CN_SOURCING_TASK_SELECT` so customer PII is never joined or returned.
+   */
+  async listTasksForCnActor(
+    actor: AccessPayload,
+    filter?: { teamCode?: CnTeamCode; pendingOnly?: boolean },
+  ) {
+    const ctx = await this.resolveStaffContext(actor);
+    if (!ctx.isCnSide && actor.role !== 'admin') {
+      throw new ForbiddenException({
+        code: ErrorCode.Forbidden,
+        message: 'Chỉ nhân sự tìm nguồn Trung Quốc hoặc admin mới truy cập hàng đợi này.',
+      });
+    }
+
+    const isLeadOrAdmin = actor.role === 'admin' || ctx.sourcingRole === 'CN_SOURCING_LEAD';
+
+    if (!isLeadOrAdmin && ctx.cnTeamCodes.length === 0) {
+      return [];
+    }
+    if (filter?.teamCode && !isLeadOrAdmin && !ctx.cnTeamCodes.includes(filter.teamCode)) {
+      throw new ForbiddenException({
+        code: ErrorCode.Forbidden,
+        message: `Bạn không thuộc đội ngành hàng ${filter.teamCode}.`,
+      });
+    }
+
+    const rows = await this.prisma.cnSourcingTask.findMany({
+      where: {
+        ...(filter?.teamCode
+          ? { teamCode: filter.teamCode }
+          : !isLeadOrAdmin
+            ? { teamCode: { in: ctx.cnTeamCodes } }
+            : {}),
+        ...(filter?.pendingOnly ? { completedAt: null } : {}),
+      },
+      orderBy: { dispatchedAt: 'desc' },
+      select: CN_SOURCING_TASK_SELECT,
+    });
+
+    return assertNoCustomerPiiInCnPayload(rows);
+  }
+
+  async getTaskForCnActor(actor: AccessPayload, taskId: string) {
+    const ctx = await this.resolveStaffContext(actor);
+    if (!ctx.isCnSide && actor.role !== 'admin') {
+      throw new ForbiddenException({
+        code: ErrorCode.Forbidden,
+        message: 'Chỉ nhân sự tìm nguồn Trung Quốc hoặc admin mới truy cập phiếu này.',
+      });
+    }
+    const isLeadOrAdmin = actor.role === 'admin' || ctx.sourcingRole === 'CN_SOURCING_LEAD';
+
+    const task = await this.prisma.cnSourcingTask.findFirst({
+      where: {
+        id: taskId,
+        ...(!isLeadOrAdmin ? { teamCode: { in: ctx.cnTeamCodes } } : {}),
+      },
+      select: CN_SOURCING_TASK_SELECT,
+    });
+    if (!task) {
+      throw new NotFoundException('Phiếu tìm nguồn không tồn tại.');
+    }
+    return assertNoCustomerPiiInCnPayload(task);
+  }
+
+  /**
+   * Buyer-safe proposal query: strictly verifies RFQ ownership (404 on IDOR)
+   * and uses `BUYER_OPTION_PROPOSAL_SELECT` so WarehouseSupplier WeChat /
+   * phone / 1688 links / legal credit codes are never joined or returned.
+   */
+  async listProposalsForBuyer(buyerId: string, requestId: string) {
+    const ownsRequest = await this.prisma.sourcingRequest.findFirst({
+      where: { id: requestId, buyerId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!ownsRequest) {
+      throw new NotFoundException('Yêu cầu tìm nguồn không tồn tại.');
+    }
+
+    const proposals = await this.prisma.sourcingOptionProposal.findMany({
+      where: {
+        requestId,
+        status: { in: ['PUBLISHED', 'SELECTED'] },
+      },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      select: BUYER_OPTION_PROPOSAL_SELECT,
+    });
+
+    return assertNoSupplierSecretsInBuyerPayload(proposals);
+  }
+}

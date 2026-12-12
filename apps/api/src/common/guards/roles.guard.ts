@@ -7,6 +7,7 @@ import { ADMIN_GROUPS_KEY } from '../decorators/admin-groups.decorator';
 import type { AccessPayload } from '../decorators/current-user.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { ROLES_KEY } from '../decorators/roles.decorator';
+import { SOURCING_GROUPS_KEY } from '../decorators/sourcing-groups.decorator';
 import { ErrorCode } from '../errors/error-codes';
 
 // RBAC guard (P2.7). Runs AFTER JwtAuthGuard (registration order in
@@ -71,6 +72,45 @@ export class RolesGuard implements CanActivate {
         throw new ForbiddenException({
           code: ErrorCode.Forbidden,
           message: 'Nhóm quyền admin của bạn không đủ để thực hiện chức năng này.',
+        });
+      }
+    }
+
+    // H5.1 — Sourcing sub-role check (`vn_intake*` vs `cn_sourcing*`).
+    // Platform `admin` can oversee both sides; `sales` staff must hold one of
+    // the declared sourcing sub-roles in `user_roles` or `sourcing_staff_profiles`.
+    const sourcingGroups = this.reflector.getAllAndOverride<string[] | undefined>(
+      SOURCING_GROUPS_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    if (sourcingGroups !== undefined && sourcingGroups.length > 0 && user?.role !== 'admin') {
+      if (!user) {
+        throw new ForbiddenException({
+          code: ErrorCode.Forbidden,
+          message: 'Yêu cầu quyền nhân sự điều phối tìm nguồn.',
+        });
+      }
+      const roleMatchCount = await this.prisma.userRole.count({
+        where: { userId: user.sub, role: { in: sourcingGroups } },
+      });
+      let profileMatched = false;
+      if (roleMatchCount === 0 && this.prisma.sourcingStaffProfile) {
+        const enumRoles = sourcingGroups.map((g) => g.toUpperCase()) as Array<
+          'VN_INTAKE' | 'VN_INTAKE_LEAD' | 'CN_SOURCING' | 'CN_SOURCING_LEAD'
+        >;
+        const profileCount = await this.prisma.sourcingStaffProfile.count({
+          where: {
+            userId: user.sub,
+            isActive: true,
+            sourcingRole: { in: enumRoles },
+          },
+        });
+        profileMatched = profileCount > 0;
+      }
+      if (roleMatchCount === 0 && !profileMatched) {
+        throw new ForbiddenException({
+          code: ErrorCode.Forbidden,
+          message: 'Nhóm chuyên trách tìm nguồn của bạn không được phép truy cập chức năng này.',
         });
       }
     }
