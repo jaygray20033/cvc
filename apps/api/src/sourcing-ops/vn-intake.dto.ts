@@ -1,0 +1,101 @@
+import { CN_TASK_KINDS, CN_TEAM_CODES } from '@cvc/shared';
+import { z } from 'zod';
+
+export const VN_INTAKE_SLA_FILTERS = [
+  'ALL',
+  'UNCLAIMED',
+  'IN_REVIEW',
+  'WAITING_CUSTOMER',
+  'WARNING_12H',
+  'BREACHED',
+  'CN_QUOTED',
+] as const;
+
+export type VnIntakeSlaFilter = (typeof VN_INTAKE_SLA_FILTERS)[number];
+
+export const VN_INTAKE_EDITABLE_STATUSES = [
+  'IN_REVIEW',
+  'WAITING_CUSTOMER_INFO',
+  'READY_FOR_CN',
+] as const;
+
+export const SOURCING_CONTACT_CHANNELS = ['PHONE', 'ZALO', 'EMAIL', 'WEB_CHAT'] as const;
+
+export const vnIntakeQueueQuerySchema = z.object({
+  status: z
+    .enum([
+      'NEW',
+      'IN_REVIEW',
+      'WAITING_CUSTOMER_INFO',
+      'READY_FOR_CN',
+      'SENT_TO_CN',
+      'CN_ACCEPTED',
+      'CN_QUOTED',
+      'PROPOSALS_PUBLISHED',
+      'DEAL_ROOM_OPENED',
+    ])
+    .optional(),
+  slaFilter: z.enum(VN_INTAKE_SLA_FILTERS).default('ALL'),
+  teamCode: z.enum(CN_TEAM_CODES).optional(),
+  claimedBy: z.string().trim().max(64).optional(),
+  q: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+export type VnIntakeQueueQueryInput = z.infer<typeof vnIntakeQueueQuerySchema>;
+
+export const reassignVnIntakeSchema = z.object({
+  assigneeUserId: z.string().trim().min(1).max(64),
+  note: z.string().trim().max(500).optional(),
+});
+
+export type ReassignVnIntakeInput = z.infer<typeof reassignVnIntakeSchema>;
+
+export const normalizedBilingualSpecSchema = z.object({
+  key: z.string().trim().min(1).max(64),
+  labelVi: z.string().trim().min(1).max(120),
+  labelZh: z.string().trim().max(120).optional(),
+  valueVi: z.string().trim().min(1).max(300),
+  valueZh: z.string().trim().max(300).optional(),
+  unit: z.string().trim().max(32).optional(),
+});
+
+export const intakeChecklistSchema = z.object({
+  hasClearProductAndCategory: z.boolean(),
+  hasSufficientSpecsOrSample: z.boolean(),
+  hasConfirmedPurchaseDemand: z.boolean(),
+  hasVerifiedCustomerContact: z.boolean(),
+});
+
+export const updateVnIntakeSheetSchema = z.object({
+  normalizedProductNameVi: z.string().trim().max(200).nullable().optional(),
+  normalizedProductNameZh: z.string().trim().max(200).nullable().optional(),
+  confirmedCategoryId: z.string().trim().max(64).nullable().optional(),
+  targetCnTeamCode: z.enum(CN_TEAM_CODES).nullable().optional(),
+  normalizedSpecs: z.array(normalizedBilingualSpecSchema).max(40).optional(),
+  normalizedQuantity: z.number().int().min(1).max(100_000_000).nullable().optional(),
+  normalizedUnit: z.string().trim().min(1).max(32).nullable().optional(),
+  internalNotesForCn: z.string().trim().max(4000).nullable().optional(),
+  checklistState: intakeChecklistSchema.optional(),
+  status: z.enum(VN_INTAKE_EDITABLE_STATUSES).optional(),
+});
+
+export type UpdateVnIntakeSheetInput = z.infer<typeof updateVnIntakeSheetSchema>;
+
+export const addCustomerContactLogSchema = z.object({
+  channel: z.enum(SOURCING_CONTACT_CHANNELS),
+  summary: z.string().trim().min(2).max(2000),
+  markWaitingCustomerInfo: z.boolean().optional(),
+  resumeInReview: z.boolean().optional(),
+});
+
+export type AddCustomerContactLogInput = z.infer<typeof addCustomerContactLogSchema>;
+
+export const dispatchToCnSchema = z.object({
+  targetCnTeamCode: z.enum(CN_TEAM_CODES).optional(),
+  taskKind: z.enum(CN_TASK_KINDS).default('FULL_SOURCING'),
+  internalNotesForCn: z.string().trim().max(4000).nullable().optional(),
+});
+
+export type DispatchToCnInput = z.infer<typeof dispatchToCnSchema>;

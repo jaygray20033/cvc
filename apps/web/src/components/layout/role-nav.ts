@@ -241,6 +241,12 @@ export function getRoleNavItems(role: Role | string | null | undefined): NavItem
       return [
         { key: 'overview', labelKey: 'nav.dashboard', icon: 'grid', to: '/app/staff/overview' },
         {
+          key: 'vn-intake',
+          labelKey: 'nav.vnIntake',
+          icon: 'clock',
+          to: '/app/staff/vn-intake',
+        },
+        {
           key: 'pipeline',
           labelKey: 'nav.staffPipeline',
           icon: 'file',
@@ -284,6 +290,12 @@ export function getRoleNavItems(role: Role | string | null | undefined): NavItem
     case Role.Admin:
       return [
         { key: 'overview', labelKey: 'nav.dashboard', icon: 'grid', to: '/admin/overview' },
+        {
+          key: 'vn-intake',
+          labelKey: 'nav.vnIntake',
+          icon: 'clock',
+          to: '/app/staff/vn-intake',
+        },
         { key: 'users', labelKey: 'nav.adminUsers', icon: 'users', to: '/admin/users' },
         { key: 'catalog', labelKey: 'nav.adminCatalog', icon: 'store', to: '/admin/catalog' },
         { key: 'campaigns', labelKey: 'nav.campaigns', icon: 'box', to: '/admin/campaigns' },

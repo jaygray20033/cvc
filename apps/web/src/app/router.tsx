@@ -112,6 +112,7 @@ const SupplierProfilePage = lazy(() => import('@/features/supplier/pages/Supplie
 const SupplierReportsPage = lazy(() => import('@/features/supplier/pages/SupplierReportsPage'));
 
 const StaffOverviewPage = lazy(() => import('@/features/staff/pages/StaffOverviewPage'));
+const VnIntakeWorkspacePage = lazy(() => import('@/features/staff/pages/VnIntakeWorkspacePage'));
 const SalesPipelinePage = lazy(() => import('@/features/staff/pages/SalesPipelinePage'));
 const StaffNetworkCrmPage = lazy(() => import('@/features/staff/pages/StaffNetworkCrmPage'));
 const FieldInspectionPage = lazy(() => import('@/features/staff/pages/FieldInspectionPage'));
@@ -260,9 +261,13 @@ export function AppRouter() {
             <Route path="supplier/*" element={<Navigate to="/app/supplier/overview" replace />} />
           </Route>
 
-          {/* CVC Staff: Sales & Field Inspector (Phase 6B.5: F47 – F48) */}
+          {/* CVC Staff: Sales & Field Inspector (Phase 6B.5: F47 – F48 + H5.2 VN Intake) */}
           <Route element={<RequireRole allow={[Role.Sales, Role.Inspector, Role.Admin]} />}>
             <Route path="staff/overview" element={<StaffOverviewPage />} />
+            <Route element={<RequireRole allow={[Role.Sales, Role.Admin]} />}>
+              <Route path="staff/vn-intake" element={<VnIntakeWorkspacePage />} />
+              <Route path="staff/vn-intake/:requestId" element={<VnIntakeWorkspacePage />} />
+            </Route>
             <Route path="staff/pipeline" element={<SalesPipelinePage defaultTab="pipeline" />} />
             <Route path="staff/orders" element={<SalesPipelinePage defaultTab="orders" />} />
             <Route path="staff/campaigns" element={<SalesPipelinePage defaultTab="campaigns" />} />
@@ -290,6 +295,8 @@ export function AppRouter() {
         >
           <Route index element={<Navigate to="/admin/overview" replace />} />
           <Route path="overview" element={<AdminDashboardPage />} />
+          <Route path="vn-intake" element={<VnIntakeWorkspacePage />} />
+          <Route path="vn-intake/:requestId" element={<VnIntakeWorkspacePage />} />
           <Route path="users" element={<AdminUsersAndKycPage />} />
           <Route path="kyc" element={<Navigate to="/admin/users?tab=kyc" replace />} />
           <Route path="catalog" element={<AdminCatalogPage />} />

@@ -1,0 +1,766 @@
+import { EMPTY_INTAKE_CHECKLIST, FORBIDDEN_CUSTOMER_PII_KEYS_FOR_CN, Role } from '@cvc/shared';
+import {
+  ConflictException,
+  ForbiddenException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { Prisma } from '@prisma/client';
+
+import type { AuditService } from '../common/audit/audit.service';
+import type { AccessPayload } from '../common/decorators/current-user.decorator';
+import { ROLES_KEY } from '../common/decorators/roles.decorator';
+import type { NotificationsService } from '../notifications/notifications.service';
+import type { PrismaService } from '../prisma/prisma.service';
+import { SourcingDataSeparationService } from './sourcing-data-separation.service';
+import { VnIntakeController } from './vn-intake.controller';
+import { VnIntakeService } from './vn-intake.service';
+
+interface InMemoryIntakeState {
+  sheet: {
+    id: string;
+    requestId: string;
+    status: string;
+    claimedByVnUserId: string | null;
+    claimedAt: Date | null;
+    slaDueAt: Date;
+    slaPausedAt: Date | null;
+    slaPausedTotalMs: number;
+    slaBreached: boolean;
+    normalizedProductNameVi: string | null;
+    normalizedProductNameZh: string | null;
+    confirmedCategoryId: string | null;
+    targetCnTeamCode: string | null;
+    normalizedSpecs: unknown;
+    normalizedQuantity: number | null;
+    normalizedUnit: string | null;
+    internalNotesForCn: string | null;
+    checklistState: unknown;
+    dispatchedToCnAt: Date | null;
+    proposalsPublishedAt: Date | null;
+  };
+  assignedToId: string | null;
+  contactLogs: Array<{
+    id: string;
+    intakeSheetId: string;
+    channel: string;
+    staffUserId: string;
+    contactedAt: Date;
+    summary: string;
+  }>;
+  cnTasks: Array<{
+    id: string;
+    intakeSheetId: string;
+    requestId: string;
+    teamCode: string;
+    taskKind: string;
+    dispatchedByVnUserId: string | null;
+    dispatchedAt: Date;
+    acceptedByCnUserId: string | null;
+    acceptedAt: Date | null;
+    completedAt: Date | null;
+  }>;
+}
+
+function buildStatefulVnIntakeHarness() {
+  const baseCreated = new Date('2026-12-12T08:00:00.000Z');
+  const baseDue = new Date('2026-12-14T08:00:00.000Z');
+
+  const users: Record<
+    string,
+    {
+      id: string;
+      email: string;
+      status: string;
+      phone: string | null;
+      displayName: string;
+      roles: string[];
+      sourcingRole: 'VN_INTAKE' | 'VN_INTAKE_LEAD' | 'CN_SOURCING' | 'CN_SOURCING_LEAD' | null;
+      cnTeamCodes?: string[];
+    }
+  > = {
+    'vn-staff-a': {
+      id: 'vn-staff-a',
+      email: 'vn.a@cvc.dev',
+      status: 'ACTIVE',
+      phone: null,
+      displayName: 'Nguyen Van A',
+      roles: ['sales', 'vn_intake'],
+      sourcingRole: 'VN_INTAKE',
+    },
+    'vn-staff-b': {
+      id: 'vn-staff-b',
+      email: 'vn.b@cvc.dev',
+      status: 'ACTIVE',
+      phone: null,
+      displayName: 'Tran Thi B',
+      roles: ['sales', 'vn_intake'],
+      sourcingRole: 'VN_INTAKE',
+    },
+    'vn-lead-1': {
+      id: 'vn-lead-1',
+      email: 'vn.lead@cvc.dev',
+      status: 'ACTIVE',
+      phone: null,
+      displayName: 'Le Truong Nhom VN',
+      roles: ['sales', 'vn_intake_lead'],
+      sourcingRole: 'VN_INTAKE_LEAD',
+    },
+    'cn-staff-1': {
+      id: 'cn-staff-1',
+      email: 'cn.lighting@cvc.dev',
+      status: 'ACTIVE',
+      phone: null,
+      displayName: 'Zhang Wei',
+      roles: ['sales', 'cn_sourcing'],
+      sourcingRole: 'CN_SOURCING',
+      cnTeamCodes: ['CN01'],
+    },
+    'buyer-secret-1': {
+      id: 'buyer-secret-1',
+      email: 'ceo@minhphat-trading.vn',
+      status: 'ACTIVE',
+      phone: '0909888777',
+      displayName: 'Pham Minh Phat',
+      roles: ['buyer'],
+      sourcingRole: null,
+    },
+  };
+
+  const categories: Record<
+    string,
+    {
+      id: string;
+      parentId: null;
+      name: string;
+      slug: string;
+      nameZh: string;
+      nameEn: string;
+      cnTeamCode: string;
+    }
+  > = {
+    'cat-lighting': {
+      id: 'cat-lighting',
+      parentId: null,
+      name: 'Chiếu sáng & Đèn LED',
+      slug: 'chieu-sang-den-led',
+      nameZh: '照明与灯具',
+      nameEn: 'Lighting & LED',
+      cnTeamCode: 'CN01',
+    },
+    'cat-solar': {
+      id: 'cat-solar',
+      parentId: null,
+      name: 'Pin & Năng lượng mới',
+      slug: 'pin-nang-luong-moi',
+      nameZh: '电池与新能源',
+      nameEn: 'Battery & New Energy',
+      cnTeamCode: 'CN02',
+    },
+  };
+
+  const customerOriginalFrozen = {
+    productName: 'Đèn pha LED năng lượng mặt trời 100W',
+    contactPhone: '0909888777',
+    contactZalo: 'minhphat_zalo_vip',
+    companyName: 'Cong ty TNHH Thuong Mai Minh Phat',
+  };
+
+  const state: InMemoryIntakeState = {
+    sheet: {
+      id: 'sheet-101',
+      requestId: 'rfq-101',
+      status: 'NEW',
+      claimedByVnUserId: null,
+      claimedAt: null,
+      slaDueAt: baseDue,
+      slaPausedAt: null,
+      slaPausedTotalMs: 0,
+      slaBreached: false,
+      normalizedProductNameVi: 'Đèn pha LED năng lượng mặt trời 100W',
+      normalizedProductNameZh: null,
+      confirmedCategoryId: null,
+      targetCnTeamCode: null,
+      normalizedSpecs: [
+        { key: 'power', labelVi: 'Công suất', labelZh: '功率', valueVi: '100W', valueZh: '100W' },
+      ],
+      normalizedQuantity: 500,
+      normalizedUnit: 'Bộ',
+      internalNotesForCn: null,
+      checklistState: { ...EMPTY_INTAKE_CHECKLIST },
+      dispatchedToCnAt: null,
+      proposalsPublishedAt: null,
+    },
+    assignedToId: null,
+    contactLogs: [],
+    cnTasks: [],
+  };
+
+  const hydrateSheetRecord = () => {
+    const claimer = state.sheet.claimedByVnUserId ? users[state.sheet.claimedByVnUserId] : null;
+    const cat = state.sheet.confirmedCategoryId
+      ? categories[state.sheet.confirmedCategoryId]
+      : null;
+    const buyer = users['buyer-secret-1'];
+
+    return {
+      ...state.sheet,
+      claimedByVnUser: claimer
+        ? { id: claimer.id, email: claimer.email, profile: { displayName: claimer.displayName } }
+        : null,
+      confirmedCategory: cat,
+      contactLogs: state.contactLogs.map((l) => ({
+        ...l,
+        staffUser: {
+          id: l.staffUserId,
+          email: users[l.staffUserId]?.email ?? 'staff@cvc.dev',
+          profile: { displayName: users[l.staffUserId]?.displayName ?? null },
+        },
+      })),
+      cnTasks: state.cnTasks.map((t) => ({ ...t, clarifications: [] })),
+      request: {
+        id: 'rfq-101',
+        requestNo: 'CVC-RFQ-2026-0101',
+        workflow: 'STANDARD',
+        status: 'OPEN',
+        deletedAt: null,
+        createdAt: baseCreated,
+        productName: customerOriginalFrozen.productName,
+        title: customerOriginalFrozen.productName,
+        content: 'Cần vỏ nhôm đúc chống nước ngoài trời IP66',
+        categoryId: null,
+        category: null,
+        categoryUnknownByCustomer: true,
+        categoryBreadcrumbSnapshot: null,
+        specFilesProvided: true,
+        structuredSpecs: [{ label: 'Công suất', value: '100W' }],
+        additionalRequirements: 'In logo OEM trên thân đèn',
+        referenceLinks: ['https://example.com/ref-solar-lamp'],
+        quantity: 500,
+        quantityUndetermined: false,
+        quantityUnit: 'Bộ',
+        targetUnitPrice: new Prisma.Decimal('420000'),
+        targetPrice: new Prisma.Decimal('420000'),
+        targetCurrency: 'VND',
+        market: 'Việt Nam',
+        expiresAt: null,
+        customerEntityType: 'BUSINESS',
+        companyName: customerOriginalFrozen.companyName,
+        contactFullName: 'Pham Minh Phat',
+        contactName: 'Pham Minh Phat',
+        contactPhone: customerOriginalFrozen.contactPhone,
+        contactZalo: customerOriginalFrozen.contactZalo,
+        contactEmail: 'ceo@minhphat-trading.vn',
+        preferredReplyChannels: ['ZALO', 'PHONE'],
+        customerOriginalPayload: { ...customerOriginalFrozen },
+        buyer: {
+          id: buyer.id,
+          email: buyer.email,
+          phone: buyer.phone,
+          profile: { displayName: buyer.displayName },
+        },
+        attachments: [
+          {
+            id: 'att-1',
+            fileObjectId: 'file-spec-1',
+            kind: 'SPEC_DOCUMENT',
+            sortIndex: 0,
+            fileObject: {
+              id: 'file-spec-1',
+              s3Key: 'rfq/spec-100w.pdf',
+              declaredMime: 'application/pdf',
+              sizeBytes: 124000,
+            },
+          },
+        ],
+      },
+    };
+  };
+
+  const prismaMock = {
+    sourcingStaffProfile: {
+      findUnique: jest.fn(async ({ where }: { where: { userId: string } }) => {
+        const u = users[where.userId];
+        if (!u?.sourcingRole) return null;
+        return {
+          sourcingRole: u.sourcingRole,
+          cnTeamCodes: u.cnTeamCodes ?? [],
+          isActive: true,
+        };
+      }),
+      findMany: jest.fn(async () => [
+        {
+          userId: 'cn-staff-1',
+          sourcingRole: 'CN_SOURCING',
+          cnTeamCodes: ['CN01'],
+          isActive: true,
+        },
+      ]),
+    },
+    userRole: {
+      findMany: jest.fn(async ({ where }: { where: { userId: string } }) => {
+        const u = users[where.userId];
+        return (u?.roles ?? []).map((role) => ({ role }));
+      }),
+    },
+    user: {
+      findMany: jest.fn(async () =>
+        Object.values(users)
+          .filter((u) => u.id !== 'buyer-secret-1')
+          .map((u) => ({
+            id: u.id,
+            email: u.email,
+            profile: { displayName: u.displayName },
+            userRoles: u.roles.map((r) => ({ role: r })),
+            sourcingStaffProfile: u.sourcingRole
+              ? { sourcingRole: u.sourcingRole, isActive: true }
+              : null,
+          })),
+      ),
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+        const u = users[where.id];
+        if (!u) return null;
+        return {
+          id: u.id,
+          email: u.email,
+          status: u.status,
+          userRoles: u.roles.map((r) => ({ role: r })),
+          sourcingStaffProfile: u.sourcingRole
+            ? { sourcingRole: u.sourcingRole, isActive: true }
+            : null,
+        };
+      }),
+    },
+    category: {
+      findMany: jest.fn(async () => Object.values(categories)),
+      findFirst: jest.fn(
+        async ({ where }: { where: { id: string } }) => categories[where.id] ?? null,
+      ),
+      findUnique: jest.fn(
+        async ({ where }: { where: { id: string } }) => categories[where.id] ?? null,
+      ),
+    },
+    sourcingRequest: {
+      findMany: jest.fn(async () => []),
+      update: jest.fn(async ({ data }: { data: { assignedToId: string } }) => {
+        state.assignedToId = data.assignedToId;
+        return { id: 'rfq-101', assignedToId: state.assignedToId };
+      }),
+    },
+    sourcingIntakeSheet: {
+      groupBy: jest.fn(async () => []),
+      findMany: jest.fn(async () => [hydrateSheetRecord()]),
+      findUnique: jest.fn(async ({ where }: { where: { requestId?: string; id?: string } }) => {
+        if (where.requestId && where.requestId !== state.sheet.requestId) return null;
+        if (where.id && where.id !== state.sheet.id) return null;
+        return hydrateSheetRecord();
+      }),
+      // Atomic single-statement lock check mirroring SQL `WHERE requestId = ? AND claimedByVnUserId IS NULL`
+      updateMany: jest.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { requestId: string; claimedByVnUserId: null; status?: string };
+          data: Partial<InMemoryIntakeState['sheet']>;
+        }) => {
+          if (where.requestId !== state.sheet.requestId) return { count: 0 };
+          if (state.sheet.claimedByVnUserId !== null) return { count: 0 };
+          if (where.status && state.sheet.status !== where.status) return { count: 0 };
+          Object.assign(state.sheet, data);
+          return { count: 1 };
+        },
+      ),
+      update: jest.fn(async ({ data }: { data: Partial<InMemoryIntakeState['sheet']> }) => {
+        Object.assign(state.sheet, data);
+        return hydrateSheetRecord();
+      }),
+    },
+    sourcingCustomerContactLog: {
+      create: jest.fn(
+        async ({
+          data,
+        }: {
+          data: {
+            intakeSheetId: string;
+            channel: string;
+            staffUserId: string;
+            contactedAt: Date;
+            summary: string;
+          };
+        }) => {
+          const row = { id: `log-${state.contactLogs.length + 1}`, ...data };
+          state.contactLogs.unshift(row);
+          return row;
+        },
+      ),
+    },
+    warehouseProductSpec: {
+      findMany: jest.fn(async () => [
+        {
+          id: 'wh-prod-1',
+          categoryId: 'cat-lighting',
+          nameVi: 'Đèn pha LED năng lượng mặt trời 100W nhôm đúc',
+          nameZh: '100W压铸铝太阳能投光灯',
+          canonicalSpecs: { power: '100W', ip: 'IP66' },
+          defaultUnit: 'Bộ',
+          category: categories['cat-lighting'],
+          quoteHistories: [
+            {
+              id: 'wh-q-1',
+              quotedAt: new Date('2026-12-01T10:00:00.000Z'),
+              quantity: 500,
+              unit: 'Bộ',
+              unitPriceCny: new Prisma.Decimal('48.5000'),
+              moq: 200,
+              incoterms: 'EXW',
+              taxIncluded: true,
+              leadTimeDays: 14,
+              specMatchStatus: 'EXACT_MATCH',
+              warehouseSupplier: {
+                id: 'wh-sup-1',
+                legalNameZh: '中山市古镇光耀照明科技有限公司',
+                displayNameVi: 'Nhà máy Chiếu sáng Quang Diệu Cổ Trấn',
+                province: 'Guangdong',
+                city: 'Zhongshan',
+                industrialCluster: 'Guzhen Lighting Cluster',
+                legalVerificationStatus: 'VERIFIED',
+              },
+            },
+          ],
+        },
+      ]),
+    },
+    cnSourcingTask: {
+      create: jest.fn(
+        async ({
+          data,
+        }: {
+          data: {
+            intakeSheetId: string;
+            requestId: string;
+            teamCode: string;
+            taskKind: string;
+            dispatchedByVnUserId: string;
+            dispatchedAt: Date;
+            acceptedAt: null;
+          };
+        }) => {
+          const task = {
+            id: `cn-task-${state.cnTasks.length + 1}`,
+            ...data,
+            acceptedByCnUserId: null,
+            completedAt: null,
+          };
+          state.cnTasks.push(task);
+
+          const cat = state.sheet.confirmedCategoryId
+            ? categories[state.sheet.confirmedCategoryId]
+            : null;
+
+          // Strictly returns only fields allowed in CN_SOURCING_TASK_SELECT (zero customer PII).
+          return {
+            id: task.id,
+            intakeSheetId: task.intakeSheetId,
+            requestId: task.requestId,
+            teamCode: task.teamCode,
+            taskKind: task.taskKind,
+            dispatchedAt: task.dispatchedAt,
+            acceptedByCnUserId: null,
+            acceptedAt: null,
+            sourcingChannelsUsed: null,
+            cnResultNotes: null,
+            completedAt: null,
+            createdAt: task.dispatchedAt,
+            updatedAt: task.dispatchedAt,
+            intakeSheet: {
+              id: state.sheet.id,
+              requestId: state.sheet.requestId,
+              status: state.sheet.status,
+              slaDueAt: state.sheet.slaDueAt,
+              slaPausedAt: state.sheet.slaPausedAt,
+              slaBreached: state.sheet.slaBreached,
+              normalizedProductNameVi: state.sheet.normalizedProductNameVi,
+              normalizedProductNameZh: state.sheet.normalizedProductNameZh,
+              confirmedCategoryId: state.sheet.confirmedCategoryId,
+              confirmedCategory: cat,
+              targetCnTeamCode: state.sheet.targetCnTeamCode,
+              normalizedSpecs: state.sheet.normalizedSpecs,
+              normalizedQuantity: state.sheet.normalizedQuantity,
+              normalizedUnit: state.sheet.normalizedUnit,
+              internalNotesForCn: state.sheet.internalNotesForCn,
+              dispatchedToCnAt: state.sheet.dispatchedToCnAt,
+              createdAt: baseCreated,
+              updatedAt: task.dispatchedAt,
+              request: {
+                id: 'rfq-101',
+                requestNo: 'CVC-RFQ-2026-0101',
+                quantityUndetermined: false,
+                quantityUnit: 'Bộ',
+                specFilesProvided: true,
+                referenceLinks: ['https://example.com/ref-solar-lamp'],
+                createdAt: baseCreated,
+                attachments: [],
+              },
+            },
+            clarifications: [],
+            quoteHistories: [],
+          };
+        },
+      ),
+    },
+    $transaction: jest.fn(async (arg: unknown) => {
+      if (typeof arg === 'function') {
+        return (arg as (tx: typeof prismaMock) => Promise<unknown>)(prismaMock);
+      }
+      if (Array.isArray(arg)) {
+        return Promise.all(arg);
+      }
+      return undefined;
+    }),
+  };
+
+  const auditMock = { log: jest.fn().mockResolvedValue(undefined) };
+  const notificationsMock = { emit: jest.fn().mockResolvedValue(undefined) };
+
+  const dataSeparation = new SourcingDataSeparationService(prismaMock as unknown as PrismaService);
+  const service = new VnIntakeService(
+    prismaMock as unknown as PrismaService,
+    dataSeparation,
+    auditMock as unknown as AuditService,
+    notificationsMock as unknown as NotificationsService,
+  );
+
+  return {
+    state,
+    customerOriginalFrozen,
+    prismaMock,
+    auditMock,
+    notificationsMock,
+    service,
+  };
+}
+
+describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & PII-Free CN Dispatch', () => {
+  const staffA: AccessPayload = { sub: 'vn-staff-a', role: 'sales', sid: 's-a' };
+  const staffB: AccessPayload = { sub: 'vn-staff-b', role: 'sales', sid: 's-b' };
+  const vnLead: AccessPayload = { sub: 'vn-lead-1', role: 'sales', sid: 's-lead' };
+  const cnOfficer: AccessPayload = { sub: 'cn-staff-1', role: 'sales', sid: 's-cn' };
+  const adminActor: AccessPayload = { sub: 'admin-1', role: 'admin', sid: 's-adm' };
+
+  it('declares @Roles(Role.Admin, Role.Sales) on VnIntakeController for T5 RBAC compliance', () => {
+    const reflector = new Reflector();
+    const roles = reflector.get<Role[]>(ROLES_KEY, VnIntakeController);
+    expect(roles).toEqual([Role.Admin, Role.Sales]);
+  });
+
+  it('blocks CN_SOURCING staff from accessing the VN Intake queue or customer detail (403)', async () => {
+    const { service } = buildStatefulVnIntakeHarness();
+
+    await expect(
+      service.getDashboardAndQueue(cnOfficer, { slaFilter: 'ALL', page: 1, limit: 20 }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    await expect(service.getSheetDetail(cnOfficer, 'rfq-101')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it('DoD #1: enforces atomic concurrency lock when 2 staff click Claim simultaneously (1 succeeds, 1 gets 409 Conflict)', async () => {
+    const { service, state } = buildStatefulVnIntakeHarness();
+    const now = new Date('2026-12-12T09:00:00.000Z');
+
+    const results = await Promise.allSettled([
+      service.claimSheet(staffA, 'rfq-101', now),
+      service.claimSheet(staffB, 'rfq-101', now),
+    ]);
+
+    const fulfilled = results.filter(
+      (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof service.claimSheet>>> =>
+        r.status === 'fulfilled',
+    );
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toBeInstanceOf(ConflictException);
+    expect((rejected[0].reason as ConflictException).getStatus()).toBe(409);
+
+    const winnerId = fulfilled[0].value.intakeSheet.claimedBy?.id;
+    expect(winnerId).toBe(state.sheet.claimedByVnUserId);
+    expect(state.sheet.status).toBe('IN_REVIEW');
+
+    // Idempotent repeat claim by the winner succeeds without error
+    const repeat = await service.claimSheet(
+      winnerId === 'vn-staff-a' ? staffA : staffB,
+      'rfq-101',
+      now,
+    );
+    expect(repeat.intakeSheet.claimedBy?.id).toBe(winnerId);
+  });
+
+  it('restricts ticket reassignment to VN_INTAKE_LEAD / Admin and blocks assigning to CN staff', async () => {
+    const { service } = buildStatefulVnIntakeHarness();
+
+    await expect(
+      service.reassignSheet(staffA, 'rfq-101', { assigneeUserId: 'vn-staff-b' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    await expect(
+      service.reassignSheet(vnLead, 'rfq-101', { assigneeUserId: 'cn-staff-1' }),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    const reassigned = await service.reassignSheet(vnLead, 'rfq-101', {
+      assigneeUserId: 'vn-staff-b',
+      note: 'Ưu tiên xử lý trong ca sáng',
+    });
+    expect(reassigned.intakeSheet.claimedBy?.id).toBe('vn-staff-b');
+    expect(reassigned.intakeSheet.status).toBe('IN_REVIEW');
+  });
+
+  it('pauses 48h SLA on WAITING_CUSTOMER_INFO and shifts slaDueAt forward upon resuming IN_REVIEW while keeping customerOriginal immutable', async () => {
+    const { service, state, customerOriginalFrozen } = buildStatefulVnIntakeHarness();
+    const tClaim = new Date('2026-12-12T10:00:00.000Z');
+    const originalDueMs = state.sheet.slaDueAt.getTime();
+
+    await service.claimSheet(staffA, 'rfq-101', tClaim);
+
+    const tPause = new Date('2026-12-12T12:00:00.000Z');
+    const paused = await service.addContactLog(
+      staffA,
+      'rfq-101',
+      {
+        channel: 'ZALO',
+        summary: 'Đã nhắn Zalo hỏi lại khách về tiêu chuẩn chống nước IP66 và ảnh mẫu vỏ đèn.',
+        markWaitingCustomerInfo: true,
+      },
+      tPause,
+    );
+
+    expect(paused.intakeSheet.status).toBe('WAITING_CUSTOMER_INFO');
+    expect(paused.intakeSheet.sla.isPaused).toBe(true);
+    expect(paused.intakeSheet.contactLogs).toHaveLength(1);
+
+    // Customer replies 6 hours later -> SLA deadline must shift forward by +6h
+    const sixHoursMs = 6 * 60 * 60 * 1000;
+    const tResume = new Date(tPause.getTime() + sixHoursMs);
+    const resumed = await service.addContactLog(
+      staffA,
+      'rfq-101',
+      {
+        channel: 'ZALO',
+        summary: 'Khách xác nhận vỏ nhôm đúc IP66 và gửi bản vẽ kích thước.',
+        resumeInReview: true,
+      },
+      tResume,
+    );
+
+    expect(resumed.intakeSheet.status).toBe('IN_REVIEW');
+    expect(resumed.intakeSheet.sla.isPaused).toBe(false);
+    expect(new Date(resumed.intakeSheet.sla.slaDueAt).getTime()).toBe(originalDueMs + sixHoursMs);
+    // Immutable original customer submission was never mutated
+    expect(resumed.customerOriginal.customerOriginalPayload).toEqual(customerOriginalFrozen);
+  });
+
+  it('auto-maps confirmed category to CN01..CN09, surfaces Warehouse CNY suggestions, enforces 4-item checklist, and strips 100% customer PII on CN dispatch (DoD #2 & #3)', async () => {
+    const { service, notificationsMock } = buildStatefulVnIntakeHarness();
+    const now = new Date('2026-12-12T11:00:00.000Z');
+
+    await service.claimSheet(staffA, 'rfq-101', now);
+
+    // Selecting category `cat-lighting` auto-maps to CN01 and returns warehouse CNY quote history
+    const updatedPartial = await service.updateSheet(
+      staffA,
+      'rfq-101',
+      {
+        normalizedProductNameVi: 'Đèn pha LED năng lượng mặt trời 100W nhôm đúc IP66',
+        normalizedProductNameZh: '100W太阳能压铸铝户外防水投光灯 IP66',
+        confirmedCategoryId: 'cat-lighting',
+        checklistState: {
+          hasClearProductAndCategory: true,
+          hasSufficientSpecsOrSample: true,
+          hasConfirmedPurchaseDemand: true,
+          hasVerifiedCustomerContact: false, // 3/4 only!
+        },
+      },
+      now,
+    );
+
+    expect(updatedPartial.intakeSheet.targetCnTeamCode).toBe('CN01');
+    expect(updatedPartial.warehouseSuggestions).toHaveLength(1);
+    expect(updatedPartial.warehouseSuggestions[0].recentQuotes[0].unitPriceCny).toBe('48.5');
+
+    // DoD #2: 3/4 checklist items -> dispatchToCn MUST fail with 422
+    await expect(service.dispatchToCn(staffA, 'rfq-101', {}, now)).rejects.toThrow(
+      UnprocessableEntityException,
+    );
+
+    // Pasting customer phone / Zalo / email / company name into CN notes MUST be blocked with 422
+    await expect(
+      service.updateSheet(
+        staffA,
+        'rfq-101',
+        { internalNotesForCn: 'Liên hệ khách 0909888777 để chốt hộp carton' },
+        now,
+      ),
+    ).rejects.toThrow(UnprocessableEntityException);
+
+    await expect(
+      service.updateSheet(
+        staffA,
+        'rfq-101',
+        { internalNotesForCn: 'Đơn của Cong ty TNHH Thuong Mai Minh Phat' },
+        now,
+      ),
+    ).rejects.toThrow(UnprocessableEntityException);
+
+    // Complete 4/4 checklist items + clean technical notes -> dispatch succeeds!
+    await service.updateSheet(
+      staffA,
+      'rfq-101',
+      {
+        internalNotesForCn:
+          'In laser logo 1 màu trên thân đèn, đóng thùng carton 5 lớp chuẩn xuất khẩu.',
+        checklistState: {
+          hasClearProductAndCategory: true,
+          hasSufficientSpecsOrSample: true,
+          hasConfirmedPurchaseDemand: true,
+          hasVerifiedCustomerContact: true,
+        },
+      },
+      now,
+    );
+
+    const dispatched = await service.dispatchToCn(
+      adminActor,
+      'rfq-101',
+      { taskKind: 'FULL_SOURCING' },
+      now,
+    );
+
+    expect(dispatched.detail.intakeSheet.status).toBe('SENT_TO_CN');
+    expect(dispatched.dispatchedTask.teamCode).toBe('CN01');
+    expect(dispatched.dispatchedTask.acceptedAt).toBeNull();
+    expect(notificationsMock.emit).toHaveBeenCalledWith(
+      'sourcing.cn_task_dispatched',
+      'cn-staff-1',
+      expect.objectContaining({ teamCode: 'CN01', requestNo: 'CVC-RFQ-2026-0101' }),
+    );
+
+    // DoD #3: Verify ZERO customer PII keys or values exist anywhere in CN task or bilingual handoff sheet!
+    const serializedCnPayload = JSON.stringify({
+      task: dispatched.dispatchedTask,
+      handoff: dispatched.bilingualHandoffSheet,
+    });
+
+    for (const forbiddenKey of FORBIDDEN_CUSTOMER_PII_KEYS_FOR_CN) {
+      expect(serializedCnPayload).not.toContain(`"${forbiddenKey}"`);
+    }
+    expect(serializedCnPayload).not.toContain('0909888777');
+    expect(serializedCnPayload).not.toContain('minhphat_zalo_vip');
+    expect(serializedCnPayload).not.toContain('ceo@minhphat-trading.vn');
+    expect(serializedCnPayload).not.toContain('Cong ty TNHH Thuong Mai Minh Phat');
+    expect(serializedCnPayload).not.toContain('Pham Minh Phat');
+    expect(dispatched.bilingualHandoffSheet.customerPiiStripped).toBe(true);
+  });
+});

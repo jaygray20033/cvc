@@ -1,0 +1,1926 @@
+import {
+  CN_SOURCING_TEAMS,
+  type CnTeamCode,
+  EMPTY_INTAKE_CHECKLIST,
+  type IntakeChecklistState,
+  isCnTeamCode,
+  isIntakeChecklistComplete,
+  type NormalizedBilingualSpec,
+  SOURCING_INTAKE_STATUSES,
+} from '@cvc/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate, useParams } from 'react-router-dom';
+
+import { Icon } from '@/components/icons/Icon';
+import {
+  AsyncStateView,
+  Badge,
+  type BadgeTone,
+  Button,
+  Card,
+  CardHeader,
+  Checkbox,
+  FormField,
+  IconButton,
+  Input,
+  Metric,
+  Modal,
+  Notice,
+  Pagination,
+  Select,
+  Textarea,
+  useToast,
+} from '@/components/ui';
+import { ApiClientError } from '@/lib/api-client';
+import { cn } from '@/lib/cn';
+import { formatDateTime } from '@/lib/format';
+
+import {
+  type BilingualHandoffSheetView,
+  type SourcingContactChannelCode,
+  vnIntakeApi,
+  type VnIntakeDetailResponse,
+  type VnIntakeQueueItem,
+  type VnIntakeSlaFilter,
+  type VnIntakeSlaView,
+} from '../vn-intake-api';
+
+const CLIENT_PII_RE =
+  /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\+?84|0)(?:[\s.-]*\d){8,10}\b|\bzalo\s*[:=-]?\s*[a-z0-9_.+-]{3,}/i;
+
+const COMPLETED_INTAKE_STATUSES = new Set<string>(['PROPOSALS_PUBLISHED', 'DEAL_ROOM_OPENED']);
+
+function formatDurationShort(ms: number): string {
+  const absTotalMin = Math.max(0, Math.floor(Math.abs(ms) / 60_000));
+  const hours = Math.floor(absTotalMin / 60);
+  const mins = absTotalMin % 60;
+  return `${hours}h ${String(mins).padStart(2, '0')}m`;
+}
+
+function statusBadgeTone(status: string): BadgeTone {
+  switch (status) {
+    case 'NEW':
+      return 'orange';
+    case 'IN_REVIEW':
+    case 'READY_FOR_CN':
+      return 'blue';
+    case 'WAITING_CUSTOMER_INFO':
+      return 'gray';
+    case 'SENT_TO_CN':
+    case 'CN_ACCEPTED':
+      return 'blue';
+    case 'CN_QUOTED':
+    case 'PROPOSALS_PUBLISHED':
+    case 'DEAL_ROOM_OPENED':
+      return 'teal';
+    default:
+      return 'gray';
+  }
+}
+
+function SlaCountdownBadge({
+  sla,
+  status,
+  nowMs,
+}: {
+  sla: VnIntakeSlaView;
+  status: string;
+  nowMs: number;
+}) {
+  const { t } = useTranslation();
+
+  if (COMPLETED_INTAKE_STATUSES.has(status)) {
+    return (
+      <Badge tone="teal">
+        <Icon name="check" size={12} />
+        <span>{t('vnIntake.slaCompletedBadge')}</span>
+      </Badge>
+    );
+  }
+
+  if (sla.isPaused) {
+    return (
+      <Badge tone="gray">
+        <Icon name="clock" size={12} />
+        <span>{t('vnIntake.slaPausedBadge')}</span>
+      </Badge>
+    );
+  }
+
+  const liveRemaining = new Date(sla.slaDueAt).getTime() - nowMs;
+  const isBreached = liveRemaining < 0 || sla.isBreached;
+  const isWarning = !isBreached && liveRemaining <= 12 * 60 * 60 * 1000;
+  const formatted = formatDurationShort(liveRemaining);
+
+  if (isBreached) {
+    return (
+      <Badge tone="red">
+        <Icon name="alert" size={12} />
+        <span>{t('vnIntake.slaBreachedBadge', { time: formatted })}</span>
+      </Badge>
+    );
+  }
+
+  if (isWarning) {
+    return (
+      <Badge tone="orange">
+        <Icon name="clock" size={12} />
+        <span>{t('vnIntake.slaWarningBadge', { time: formatted })}</span>
+      </Badge>
+    );
+  }
+
+  return (
+    <Badge tone="teal">
+      <Icon name="clock" size={12} />
+      <span>{t('vnIntake.slaHealthyBadge', { time: formatted })}</span>
+    </Badge>
+  );
+}
+
+export default function VnIntakeWorkspacePage() {
+  const { requestId } = useParams<{ requestId?: string }>();
+  if (requestId) {
+    return <VnIntakeDetailWorkspace requestId={requestId} />;
+  }
+  return <VnIntakeQueueDashboard />;
+}
+
+function VnIntakeQueueDashboard() {
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const { pushToast } = useToast();
+  const queryClient = useQueryClient();
+
+  const [slaFilter, setSlaFilter] = useState<VnIntakeSlaFilter>('ALL');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [teamFilter, setTeamFilter] = useState('');
+  const [claimedByFilter, setClaimedByFilter] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [page, setPage] = useState(1);
+  const [conflictBanner, setConflictBanner] = useState<string | null>(null);
+  const [reassignTarget, setReassignTarget] = useState<VnIntakeQueueItem | null>(null);
+  const [reassignUserId, setReassignUserId] = useState('');
+  const [reassignNote, setReassignNote] = useState('');
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const queueQuery = useQuery({
+    queryKey: [
+      'staff',
+      'vn-intake',
+      'queue',
+      slaFilter,
+      statusFilter,
+      teamFilter,
+      claimedByFilter,
+      searchInput,
+      page,
+    ],
+    queryFn: ({ signal }) =>
+      vnIntakeApi.getDashboardAndQueue(
+        {
+          slaFilter,
+          status: statusFilter || undefined,
+          teamCode: teamFilter || undefined,
+          claimedBy: claimedByFilter || undefined,
+          q: searchInput.trim() || undefined,
+          page,
+          limit: 20,
+        },
+        signal,
+      ),
+  });
+
+  const isLeadOrAdmin = queueQuery.data?.viewerContext.isLeadOrAdmin ?? false;
+
+  const staffQuery = useQuery({
+    queryKey: ['staff', 'vn-intake', 'staff-list'],
+    queryFn: ({ signal }) => vnIntakeApi.listStaff(signal),
+    enabled: isLeadOrAdmin,
+  });
+
+  const claimMutation = useMutation({
+    mutationFn: (targetRequestId: string) => vnIntakeApi.claimSheet(targetRequestId),
+    onSuccess: (res) => {
+      setConflictBanner(null);
+      pushToast(t('vnIntake.claimSuccessToast'), 'info');
+      void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+      navigate(`/app/staff/vn-intake/${res.intakeSheet.requestId}`);
+    },
+    onError: (err) => {
+      void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+      if (err instanceof ApiClientError && err.status === 409) {
+        const msg = err.message || t('vnIntake.claimConflictToast');
+        setConflictBanner(msg);
+        pushToast(msg, 'error');
+        return;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      pushToast(msg, 'error');
+    },
+  });
+
+  const reassignMutation = useMutation({
+    mutationFn: (payload: { requestId: string; assigneeUserId: string; note?: string }) =>
+      vnIntakeApi.reassignSheet(payload.requestId, {
+        assigneeUserId: payload.assigneeUserId,
+        note: payload.note,
+      }),
+    onSuccess: () => {
+      setReassignTarget(null);
+      setReassignNote('');
+      pushToast(t('vnIntake.reassignSuccessToast'), 'info');
+      void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+    },
+    onError: (err) => {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    },
+  });
+
+  const kpis = queueQuery.data?.kpis;
+  const totalPages = Math.max(
+    1,
+    Math.ceil((queueQuery.data?.total ?? 0) / (queueQuery.data?.limit ?? 20)),
+  );
+
+  const kpiCards: Array<{
+    filter: VnIntakeSlaFilter;
+    label: string;
+    hint: string;
+    value: number;
+    icon: 'bell' | 'edit' | 'clock' | 'alert' | 'check';
+    highlight?: 'warning' | 'danger';
+  }> = [
+    {
+      filter: 'UNCLAIMED',
+      label: t('vnIntake.kpiUnclaimedNew'),
+      hint: t('vnIntake.kpiUnclaimedNewHint'),
+      value: kpis?.unclaimedNewCount ?? 0,
+      icon: 'bell',
+    },
+    {
+      filter: 'IN_REVIEW',
+      label: t('vnIntake.kpiInReview'),
+      hint: t('vnIntake.kpiInReviewHint'),
+      value: kpis?.inReviewCount ?? 0,
+      icon: 'edit',
+    },
+    {
+      filter: 'WAITING_CUSTOMER',
+      label: t('vnIntake.kpiWaitingCustomer'),
+      hint: t('vnIntake.kpiWaitingCustomerHint'),
+      value: kpis?.waitingCustomerCount ?? 0,
+      icon: 'clock',
+    },
+    {
+      filter: 'WARNING_12H',
+      label: t('vnIntake.kpiWarning12h'),
+      hint: t('vnIntake.kpiWarning12hHint'),
+      value: kpis?.warningUnder12hCount ?? 0,
+      icon: 'clock',
+      highlight: 'warning',
+    },
+    {
+      filter: 'BREACHED',
+      label: t('vnIntake.kpiBreached48h'),
+      hint: t('vnIntake.kpiBreached48hHint'),
+      value: kpis?.breachedOver48hCount ?? 0,
+      icon: 'alert',
+      highlight: 'danger',
+    },
+    {
+      filter: 'CN_QUOTED',
+      label: t('vnIntake.kpiCnQuoted'),
+      hint: t('vnIntake.kpiCnQuotedHint'),
+      value: kpis?.cnQuotedReadyCount ?? 0,
+      icon: 'check',
+    },
+  ];
+
+  const statusOptions = [
+    { value: '', label: t('vnIntake.filterAllStatuses') },
+    ...SOURCING_INTAKE_STATUSES.map((st) => ({
+      value: st,
+      label: t(`vnIntake.status${st}`),
+    })),
+  ];
+
+  const teamOptions = [
+    { value: '', label: t('vnIntake.filterAllTeams') },
+    ...CN_SOURCING_TEAMS.map((team) => ({
+      value: team.code,
+      label: `${team.code} · ${i18n.language === 'zh' ? team.nameZh : team.nameVi}`,
+    })),
+  ];
+
+  const assigneeOptions = useMemo(() => {
+    const base = [
+      { value: '', label: t('vnIntake.filterAllAssignees') },
+      { value: 'unclaimed', label: t('vnIntake.filterUnclaimedOnly') },
+      { value: 'me', label: t('vnIntake.filterClaimedByMe') },
+    ];
+    if (isLeadOrAdmin && staffQuery.data?.items) {
+      for (const staff of staffQuery.data.items) {
+        base.push({
+          value: staff.id,
+          label: `${staff.displayName ?? staff.email} (${staff.activeSheetCount})`,
+        });
+      }
+    }
+    return base;
+  }, [isLeadOrAdmin, staffQuery.data?.items, t]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-[11px] font-bold tracking-widest text-teal uppercase">
+            {t('vnIntake.pageEyebrow')}
+          </p>
+          <h1 className="mt-1 font-heading text-2xl font-bold text-ink">
+            {t('vnIntake.pageTitle')}
+          </h1>
+          <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+            {t('vnIntake.pageSubtitle')}
+          </p>
+        </div>
+        <Badge tone={isLeadOrAdmin ? 'blue' : 'teal'}>
+          {isLeadOrAdmin ? t('vnIntake.leadModeBadge') : t('vnIntake.staffModeBadge')}
+        </Badge>
+      </div>
+
+      {conflictBanner ? (
+        <Notice variant="danger" title={t('vnIntake.claimConflictToast')}>
+          {conflictBanner}
+        </Notice>
+      ) : null}
+
+      {/* 6 Daily Shift KPI Cards */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        {kpiCards.map((card) => {
+          const active = slaFilter === card.filter;
+          return (
+            <button
+              key={card.filter}
+              type="button"
+              onClick={() => {
+                setSlaFilter((prev) => (prev === card.filter ? 'ALL' : card.filter));
+                setPage(1);
+              }}
+              className={cn(
+                'text-left rounded-lg transition focus:outline-none focus:ring-2 focus:ring-teal',
+                active && 'ring-2 ring-teal',
+              )}
+            >
+              <Metric
+                label={card.label}
+                value={card.value}
+                hint={card.hint}
+                icon={card.icon}
+                className={cn(
+                  'h-full transition hover:border-teal',
+                  card.highlight === 'danger' &&
+                    card.value > 0 &&
+                    'border-danger-border bg-danger-bg/30',
+                  card.highlight === 'warning' &&
+                    card.value > 0 &&
+                    'border-warning-border bg-warning-bg/30',
+                  active && 'border-teal bg-mint/40',
+                )}
+              />
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Filter Bar */}
+      <Card>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+          <FormField label={t('vnIntake.filterSearchLabel')}>
+            {(props) => (
+              <Input
+                {...props}
+                icon="search"
+                value={searchInput}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  setPage(1);
+                }}
+                placeholder={t('vnIntake.filterSearchPlaceholder')}
+              />
+            )}
+          </FormField>
+
+          <FormField label={t('vnIntake.filterStatusLabel')}>
+            {(props) => (
+              <Select
+                {...props}
+                options={statusOptions}
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
+              />
+            )}
+          </FormField>
+
+          <FormField label={t('vnIntake.filterCnTeamLabel')}>
+            {(props) => (
+              <Select
+                {...props}
+                options={teamOptions}
+                value={teamFilter}
+                onChange={(e) => {
+                  setTeamFilter(e.target.value);
+                  setPage(1);
+                }}
+              />
+            )}
+          </FormField>
+
+          <FormField label={t('vnIntake.filterAssigneeLabel')}>
+            {(props) => (
+              <Select
+                {...props}
+                options={assigneeOptions}
+                value={claimedByFilter}
+                onChange={(e) => {
+                  setClaimedByFilter(e.target.value);
+                  setPage(1);
+                }}
+              />
+            )}
+          </FormField>
+        </div>
+
+        {(slaFilter !== 'ALL' || statusFilter || teamFilter || claimedByFilter || searchInput) && (
+          <div className="mt-3 flex justify-end">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSlaFilter('ALL');
+                setStatusFilter('');
+                setTeamFilter('');
+                setClaimedByFilter('');
+                setSearchInput('');
+                setPage(1);
+              }}
+            >
+              {t('vnIntake.resetFilters')}
+            </Button>
+          </div>
+        )}
+      </Card>
+
+      {/* 48h SLA Queue */}
+      <section aria-labelledby="vn-intake-queue-h2">
+        <h2 id="vn-intake-queue-h2" className="sr-only">
+          {t('vnIntake.queueTitle')}
+        </h2>
+        <Card>
+          <CardHeader
+            title={t('vnIntake.queueTitle')}
+            subtitle={t('vnIntake.queueSubtitle', { total: queueQuery.data?.total ?? 0 })}
+          />
+
+          <AsyncStateView
+            isLoading={queueQuery.isLoading}
+            error={queueQuery.error}
+            onRetry={() => void queueQuery.refetch()}
+            isEmpty={(queueQuery.data?.items.length ?? 0) === 0}
+            emptyTitle={t('vnIntake.queueEmptyTitle')}
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[920px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-line text-[11px] font-bold tracking-wide text-muted uppercase">
+                    <th className="px-3 py-2.5">{t('vnIntake.colRequestNo')}</th>
+                    <th className="px-3 py-2.5">{t('vnIntake.colProduct')}</th>
+                    <th className="px-3 py-2.5">{t('vnIntake.colCategoryAndTeam')}</th>
+                    <th className="px-3 py-2.5">{t('vnIntake.colCustomer')}</th>
+                    <th className="px-3 py-2.5">{t('vnIntake.colSla48h')}</th>
+                    <th className="px-3 py-2.5">{t('vnIntake.colChecklist')}</th>
+                    <th className="px-3 py-2.5">{t('vnIntake.colAssignee')}</th>
+                    <th className="px-3 py-2.5 text-right">{t('vnIntake.colActions')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {queueQuery.data?.items.map((item) => (
+                    <tr key={item.id} className="hover:bg-surface-alt/60">
+                      <td className="px-3 py-3 align-top">
+                        <div className="font-mono font-bold text-ink">{item.requestNo}</div>
+                        <div className="mt-1">
+                          <Badge tone={statusBadgeTone(item.status)}>
+                            {t(`vnIntake.status${item.status}`)}
+                          </Badge>
+                        </div>
+                      </td>
+
+                      <td className="px-3 py-3 align-top">
+                        <div className="font-semibold text-ink">{item.productDisplayVi}</div>
+                        {item.productDisplayZh ? (
+                          <div className="mt-0.5 text-[11px] text-teal">
+                            {item.productDisplayZh}
+                          </div>
+                        ) : null}
+                        <div className="mt-1 text-[11px] text-muted">
+                          {item.quantityUndetermined || item.quantity === null
+                            ? t('vnIntake.qtyUndeterminedBadge')
+                            : `${item.quantity.toLocaleString()} ${item.unit}`}
+                        </div>
+                      </td>
+
+                      <td className="px-3 py-3 align-top">
+                        {item.confirmedCategory ? (
+                          <div className="font-medium text-ink">{item.confirmedCategory.name}</div>
+                        ) : item.categoryUnknownByCustomer ? (
+                          <Badge tone="orange">{t('vnIntake.categoryUnknownBadge')}</Badge>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
+                        {item.targetCnTeamCode ? (
+                          <div className="mt-1">
+                            <Badge tone="blue">{item.targetCnTeamCode}</Badge>
+                          </div>
+                        ) : null}
+                      </td>
+
+                      <td className="px-3 py-3 align-top">
+                        <div className="font-medium text-ink">
+                          {item.customerDisplayName ?? '—'}
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {item.preferredReplyChannels.map((ch) => (
+                            <Badge key={ch} tone="gray">
+                              {t(`vnIntake.channel${ch}`, { defaultValue: ch })}
+                            </Badge>
+                          ))}
+                        </div>
+                      </td>
+
+                      <td className="px-3 py-3 align-top">
+                        <SlaCountdownBadge sla={item.sla} status={item.status} nowMs={nowMs} />
+                        <div className="mt-1 text-[11px] text-muted">
+                          {formatDateTime(item.sla.slaDueAt, i18n.language)}
+                        </div>
+                      </td>
+
+                      <td className="px-3 py-3 align-top">
+                        <Badge tone={item.checklistComplete ? 'teal' : 'gray'}>
+                          {item.checklistCheckedCount}/4
+                        </Badge>
+                      </td>
+
+                      <td className="px-3 py-3 align-top">
+                        {item.claimedBy ? (
+                          <div>
+                            <div className="font-semibold text-ink">
+                              {item.claimedBy.displayName ?? item.claimedBy.email}
+                            </div>
+                            <div className="text-[11px] text-muted">{item.claimedBy.email}</div>
+                          </div>
+                        ) : (
+                          <Badge tone="orange">{t('vnIntake.unclaimedLabel')}</Badge>
+                        )}
+                      </td>
+
+                      <td className="px-3 py-3 text-right align-top">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          {!item.claimedBy ? (
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              loading={
+                                claimMutation.isPending &&
+                                claimMutation.variables === item.requestId
+                              }
+                              onClick={() => claimMutation.mutate(item.requestId)}
+                            >
+                              {t('vnIntake.claimAction')}
+                            </Button>
+                          ) : null}
+
+                          <Button
+                            size="sm"
+                            variant={item.claimedBy ? 'primary' : 'secondary'}
+                            onClick={() => navigate(`/app/staff/vn-intake/${item.requestId}`)}
+                          >
+                            {t('vnIntake.openSheetAction')}
+                          </Button>
+
+                          {isLeadOrAdmin ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setReassignTarget(item);
+                                setReassignUserId(
+                                  item.claimedBy?.id ?? staffQuery.data?.items[0]?.id ?? '',
+                                );
+                                setReassignNote('');
+                              }}
+                            >
+                              {t('vnIntake.reassignAction')}
+                            </Button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mt-4">
+              <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+            </div>
+          </AsyncStateView>
+        </Card>
+      </section>
+
+      {/* Team Lead Reassignment Modal */}
+      <Modal
+        open={Boolean(reassignTarget)}
+        onClose={() => setReassignTarget(null)}
+        title={
+          reassignTarget
+            ? `${t('vnIntake.reassignModalTitle')} · ${reassignTarget.requestNo}`
+            : t('vnIntake.reassignModalTitle')
+        }
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setReassignTarget(null)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!reassignUserId || !reassignTarget}
+              loading={reassignMutation.isPending}
+              onClick={() => {
+                if (!reassignTarget || !reassignUserId) return;
+                reassignMutation.mutate({
+                  requestId: reassignTarget.requestId,
+                  assigneeUserId: reassignUserId,
+                  note: reassignNote.trim() || undefined,
+                });
+              }}
+            >
+              {t('vnIntake.reassignConfirmAction')}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <FormField label={t('vnIntake.reassignSelectLabel')} required>
+            {(props) => (
+              <Select
+                {...props}
+                value={reassignUserId}
+                onChange={(e) => setReassignUserId(e.target.value)}
+                options={(staffQuery.data?.items ?? []).map((st) => ({
+                  value: st.id,
+                  label: `${st.displayName ?? st.email} (${st.activeSheetCount})`,
+                }))}
+              />
+            )}
+          </FormField>
+
+          <FormField label={t('vnIntake.reassignNoteLabel')}>
+            {(props) => (
+              <Textarea
+                {...props}
+                value={reassignNote}
+                onChange={(e) => setReassignNote(e.target.value)}
+                placeholder={t('vnIntake.reassignNotePlaceholder')}
+              />
+            )}
+          </FormField>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const { pushToast } = useToast();
+  const queryClient = useQueryClient();
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const detailQuery = useQuery({
+    queryKey: ['staff', 'vn-intake', 'detail', requestId],
+    queryFn: ({ signal }) => vnIntakeApi.getSheetDetail(requestId, signal),
+  });
+
+  const catalogQuery = useQuery({
+    queryKey: ['staff', 'vn-intake', 'categories'],
+    queryFn: ({ signal }) => vnIntakeApi.listCategoriesAndTeams(signal),
+  });
+
+  const isLeadOrAdmin = detailQuery.data?.viewerContext.isLeadOrAdmin ?? false;
+  const staffQuery = useQuery({
+    queryKey: ['staff', 'vn-intake', 'staff-list'],
+    queryFn: ({ signal }) => vnIntakeApi.listStaff(signal),
+    enabled: isLeadOrAdmin,
+  });
+
+  // Right-pane form state synced from server sheet
+  const [normProductVi, setNormProductVi] = useState('');
+  const [normProductZh, setNormProductZh] = useState('');
+  const [confirmedCategoryId, setConfirmedCategoryId] = useState('');
+  const [targetCnTeamCode, setTargetCnTeamCode] = useState<string>('');
+  const [normQtyRaw, setNormQtyRaw] = useState('');
+  const [normUnit, setNormUnit] = useState('pcs');
+  const [normSpecs, setNormSpecs] = useState<NormalizedBilingualSpec[]>([]);
+  const [internalNotesCn, setInternalNotesCn] = useState('');
+  const [checklist, setChecklist] = useState<IntakeChecklistState>(EMPTY_INTAKE_CHECKLIST);
+
+  // Contact log form state
+  const [contactChannel, setContactChannel] = useState<SourcingContactChannelCode>('ZALO');
+  const [contactSummary, setContactSummary] = useState('');
+
+  // Modals & banners
+  const [conflictBanner, setConflictBanner] = useState<string | null>(null);
+  const [handoffModalSheet, setHandoffModalSheet] = useState<BilingualHandoffSheetView | null>(
+    null,
+  );
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const [reassignUserId, setReassignUserId] = useState('');
+  const [reassignNote, setReassignNote] = useState('');
+
+  const hydrateFromDetail = (data: VnIntakeDetailResponse) => {
+    const s = data.intakeSheet;
+    setNormProductVi(s.normalizedProductNameVi ?? '');
+    setNormProductZh(s.normalizedProductNameZh ?? '');
+    setConfirmedCategoryId(s.confirmedCategoryId ?? '');
+    setTargetCnTeamCode(s.targetCnTeamCode ?? '');
+    setNormQtyRaw(s.normalizedQuantity !== null ? String(s.normalizedQuantity) : '');
+    setNormUnit(s.normalizedUnit ?? 'pcs');
+    setNormSpecs(s.normalizedSpecs.length > 0 ? s.normalizedSpecs : []);
+    setInternalNotesCn(s.internalNotesForCn ?? '');
+    setChecklist(s.checklistState);
+  };
+
+  const sheetSyncKey = detailQuery.data
+    ? `${detailQuery.data.intakeSheet.id}:${detailQuery.data.intakeSheet.status}:${detailQuery.data.intakeSheet.claimedBy?.id ?? ''}:${detailQuery.data.intakeSheet.dispatchedToCnAt ?? ''}`
+    : '';
+
+  useEffect(() => {
+    if (detailQuery.data) {
+      hydrateFromDetail(detailQuery.data);
+    }
+  }, [sheetSyncKey]);
+
+  const categories = catalogQuery.data?.categories ?? [];
+  const cnTeams = catalogQuery.data?.cnTeams ?? CN_SOURCING_TEAMS;
+
+  const handleCategoryChange = (nextCatId: string) => {
+    setConfirmedCategoryId(nextCatId);
+    const found = categories.find((c) => c.id === nextCatId);
+    if (found?.cnTeamCode && isCnTeamCode(found.cnTeamCode)) {
+      setTargetCnTeamCode(found.cnTeamCode);
+    }
+  };
+
+  const hasClientPiiInNotes = useMemo(() => CLIENT_PII_RE.test(internalNotesCn), [internalNotesCn]);
+
+  const checklistCheckedCount = Object.values(checklist).filter(Boolean).length;
+  const isAllChecklistComplete = isIntakeChecklistComplete(checklist);
+  const hasValidCnTeam = isCnTeamCode(targetCnTeamCode);
+
+  const buildUpdatePayload = (
+    overrideStatus?: 'IN_REVIEW' | 'WAITING_CUSTOMER_INFO' | 'READY_FOR_CN',
+  ) => ({
+    normalizedProductNameVi: normProductVi.trim() || null,
+    normalizedProductNameZh: normProductZh.trim() || null,
+    confirmedCategoryId: confirmedCategoryId || null,
+    targetCnTeamCode: isCnTeamCode(targetCnTeamCode) ? targetCnTeamCode : null,
+    normalizedQuantity:
+      normQtyRaw.trim() && Number(normQtyRaw) >= 1 ? Math.floor(Number(normQtyRaw)) : null,
+    normalizedUnit: normUnit.trim() || null,
+    normalizedSpecs: normSpecs
+      .filter((row) => row.labelVi.trim() && row.valueVi.trim())
+      .map((row, idx) => ({
+        key: row.key || `spec_${idx + 1}`,
+        labelVi: row.labelVi.trim(),
+        labelZh: row.labelZh?.trim() || undefined,
+        valueVi: row.valueVi.trim(),
+        valueZh: row.valueZh?.trim() || undefined,
+        unit: row.unit?.trim() || undefined,
+      })),
+    internalNotesForCn: internalNotesCn.trim() || null,
+    checklistState: checklist,
+    ...(overrideStatus ? { status: overrideStatus } : {}),
+  });
+
+  const claimMutation = useMutation({
+    mutationFn: () => vnIntakeApi.claimSheet(requestId),
+    onSuccess: (res) => {
+      setConflictBanner(null);
+      hydrateFromDetail(res);
+      pushToast(t('vnIntake.claimSuccessToast'), 'info');
+      void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+    },
+    onError: (err) => {
+      void detailQuery.refetch();
+      if (err instanceof ApiClientError && err.status === 409) {
+        const msg = err.message || t('vnIntake.claimConflictToast');
+        setConflictBanner(msg);
+        pushToast(msg, 'error');
+        return;
+      }
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: (overrideStatus?: 'IN_REVIEW' | 'WAITING_CUSTOMER_INFO' | 'READY_FOR_CN') =>
+      vnIntakeApi.updateSheet(requestId, buildUpdatePayload(overrideStatus)),
+    onSuccess: (res) => {
+      hydrateFromDetail(res);
+      pushToast(t('vnIntake.saveSuccessToast'), 'info');
+      void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+    },
+    onError: (err) => {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    },
+  });
+
+  const contactLogMutation = useMutation({
+    mutationFn: (opts: { markWaitingCustomerInfo?: boolean; resumeInReview?: boolean }) =>
+      vnIntakeApi.addContactLog(requestId, {
+        channel: contactChannel,
+        summary: contactSummary.trim(),
+        markWaitingCustomerInfo: opts.markWaitingCustomerInfo,
+        resumeInReview: opts.resumeInReview,
+      }),
+    onSuccess: (res) => {
+      setContactSummary('');
+      hydrateFromDetail(res);
+      pushToast(t('vnIntake.contactSavedToast'), 'info');
+      void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+    },
+    onError: (err) => {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    },
+  });
+
+  const dispatchMutation = useMutation({
+    mutationFn: async () => {
+      await vnIntakeApi.updateSheet(requestId, buildUpdatePayload());
+      return vnIntakeApi.dispatchToCn(requestId, {
+        targetCnTeamCode: targetCnTeamCode as CnTeamCode,
+        internalNotesForCn: internalNotesCn.trim() || null,
+      });
+    },
+    onSuccess: (res) => {
+      hydrateFromDetail(res.detail);
+      setHandoffModalSheet(res.bilingualHandoffSheet);
+      pushToast(t('vnIntake.dispatchSuccessToast'), 'info');
+      void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+    },
+    onError: (err) => {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    },
+  });
+
+  const reassignMutation = useMutation({
+    mutationFn: () =>
+      vnIntakeApi.reassignSheet(requestId, {
+        assigneeUserId: reassignUserId,
+        note: reassignNote.trim() || undefined,
+      }),
+    onSuccess: (res) => {
+      setReassignOpen(false);
+      setReassignNote('');
+      hydrateFromDetail(res);
+      pushToast(t('vnIntake.reassignSuccessToast'), 'info');
+      void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+    },
+    onError: (err) => {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    },
+  });
+
+  const detail = detailQuery.data;
+  const canEdit = detail?.viewerContext.canEdit ?? false;
+  const orig = detail?.customerOriginal;
+  const sheet = detail?.intakeSheet;
+  const canDispatchState = sheet?.status === 'IN_REVIEW' || sheet?.status === 'READY_FOR_CN';
+  const dispatchUnlocked =
+    canEdit &&
+    canDispatchState &&
+    isAllChecklistComplete &&
+    hasValidCnTeam &&
+    Boolean(normProductVi.trim()) &&
+    !hasClientPiiInNotes;
+
+  return (
+    <AsyncStateView
+      isLoading={detailQuery.isLoading}
+      error={detailQuery.error}
+      onRetry={() => void detailQuery.refetch()}
+    >
+      {detail && orig && sheet ? (
+        <div className="space-y-5">
+          {/* Top Sticky Action Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-4 shadow-card">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon="arrowLeft"
+                  onClick={() => navigate('/app/staff/vn-intake')}
+                >
+                  {t('vnIntake.backToQueue')}
+                </Button>
+                <h1 className="font-mono text-base font-bold text-ink">{orig.requestNo}</h1>
+                <Badge tone={statusBadgeTone(sheet.status)}>
+                  {t(`vnIntake.status${sheet.status}`)}
+                </Badge>
+                <SlaCountdownBadge sla={sheet.sla} status={sheet.status} nowMs={nowMs} />
+              </div>
+              <p className="text-xs text-muted">
+                {t('vnIntake.detailSubtitle', {
+                  createdAt: formatDateTime(orig.createdAt, i18n.language),
+                  slaDueAt: formatDateTime(sheet.sla.slaDueAt, i18n.language),
+                })}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {sheet.claimedBy ? (
+                <Badge tone="teal">{sheet.claimedBy.displayName ?? sheet.claimedBy.email}</Badge>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={claimMutation.isPending}
+                  onClick={() => claimMutation.mutate()}
+                >
+                  {t('vnIntake.claimAction')}
+                </Button>
+              )}
+
+              {detail.viewerContext.canReassign ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setReassignUserId(sheet.claimedBy?.id ?? staffQuery.data?.items[0]?.id ?? '');
+                    setReassignOpen(true);
+                  }}
+                >
+                  {t('vnIntake.reassignAction')}
+                </Button>
+              ) : null}
+
+              <Button
+                variant="soft"
+                size="sm"
+                onClick={() => setHandoffModalSheet(detail.bilingualHandoffPreview)}
+              >
+                {t('vnIntake.previewHandoffAction')}
+              </Button>
+            </div>
+          </div>
+
+          {conflictBanner ? (
+            <Notice variant="danger" title={t('vnIntake.claimConflictToast')}>
+              {conflictBanner}
+            </Notice>
+          ) : null}
+
+          {detail.viewerContext.canClaim ? (
+            <Notice variant="warning" title={t('vnIntake.claimNoticeTitle')}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span>{t('vnIntake.claimNoticeBody')}</span>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={claimMutation.isPending}
+                  onClick={() => claimMutation.mutate()}
+                >
+                  {t('vnIntake.claimAction')}
+                </Button>
+              </div>
+            </Notice>
+          ) : !canEdit && sheet.claimedBy ? (
+            <Notice variant="info">
+              {t('vnIntake.claimedByOtherNotice', {
+                assignee: sheet.claimedBy.displayName ?? sheet.claimedBy.email,
+              })}
+            </Notice>
+          ) : null}
+
+          {/* 2-Column Side-by-Side Processing Grid */}
+          <h2 className="sr-only">{t('vnIntake.pageTitle')}</h2>
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+            {/* LEFT COLUMN: 100% Read-Only Customer Original + Customer Contact Log */}
+            <div className="space-y-5">
+              <Card className="border-l-4 border-l-navy">
+                <CardHeader
+                  title={t('vnIntake.leftPaneTitle')}
+                  subtitle={t('vnIntake.leftPaneSubtitle')}
+                  actions={
+                    <Badge tone="gray">
+                      <Icon name="lock" size={12} />
+                      <span>{t('vnIntake.immutableBadge')}</span>
+                    </Badge>
+                  }
+                />
+
+                <div className="space-y-5 text-xs">
+                  {/* Section 1: Product & Volume */}
+                  <section className="space-y-2 rounded-md border border-line bg-surface-alt/40 p-3.5">
+                    <h4 className="font-bold text-ink">{t('vnIntake.origSectionProduct')}</h4>
+                    <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <dt className="text-muted">{t('vnIntake.origProductName')}</dt>
+                        <dd className="font-semibold text-ink">{orig.productName}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted">{t('vnIntake.origCategory')}</dt>
+                        <dd className="font-medium text-ink">
+                          {orig.categoryUnknownByCustomer ? (
+                            <Badge tone="orange">{t('vnIntake.categoryUnknownBadge')}</Badge>
+                          ) : (
+                            (orig.categoryBreadcrumbSnapshot ?? orig.category?.name ?? '—')
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted">{t('vnIntake.origQuantity')}</dt>
+                        <dd className="font-semibold text-ink">
+                          {orig.quantityUndetermined || orig.quantity === null
+                            ? t('vnIntake.qtyUndeterminedBadge')
+                            : `${orig.quantity.toLocaleString()} ${orig.quantityUnit}`}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted">{t('vnIntake.origTargetPrice')}</dt>
+                        <dd className="font-semibold text-ink">
+                          {orig.targetUnitPrice
+                            ? `${orig.targetUnitPrice} ${orig.targetCurrency}`
+                            : '—'}
+                        </dd>
+                      </div>
+                      {orig.market ? (
+                        <div className="sm:col-span-2">
+                          <dt className="text-muted">{t('vnIntake.origMarket')}</dt>
+                          <dd className="text-ink">{orig.market}</dd>
+                        </div>
+                      ) : null}
+                      {orig.content ? (
+                        <div className="sm:col-span-2">
+                          <dt className="text-muted">{t('vnIntake.origDescription')}</dt>
+                          <dd className="whitespace-pre-wrap text-ink">{orig.content}</dd>
+                        </div>
+                      ) : null}
+                    </dl>
+                  </section>
+
+                  {/* Section 2: Specs, Attachments & Reference Links */}
+                  <section className="space-y-2.5 rounded-md border border-line bg-surface-alt/40 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-bold text-ink">{t('vnIntake.origSectionSpecs')}</h4>
+                      <Badge tone={orig.specFilesProvided ? 'teal' : 'gray'}>
+                        {orig.specFilesProvided
+                          ? t('vnIntake.origSpecFilesYes')
+                          : t('vnIntake.origSpecFilesNo')}
+                      </Badge>
+                    </div>
+
+                    {orig.structuredSpecs.length > 0 ? (
+                      <div className="divide-y divide-line rounded border border-line bg-surface">
+                        {orig.structuredSpecs.map((sp, idx) => (
+                          <div key={idx} className="flex justify-between gap-3 px-3 py-1.5">
+                            <span className="font-medium text-muted">
+                              {sp.label ?? sp.name ?? `#${idx + 1}`}
+                            </span>
+                            <span className="font-semibold text-ink">
+                              {sp.value} {sp.unit ?? ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-muted">{t('vnIntake.origStructuredSpecsEmpty')}</p>
+                    )}
+
+                    {orig.additionalRequirements ? (
+                      <div>
+                        <div className="text-muted">{t('vnIntake.origAdditionalReq')}</div>
+                        <p className="mt-0.5 whitespace-pre-wrap text-ink">
+                          {orig.additionalRequirements}
+                        </p>
+                      </div>
+                    ) : null}
+
+                    <div>
+                      <div className="font-semibold text-ink">
+                        {t('vnIntake.origAttachmentsTitle', { count: orig.attachments.length })}
+                      </div>
+                      {orig.attachments.length > 0 ? (
+                        <ul className="mt-1.5 space-y-1">
+                          {orig.attachments.map((att) => (
+                            <li
+                              key={att.id}
+                              className="flex items-center justify-between rounded border border-line bg-surface px-2.5 py-1.5"
+                            >
+                              <span className="truncate font-medium text-ink">{att.fileName}</span>
+                              <Badge tone="blue">{att.kind}</Badge>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-1 text-muted">{t('vnIntake.origAttachmentsEmpty')}</p>
+                      )}
+                    </div>
+
+                    {orig.referenceLinks.length > 0 ? (
+                      <div>
+                        <div className="font-semibold text-ink">
+                          {t('vnIntake.origRefLinksTitle')}
+                        </div>
+                        <ul className="mt-1 space-y-1">
+                          {orig.referenceLinks.map((url, idx) => (
+                            <li key={idx}>
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 break-all text-teal underline"
+                              >
+                                <Icon name="link" size={12} />
+                                <span>{url}</span>
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </section>
+
+                  {/* Section 3: Customer Identity & Preferred Channels (VN Internal Only) */}
+                  <section className="space-y-2 rounded-md border border-warning-border/60 bg-warning-bg/20 p-3.5">
+                    <h4 className="font-bold text-ink">{t('vnIntake.origSectionCustomer')}</h4>
+                    <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <dt className="text-muted">{t('vnIntake.origContactName')}</dt>
+                        <dd className="font-semibold text-ink">{orig.contactFullName ?? '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted">{t('vnIntake.origCompanyName')}</dt>
+                        <dd className="font-semibold text-ink">
+                          {orig.customerEntityType === 'BUSINESS'
+                            ? (orig.companyName ?? t('vnIntake.origEntityBusiness'))
+                            : t('vnIntake.origEntityIndividual')}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted">{t('vnIntake.origPhone')}</dt>
+                        <dd className="font-mono font-semibold text-ink">
+                          {orig.contactPhone ?? '—'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted">{t('vnIntake.origZalo')}</dt>
+                        <dd className="font-mono font-semibold text-ink">
+                          {orig.contactZalo ?? '—'}
+                        </dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="text-muted">{t('vnIntake.origEmail')}</dt>
+                        <dd className="font-mono text-ink">{orig.contactEmail ?? '—'}</dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="text-muted">{t('vnIntake.origPreferredChannels')}</dt>
+                        <dd className="mt-1 flex flex-wrap gap-1.5">
+                          {orig.preferredReplyChannels.length > 0
+                            ? orig.preferredReplyChannels.map((ch) => (
+                                <Badge key={ch} tone="teal">
+                                  {t(`vnIntake.channel${ch}`, { defaultValue: ch })}
+                                </Badge>
+                              ))
+                            : '—'}
+                        </dd>
+                      </div>
+                    </dl>
+                  </section>
+                </div>
+              </Card>
+
+              {/* Customer Contact Log & SLA Pause/Resume */}
+              <Card>
+                <CardHeader
+                  title={t('vnIntake.contactLogTitle')}
+                  subtitle={t('vnIntake.contactLogSubtitle')}
+                  actions={
+                    canEdit ? (
+                      sheet.status === 'WAITING_CUSTOMER_INFO' ? (
+                        <Button
+                          size="sm"
+                          variant="soft"
+                          loading={saveMutation.isPending}
+                          onClick={() => saveMutation.mutate('IN_REVIEW')}
+                        >
+                          {t('vnIntake.resumeSlaAction')}
+                        </Button>
+                      ) : sheet.status === 'IN_REVIEW' ? (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={saveMutation.isPending}
+                          onClick={() => saveMutation.mutate('WAITING_CUSTOMER_INFO')}
+                        >
+                          {t('vnIntake.pauseSlaAction')}
+                        </Button>
+                      ) : null
+                    ) : null
+                  }
+                />
+
+                {canEdit ? (
+                  <div className="mb-4 space-y-3 rounded-md border border-line bg-surface-alt/30 p-3.5">
+                    <FormField label={t('vnIntake.contactChannelLabel')}>
+                      {(props) => (
+                        <Select
+                          {...props}
+                          value={contactChannel}
+                          onChange={(e) =>
+                            setContactChannel(e.target.value as SourcingContactChannelCode)
+                          }
+                          options={[
+                            { value: 'PHONE', label: t('vnIntake.channelPHONE') },
+                            { value: 'ZALO', label: t('vnIntake.channelZALO') },
+                            { value: 'EMAIL', label: t('vnIntake.channelEMAIL') },
+                            { value: 'WEB_CHAT', label: t('vnIntake.channelWEB_CHAT') },
+                          ]}
+                        />
+                      )}
+                    </FormField>
+
+                    <FormField label={t('vnIntake.contactSummaryLabel')}>
+                      {(props) => (
+                        <Textarea
+                          {...props}
+                          value={contactSummary}
+                          onChange={(e) => setContactSummary(e.target.value)}
+                          placeholder={t('vnIntake.contactSummaryPlaceholder')}
+                        />
+                      )}
+                    </FormField>
+
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={contactSummary.trim().length < 2}
+                        loading={contactLogMutation.isPending}
+                        onClick={() => contactLogMutation.mutate({})}
+                      >
+                        {t('vnIntake.logOnlyAction')}
+                      </Button>
+
+                      {sheet.status === 'WAITING_CUSTOMER_INFO' ? (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={contactSummary.trim().length < 2}
+                          loading={contactLogMutation.isPending}
+                          onClick={() => contactLogMutation.mutate({ resumeInReview: true })}
+                        >
+                          {t('vnIntake.logAndResumeSlaAction')}
+                        </Button>
+                      ) : sheet.status === 'IN_REVIEW' ? (
+                        <Button
+                          size="sm"
+                          variant="navy"
+                          disabled={contactSummary.trim().length < 2}
+                          loading={contactLogMutation.isPending}
+                          onClick={() =>
+                            contactLogMutation.mutate({ markWaitingCustomerInfo: true })
+                          }
+                        >
+                          {t('vnIntake.logAndPauseSlaAction')}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+
+                {sheet.contactLogs.length > 0 ? (
+                  <ul className="space-y-2.5 text-xs">
+                    {sheet.contactLogs.map((log) => (
+                      <li key={log.id} className="rounded-md border border-line bg-surface p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Badge tone="blue">{t(`vnIntake.channel${log.channel}`)}</Badge>
+                            <span className="font-semibold text-ink">
+                              {log.staff.displayName ?? log.staff.email}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-muted">
+                            {formatDateTime(log.contactedAt, i18n.language)}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 whitespace-pre-wrap text-ink">{log.summary}</p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-muted">{t('vnIntake.contactLogEmpty')}</p>
+                )}
+              </Card>
+            </div>
+
+            {/* RIGHT COLUMN: Internal Normalized Sheet, Warehouse CNY Suggestions & 4-Item Checklist */}
+            <div className="space-y-5">
+              {/* Warehouse Accumulated Suggestions */}
+              <Card className="border-l-4 border-l-teal">
+                <CardHeader
+                  title={t('vnIntake.warehouseTitle')}
+                  subtitle={t('vnIntake.warehouseSubtitle')}
+                />
+
+                {detail.warehouseSuggestions.length > 0 ? (
+                  <div className="space-y-3 text-xs">
+                    {detail.warehouseSuggestions.map((sug) => (
+                      <div
+                        key={sug.productId}
+                        className="rounded-md border border-line bg-surface-alt/50 p-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="font-bold text-ink">{sug.nameVi}</div>
+                            {sug.nameZh ? (
+                              <div className="text-teal font-medium">{sug.nameZh}</div>
+                            ) : null}
+                          </div>
+                          {canEdit && sug.nameZh ? (
+                            <Button
+                              size="sm"
+                              variant="soft"
+                              onClick={() => setNormProductZh(sug.nameZh ?? '')}
+                            >
+                              {t('vnIntake.warehouseApplyZhAction')}
+                            </Button>
+                          ) : null}
+                        </div>
+
+                        <div className="mt-2 divide-y divide-line rounded border border-line bg-surface">
+                          {sug.recentQuotes.map((q) => (
+                            <div
+                              key={q.quoteId}
+                              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                            >
+                              <div>
+                                <div className="font-semibold text-ink">
+                                  {q.supplier.displayNameVi ?? q.supplier.legalNameZh}
+                                </div>
+                                <div className="text-[11px] text-muted">
+                                  {[q.supplier.province, q.supplier.industrialCluster]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </div>
+                              </div>
+                              <div className="text-right">
+                                <div className="font-mono text-sm font-bold text-teal">
+                                  ¥{q.unitPriceCny} / {q.unit}
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap justify-end gap-1">
+                                  <Badge tone="gray">
+                                    {t('vnIntake.warehouseMoq', { moq: q.moq })}
+                                  </Badge>
+                                  <Badge tone="blue">{q.incoterms}</Badge>
+                                  <Badge tone={q.taxIncluded ? 'teal' : 'gray'}>
+                                    {q.taxIncluded
+                                      ? t('vnIntake.warehouseTaxIncluded')
+                                      : t('vnIntake.warehouseTaxExcluded')}
+                                  </Badge>
+                                  {q.leadTimeDays ? (
+                                    <Badge tone="gray">
+                                      {t('vnIntake.warehouseLeadDays', { days: q.leadTimeDays })}
+                                    </Badge>
+                                  ) : null}
+                                  <Badge
+                                    tone={
+                                      q.supplier.legalVerificationStatus === 'VERIFIED'
+                                        ? 'teal'
+                                        : 'orange'
+                                    }
+                                  >
+                                    {q.supplier.legalVerificationStatus === 'VERIFIED'
+                                      ? t('vnIntake.warehouseVerifiedBadge')
+                                      : t('vnIntake.warehousePendingBadge')}
+                                  </Badge>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted">{t('vnIntake.warehouseEmpty')}</p>
+                )}
+              </Card>
+
+              {/* Normalized Internal Form */}
+              <Card>
+                <CardHeader
+                  title={t('vnIntake.rightPaneTitle')}
+                  subtitle={t('vnIntake.rightPaneSubtitle')}
+                />
+
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <FormField label={t('vnIntake.normProductViLabel')} required>
+                      {(props) => (
+                        <Input
+                          {...props}
+                          disabled={!canEdit}
+                          value={normProductVi}
+                          onChange={(e) => setNormProductVi(e.target.value)}
+                          placeholder={t('vnIntake.normProductViPlaceholder')}
+                        />
+                      )}
+                    </FormField>
+
+                    <FormField label={t('vnIntake.normProductZhLabel')}>
+                      {(props) => (
+                        <Input
+                          {...props}
+                          disabled={!canEdit}
+                          value={normProductZh}
+                          onChange={(e) => setNormProductZh(e.target.value)}
+                          placeholder={t('vnIntake.normProductZhPlaceholder')}
+                        />
+                      )}
+                    </FormField>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <FormField label={t('vnIntake.confirmedCategoryLabel')} required>
+                      {(props) => (
+                        <Select
+                          {...props}
+                          disabled={!canEdit}
+                          value={confirmedCategoryId}
+                          onChange={(e) => handleCategoryChange(e.target.value)}
+                          options={[
+                            { value: '', label: t('vnIntake.selectCategoryPlaceholder') },
+                            ...categories.map((cat) => ({
+                              value: cat.id,
+                              label: `${cat.name}${cat.nameZh ? ` (${cat.nameZh})` : ''}${cat.cnTeamCode ? ` → ${cat.cnTeamCode}` : ''}`,
+                            })),
+                          ]}
+                        />
+                      )}
+                    </FormField>
+
+                    <FormField
+                      label={t('vnIntake.targetCnTeamLabel')}
+                      hint={t('vnIntake.autoMappedHint')}
+                      required
+                    >
+                      {(props) => (
+                        <Select
+                          {...props}
+                          disabled={!canEdit}
+                          value={targetCnTeamCode}
+                          onChange={(e) => setTargetCnTeamCode(e.target.value)}
+                          options={[
+                            { value: '', label: t('vnIntake.selectCnTeamPlaceholder') },
+                            ...cnTeams.map((team) => ({
+                              value: team.code,
+                              label: `${team.code} · ${team.nameVi} (${team.nameZh})`,
+                            })),
+                          ]}
+                        />
+                      )}
+                    </FormField>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <FormField label={t('vnIntake.normQuantityLabel')}>
+                      {(props) => (
+                        <Input
+                          {...props}
+                          type="number"
+                          min={1}
+                          disabled={!canEdit}
+                          value={normQtyRaw}
+                          onChange={(e) => setNormQtyRaw(e.target.value)}
+                        />
+                      )}
+                    </FormField>
+
+                    <FormField label={t('vnIntake.normUnitLabel')}>
+                      {(props) => (
+                        <Input
+                          {...props}
+                          disabled={!canEdit}
+                          value={normUnit}
+                          onChange={(e) => setNormUnit(e.target.value)}
+                        />
+                      )}
+                    </FormField>
+                  </div>
+
+                  {/* Bilingual VI-ZH Spec Rows */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-ink">
+                        {t('vnIntake.normSpecsTitle')}
+                      </span>
+                      {canEdit ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            setNormSpecs((prev) => [
+                              ...prev,
+                              {
+                                key: `spec_${Date.now()}`,
+                                labelVi: '',
+                                labelZh: '',
+                                valueVi: '',
+                                valueZh: '',
+                                unit: '',
+                              },
+                            ])
+                          }
+                        >
+                          {t('vnIntake.addSpecRowAction')}
+                        </Button>
+                      ) : null}
+                    </div>
+
+                    {normSpecs.map((row, idx) => (
+                      <div
+                        key={row.key || idx}
+                        className="grid grid-cols-1 gap-2 rounded-md border border-line bg-surface-alt/40 p-2.5 sm:grid-cols-12"
+                      >
+                        <div className="sm:col-span-3">
+                          <Input
+                            disabled={!canEdit}
+                            aria-label={`${t('vnIntake.specLabelViPlaceholder')} ${idx + 1}`}
+                            placeholder={t('vnIntake.specLabelViPlaceholder')}
+                            value={row.labelVi}
+                            onChange={(e) =>
+                              setNormSpecs((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx ? { ...r, labelVi: e.target.value } : r,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <Input
+                            disabled={!canEdit}
+                            aria-label={`${t('vnIntake.specLabelZhPlaceholder')} ${idx + 1}`}
+                            placeholder={t('vnIntake.specLabelZhPlaceholder')}
+                            value={row.labelZh ?? ''}
+                            onChange={(e) =>
+                              setNormSpecs((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx ? { ...r, labelZh: e.target.value } : r,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <Input
+                            disabled={!canEdit}
+                            aria-label={`${t('vnIntake.specValueViPlaceholder')} ${idx + 1}`}
+                            placeholder={t('vnIntake.specValueViPlaceholder')}
+                            value={row.valueVi}
+                            onChange={(e) =>
+                              setNormSpecs((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx ? { ...r, valueVi: e.target.value } : r,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <Input
+                            disabled={!canEdit}
+                            aria-label={`${t('vnIntake.specValueZhPlaceholder')} ${idx + 1}`}
+                            placeholder={t('vnIntake.specValueZhPlaceholder')}
+                            value={row.valueZh ?? ''}
+                            onChange={(e) =>
+                              setNormSpecs((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx ? { ...r, valueZh: e.target.value } : r,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="flex items-center justify-end sm:col-span-1">
+                          {canEdit ? (
+                            <IconButton
+                              icon="trash"
+                              size="sm"
+                              variant="danger"
+                              aria-label={t('vnIntake.removeSpecRowAria')}
+                              onClick={() =>
+                                setNormSpecs((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                            />
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* PII-Guarded Internal Technical Notes for China */}
+                  <FormField
+                    label={t('vnIntake.internalNotesCnLabel')}
+                    hint={t('vnIntake.piiZeroLeakRule')}
+                    error={hasClientPiiInNotes ? t('vnIntake.internalNotesPiiWarning') : undefined}
+                  >
+                    {(props) => (
+                      <Textarea
+                        {...props}
+                        disabled={!canEdit}
+                        value={internalNotesCn}
+                        onChange={(e) => setInternalNotesCn(e.target.value)}
+                        placeholder={t('vnIntake.internalNotesCnPlaceholder')}
+                      />
+                    )}
+                  </FormField>
+                </div>
+              </Card>
+
+              {/* Mandatory 4-Item Checklist & Dispatch to China Gate */}
+              <Card className="border-2 border-teal/40">
+                <CardHeader
+                  title={t('vnIntake.checklistTitle')}
+                  subtitle={t('vnIntake.checklistSubtitle')}
+                  actions={
+                    <Badge tone={isAllChecklistComplete ? 'teal' : 'orange'}>
+                      {t('vnIntake.checklistProgress', { count: checklistCheckedCount })}
+                    </Badge>
+                  }
+                />
+
+                <div className="space-y-3">
+                  <Checkbox
+                    disabled={!canEdit}
+                    checked={checklist.hasClearProductAndCategory}
+                    onChange={(e) =>
+                      setChecklist((prev) => ({
+                        ...prev,
+                        hasClearProductAndCategory: e.target.checked,
+                      }))
+                    }
+                    label={t('vnIntake.check1ProductAndCategory')}
+                  />
+                  <Checkbox
+                    disabled={!canEdit}
+                    checked={checklist.hasSufficientSpecsOrSample}
+                    onChange={(e) =>
+                      setChecklist((prev) => ({
+                        ...prev,
+                        hasSufficientSpecsOrSample: e.target.checked,
+                      }))
+                    }
+                    label={t('vnIntake.check2SpecsOrSample')}
+                  />
+                  <Checkbox
+                    disabled={!canEdit}
+                    checked={checklist.hasConfirmedPurchaseDemand}
+                    onChange={(e) =>
+                      setChecklist((prev) => ({
+                        ...prev,
+                        hasConfirmedPurchaseDemand: e.target.checked,
+                      }))
+                    }
+                    label={t('vnIntake.check3PurchaseDemand')}
+                  />
+                  <Checkbox
+                    disabled={!canEdit}
+                    checked={checklist.hasVerifiedCustomerContact}
+                    onChange={(e) =>
+                      setChecklist((prev) => ({
+                        ...prev,
+                        hasVerifiedCustomerContact: e.target.checked,
+                      }))
+                    }
+                    label={t('vnIntake.check4CustomerContact')}
+                  />
+                </div>
+
+                {!isAllChecklistComplete || !hasValidCnTeam ? (
+                  <p className="mt-3 text-xs font-medium text-warning">
+                    {t('vnIntake.checklistLockedHint')}
+                  </p>
+                ) : null}
+
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+                  <Button
+                    variant="secondary"
+                    disabled={!canEdit || hasClientPiiInNotes}
+                    loading={saveMutation.isPending}
+                    onClick={() => saveMutation.mutate(undefined)}
+                  >
+                    {t('vnIntake.saveDraftAction')}
+                  </Button>
+
+                  {sheet.status === 'SENT_TO_CN' ||
+                  sheet.status === 'CN_ACCEPTED' ||
+                  sheet.status === 'CN_QUOTED' ? (
+                    <Badge tone="teal">
+                      <Icon name="check" size={14} />
+                      <span>
+                        {t('vnIntake.dispatchedAlreadyBadge', {
+                          team: sheet.targetCnTeamCode ?? 'CN',
+                        })}
+                      </span>
+                    </Badge>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      icon="globe"
+                      disabled={!dispatchUnlocked}
+                      loading={dispatchMutation.isPending}
+                      onClick={() => dispatchMutation.mutate()}
+                    >
+                      {t('vnIntake.dispatchToCnAction')}
+                    </Button>
+                  )}
+                </div>
+              </Card>
+            </div>
+          </div>
+
+          {/* Bilingual Handoff Sheet Modal (Proves Customer PII is 100% Stripped) */}
+          <Modal
+            open={Boolean(handoffModalSheet)}
+            onClose={() => setHandoffModalSheet(null)}
+            title={t('vnIntake.handoffModalTitle')}
+            maxWidthClass="max-w-2xl"
+            footer={
+              <Button variant="primary" onClick={() => setHandoffModalSheet(null)}>
+                {t('common.close')}
+              </Button>
+            }
+          >
+            {handoffModalSheet ? (
+              <div className="space-y-4 text-xs">
+                <Notice variant="info" title={t('vnIntake.handoffNoCustomerPiiConfirm')}>
+                  {t('vnIntake.handoffPiiStrippedBanner')}
+                </Notice>
+
+                <div className="grid grid-cols-1 gap-3 rounded-md border border-line bg-surface-alt/50 p-3.5 sm:grid-cols-2">
+                  <div>
+                    <div className="text-muted">{t('vnIntake.handoffDocCode')}</div>
+                    <div className="font-mono font-bold text-ink">
+                      {handoffModalSheet.documentCode}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-muted">{t('vnIntake.handoffTeamLabel')}</div>
+                    <div className="font-bold text-teal">
+                      {handoffModalSheet.targetCnTeam
+                        ? `${handoffModalSheet.targetCnTeam.code} · ${handoffModalSheet.targetCnTeam.nameZh} (${handoffModalSheet.targetCnTeam.nameVi})`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-muted">{t('vnIntake.normProductViLabel')}</div>
+                    <div className="font-semibold text-ink">
+                      {handoffModalSheet.productNameVi ?? '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-muted">{t('vnIntake.normProductZhLabel')}</div>
+                    <div className="font-semibold text-teal">
+                      {handoffModalSheet.productNameZh ?? '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-muted">{t('vnIntake.confirmedCategoryLabel')}</div>
+                    <div className="text-ink">
+                      {handoffModalSheet.category
+                        ? `${handoffModalSheet.category.nameVi} / ${handoffModalSheet.category.nameZh ?? ''}`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-muted">{t('vnIntake.normQuantityLabel')}</div>
+                    <div className="font-semibold text-ink">
+                      {handoffModalSheet.quantity !== null
+                        ? `${handoffModalSheet.quantity.toLocaleString()} ${handoffModalSheet.unit ?? ''}`
+                        : t('vnIntake.qtyUndeterminedBadge')}
+                    </div>
+                  </div>
+                </div>
+
+                {handoffModalSheet.specifications.length > 0 ? (
+                  <div>
+                    <h3 className="mb-1.5 font-bold text-ink">{t('vnIntake.handoffSpecsLabel')}</h3>
+                    <div className="divide-y divide-line rounded border border-line">
+                      {handoffModalSheet.specifications.map((sp, i) => (
+                        <div key={i} className="grid grid-cols-2 gap-2 px-3 py-1.5">
+                          <span className="font-medium text-muted">
+                            {sp.labelVi} {sp.labelZh ? `/ ${sp.labelZh}` : ''}
+                          </span>
+                          <span className="font-semibold text-ink">
+                            {sp.valueVi} {sp.valueZh ? `/ ${sp.valueZh}` : ''} {sp.unit ?? ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {handoffModalSheet.technicalNotesForCn ? (
+                  <div>
+                    <h3 className="mb-1 font-bold text-ink">{t('vnIntake.handoffNotesLabel')}</h3>
+                    <p className="rounded border border-line bg-surface-alt/40 p-2.5 whitespace-pre-wrap text-ink">
+                      {handoffModalSheet.technicalNotesForCn}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </Modal>
+
+          {/* Team Lead Reassign Modal inside Detail */}
+          <Modal
+            open={reassignOpen}
+            onClose={() => setReassignOpen(false)}
+            title={`${t('vnIntake.reassignModalTitle')} · ${orig.requestNo}`}
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => setReassignOpen(false)}>
+                  {t('common.cancel')}
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={!reassignUserId}
+                  loading={reassignMutation.isPending}
+                  onClick={() => reassignMutation.mutate()}
+                >
+                  {t('vnIntake.reassignConfirmAction')}
+                </Button>
+              </>
+            }
+          >
+            <div className="space-y-4">
+              <FormField label={t('vnIntake.reassignSelectLabel')} required>
+                {(props) => (
+                  <Select
+                    {...props}
+                    value={reassignUserId}
+                    onChange={(e) => setReassignUserId(e.target.value)}
+                    options={(staffQuery.data?.items ?? []).map((st) => ({
+                      value: st.id,
+                      label: `${st.displayName ?? st.email} (${st.activeSheetCount})`,
+                    }))}
+                  />
+                )}
+              </FormField>
+
+              <FormField label={t('vnIntake.reassignNoteLabel')}>
+                {(props) => (
+                  <Textarea
+                    {...props}
+                    value={reassignNote}
+                    onChange={(e) => setReassignNote(e.target.value)}
+                    placeholder={t('vnIntake.reassignNotePlaceholder')}
+                  />
+                )}
+              </FormField>
+            </div>
+          </Modal>
+        </div>
+      ) : null}
+    </AsyncStateView>
+  );
+}

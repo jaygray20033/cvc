@@ -9277,6 +9277,193 @@
         ]
       }
     },
+    "/staff/vn-intake": {
+      "get": {
+        "operationId": "VnIntakeController_getDashboardAndQueue",
+        "summary": "Bảng điều khiển đầu ca 6 KPI & hàng đợi tiếp nhận Việt Nam theo SLA 48h",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
+    "/staff/vn-intake/categories": {
+      "get": {
+        "operationId": "VnIntakeController_listCategoriesAndTeams",
+        "summary": "Danh mục 40 ngành hàng chuẩn & ánh xạ 9 đội tìm nguồn Trung Quốc (CN01–CN09)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
+    "/staff/vn-intake/staff": {
+      "get": {
+        "operationId": "VnIntakeController_listVnIntakeStaff",
+        "summary": "Danh sách nhân viên tiếp nhận Việt Nam kèm số phiếu đang phụ trách",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}": {
+      "get": {
+        "operationId": "VnIntakeController_getSheetDetail",
+        "summary": "Chi tiết xử lý phiếu 2 cột (Phiếu gốc khách gửi chỉ đọc + Phiếu chuẩn hóa nội bộ, gợi ý kho NDT & checklist 4 mục)",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      },
+      "patch": {
+        "operationId": "VnIntakeController_updateSheet",
+        "summary": "Cập nhật phiếu chuẩn hóa nội bộ, ngành hàng -> CN01..CN09 và checklist 4 mục",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}/claim": {
+      "post": {
+        "operationId": "VnIntakeController_claimSheet",
+        "summary": "Nhận xử lý phiếu khóa nguyên tử (409 Conflict nếu đã có nhân viên khác nhận trước)",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}/assign": {
+      "post": {
+        "operationId": "VnIntakeController_reassignSheet",
+        "summary": "Trưởng nhóm tiếp nhận VN / Admin phân công hoặc chuyển người phụ trách phiếu",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}/contact-logs": {
+      "post": {
+        "operationId": "VnIntakeController_addContactLog",
+        "summary": "Ghi nhật ký liên hệ hỗ trợ khách hàng bổ sung thông tin (Điện thoại / Zalo / Email / Chat web) & tạm dừng/mở lại SLA 48h",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}/dispatch-cn": {
+      "post": {
+        "operationId": "VnIntakeController_dispatchToCn",
+        "summary": "Kiểm tra bắt buộc 4/4 checklist, xuất phiếu song ngữ Việt–Trung ẩn toàn bộ PII khách hàng và chuyển sang Đội Trung Quốc (CN01–CN09)",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
     "/deal-rooms/{id}": {
       "get": {
         "operationId": "DealRoomsController_detail",

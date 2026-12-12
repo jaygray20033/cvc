@@ -25,7 +25,9 @@ export interface StaffSourcingContext {
   sourcingRole: SourcingStaffRoleCode | null;
   cnTeamCodes: CnTeamCode[];
   isVnSide: boolean;
+  isVnLead: boolean;
   isCnSide: boolean;
+  isCnLead: boolean;
   isCnOnly: boolean;
 }
 
@@ -43,7 +45,9 @@ export class SourcingDataSeparationService {
         sourcingRole: null,
         cnTeamCodes: [],
         isVnSide: true,
+        isVnLead: true,
         isCnSide: true,
+        isCnLead: true,
         isCnOnly: false,
       };
     }
@@ -68,8 +72,10 @@ export class SourcingDataSeparationService {
       heldGroups.add(activeProfileRole.toLowerCase());
     }
 
-    const hasVn = heldGroups.has('vn_intake') || heldGroups.has('vn_intake_lead');
-    const hasCn = heldGroups.has('cn_sourcing') || heldGroups.has('cn_sourcing_lead');
+    const isVnLead = heldGroups.has('vn_intake_lead');
+    const isCnLead = heldGroups.has('cn_sourcing_lead');
+    const hasVn = heldGroups.has('vn_intake') || isVnLead;
+    const hasCn = heldGroups.has('cn_sourcing') || isCnLead;
     // Legacy `sales` accounts without an explicit CN profile default to VN intake/sales.
     const isVnSide = hasVn || (!hasCn && actor.role === 'sales');
     const isCnSide = hasCn;
@@ -80,7 +86,9 @@ export class SourcingDataSeparationService {
       sourcingRole: activeProfileRole,
       cnTeamCodes: normalizeAssignedCnTeams(profile?.cnTeamCodes),
       isVnSide,
+      isVnLead,
       isCnSide,
+      isCnLead,
       isCnOnly: isCnSide && !isVnSide,
     };
   }

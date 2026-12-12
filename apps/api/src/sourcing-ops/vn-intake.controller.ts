@@ -1,0 +1,137 @@
+import { Role } from '@cvc/shared';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+
+import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import {
+  type AddCustomerContactLogInput,
+  addCustomerContactLogSchema,
+  type DispatchToCnInput,
+  dispatchToCnSchema,
+  type ReassignVnIntakeInput,
+  reassignVnIntakeSchema,
+  type UpdateVnIntakeSheetInput,
+  updateVnIntakeSheetSchema,
+  type VnIntakeQueueQueryInput,
+  vnIntakeQueueQuerySchema,
+} from './vn-intake.dto';
+import { VnIntakeService } from './vn-intake.service';
+
+// H5.2 — Vietnam Intake Portal API (`/api/v1/staff/vn-intake`).
+// Restricted to Sales/VN Intake & Admin; CN-only staff are blocked by
+// `SourcingDataSeparationService.assertVnIntakeOrAdmin`.
+@ApiTags('staff-vn-intake')
+@Roles(Role.Admin, Role.Sales)
+@Controller('staff/vn-intake')
+export class VnIntakeController {
+  constructor(private readonly vnIntake: VnIntakeService) {}
+
+  @Get()
+  @ApiOperation({
+    summary: 'Bảng điều khiển đầu ca 6 KPI & hàng đợi tiếp nhận Việt Nam theo SLA 48h',
+  })
+  getDashboardAndQueue(
+    @CurrentUser() user: AccessPayload,
+    @Query(new ZodValidationPipe(vnIntakeQueueQuerySchema)) query: VnIntakeQueueQueryInput,
+  ) {
+    return this.vnIntake.getDashboardAndQueue(user, query);
+  }
+
+  @Get('categories')
+  @ApiOperation({
+    summary: 'Danh mục 40 ngành hàng chuẩn & ánh xạ 9 đội tìm nguồn Trung Quốc (CN01–CN09)',
+  })
+  listCategoriesAndTeams(@CurrentUser() user: AccessPayload) {
+    return this.vnIntake.listCategoriesAndTeams(user);
+  }
+
+  @Get('staff')
+  @ApiOperation({
+    summary: 'Danh sách nhân viên tiếp nhận Việt Nam kèm số phiếu đang phụ trách',
+  })
+  listVnIntakeStaff(@CurrentUser() user: AccessPayload) {
+    return this.vnIntake.listVnIntakeStaff(user);
+  }
+
+  @Get(':requestId')
+  @ApiOperation({
+    summary:
+      'Chi tiết xử lý phiếu 2 cột (Phiếu gốc khách gửi chỉ đọc + Phiếu chuẩn hóa nội bộ, gợi ý kho NDT & checklist 4 mục)',
+  })
+  getSheetDetail(@CurrentUser() user: AccessPayload, @Param('requestId') requestId: string) {
+    return this.vnIntake.getSheetDetail(user, requestId);
+  }
+
+  @Post(':requestId/claim')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Nhận xử lý phiếu khóa nguyên tử (409 Conflict nếu đã có nhân viên khác nhận trước)',
+  })
+  claimSheet(@CurrentUser() user: AccessPayload, @Param('requestId') requestId: string) {
+    return this.vnIntake.claimSheet(user, requestId);
+  }
+
+  @Post(':requestId/assign')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Trưởng nhóm tiếp nhận VN / Admin phân công hoặc chuyển người phụ trách phiếu',
+  })
+  reassignSheet(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Body(new ZodValidationPipe(reassignVnIntakeSchema)) body: ReassignVnIntakeInput,
+  ) {
+    return this.vnIntake.reassignSheet(user, requestId, body);
+  }
+
+  @Patch(':requestId')
+  @ApiOperation({
+    summary: 'Cập nhật phiếu chuẩn hóa nội bộ, ngành hàng -> CN01..CN09 và checklist 4 mục',
+  })
+  updateSheet(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Body(new ZodValidationPipe(updateVnIntakeSheetSchema)) body: UpdateVnIntakeSheetInput,
+  ) {
+    return this.vnIntake.updateSheet(user, requestId, body);
+  }
+
+  @Post(':requestId/contact-logs')
+  @ApiOperation({
+    summary:
+      'Ghi nhật ký liên hệ hỗ trợ khách hàng bổ sung thông tin (Điện thoại / Zalo / Email / Chat web) & tạm dừng/mở lại SLA 48h',
+  })
+  addContactLog(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Body(new ZodValidationPipe(addCustomerContactLogSchema)) body: AddCustomerContactLogInput,
+  ) {
+    return this.vnIntake.addContactLog(user, requestId, body);
+  }
+
+  @Post(':requestId/dispatch-cn')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Kiểm tra bắt buộc 4/4 checklist, xuất phiếu song ngữ Việt–Trung ẩn toàn bộ PII khách hàng và chuyển sang Đội Trung Quốc (CN01–CN09)',
+  })
+  dispatchToCn(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Body(new ZodValidationPipe(dispatchToCnSchema)) body: DispatchToCnInput,
+  ) {
+    return this.vnIntake.dispatchToCn(user, requestId, body);
+  }
+}

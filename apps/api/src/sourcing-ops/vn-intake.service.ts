@@ -1,0 +1,1797 @@
+import {
+  CN_SOURCING_TEAMS,
+  type CnTeamCode,
+  computeInitialSlaDueAt,
+  computeSourcingSlaState,
+  EMPTY_INTAKE_CHECKLIST,
+  type IntakeChecklistState,
+  isCnTeamCode,
+  isIntakeChecklistComplete,
+  type NormalizedBilingualSpec,
+  normalizeIntakeChecklist,
+  type SourcingIntakeStatusCode,
+  sourcingIntakeTransition,
+} from '@cvc/shared';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { AuditService } from '../common/audit/audit.service';
+import type { AccessPayload } from '../common/decorators/current-user.decorator';
+import { ErrorCode } from '../common/errors/error-codes';
+import { NotificationsService } from '../notifications/notifications.service';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  assertNoCustomerPiiInCnPayload,
+  assertPiiFreeNotesForCn,
+  CN_SOURCING_TASK_SELECT,
+  normalizeAssignedCnTeams,
+} from './sourcing-data-access';
+import {
+  SourcingDataSeparationService,
+  type StaffSourcingContext,
+} from './sourcing-data-separation.service';
+import type {
+  AddCustomerContactLogInput,
+  DispatchToCnInput,
+  ReassignVnIntakeInput,
+  UpdateVnIntakeSheetInput,
+  VnIntakeQueueQueryInput,
+} from './vn-intake.dto';
+
+const POST_SLA_STATUSES = new Set<string>(['PROPOSALS_PUBLISHED', 'DEAL_ROOM_OPENED']);
+
+function stripVietnameseDiacritics(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+}
+
+function tokenizeKeywords(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  const parts = raw
+    .split(/[\s,.;:/\\|()[\]{}+\-–—_]+/)
+    .map((token) => token.trim())
+    .filter((token) => token.length >= 2);
+  return [...new Set(parts)].slice(0, 6);
+}
+
+function parseNormalizedSpecs(raw: unknown): NormalizedBilingualSpec[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: NormalizedBilingualSpec[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const labelVi = typeof obj.labelVi === 'string' ? obj.labelVi.trim() : '';
+    const valueVi = typeof obj.valueVi === 'string' ? obj.valueVi.trim() : '';
+    if (!labelVi || !valueVi) continue;
+    rows.push({
+      key:
+        typeof obj.key === 'string' && obj.key.trim() ? obj.key.trim() : `spec_${rows.length + 1}`,
+      labelVi,
+      labelZh:
+        typeof obj.labelZh === 'string' && obj.labelZh.trim() ? obj.labelZh.trim() : undefined,
+      valueVi,
+      valueZh:
+        typeof obj.valueZh === 'string' && obj.valueZh.trim() ? obj.valueZh.trim() : undefined,
+      unit: typeof obj.unit === 'string' && obj.unit.trim() ? obj.unit.trim() : undefined,
+    });
+  }
+  return rows;
+}
+
+function buildInitialSpecsFromCustomerStructuredSpecs(raw: unknown): NormalizedBilingualSpec[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: NormalizedBilingualSpec[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const label =
+      typeof obj.label === 'string'
+        ? obj.label.trim()
+        : typeof obj.name === 'string'
+          ? obj.name.trim()
+          : '';
+    const value = typeof obj.value === 'string' ? obj.value.trim() : '';
+    if (!label || !value) continue;
+    rows.push({
+      key: `spec_${rows.length + 1}`,
+      labelVi: label,
+      valueVi: value,
+      unit: typeof obj.unit === 'string' && obj.unit.trim() ? obj.unit.trim() : undefined,
+    });
+  }
+  return rows;
+}
+
+// H5.2 — Vietnam Intake Portal service:
+// - 6 daily shift KPIs & 48h SLA queue
+// - Atomic concurrency claim lock (`409 Conflict` when two staff click simultaneously)
+// - Team Lead (`VN_INTAKE_LEAD` / `admin`) backlog filtering & reassignment
+// - Read-only immutable customer original submission + Customer Contact Log (SLA pause/resume)
+// - Internal normalized sheet + automatic 40-category -> CN01..CN09 mapping
+// - Reusable Warehouse suggestions with latest CNY quotes
+// - Mandatory 4-item checklist gate + PII-stripped bilingual handoff sheet to China
+@Injectable()
+export class VnIntakeService {
+  private readonly logger = new Logger(VnIntakeService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly dataSeparation: SourcingDataSeparationService,
+    private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  private async requireVnActorContext(actor: AccessPayload): Promise<StaffSourcingContext> {
+    await this.dataSeparation.assertVnIntakeOrAdmin(actor);
+    const ctx = await this.dataSeparation.resolveStaffContext(actor);
+    if (!ctx.isVnSide && actor.role !== 'admin') {
+      throw new ForbiddenException({
+        code: ErrorCode.Forbidden,
+        message: 'Chỉ nhân viên bộ phận Tiếp nhận Việt Nam hoặc Admin mới được truy cập.',
+      });
+    }
+    return ctx;
+  }
+
+  private actorTransitionRole(ctx: StaffSourcingContext): string {
+    if (ctx.platformRole === 'admin') return 'admin';
+    if (ctx.isVnLead) return 'vn_intake_lead';
+    if (ctx.sourcingRole === 'VN_INTAKE') return 'vn_intake';
+    return 'sales';
+  }
+
+  /**
+   * Lazy backfill so any legacy or seeded SourcingRequest without a 1-1
+   * SourcingIntakeSheet automatically gets one on first queue/detail access.
+   */
+  private async ensureMissingIntakeSheets(): Promise<void> {
+    const missing = await this.prisma.sourcingRequest.findMany({
+      where: {
+        deletedAt: null,
+        intakeSheet: { is: null },
+      },
+      take: 100,
+      select: {
+        id: true,
+        productName: true,
+        title: true,
+        categoryId: true,
+        quantity: true,
+        quantityUnit: true,
+        structuredSpecs: true,
+        assignedToId: true,
+        createdAt: true,
+        updatedAt: true,
+        category: { select: { cnTeamCode: true } },
+      },
+    });
+
+    for (const req of missing) {
+      const targetCnTeamCode =
+        req.category?.cnTeamCode && isCnTeamCode(req.category.cnTeamCode)
+          ? req.category.cnTeamCode
+          : null;
+      const initialSpecs = buildInitialSpecsFromCustomerStructuredSpecs(req.structuredSpecs);
+      try {
+        await this.prisma.sourcingIntakeSheet.create({
+          data: {
+            requestId: req.id,
+            status: req.assignedToId ? 'IN_REVIEW' : 'NEW',
+            claimedByVnUserId: req.assignedToId,
+            claimedAt: req.assignedToId ? req.updatedAt : null,
+            slaDueAt: computeInitialSlaDueAt(req.createdAt),
+            normalizedProductNameVi: req.productName ?? req.title,
+            confirmedCategoryId: req.categoryId,
+            targetCnTeamCode,
+            normalizedSpecs:
+              initialSpecs.length > 0
+                ? (initialSpecs as unknown as Prisma.InputJsonValue)
+                : undefined,
+            normalizedQuantity: req.quantity,
+            normalizedUnit: req.quantityUnit,
+            checklistState: EMPTY_INTAKE_CHECKLIST as unknown as Prisma.InputJsonValue,
+          },
+        });
+      } catch {
+        // Ignore unique race if another request backfilled concurrently.
+      }
+    }
+  }
+
+  async listCategoriesAndTeams(actor: AccessPayload) {
+    await this.requireVnActorContext(actor);
+    const categories = await this.prisma.category.findMany({
+      where: { deletedAt: null },
+      orderBy: [{ sortIndex: 'asc' }, { name: 'asc' }],
+      select: {
+        id: true,
+        parentId: true,
+        name: true,
+        slug: true,
+        nameZh: true,
+        nameEn: true,
+        cnTeamCode: true,
+      },
+    });
+    return {
+      categories,
+      cnTeams: CN_SOURCING_TEAMS,
+    };
+  }
+
+  async listVnIntakeStaff(actor: AccessPayload) {
+    await this.requireVnActorContext(actor);
+    const users = await this.prisma.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        userRoles: {
+          some: {
+            role: { in: ['sales', 'admin', 'vn_intake', 'vn_intake_lead'] },
+          },
+        },
+      },
+      orderBy: { email: 'asc' },
+      select: {
+        id: true,
+        email: true,
+        profile: { select: { displayName: true } },
+        userRoles: { select: { role: true } },
+        sourcingStaffProfile: {
+          select: { sourcingRole: true, isActive: true },
+        },
+      },
+    });
+
+    // Exclude CN-only accounts from VN intake assignee picker.
+    const eligible = users.filter((u) => {
+      const roles = new Set(u.userRoles.map((r) => r.role));
+      const profileRole = u.sourcingStaffProfile?.isActive
+        ? u.sourcingStaffProfile.sourcingRole
+        : null;
+      const isCn =
+        roles.has('cn_sourcing') ||
+        roles.has('cn_sourcing_lead') ||
+        profileRole === 'CN_SOURCING' ||
+        profileRole === 'CN_SOURCING_LEAD';
+      const isVn =
+        roles.has('admin') ||
+        roles.has('vn_intake') ||
+        roles.has('vn_intake_lead') ||
+        profileRole === 'VN_INTAKE' ||
+        profileRole === 'VN_INTAKE_LEAD' ||
+        (!isCn && roles.has('sales'));
+      return isVn;
+    });
+
+    const workloadCounts = await this.prisma.sourcingIntakeSheet.groupBy({
+      by: ['claimedByVnUserId'],
+      where: {
+        claimedByVnUserId: { in: eligible.map((u) => u.id) },
+        status: { notIn: ['PROPOSALS_PUBLISHED', 'DEAL_ROOM_OPENED'] },
+      },
+      _count: { _all: true },
+    });
+    const countByUser = new Map<string, number>();
+    for (const row of workloadCounts) {
+      if (row.claimedByVnUserId) {
+        countByUser.set(row.claimedByVnUserId, row._count._all);
+      }
+    }
+
+    return {
+      items: eligible.map((u) => ({
+        id: u.id,
+        email: u.email,
+        displayName: u.profile?.displayName ?? null,
+        sourcingRole: u.sourcingStaffProfile?.isActive ? u.sourcingStaffProfile.sourcingRole : null,
+        activeSheetCount: countByUser.get(u.id) ?? 0,
+      })),
+    };
+  }
+
+  async getDashboardAndQueue(
+    actor: AccessPayload,
+    query: VnIntakeQueueQueryInput,
+    now = new Date(),
+  ) {
+    const ctx = await this.requireVnActorContext(actor);
+    await this.ensureMissingIntakeSheets();
+
+    // Base visibility scope:
+    // - VN_INTAKE_LEAD / admin see the entire department queue and can filter by any assignee.
+    // - VN_INTAKE / sales see unclaimed tickets + their own claimed tickets.
+    const visibilityWhere: Prisma.SourcingIntakeSheetWhereInput = {
+      request: { deletedAt: null },
+      ...(!ctx.isVnLead
+        ? {
+            OR: [{ claimedByVnUserId: null }, { claimedByVnUserId: actor.sub }],
+          }
+        : {}),
+    };
+
+    const allVisibleForKpi = await this.prisma.sourcingIntakeSheet.findMany({
+      where: visibilityWhere,
+      select: {
+        id: true,
+        status: true,
+        claimedByVnUserId: true,
+        slaDueAt: true,
+        slaPausedAt: true,
+        slaBreached: true,
+        proposalsPublishedAt: true,
+      },
+    });
+
+    let unclaimedNewCount = 0;
+    let inReviewCount = 0;
+    let waitingCustomerCount = 0;
+    let warningUnder12hCount = 0;
+    let breachedOver48hCount = 0;
+    let cnQuotedReadyCount = 0;
+
+    for (const row of allVisibleForKpi) {
+      const completedAt = POST_SLA_STATUSES.has(row.status)
+        ? (row.proposalsPublishedAt ?? row.slaDueAt)
+        : null;
+      const sla = computeSourcingSlaState(
+        {
+          slaDueAt: row.slaDueAt,
+          slaPausedAt: row.slaPausedAt,
+          completedOrPublishedAt: completedAt,
+        },
+        now,
+      );
+      const isOpenSla = !POST_SLA_STATUSES.has(row.status);
+
+      if (row.status === 'NEW' && !row.claimedByVnUserId) unclaimedNewCount += 1;
+      if (row.status === 'IN_REVIEW') inReviewCount += 1;
+      if (row.status === 'WAITING_CUSTOMER_INFO') waitingCustomerCount += 1;
+      if (row.status === 'CN_QUOTED') cnQuotedReadyCount += 1;
+      if (isOpenSla && !sla.isPaused && sla.isWarning) warningUnder12hCount += 1;
+      if (isOpenSla && (sla.isBreached || row.slaBreached)) breachedOver48hCount += 1;
+    }
+
+    // Build filtered queue query
+    const whereAnd: Prisma.SourcingIntakeSheetWhereInput[] = [visibilityWhere];
+
+    if (query.status) {
+      whereAnd.push({ status: query.status });
+    }
+    if (query.teamCode) {
+      whereAnd.push({ targetCnTeamCode: query.teamCode });
+    }
+    if (query.claimedBy) {
+      if (query.claimedBy === 'unclaimed') {
+        whereAnd.push({ claimedByVnUserId: null });
+      } else if (query.claimedBy === 'me') {
+        whereAnd.push({ claimedByVnUserId: actor.sub });
+      } else if (ctx.isVnLead) {
+        whereAnd.push({ claimedByVnUserId: query.claimedBy });
+      } else {
+        throw new ForbiddenException({
+          code: ErrorCode.Forbidden,
+          message:
+            'Chỉ Trưởng nhóm Tiếp nhận VN hoặc Admin mới được lọc tồn đọng theo nhân viên khác.',
+        });
+      }
+    }
+
+    if (query.q) {
+      const q = query.q;
+      whereAnd.push({
+        OR: [
+          { normalizedProductNameVi: { contains: q } },
+          { normalizedProductNameZh: { contains: q } },
+          { request: { requestNo: { contains: q } } },
+          { request: { productName: { contains: q } } },
+          { request: { title: { contains: q } } },
+          { request: { companyName: { contains: q } } },
+          { request: { contactFullName: { contains: q } } },
+        ],
+      });
+    }
+
+    const rows = await this.prisma.sourcingIntakeSheet.findMany({
+      where: { AND: whereAnd },
+      orderBy: [{ slaDueAt: 'asc' }, { createdAt: 'desc' }],
+      include: {
+        claimedByVnUser: {
+          select: {
+            id: true,
+            email: true,
+            profile: { select: { displayName: true } },
+          },
+        },
+        confirmedCategory: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            nameZh: true,
+            cnTeamCode: true,
+          },
+        },
+        request: {
+          select: {
+            id: true,
+            requestNo: true,
+            productName: true,
+            title: true,
+            quantity: true,
+            quantityUndetermined: true,
+            quantityUnit: true,
+            categoryUnknownByCustomer: true,
+            customerEntityType: true,
+            companyName: true,
+            contactFullName: true,
+            contactName: true,
+            preferredReplyChannels: true,
+            createdAt: true,
+            category: {
+              select: { id: true, name: true, nameZh: true, cnTeamCode: true },
+            },
+          },
+        },
+      },
+    });
+
+    const mapped = rows
+      .map((sheet) => {
+        const completedAt = POST_SLA_STATUSES.has(sheet.status)
+          ? (sheet.proposalsPublishedAt ?? sheet.slaDueAt)
+          : null;
+        const sla = computeSourcingSlaState(
+          {
+            slaDueAt: sheet.slaDueAt,
+            slaPausedAt: sheet.slaPausedAt,
+            completedOrPublishedAt: completedAt,
+          },
+          now,
+        );
+        const checklist = normalizeIntakeChecklist(sheet.checklistState);
+        const checklistCheckedCount = Object.values(checklist).filter(Boolean).length;
+        const isOpenSla = !POST_SLA_STATUSES.has(sheet.status);
+
+        return {
+          id: sheet.id,
+          requestId: sheet.requestId,
+          requestNo: sheet.request.requestNo,
+          status: sheet.status,
+          productDisplayVi:
+            sheet.normalizedProductNameVi ?? sheet.request.productName ?? sheet.request.title,
+          productDisplayZh: sheet.normalizedProductNameZh,
+          customerProductOriginal: sheet.request.productName ?? sheet.request.title,
+          categoryUnknownByCustomer: sheet.request.categoryUnknownByCustomer,
+          confirmedCategory: sheet.confirmedCategory ?? sheet.request.category,
+          targetCnTeamCode: sheet.targetCnTeamCode,
+          quantity: sheet.normalizedQuantity ?? sheet.request.quantity,
+          quantityUndetermined: sheet.request.quantityUndetermined,
+          unit: sheet.normalizedUnit ?? sheet.request.quantityUnit,
+          customerDisplayName:
+            sheet.request.companyName ??
+            sheet.request.contactFullName ??
+            sheet.request.contactName ??
+            null,
+          customerEntityType: sheet.request.customerEntityType,
+          preferredReplyChannels: Array.isArray(sheet.request.preferredReplyChannels)
+            ? sheet.request.preferredReplyChannels
+            : [],
+          claimedBy: sheet.claimedByVnUser
+            ? {
+                id: sheet.claimedByVnUser.id,
+                email: sheet.claimedByVnUser.email,
+                displayName: sheet.claimedByVnUser.profile?.displayName ?? null,
+              }
+            : null,
+          claimedAt: sheet.claimedAt,
+          checklistCheckedCount,
+          checklistComplete: checklistCheckedCount === 4,
+          sla: {
+            slaDueAt: sla.slaDueAt,
+            isPaused: sla.isPaused,
+            remainingMs: sla.remainingMs,
+            isWarning: isOpenSla && !sla.isPaused && sla.isWarning,
+            isBreached: isOpenSla && (sla.isBreached || sheet.slaBreached),
+          },
+          createdAt: sheet.request.createdAt,
+          dispatchedToCnAt: sheet.dispatchedToCnAt,
+        };
+      })
+      .filter((item) => {
+        switch (query.slaFilter) {
+          case 'UNCLAIMED':
+            return !item.claimedBy && item.status === 'NEW';
+          case 'IN_REVIEW':
+            return item.status === 'IN_REVIEW';
+          case 'WAITING_CUSTOMER':
+            return item.status === 'WAITING_CUSTOMER_INFO';
+          case 'WARNING_12H':
+            return item.sla.isWarning;
+          case 'BREACHED':
+            return item.sla.isBreached;
+          case 'CN_QUOTED':
+            return item.status === 'CN_QUOTED';
+          case 'ALL':
+          default:
+            return true;
+        }
+      });
+
+    const total = mapped.length;
+    const start = (query.page - 1) * query.limit;
+    const items = mapped.slice(start, start + query.limit);
+
+    return {
+      viewerContext: {
+        userId: actor.sub,
+        platformRole: actor.role,
+        sourcingRole: ctx.sourcingRole,
+        isLeadOrAdmin: ctx.isVnLead,
+      },
+      kpis: {
+        unclaimedNewCount,
+        inReviewCount,
+        waitingCustomerCount,
+        warningUnder12hCount,
+        breachedOver48hCount,
+        cnQuotedReadyCount,
+      },
+      items,
+      total,
+      page: query.page,
+      limit: query.limit,
+    };
+  }
+
+  private async queryWarehouseSuggestions(params: {
+    categoryId: string | null;
+    productNameVi: string | null;
+    productNameZh: string | null;
+  }) {
+    const keywords = [
+      ...tokenizeKeywords(params.productNameVi),
+      ...tokenizeKeywords(params.productNameZh),
+    ];
+
+    const orClauses: Prisma.WarehouseProductSpecWhereInput[] = [];
+    if (params.categoryId) {
+      orClauses.push({ categoryId: params.categoryId });
+    }
+    for (const kw of keywords.slice(0, 4)) {
+      orClauses.push({ nameVi: { contains: kw } });
+      orClauses.push({ nameZh: { contains: kw } });
+      orClauses.push({ searchKeywords: { contains: kw } });
+    }
+
+    if (orClauses.length === 0) {
+      return [];
+    }
+
+    const candidates = await this.prisma.warehouseProductSpec.findMany({
+      where: { OR: orClauses },
+      take: 15,
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        categoryId: true,
+        nameVi: true,
+        nameZh: true,
+        canonicalSpecs: true,
+        defaultUnit: true,
+        category: {
+          select: { id: true, name: true, nameZh: true, cnTeamCode: true },
+        },
+        quoteHistories: {
+          take: 3,
+          orderBy: { quotedAt: 'desc' },
+          select: {
+            id: true,
+            quotedAt: true,
+            quantity: true,
+            unit: true,
+            unitPriceCny: true,
+            moq: true,
+            incoterms: true,
+            taxIncluded: true,
+            leadTimeDays: true,
+            specMatchStatus: true,
+            warehouseSupplier: {
+              select: {
+                id: true,
+                legalNameZh: true,
+                displayNameVi: true,
+                province: true,
+                city: true,
+                industrialCluster: true,
+                legalVerificationStatus: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const normalizedNeedle = stripVietnameseDiacritics(params.productNameVi ?? '');
+    const needleTokens = tokenizeKeywords(normalizedNeedle);
+
+    return candidates
+      .map((item) => {
+        let score = 0;
+        if (params.categoryId && item.categoryId === params.categoryId) {
+          score += 5;
+        }
+        const hay = stripVietnameseDiacritics(`${item.nameVi} ${item.nameZh ?? ''}`);
+        for (const t of needleTokens) {
+          if (hay.includes(t)) score += 3;
+        }
+        if (item.quoteHistories.length > 0) score += 2;
+        return { item, score };
+      })
+      .filter(({ score, item }) => score > 0 && item.quoteHistories.length > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 6)
+      .map(({ item }) => ({
+        productId: item.id,
+        nameVi: item.nameVi,
+        nameZh: item.nameZh,
+        defaultUnit: item.defaultUnit,
+        category: item.category,
+        canonicalSpecs: item.canonicalSpecs,
+        recentQuotes: item.quoteHistories.map((q) => ({
+          quoteId: q.id,
+          quotedAt: q.quotedAt,
+          unitPriceCny: q.unitPriceCny.toString(),
+          quantity: q.quantity,
+          unit: q.unit,
+          moq: q.moq,
+          incoterms: q.incoterms,
+          taxIncluded: q.taxIncluded,
+          leadTimeDays: q.leadTimeDays,
+          specMatchStatus: q.specMatchStatus,
+          supplier: {
+            id: q.warehouseSupplier.id,
+            legalNameZh: q.warehouseSupplier.legalNameZh,
+            displayNameVi: q.warehouseSupplier.displayNameVi,
+            province: q.warehouseSupplier.province,
+            city: q.warehouseSupplier.city,
+            industrialCluster: q.warehouseSupplier.industrialCluster,
+            legalVerificationStatus: q.warehouseSupplier.legalVerificationStatus,
+          },
+        })),
+      }));
+  }
+
+  private buildBilingualHandoffPreview(sheet: {
+    requestId: string;
+    requestNo: string;
+    targetCnTeamCode: string | null;
+    normalizedProductNameVi: string | null;
+    normalizedProductNameZh: string | null;
+    confirmedCategory: {
+      id: string;
+      name: string;
+      nameZh: string | null;
+      cnTeamCode: string | null;
+    } | null;
+    normalizedSpecs: NormalizedBilingualSpec[];
+    normalizedQuantity: number | null;
+    quantityUndetermined: boolean;
+    normalizedUnit: string | null;
+    internalNotesForCn: string | null;
+    referenceLinks: string[];
+    technicalAttachments: Array<{
+      id: string;
+      fileObjectId: string;
+      kind: string;
+      declaredMime: string;
+      sizeBytes: number;
+    }>;
+    slaDueAt: Date;
+    dispatchedToCnAt: Date | null;
+  }) {
+    const teamDef = CN_SOURCING_TEAMS.find((team) => team.code === sheet.targetCnTeamCode) ?? null;
+
+    // Strictly technical, bilingual & 100% free of customer PII keys/values.
+    return assertNoCustomerPiiInCnPayload({
+      documentCode: `HANDOFF-${sheet.requestNo}`,
+      requestId: sheet.requestId,
+      requestNo: sheet.requestNo,
+      targetCnTeam: teamDef
+        ? {
+            code: teamDef.code,
+            nameVi: teamDef.nameVi,
+            nameZh: teamDef.nameZh,
+          }
+        : null,
+      productNameVi: sheet.normalizedProductNameVi,
+      productNameZh: sheet.normalizedProductNameZh,
+      category: sheet.confirmedCategory
+        ? {
+            id: sheet.confirmedCategory.id,
+            nameVi: sheet.confirmedCategory.name,
+            nameZh: sheet.confirmedCategory.nameZh,
+          }
+        : null,
+      quantity: sheet.normalizedQuantity,
+      quantityUndetermined: sheet.quantityUndetermined,
+      unit: sheet.normalizedUnit,
+      specifications: sheet.normalizedSpecs,
+      technicalNotesForCn: sheet.internalNotesForCn,
+      referenceLinks: sheet.referenceLinks,
+      attachments: sheet.technicalAttachments,
+      slaDueAt: sheet.slaDueAt,
+      dispatchedToCnAt: sheet.dispatchedToCnAt,
+      customerPiiStripped: true,
+    });
+  }
+
+  async getSheetDetail(actor: AccessPayload, requestId: string, now = new Date()) {
+    const ctx = await this.requireVnActorContext(actor);
+    await this.ensureMissingIntakeSheets();
+
+    const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
+      where: { requestId },
+      include: {
+        claimedByVnUser: {
+          select: {
+            id: true,
+            email: true,
+            profile: { select: { displayName: true } },
+          },
+        },
+        confirmedCategory: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            nameZh: true,
+            nameEn: true,
+            cnTeamCode: true,
+          },
+        },
+        contactLogs: {
+          orderBy: { contactedAt: 'desc' },
+          include: {
+            staffUser: {
+              select: {
+                id: true,
+                email: true,
+                profile: { select: { displayName: true } },
+              },
+            },
+          },
+        },
+        cnTasks: {
+          orderBy: { dispatchedAt: 'desc' },
+          include: {
+            clarifications: {
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+        },
+        request: {
+          include: {
+            buyer: {
+              select: {
+                id: true,
+                email: true,
+                phone: true,
+                profile: { select: { displayName: true } },
+              },
+            },
+            category: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                nameZh: true,
+                cnTeamCode: true,
+              },
+            },
+            attachments: {
+              orderBy: { sortIndex: 'asc' },
+              include: {
+                fileObject: {
+                  select: {
+                    id: true,
+                    s3Key: true,
+                    declaredMime: true,
+                    sizeBytes: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!sheet || sheet.request.deletedAt) {
+      throw new NotFoundException('Phiếu yêu cầu tìm nguồn không tồn tại.');
+    }
+
+    const completedAt = POST_SLA_STATUSES.has(sheet.status)
+      ? (sheet.proposalsPublishedAt ?? sheet.slaDueAt)
+      : null;
+    const sla = computeSourcingSlaState(
+      {
+        slaDueAt: sheet.slaDueAt,
+        slaPausedAt: sheet.slaPausedAt,
+        completedOrPublishedAt: completedAt,
+      },
+      now,
+    );
+    const isOpenSla = !POST_SLA_STATUSES.has(sheet.status);
+
+    const checklistState = normalizeIntakeChecklist(sheet.checklistState);
+    const checklistComplete = isIntakeChecklistComplete(checklistState);
+    const normalizedSpecs = parseNormalizedSpecs(sheet.normalizedSpecs);
+    const initialFallbackSpecs =
+      normalizedSpecs.length > 0
+        ? normalizedSpecs
+        : buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs);
+
+    const effectiveCategoryId = sheet.confirmedCategoryId ?? sheet.request.categoryId;
+    const effectiveProductVi =
+      sheet.normalizedProductNameVi ?? sheet.request.productName ?? sheet.request.title;
+
+    const warehouseSuggestions = await this.queryWarehouseSuggestions({
+      categoryId: effectiveCategoryId,
+      productNameVi: effectiveProductVi,
+      productNameZh: sheet.normalizedProductNameZh,
+    });
+
+    const referenceLinks = Array.isArray(sheet.request.referenceLinks)
+      ? sheet.request.referenceLinks.filter((u): u is string => typeof u === 'string')
+      : [];
+
+    const attachments = sheet.request.attachments
+      .filter(
+        (
+          att,
+        ): att is typeof att & {
+          fileObjectId: string;
+          fileObject: NonNullable<typeof att.fileObject>;
+        } => Boolean(att.fileObjectId && att.fileObject),
+      )
+      .map((att) => ({
+        id: att.id,
+        fileObjectId: att.fileObjectId,
+        kind: att.kind,
+        sortIndex: att.sortIndex,
+        fileName: att.fileObject.s3Key.split('/').pop() ?? att.fileObjectId,
+        declaredMime: att.fileObject.declaredMime,
+        sizeBytes: att.fileObject.sizeBytes,
+      }));
+
+    const bilingualHandoffPreview = this.buildBilingualHandoffPreview({
+      requestId: sheet.requestId,
+      requestNo: sheet.request.requestNo,
+      targetCnTeamCode: sheet.targetCnTeamCode,
+      normalizedProductNameVi: effectiveProductVi,
+      normalizedProductNameZh: sheet.normalizedProductNameZh,
+      confirmedCategory: sheet.confirmedCategory ?? sheet.request.category,
+      normalizedSpecs: initialFallbackSpecs,
+      normalizedQuantity: sheet.normalizedQuantity ?? sheet.request.quantity,
+      quantityUndetermined: sheet.request.quantityUndetermined,
+      normalizedUnit: sheet.normalizedUnit ?? sheet.request.quantityUnit,
+      internalNotesForCn: sheet.internalNotesForCn,
+      referenceLinks,
+      technicalAttachments: attachments
+        .filter((a) => a.kind === 'SPEC_DOCUMENT' || a.kind === 'MEDIA')
+        .map((a) => ({
+          id: a.id,
+          fileObjectId: a.fileObjectId,
+          kind: a.kind,
+          declaredMime: a.declaredMime,
+          sizeBytes: a.sizeBytes,
+        })),
+      slaDueAt: sheet.slaDueAt,
+      dispatchedToCnAt: sheet.dispatchedToCnAt,
+    });
+
+    const isClaimedByMe = sheet.claimedByVnUserId === actor.sub;
+    const canClaim = !sheet.claimedByVnUserId;
+    const canEdit = ctx.isVnLead || isClaimedByMe;
+
+    return {
+      viewerContext: {
+        userId: actor.sub,
+        isLeadOrAdmin: ctx.isVnLead,
+        isClaimedByMe,
+        canClaim,
+        canEdit,
+        canReassign: ctx.isVnLead,
+      },
+      // Left Column — Read-only 100% immutable customer submission
+      customerOriginal: {
+        requestId: sheet.request.id,
+        requestNo: sheet.request.requestNo,
+        workflow: sheet.request.workflow,
+        rfqStatus: sheet.request.status,
+        createdAt: sheet.request.createdAt,
+        productName: sheet.request.productName ?? sheet.request.title,
+        title: sheet.request.title,
+        content: sheet.request.content,
+        category: sheet.request.category,
+        categoryUnknownByCustomer: sheet.request.categoryUnknownByCustomer,
+        categoryBreadcrumbSnapshot: sheet.request.categoryBreadcrumbSnapshot,
+        specFilesProvided: sheet.request.specFilesProvided,
+        structuredSpecs: Array.isArray(sheet.request.structuredSpecs)
+          ? sheet.request.structuredSpecs
+          : [],
+        additionalRequirements: sheet.request.additionalRequirements,
+        referenceLinks,
+        attachments,
+        quantity: sheet.request.quantity,
+        quantityUndetermined: sheet.request.quantityUndetermined,
+        quantityUnit: sheet.request.quantityUnit,
+        targetUnitPrice:
+          sheet.request.targetUnitPrice?.toString() ??
+          sheet.request.targetPrice?.toString() ??
+          null,
+        targetCurrency: sheet.request.targetCurrency,
+        market: sheet.request.market,
+        expiresAt: sheet.request.expiresAt,
+        customerEntityType: sheet.request.customerEntityType,
+        companyName: sheet.request.companyName,
+        contactFullName:
+          sheet.request.contactFullName ??
+          sheet.request.contactName ??
+          sheet.request.buyer.profile?.displayName ??
+          null,
+        contactPhone: sheet.request.contactPhone ?? sheet.request.buyer.phone ?? null,
+        contactZalo: sheet.request.contactZalo,
+        contactEmail: sheet.request.contactEmail ?? sheet.request.buyer.email,
+        preferredReplyChannels: Array.isArray(sheet.request.preferredReplyChannels)
+          ? sheet.request.preferredReplyChannels
+          : [],
+        customerOriginalPayload: sheet.request.customerOriginalPayload,
+      },
+      // Right Column — Internal normalized sheet, 48h SLA, Contact Logs & 4-item Checklist
+      intakeSheet: {
+        id: sheet.id,
+        requestId: sheet.requestId,
+        status: sheet.status,
+        claimedBy: sheet.claimedByVnUser
+          ? {
+              id: sheet.claimedByVnUser.id,
+              email: sheet.claimedByVnUser.email,
+              displayName: sheet.claimedByVnUser.profile?.displayName ?? null,
+            }
+          : null,
+        claimedAt: sheet.claimedAt,
+        sla: {
+          slaDueAt: sla.slaDueAt,
+          slaPausedAt: sheet.slaPausedAt,
+          slaPausedTotalMs: sheet.slaPausedTotalMs,
+          isPaused: sla.isPaused,
+          remainingMs: sla.remainingMs,
+          isWarning: isOpenSla && !sla.isPaused && sla.isWarning,
+          isBreached: isOpenSla && (sla.isBreached || sheet.slaBreached),
+        },
+        normalizedProductNameVi: effectiveProductVi,
+        normalizedProductNameZh: sheet.normalizedProductNameZh,
+        confirmedCategoryId: effectiveCategoryId,
+        confirmedCategory: sheet.confirmedCategory ?? sheet.request.category,
+        targetCnTeamCode: sheet.targetCnTeamCode,
+        normalizedSpecs: initialFallbackSpecs,
+        normalizedQuantity: sheet.normalizedQuantity ?? sheet.request.quantity,
+        normalizedUnit: sheet.normalizedUnit ?? sheet.request.quantityUnit,
+        internalNotesForCn: sheet.internalNotesForCn,
+        checklistState,
+        checklistComplete,
+        dispatchedToCnAt: sheet.dispatchedToCnAt,
+        proposalsPublishedAt: sheet.proposalsPublishedAt,
+        contactLogs: sheet.contactLogs.map((log) => ({
+          id: log.id,
+          channel: log.channel,
+          summary: log.summary,
+          contactedAt: log.contactedAt,
+          staff: {
+            id: log.staffUser.id,
+            email: log.staffUser.email,
+            displayName: log.staffUser.profile?.displayName ?? null,
+          },
+        })),
+        cnTasks: sheet.cnTasks.map((t) => ({
+          id: t.id,
+          teamCode: t.teamCode,
+          taskKind: t.taskKind,
+          dispatchedAt: t.dispatchedAt,
+          acceptedAt: t.acceptedAt,
+          completedAt: t.completedAt,
+          clarifications: t.clarifications,
+        })),
+      },
+      warehouseSuggestions,
+      bilingualHandoffPreview,
+    };
+  }
+
+  /**
+   * H5.2 DoD #1 — Atomic concurrency claim lock:
+   * Uses a single SQL `UPDATE ... WHERE requestId = ? AND claimedByVnUserId IS NULL`
+   * so if two VN intake officers click Claim at the exact same millisecond,
+   * exactly ONE gets `count = 1` and the second receives `409 Conflict`.
+   */
+  async claimSheet(actor: AccessPayload, requestId: string, now = new Date()) {
+    await this.requireVnActorContext(actor);
+    await this.ensureMissingIntakeSheets();
+
+    // Atomic conditional lock for NEW unclaimed sheets (transitions NEW -> IN_REVIEW).
+    let atomicResult = await this.prisma.sourcingIntakeSheet.updateMany({
+      where: {
+        requestId,
+        claimedByVnUserId: null,
+        status: 'NEW',
+      },
+      data: {
+        claimedByVnUserId: actor.sub,
+        claimedAt: now,
+        status: 'IN_REVIEW',
+      },
+    });
+
+    // Fallback atomic lock if an existing non-NEW sheet was unassigned (`claimedByVnUserId: null`).
+    if (atomicResult.count === 0) {
+      atomicResult = await this.prisma.sourcingIntakeSheet.updateMany({
+        where: {
+          requestId,
+          claimedByVnUserId: null,
+        },
+        data: {
+          claimedByVnUserId: actor.sub,
+          claimedAt: now,
+        },
+      });
+    }
+
+    if (atomicResult.count === 0) {
+      const existing = await this.prisma.sourcingIntakeSheet.findUnique({
+        where: { requestId },
+        include: {
+          request: { select: { deletedAt: true } },
+          claimedByVnUser: {
+            select: {
+              id: true,
+              email: true,
+              profile: { select: { displayName: true } },
+            },
+          },
+        },
+      });
+
+      if (!existing || existing.request.deletedAt) {
+        throw new NotFoundException('Phiếu yêu cầu tìm nguồn không tồn tại.');
+      }
+
+      if (existing.claimedByVnUserId === actor.sub) {
+        return this.getSheetDetail(actor, requestId, now);
+      }
+
+      const claimerLabel =
+        existing.claimedByVnUser?.profile?.displayName ??
+        existing.claimedByVnUser?.email ??
+        existing.claimedByVnUserId;
+
+      throw new ConflictException({
+        code: 'INTAKE_ALREADY_CLAIMED',
+        message: `Phiếu này vừa được nhân viên ${claimerLabel} nhận xử lý trước. Vui lòng chọn phiếu khác trong hàng đợi.`,
+        claimedByUserId: existing.claimedByVnUserId,
+        claimedByName: claimerLabel,
+        claimedAt: existing.claimedAt,
+      });
+    }
+
+    await this.prisma.sourcingRequest.update({
+      where: { id: requestId },
+      data: { assignedToId: actor.sub },
+    });
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'sourcing_intake.claimed',
+      entityType: 'SourcingIntakeSheet',
+      entityId: requestId,
+      after: { claimedByVnUserId: actor.sub, claimedAt: now.toISOString(), status: 'IN_REVIEW' },
+    });
+
+    return this.getSheetDetail(actor, requestId, now);
+  }
+
+  /**
+   * Team Lead (`VN_INTAKE_LEAD`) or `admin` reassigns an intake sheet to another VN officer.
+   */
+  async reassignSheet(
+    actor: AccessPayload,
+    requestId: string,
+    input: ReassignVnIntakeInput,
+    now = new Date(),
+  ) {
+    const ctx = await this.requireVnActorContext(actor);
+    if (!ctx.isVnLead) {
+      throw new ForbiddenException({
+        code: ErrorCode.Forbidden,
+        message:
+          'Chỉ Trưởng nhóm Tiếp nhận Việt Nam hoặc Admin mới có quyền phân công/chuyển người phụ trách.',
+      });
+    }
+
+    await this.ensureMissingIntakeSheets();
+
+    const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
+      where: { requestId },
+      include: {
+        request: {
+          select: { id: true, requestNo: true, productName: true, title: true, deletedAt: true },
+        },
+      },
+    });
+    if (!sheet || sheet.request.deletedAt) {
+      throw new NotFoundException('Phiếu yêu cầu tìm nguồn không tồn tại.');
+    }
+
+    const assignee = await this.prisma.user.findUnique({
+      where: { id: input.assigneeUserId },
+      select: {
+        id: true,
+        email: true,
+        status: true,
+        userRoles: { select: { role: true } },
+        sourcingStaffProfile: { select: { sourcingRole: true, isActive: true } },
+      },
+    });
+    if (!assignee || assignee.status !== 'ACTIVE') {
+      throw new NotFoundException(
+        'Nhân viên được phân công không tồn tại hoặc đã ngừng hoạt động.',
+      );
+    }
+
+    const roles = new Set(assignee.userRoles.map((r) => r.role));
+    const profileRole = assignee.sourcingStaffProfile?.isActive
+      ? assignee.sourcingStaffProfile.sourcingRole
+      : null;
+    const isCnOnlyAssignee =
+      (roles.has('cn_sourcing') ||
+        roles.has('cn_sourcing_lead') ||
+        profileRole === 'CN_SOURCING' ||
+        profileRole === 'CN_SOURCING_LEAD') &&
+      !roles.has('admin') &&
+      !roles.has('vn_intake') &&
+      !roles.has('vn_intake_lead') &&
+      profileRole !== 'VN_INTAKE' &&
+      profileRole !== 'VN_INTAKE_LEAD';
+
+    if (isCnOnlyAssignee) {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_VN_INTAKE_ASSIGNEE',
+        message: 'Không thể phân công phiếu tiếp nhận Việt Nam cho tài khoản thuộc Đội Trung Quốc.',
+      });
+    }
+
+    const nextStatus = sheet.status === 'NEW' ? 'IN_REVIEW' : sheet.status;
+
+    await this.prisma.$transaction([
+      this.prisma.sourcingIntakeSheet.update({
+        where: { id: sheet.id },
+        data: {
+          claimedByVnUserId: assignee.id,
+          claimedAt: now,
+          status: nextStatus,
+        },
+      }),
+      this.prisma.sourcingRequest.update({
+        where: { id: requestId },
+        data: { assignedToId: assignee.id },
+      }),
+    ]);
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'sourcing_intake.reassigned',
+      entityType: 'SourcingIntakeSheet',
+      entityId: sheet.id,
+      before: { claimedByVnUserId: sheet.claimedByVnUserId, status: sheet.status },
+      after: {
+        claimedByVnUserId: assignee.id,
+        status: nextStatus,
+        note: input.note ?? null,
+      },
+    });
+
+    if (assignee.id !== actor.sub) {
+      try {
+        await this.notifications.emit('sourcing.intake_assigned', assignee.id, {
+          requestId,
+          requestNo: sheet.request.requestNo,
+          productName:
+            sheet.normalizedProductNameVi ?? sheet.request.productName ?? sheet.request.title,
+          note: input.note ?? undefined,
+        });
+      } catch (err) {
+        this.logger.warn(
+          { err: err instanceof Error ? err.message : String(err), requestId },
+          'failed to emit sourcing.intake_assigned notification',
+        );
+      }
+    }
+
+    return this.getSheetDetail(actor, requestId, now);
+  }
+
+  private assertCanMutateSheet(
+    ctx: StaffSourcingContext,
+    actorId: string,
+    sheet: { claimedByVnUserId: string | null },
+  ): void {
+    if (ctx.isVnLead) return;
+    if (!sheet.claimedByVnUserId) {
+      throw new ConflictException({
+        code: 'INTAKE_NOT_CLAIMED',
+        message: 'Vui lòng bấm "Nhận xử lý phiếu" để khóa quyền phụ trách trước khi chỉnh sửa.',
+      });
+    }
+    if (sheet.claimedByVnUserId !== actorId) {
+      throw new ConflictException({
+        code: 'INTAKE_CLAIMED_BY_OTHER',
+        message: 'Phiếu này đang do nhân viên khác phụ trách.',
+      });
+    }
+  }
+
+  /**
+   * Defense-in-depth check ensuring staff did not accidentally paste the
+   * customer's exact phone, Zalo, email or company name into CN-facing fields.
+   */
+  private assertNoExactCustomerPiiLeakedToCnFields(
+    fieldsToScan: Array<string | null | undefined>,
+    customer: {
+      companyName?: string | null;
+      contactPhone?: string | null;
+      contactZalo?: string | null;
+      contactEmail?: string | null;
+      contactFullName?: string | null;
+    },
+  ): void {
+    const tokens = [
+      customer.contactPhone,
+      customer.contactZalo,
+      customer.contactEmail,
+      customer.companyName && customer.companyName.trim().length >= 4 ? customer.companyName : null,
+    ]
+      .map((v) => (typeof v === 'string' ? v.trim().toLowerCase() : ''))
+      .filter((v) => v.length >= 4);
+
+    if (tokens.length === 0) return;
+
+    for (const field of fieldsToScan) {
+      if (!field) continue;
+      const lower = field.toLowerCase();
+      for (const forbiddenToken of tokens) {
+        if (lower.includes(forbiddenToken)) {
+          throw new UnprocessableEntityException({
+            code: 'CN_NOTES_CONTAIN_CUSTOMER_PII',
+            message:
+              'Nội dung chuyển đội Trung Quốc không được chứa tên công ty, SĐT, Zalo hoặc email của khách hàng Việt Nam.',
+          });
+        }
+      }
+    }
+  }
+
+  private computePausedSlaTransition(
+    sheet: {
+      status: SourcingIntakeStatusCode;
+      slaDueAt: Date;
+      slaPausedAt: Date | null;
+      slaPausedTotalMs: number;
+    },
+    nextStatus: SourcingIntakeStatusCode,
+    now: Date,
+  ): {
+    slaDueAt: Date;
+    slaPausedAt: Date | null;
+    slaPausedTotalMs: number;
+    slaBreached: boolean;
+  } {
+    let slaDueAt = sheet.slaDueAt;
+    let slaPausedAt = sheet.slaPausedAt;
+    let slaPausedTotalMs = sheet.slaPausedTotalMs;
+
+    // Entering WAITING_CUSTOMER_INFO pauses the 48h SLA clock.
+    if (nextStatus === 'WAITING_CUSTOMER_INFO' && !slaPausedAt) {
+      slaPausedAt = now;
+    }
+
+    // Leaving WAITING_CUSTOMER_INFO resumes the 48h SLA clock and shifts slaDueAt by paused delta.
+    if (nextStatus !== 'WAITING_CUSTOMER_INFO' && slaPausedAt) {
+      const pausedDelta = Math.max(0, now.getTime() - slaPausedAt.getTime());
+      slaPausedTotalMs += pausedDelta;
+      slaDueAt = new Date(slaDueAt.getTime() + pausedDelta);
+      slaPausedAt = null;
+    }
+
+    const snap = computeSourcingSlaState({ slaDueAt, slaPausedAt }, now);
+    return {
+      slaDueAt,
+      slaPausedAt,
+      slaPausedTotalMs,
+      slaBreached: snap.isBreached,
+    };
+  }
+
+  async updateSheet(
+    actor: AccessPayload,
+    requestId: string,
+    input: UpdateVnIntakeSheetInput,
+    now = new Date(),
+  ) {
+    const ctx = await this.requireVnActorContext(actor);
+    await this.ensureMissingIntakeSheets();
+
+    const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
+      where: { requestId },
+      include: {
+        request: {
+          select: {
+            deletedAt: true,
+            companyName: true,
+            contactPhone: true,
+            contactZalo: true,
+            contactEmail: true,
+            contactFullName: true,
+          },
+        },
+      },
+    });
+    if (!sheet || sheet.request.deletedAt) {
+      throw new NotFoundException('Phiếu yêu cầu tìm nguồn không tồn tại.');
+    }
+
+    this.assertCanMutateSheet(ctx, actor.sub, sheet);
+
+    assertPiiFreeNotesForCn(input.internalNotesForCn);
+    this.assertNoExactCustomerPiiLeakedToCnFields(
+      [input.internalNotesForCn, input.normalizedProductNameVi, input.normalizedProductNameZh],
+      sheet.request,
+    );
+
+    // Resolve category -> CN01..CN09 automatic mapping (allowing explicit manual override).
+    let nextCategoryId =
+      input.confirmedCategoryId !== undefined
+        ? input.confirmedCategoryId
+        : sheet.confirmedCategoryId;
+    let nextTargetTeam: CnTeamCode | null =
+      input.targetCnTeamCode !== undefined
+        ? input.targetCnTeamCode
+        : isCnTeamCode(sheet.targetCnTeamCode)
+          ? sheet.targetCnTeamCode
+          : null;
+
+    if (input.confirmedCategoryId !== undefined) {
+      if (input.confirmedCategoryId) {
+        const cat = await this.prisma.category.findFirst({
+          where: { id: input.confirmedCategoryId, deletedAt: null },
+          select: { id: true, cnTeamCode: true },
+        });
+        if (!cat) {
+          throw new NotFoundException('Ngành hàng được chọn không tồn tại.');
+        }
+        nextCategoryId = cat.id;
+        // Auto-map to CN01..CN09 unless staff explicitly supplied a manual team override in the same save.
+        if (
+          input.targetCnTeamCode === undefined &&
+          cat.cnTeamCode &&
+          isCnTeamCode(cat.cnTeamCode)
+        ) {
+          nextTargetTeam = cat.cnTeamCode;
+        }
+      } else {
+        nextCategoryId = null;
+      }
+    }
+
+    const nextChecklist: IntakeChecklistState =
+      input.checklistState !== undefined
+        ? normalizeIntakeChecklist(input.checklistState)
+        : normalizeIntakeChecklist(sheet.checklistState);
+
+    let nextStatus = sheet.status as SourcingIntakeStatusCode;
+    if (input.status && input.status !== sheet.status) {
+      const check = sourcingIntakeTransition(
+        sheet.status as SourcingIntakeStatusCode,
+        input.status,
+        { role: this.actorTransitionRole(ctx) },
+        {
+          checklist: nextChecklist,
+          targetCnTeamCode: nextTargetTeam,
+        },
+      );
+      if (!check.ok) {
+        if (check.code === 'FORBIDDEN') {
+          throw new ForbiddenException({ code: ErrorCode.Forbidden, message: check.message });
+        }
+        throw new UnprocessableEntityException({ code: check.code, message: check.message });
+      }
+      nextStatus = input.status;
+    }
+
+    const slaUpdate = this.computePausedSlaTransition(
+      {
+        status: sheet.status as SourcingIntakeStatusCode,
+        slaDueAt: sheet.slaDueAt,
+        slaPausedAt: sheet.slaPausedAt,
+        slaPausedTotalMs: sheet.slaPausedTotalMs,
+      },
+      nextStatus,
+      now,
+    );
+
+    await this.prisma.sourcingIntakeSheet.update({
+      where: { id: sheet.id },
+      data: {
+        status: nextStatus,
+        slaDueAt: slaUpdate.slaDueAt,
+        slaPausedAt: slaUpdate.slaPausedAt,
+        slaPausedTotalMs: slaUpdate.slaPausedTotalMs,
+        slaBreached: slaUpdate.slaBreached,
+        ...(input.normalizedProductNameVi !== undefined
+          ? { normalizedProductNameVi: input.normalizedProductNameVi }
+          : {}),
+        ...(input.normalizedProductNameZh !== undefined
+          ? { normalizedProductNameZh: input.normalizedProductNameZh }
+          : {}),
+        confirmedCategoryId: nextCategoryId,
+        targetCnTeamCode: nextTargetTeam,
+        ...(input.normalizedSpecs !== undefined
+          ? { normalizedSpecs: input.normalizedSpecs as unknown as Prisma.InputJsonValue }
+          : {}),
+        ...(input.normalizedQuantity !== undefined
+          ? { normalizedQuantity: input.normalizedQuantity }
+          : {}),
+        ...(input.normalizedUnit !== undefined ? { normalizedUnit: input.normalizedUnit } : {}),
+        ...(input.internalNotesForCn !== undefined
+          ? { internalNotesForCn: input.internalNotesForCn }
+          : {}),
+        checklistState: nextChecklist as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'sourcing_intake.updated',
+      entityType: 'SourcingIntakeSheet',
+      entityId: sheet.id,
+      after: {
+        status: nextStatus,
+        confirmedCategoryId: nextCategoryId,
+        targetCnTeamCode: nextTargetTeam,
+        checklistComplete: isIntakeChecklistComplete(nextChecklist),
+      },
+    });
+
+    return this.getSheetDetail(actor, requestId, now);
+  }
+
+  async addContactLog(
+    actor: AccessPayload,
+    requestId: string,
+    input: AddCustomerContactLogInput,
+    now = new Date(),
+  ) {
+    const ctx = await this.requireVnActorContext(actor);
+    await this.ensureMissingIntakeSheets();
+
+    const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
+      where: { requestId },
+      include: { request: { select: { deletedAt: true } } },
+    });
+    if (!sheet || sheet.request.deletedAt) {
+      throw new NotFoundException('Phiếu yêu cầu tìm nguồn không tồn tại.');
+    }
+
+    this.assertCanMutateSheet(ctx, actor.sub, sheet);
+
+    let nextStatus = sheet.status as SourcingIntakeStatusCode;
+    if (input.markWaitingCustomerInfo && sheet.status !== 'WAITING_CUSTOMER_INFO') {
+      const check = sourcingIntakeTransition(
+        sheet.status as SourcingIntakeStatusCode,
+        'WAITING_CUSTOMER_INFO',
+        { role: this.actorTransitionRole(ctx) },
+      );
+      if (!check.ok) {
+        throw new UnprocessableEntityException({ code: check.code, message: check.message });
+      }
+      nextStatus = 'WAITING_CUSTOMER_INFO';
+    } else if (input.resumeInReview && sheet.status === 'WAITING_CUSTOMER_INFO') {
+      const check = sourcingIntakeTransition('WAITING_CUSTOMER_INFO', 'IN_REVIEW', {
+        role: this.actorTransitionRole(ctx),
+      });
+      if (!check.ok) {
+        throw new UnprocessableEntityException({ code: check.code, message: check.message });
+      }
+      nextStatus = 'IN_REVIEW';
+    }
+
+    const slaUpdate = this.computePausedSlaTransition(
+      {
+        status: sheet.status as SourcingIntakeStatusCode,
+        slaDueAt: sheet.slaDueAt,
+        slaPausedAt: sheet.slaPausedAt,
+        slaPausedTotalMs: sheet.slaPausedTotalMs,
+      },
+      nextStatus,
+      now,
+    );
+
+    await this.prisma.$transaction([
+      this.prisma.sourcingCustomerContactLog.create({
+        data: {
+          intakeSheetId: sheet.id,
+          channel: input.channel,
+          staffUserId: actor.sub,
+          contactedAt: now,
+          summary: input.summary,
+        },
+      }),
+      this.prisma.sourcingIntakeSheet.update({
+        where: { id: sheet.id },
+        data: {
+          status: nextStatus,
+          slaDueAt: slaUpdate.slaDueAt,
+          slaPausedAt: slaUpdate.slaPausedAt,
+          slaPausedTotalMs: slaUpdate.slaPausedTotalMs,
+          slaBreached: slaUpdate.slaBreached,
+        },
+      }),
+    ]);
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'sourcing_intake.customer_contact_logged',
+      entityType: 'SourcingIntakeSheet',
+      entityId: sheet.id,
+      after: { channel: input.channel, status: nextStatus },
+    });
+
+    return this.getSheetDetail(actor, requestId, now);
+  }
+
+  /**
+   * H5.2 DoD #2 & #3 — Mandatory 4-item checklist gate & PII-free bilingual dispatch to China:
+   * - Rejects unless all 4 checklist items are ticked (`422 INTAKE_CHECKLIST_INCOMPLETE`).
+   * - Rejects unless a valid CN team (`CN01..CN09`) is set (`422 CN_TEAM_REQUIRED`).
+   * - Rejects if internal notes contain customer phone/Zalo/email/company name.
+   * - Creates `CnSourcingTask` (`dispatchedAt = now`, `acceptedAt = null`) and returns the
+   *   bilingual handoff sheet verified via `CN_SOURCING_TASK_SELECT` + `assertNoCustomerPiiInCnPayload`.
+   */
+  async dispatchToCn(
+    actor: AccessPayload,
+    requestId: string,
+    input: DispatchToCnInput,
+    now = new Date(),
+  ) {
+    const ctx = await this.requireVnActorContext(actor);
+    await this.ensureMissingIntakeSheets();
+
+    const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
+      where: { requestId },
+      include: {
+        request: {
+          select: {
+            id: true,
+            requestNo: true,
+            productName: true,
+            title: true,
+            deletedAt: true,
+            companyName: true,
+            contactPhone: true,
+            contactZalo: true,
+            contactEmail: true,
+            contactFullName: true,
+          },
+        },
+      },
+    });
+    if (!sheet || sheet.request.deletedAt) {
+      throw new NotFoundException('Phiếu yêu cầu tìm nguồn không tồn tại.');
+    }
+
+    this.assertCanMutateSheet(ctx, actor.sub, sheet);
+
+    const checklist = normalizeIntakeChecklist(sheet.checklistState);
+    if (!isIntakeChecklistComplete(checklist)) {
+      throw new UnprocessableEntityException({
+        code: 'INTAKE_CHECKLIST_INCOMPLETE',
+        message:
+          'Chưa hoàn tất đủ 4/4 mục checklist kiểm tra phiếu bắt buộc. Không thể gửi phiếu sang Đội Trung Quốc.',
+      });
+    }
+
+    const targetTeam = input.targetCnTeamCode ?? sheet.targetCnTeamCode;
+    if (!isCnTeamCode(targetTeam)) {
+      throw new UnprocessableEntityException({
+        code: 'CN_TEAM_REQUIRED',
+        message: 'Vui lòng chọn đội ngành hàng Trung Quốc (CN01–CN09) trước khi gửi phiếu.',
+      });
+    }
+
+    const effectiveProductVi = (
+      sheet.normalizedProductNameVi ??
+      sheet.request.productName ??
+      sheet.request.title ??
+      ''
+    ).trim();
+    if (!effectiveProductVi) {
+      throw new UnprocessableEntityException({
+        code: 'NORMALIZED_PRODUCT_REQUIRED',
+        message: 'Tên sản phẩm chuẩn hóa không được để trống.',
+      });
+    }
+
+    const effectiveNotes =
+      input.internalNotesForCn !== undefined ? input.internalNotesForCn : sheet.internalNotesForCn;
+    assertPiiFreeNotesForCn(effectiveNotes);
+    this.assertNoExactCustomerPiiLeakedToCnFields(
+      [effectiveNotes, effectiveProductVi, sheet.normalizedProductNameZh],
+      sheet.request,
+    );
+
+    const roleForTransition = this.actorTransitionRole(ctx);
+    const currentStatus = sheet.status as SourcingIntakeStatusCode;
+    if (currentStatus === 'IN_REVIEW') {
+      const step1 = sourcingIntakeTransition(
+        'IN_REVIEW',
+        'READY_FOR_CN',
+        {
+          role: roleForTransition,
+        },
+        { checklist, targetCnTeamCode: targetTeam },
+      );
+      if (!step1.ok) {
+        throw new UnprocessableEntityException({ code: step1.code, message: step1.message });
+      }
+      const step2 = sourcingIntakeTransition(
+        'READY_FOR_CN',
+        'SENT_TO_CN',
+        {
+          role: roleForTransition,
+        },
+        { checklist, targetCnTeamCode: targetTeam },
+      );
+      if (!step2.ok) {
+        throw new UnprocessableEntityException({ code: step2.code, message: step2.message });
+      }
+    } else if (currentStatus === 'READY_FOR_CN') {
+      const check = sourcingIntakeTransition(
+        'READY_FOR_CN',
+        'SENT_TO_CN',
+        {
+          role: roleForTransition,
+        },
+        { checklist, targetCnTeamCode: targetTeam },
+      );
+      if (!check.ok) {
+        throw new UnprocessableEntityException({ code: check.code, message: check.message });
+      }
+    } else {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_DISPATCH_STATE',
+        message: `Không thể gửi phiếu sang Đội Trung Quốc từ trạng thái ${currentStatus}.`,
+      });
+    }
+
+    const slaUpdate = this.computePausedSlaTransition(
+      {
+        status: currentStatus,
+        slaDueAt: sheet.slaDueAt,
+        slaPausedAt: sheet.slaPausedAt,
+        slaPausedTotalMs: sheet.slaPausedTotalMs,
+      },
+      'SENT_TO_CN',
+      now,
+    );
+
+    const createdTask = await this.prisma.$transaction(async (tx) => {
+      await tx.sourcingIntakeSheet.update({
+        where: { id: sheet.id },
+        data: {
+          status: 'SENT_TO_CN',
+          normalizedProductNameVi: effectiveProductVi,
+          targetCnTeamCode: targetTeam,
+          internalNotesForCn: effectiveNotes,
+          dispatchedToCnAt: now,
+          slaDueAt: slaUpdate.slaDueAt,
+          slaPausedAt: slaUpdate.slaPausedAt,
+          slaPausedTotalMs: slaUpdate.slaPausedTotalMs,
+          slaBreached: slaUpdate.slaBreached,
+        },
+      });
+
+      return tx.cnSourcingTask.create({
+        data: {
+          intakeSheetId: sheet.id,
+          requestId,
+          teamCode: targetTeam,
+          taskKind: input.taskKind,
+          dispatchedByVnUserId: actor.sub,
+          dispatchedAt: now,
+          acceptedAt: null,
+        },
+        select: CN_SOURCING_TASK_SELECT,
+      });
+    });
+
+    const sanitizedCnTask = assertNoCustomerPiiInCnPayload(createdTask);
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'sourcing_intake.dispatched_to_cn',
+      entityType: 'CnSourcingTask',
+      entityId: createdTask.id,
+      after: {
+        requestId,
+        teamCode: targetTeam,
+        taskKind: input.taskKind,
+        dispatchedAt: now.toISOString(),
+      },
+    });
+
+    // Notify active CN team members assigned to `targetTeam` + CN Sourcing Leads.
+    try {
+      const cnProfiles = await this.prisma.sourcingStaffProfile.findMany({
+        where: {
+          isActive: true,
+          sourcingRole: { in: ['CN_SOURCING', 'CN_SOURCING_LEAD'] },
+        },
+        select: { userId: true, sourcingRole: true, cnTeamCodes: true },
+      });
+      const recipientIds = cnProfiles
+        .filter(
+          (p) =>
+            p.sourcingRole === 'CN_SOURCING_LEAD' ||
+            normalizeAssignedCnTeams(p.cnTeamCodes).includes(targetTeam),
+        )
+        .map((p) => p.userId);
+
+      for (const cnUserId of [...new Set(recipientIds)]) {
+        await this.notifications.emit('sourcing.cn_task_dispatched', cnUserId, {
+          taskId: createdTask.id,
+          requestNo: sheet.request.requestNo,
+          teamCode: targetTeam,
+          productNameVi: effectiveProductVi,
+          productNameZh: sheet.normalizedProductNameZh ?? effectiveProductVi,
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        { err: err instanceof Error ? err.message : String(err), requestId },
+        'failed to notify CN sourcing team',
+      );
+    }
+
+    const detail = await this.getSheetDetail(actor, requestId, now);
+    return {
+      detail,
+      dispatchedTask: sanitizedCnTask,
+      bilingualHandoffSheet: detail.bilingualHandoffPreview,
+    };
+  }
+}

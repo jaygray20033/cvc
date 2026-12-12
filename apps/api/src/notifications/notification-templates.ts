@@ -2361,4 +2361,57 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       };
     },
   },
+  // H5.2 — VN Intake Lead reassigns an intake sheet to a VN intake officer.
+  'sourcing.intake_assigned': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const requestNo = String(data.requestNo ?? '');
+      const productName = String(data.productName ?? '');
+      const subject = `CVC — Bạn được phân công xử lý phiếu tìm nguồn ${requestNo}`;
+      return {
+        title: `Bạn được phân công phiếu tiếp nhận ${requestNo}`,
+        body: `Trưởng nhóm vừa phân công cho bạn xử lý phiếu "${productName || requestNo}". Vui lòng kiểm tra checklist 4 mục trong hạn SLA 48h.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Phân công xử lý phiếu tiếp nhận tìm nguồn',
+          leadHtml: `Bạn vừa được phân công phụ trách phiếu yêu cầu tìm nguồn <strong>${escHtml(requestNo)}</strong>. Vui lòng mở Cổng Tiếp nhận Việt Nam để rà soát thông tin và hoàn tất checklist 4 mục trong SLA 48h.`,
+          rows: [
+            ['Mã phiếu', data.requestNo],
+            ['Sản phẩm', data.productName],
+            ['Ghi chú phân công', data.note],
+          ],
+          data,
+        }),
+        emailText: `Bạn được phân công xử lý phiếu tiếp nhận tìm nguồn ${requestNo} (${productName}).`,
+      };
+    },
+  },
+  // H5.2 — VN Intake dispatches a PII-free bilingual sourcing task to CN01..CN09.
+  'sourcing.cn_task_dispatched': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const requestNo = String(data.requestNo ?? '');
+      const teamCode = String(data.teamCode ?? '');
+      const productNameZh = String(data.productNameZh ?? data.productNameVi ?? '');
+      const subject = `CVC [${teamCode}] — 新寻源任务 / Phiếu tìm nguồn mới ${requestNo}`;
+      return {
+        title: `[${teamCode}] 新寻源任务 / Phiếu tìm nguồn mới ${requestNo}`,
+        body: `Đội ${teamCode} vừa nhận phiếu tìm nguồn "${productNameZh || requestNo}". Vui lòng bấm Nhận việc (接单处理) và báo giá trong SLA 48h.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: `[${teamCode}] 新寻源需求单 / Phiếu chuyển tìm nguồn mới`,
+          leadHtml: `Bộ phận Tiếp nhận Việt Nam vừa gửi phiếu tìm nguồn <strong>${escHtml(requestNo)}</strong> sang đội <strong>${escHtml(teamCode)}</strong>.`,
+          rows: [
+            ['Mã phiếu / 单号', data.requestNo],
+            ['Đội phụ trách / 组别', data.teamCode],
+            ['Sản phẩm / 产品名称', data.productNameZh ?? data.productNameVi],
+          ],
+          data,
+        }),
+        emailText: `[${teamCode}] Phiếu tìm nguồn mới ${requestNo}: ${productNameZh}.`,
+      };
+    },
+  },
 };
