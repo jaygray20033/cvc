@@ -212,6 +212,10 @@ export default function PublicStoreDetailPage() {
       sku: product?.sku,
       storeSlug: store?.slug,
       storeName: store?.name,
+      referenceProductId: product?.id,
+      categoryId: product?.category?.id,
+      categoryName: product?.category?.name,
+      categorySlug: product?.category?.slug,
     });
 
   const handleReportSubmit = (e: FormEvent) => {

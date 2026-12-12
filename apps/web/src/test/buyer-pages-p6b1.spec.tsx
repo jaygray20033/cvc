@@ -386,6 +386,8 @@ describe('Phase 6B.1 Buyer Screens & DoDs (F19 – F29)', () => {
     await assertNoSeriousAxeViolations(container);
 
     await user.type(screen.getByLabelText(/Tên sản phẩm cần tìm nguồn/i), 'Áo khoác gió 2 lớp');
+    await user.click(screen.getByRole('button', { name: /Tôi không biết/i }));
+    await user.type(screen.getByLabelText(/Họ và tên người liên hệ/i), 'Nguyễn Văn A');
     const qtyInput = screen.getByLabelText(/Số lượng dự kiến đặt/i);
     await user.clear(qtyInput);
     await user.type(qtyInput, '1000');

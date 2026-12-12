@@ -1,6 +1,6 @@
 import { Role } from '@cvc/shared';
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { RequireAuth, RequireRole } from '@/app/guards';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -131,6 +131,13 @@ function AppIndexRedirect() {
   return <Navigate to={roleHomePath(activeRole)} replace />;
 }
 
+// H4.2 — public/guest entry point for the sourcing-request form. Signed-out
+// visitors continue through /login (RequireAuth preserves pathname + search).
+function PublicRfqEntryRedirect() {
+  const location = useLocation();
+  return <Navigate to={`/app/buyer/rfqs/new${location.search}`} replace />;
+}
+
 export function AppRouter() {
   return (
     <Suspense fallback={<PageSkeleton />}>
@@ -143,6 +150,7 @@ export function AppRouter() {
           <Route path="san-pham/:slug" element={<ProductDetailPage />} />
           <Route path="gian-hang" element={<PublicStoresListPage />} />
           <Route path="gian-hang/:slug" element={<PublicStoreDetailPage />} />
+          <Route path="yeu-cau-tim-nguon" element={<PublicRfqEntryRedirect />} />
           <Route path="services" element={<ServicesGuidePage />} />
           <Route path="campaigns" element={<Navigate to="/services?tab=purchasing" replace />} />
           <Route path="consignment" element={<Navigate to="/services?tab=consignment" replace />} />

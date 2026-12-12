@@ -170,6 +170,10 @@ export default function ProductDetailPage() {
         options: selectedOptions,
         storeSlug: product.store?.slug,
         storeName: product.store?.name,
+        referenceProductId: product.id,
+        categoryId: product.category?.id,
+        categoryName: product.category?.name,
+        categorySlug: product.category?.slug,
       }),
     );
   };

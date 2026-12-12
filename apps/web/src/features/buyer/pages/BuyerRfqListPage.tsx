@@ -105,8 +105,24 @@ export default function BuyerRfqListPage() {
               key: 'quantity',
               header: t('buyer.rfq.colQuantity'),
               align: 'right',
-              sortValue: (r) => r.quantity,
-              render: (r) => r.quantity.toLocaleString(i18n.language),
+              sortValue: (r) => r.quantity ?? 0,
+              render: (r) => {
+                if (r.quantity === null || r.quantity === undefined) {
+                  return (
+                    <span className="text-muted">
+                      {r.quantityUndetermined
+                        ? t('buyer.rfq.form4.quantityUndeterminedShort')
+                        : '—'}
+                    </span>
+                  );
+                }
+                return (
+                  <span>
+                    {r.quantity.toLocaleString(i18n.language)}
+                    {r.quantityUnit ? ` ${r.quantityUnit}` : ''}
+                  </span>
+                );
+              },
             },
             {
               key: 'targetPrice',

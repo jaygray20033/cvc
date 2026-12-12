@@ -10,23 +10,60 @@ import { runtimeConfig } from '@/runtime-config';
 export type SourcingRequestStatus =
   'OPEN' | 'QUOTED' | 'SELECTED' | 'CONVERTED' | 'EXPIRED' | 'CLOSED' | 'CANCELLED';
 
+export interface StructuredSpecItem {
+  key: string;
+  label: string;
+  value: string;
+  unit?: string;
+}
+
+export type SourcingReplyChannelValue = 'PHONE' | 'ZALO' | 'EMAIL' | 'WEB_CHAT';
+export type SourcingTargetCurrencyValue = 'VND' | 'CNY' | 'USD';
+export type CustomerEntityTypeValue = 'INDIVIDUAL' | 'BUSINESS';
+
 export interface SourcingRequestItem {
   id: string;
   requestNo: string;
   title: string;
+  productName?: string | null;
   content: string | null;
-  quantity: number;
+  quantity: number | null;
+  quantityUndetermined?: boolean;
+  quantityUnit?: string | null;
   market: string | null;
   categoryId: string | null;
   category?: { id: string; name: string; slug?: string } | null;
+  categoryUnknownByCustomer?: boolean;
+  categoryBreadcrumbSnapshot?: string | null;
+  structuredSpecs?: StructuredSpecItem[];
+  additionalRequirements?: string | null;
+  specFilesProvided?: boolean;
+  mediaFileIds?: string[];
+  referenceLinks?: string[];
   sourceStore?: { slug: string; name: string; verifiedBadge: boolean } | null;
   isTargeted?: boolean;
   referenceProductId?: string | null;
   targetPrice: string | number | null;
+  targetUnitPrice?: string | number | null;
   currency: 'VND' | 'CNY' | string;
+  targetCurrency?: SourcingTargetCurrencyValue | string;
+  contactFullName?: string | null;
+  customerEntityType?: CustomerEntityTypeValue | string;
+  companyName?: string | null;
+  preferredReplyChannels?: SourcingReplyChannelValue[] | string[];
+  contactPhone?: string | null;
+  contactZalo?: string | null;
+  contactEmail?: string | null;
   status: SourcingRequestStatus;
   expiresAt: string | null;
   quoteCount?: number;
+  attachments?: Array<{
+    id: string;
+    fileObjectId: string | null;
+    kind?: string;
+    s3Key?: string | null;
+    sortIndex: number;
+  }>;
   order?: { id: string; orderNo: string; status: string } | null;
   dealRoomId?: string | null;
   files?: Array<{ id: string; fileObjectId: string; s3Key?: string | null }>;
@@ -604,18 +641,39 @@ export const buyerApi = {
   },
 
   createRfq(input: {
-    title: string;
+    title?: string;
+    productName?: string;
     content?: string;
-    quantity: number;
+    quantity?: number;
+    quantityUndetermined?: boolean;
+    quantityUnit?: string;
     market?: string;
     categoryId?: string;
+    categoryUnknownByCustomer?: boolean;
+    categoryBreadcrumbSnapshot?: string;
     referenceProductId?: string;
     sourceStoreId?: string;
     sourceStoreSlug?: string;
     startExperience?: boolean;
     targetPrice?: number;
+    targetUnitPrice?: number;
     currency?: 'VND' | 'CNY';
+    targetCurrency?: SourcingTargetCurrencyValue;
     expiresAt?: string;
+    specFilesProvided?: boolean;
+    specFileObjectIds?: string[];
+    structuredSpecs?: StructuredSpecItem[];
+    additionalRequirements?: string;
+    mediaFileIds?: string[];
+    referenceLinks?: string[];
+    contactFullName?: string;
+    customerEntityType?: CustomerEntityTypeValue;
+    companyName?: string;
+    preferredReplyChannels?: SourcingReplyChannelValue[];
+    contactPhone?: string;
+    contactZalo?: string;
+    contactEmail?: string;
+    contactName?: string;
     fileObjectIds?: string[];
   }) {
     return apiRequest<SourcingRequestItem>('/api/v1/sourcing-requests', {

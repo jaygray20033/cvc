@@ -21,7 +21,7 @@ import {
 } from '@/components/ui';
 import { ApiClientError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
-import { formatDate, formatDateTime, formatMoney } from '@/lib/format';
+import { formatDate, formatDateTime, formatMoney, formatNumber } from '@/lib/format';
 
 import { buyerApi, type SourcingQuoteItem } from '../api';
 
@@ -29,6 +29,21 @@ function isQuoteExpired(quote: SourcingQuoteItem): boolean {
   if (quote.expired === true) return true;
   if (!quote.validUntil) return false;
   return new Date(quote.validUntil).getTime() <= Date.now();
+}
+
+function formatTargetMoney(
+  value: string | number,
+  currency: string | null | undefined,
+  locale: string,
+): string {
+  if (String(currency ?? 'VND').toUpperCase() === 'USD') {
+    return `${formatNumber(value, locale)} USD`;
+  }
+  return formatMoney(
+    value,
+    String(currency ?? 'VND').toUpperCase() === 'CNY' ? Currency.CNY : Currency.VND,
+    locale,
+  );
 }
 
 export default function BuyerRfqDetailPage() {
@@ -164,26 +179,32 @@ export default function BuyerRfqDetailPage() {
                 <div>
                   <dt className="text-muted">{t('buyer.rfq.colQuantity')}</dt>
                   <dd className="mt-0.5 font-bold text-ink">
-                    {rfq.quantity.toLocaleString(i18n.language)}
+                    {rfq.quantity === null || rfq.quantity === undefined
+                      ? rfq.quantityUndetermined
+                        ? t('buyer.rfq.form4.quantityUndeterminedLabel')
+                        : '—'
+                      : `${rfq.quantity.toLocaleString(i18n.language)}${
+                          rfq.quantityUnit ? ` ${rfq.quantityUnit}` : ''
+                        }`}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-muted">{t('buyer.rfq.colTargetPrice')}</dt>
                   <dd className="mt-0.5 font-bold text-ink">
                     {rfq.targetPrice !== null && rfq.targetPrice !== undefined
-                      ? formatMoney(
-                          rfq.targetPrice,
-                          String(rfq.currency).toUpperCase() === 'CNY'
-                            ? Currency.CNY
-                            : Currency.VND,
-                          i18n.language,
-                        )
+                      ? formatTargetMoney(rfq.targetPrice, rfq.targetCurrency, i18n.language)
                       : '—'}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-muted">{t('buyer.rfq.marketLabel')}</dt>
-                  <dd className="mt-0.5 font-bold text-ink">{rfq.market ?? '—'}</dd>
+                  <dt className="text-muted">{t('buyer.rfq.categoryLabel')}</dt>
+                  <dd className="mt-0.5 font-bold text-ink">
+                    {rfq.categoryBreadcrumbSnapshot ||
+                      rfq.category?.name ||
+                      (rfq.categoryUnknownByCustomer
+                        ? t('buyer.rfq.form4.categoryUnknownShort')
+                        : '—')}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-muted">{t('buyer.rfq.colDeadline')}</dt>
@@ -193,9 +214,93 @@ export default function BuyerRfqDetailPage() {
                 </div>
               </dl>
 
+              {rfq.structuredSpecs && rfq.structuredSpecs.length > 0 ? (
+                <div className="space-y-2">
+                  <h2 className="text-sm font-bold text-ink">
+                    {t('buyer.rfq.form4.specFieldsLabel')}
+                  </h2>
+                  <dl className="grid grid-cols-1 gap-2 rounded-md border border-line p-3.5 text-xs sm:grid-cols-2">
+                    {rfq.structuredSpecs.map((spec) => (
+                      <div key={`${spec.key}-${spec.label}`}>
+                        <dt className="font-semibold text-muted">{spec.label}</dt>
+                        <dd className="text-ink">
+                          {spec.value}
+                          {spec.unit ? ` ${spec.unit}` : ''}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              ) : null}
+
+              {rfq.additionalRequirements ? (
+                <div className="space-y-1">
+                  <h2 className="text-sm font-bold text-ink">
+                    {t('buyer.rfq.form4.additionalRequirementsLabel')}
+                  </h2>
+                  <p className="rounded-md border border-line p-3.5 text-xs whitespace-pre-wrap text-muted">
+                    {rfq.additionalRequirements}
+                  </p>
+                </div>
+              ) : null}
+
+              {rfq.referenceLinks && rfq.referenceLinks.length > 0 ? (
+                <div className="space-y-1">
+                  <h2 className="text-sm font-bold text-ink">
+                    {t('buyer.rfq.form4.referenceLinksLabel')}
+                  </h2>
+                  <ul className="list-disc space-y-1 pl-5 text-xs text-teal">
+                    {rfq.referenceLinks.map((link) => (
+                      <li key={link} className="break-all">
+                        <a href={link} target="_blank" rel="noreferrer noopener">
+                          {link}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
               {rfq.content ? (
                 <div className="rounded-md border border-line p-3.5 text-xs whitespace-pre-wrap text-muted">
                   {rfq.content}
+                </div>
+              ) : null}
+
+              {rfq.contactFullName || rfq.preferredReplyChannels?.length || rfq.companyName ? (
+                <dl className="grid grid-cols-1 gap-2 rounded-md border border-line p-3.5 text-xs sm:grid-cols-2">
+                  <div>
+                    <dt className="font-semibold text-muted">
+                      {t('buyer.rfq.form4.contactFullNameLabel')}
+                    </dt>
+                    <dd className="text-ink">
+                      {rfq.contactFullName ?? '—'}
+                      {rfq.companyName ? ` · ${rfq.companyName}` : ''}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold text-muted">
+                      {t('buyer.rfq.form4.replyChannelsLabel')}
+                    </dt>
+                    <dd className="text-ink">
+                      {(rfq.preferredReplyChannels ?? []).join(', ') || '—'}
+                    </dd>
+                  </div>
+                </dl>
+              ) : null}
+
+              {rfq.attachments && rfq.attachments.length > 0 ? (
+                <div className="space-y-2">
+                  <h2 className="text-sm font-bold text-ink">
+                    {t('buyer.rfq.form4.specDocLabel')}
+                  </h2>
+                  <div className="flex flex-wrap gap-2">
+                    {rfq.attachments.map((file, index) => (
+                      <Badge key={file.id} tone="gray">
+                        {file.kind ?? 'FILE'} #{index + 1}
+                      </Badge>
+                    ))}
+                  </div>
                 </div>
               ) : null}
             </Card>
