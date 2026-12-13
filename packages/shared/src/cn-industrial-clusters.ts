@@ -832,3 +832,125 @@ export function buildFactoryInquiryTemplate(input: {
 
   return { zh, vi };
 }
+
+export interface FastReQuoteLastQuote {
+  quotedAt?: string | Date | null;
+  quantity?: number | null;
+  unit?: string | null;
+  unitPriceCny?: string | number | null;
+  leadTimeDays?: number | null;
+}
+
+/**
+ * H5.4 — "Hỏi lại giá nhanh theo thời điểm (快速重新询价)" message generator.
+ * Reuses 100% of the previously stored Chinese specs & sample images and only
+ * asks the factory for today's CNY unit price + current lead time. Contains
+ * zero customer PII (no buyer name/phone/Zalo/email), only normalization data.
+ */
+export function buildFastReQuoteTemplate(input: {
+  productNameZh?: string | null;
+  productNameVi?: string | null;
+  supplierNameZh?: string | null;
+  quantity?: number | null;
+  unit?: string | null;
+  specs?: readonly NormalizedBilingualSpec[];
+  technicalNotes?: string | null;
+  imageCount?: number | null;
+  lastQuote?: FastReQuoteLastQuote | null;
+}): { zh: string; vi: string } {
+  const prodZh = input.productNameZh?.trim() || input.productNameVi?.trim() || '定制采购产品';
+  const prodVi =
+    input.productNameVi?.trim() || input.productNameZh?.trim() || 'Sản phẩm theo yêu cầu';
+  const unitZh = input.unit?.trim() || '件';
+  const unitVi = input.unit?.trim() || 'đơn vị';
+  const qtyZh = input.quantity
+    ? `${input.quantity.toLocaleString('en-US')} ${unitZh}`
+    : '按最新起订量(MOQ)阶梯报价';
+  const qtyVi = input.quantity
+    ? `${input.quantity.toLocaleString('vi-VN')} ${unitVi}`
+    : 'Theo bậc MOQ mới nhất';
+
+  const specsZh =
+    input.specs && input.specs.length > 0
+      ? input.specs
+          .map(
+            (s) =>
+              `${s.labelZh || s.labelVi}：${s.valueZh || s.valueVi}${s.unit ? ` ${s.unit}` : ''}`,
+          )
+          .join('；')
+      : '按上次确认的参数（无需重复填写）';
+  const specsVi =
+    input.specs && input.specs.length > 0
+      ? input.specs.map((s) => `${s.labelVi}: ${s.valueVi}${s.unit ? ` ${s.unit}` : ''}`).join('; ')
+      : 'Theo thông số đã chốt lần trước (không cần nhập lại)';
+
+  const last = input.lastQuote;
+  const lastDate = last?.quotedAt
+    ? new Date(last.quotedAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })
+    : null;
+  const lastDateVi = last?.quotedAt
+    ? new Date(last.quotedAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
+    : null;
+  const lastPrice = last?.unitPriceCny != null ? `¥${last.unitPriceCny}` : null;
+  const lastQty = last?.quantity ? `${last.quantity.toLocaleString('en-US')} ${unitZh}` : null;
+
+  const referenceZh = [
+    lastDate ? `上次询价日期：${lastDate}` : null,
+    lastQty ? `上次数量：${lastQty}` : null,
+    lastPrice ? `上次单价：${lastPrice} CNY` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const referenceVi = [
+    lastDateVi ? `Lần hỏi trước: ${lastDateVi}` : null,
+    last?.quantity ? `Số lượng trước: ${last.quantity.toLocaleString('vi-VN')} ${unitVi}` : null,
+    lastPrice ? `Đơn giá trước: ${lastPrice} CNY` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const imagesZh =
+    input.imageCount && input.imageCount > 0
+      ? `• 参考图片：沿用上次已发送的 ${input.imageCount} 张样品图（无需重新上传）`
+      : null;
+  const imagesVi =
+    input.imageCount && input.imageCount > 0
+      ? `• Ảnh mẫu: dùng lại ${input.imageCount} ảnh đã gửi lần trước (không cần gửi lại)`
+      : null;
+
+  const notesZh = input.technicalNotes?.trim()
+    ? `• 补充要求（保持不变）：${input.technicalNotes.trim()}`
+    : null;
+  const notesVi = input.technicalNotes?.trim()
+    ? `• Yêu cầu bổ sung (giữ nguyên): ${input.technicalNotes.trim()}`
+    : null;
+
+  const greetingZh = input.supplierNameZh?.trim()
+    ? `${input.supplierNameZh.trim()}您好，`
+    : '您好，';
+
+  const zh = [
+    `${greetingZh}我们之前已就以下产品向贵司询价${referenceZh ? `（${referenceZh}）` : ''}。`,
+    '现越南客户有新的采购计划，请按原已确认参数再次报价：',
+    `• 产品名称：${prodZh}`,
+    `• 本次采购数量：${qtyZh}`,
+    `• 产品规格（沿用上次参数）：${specsZh}`,
+    ...(imagesZh ? [imagesZh] : []),
+    ...(notesZh ? [notesZh] : []),
+    '请仅回复以下两项即可：① 今日最新单价（CNY，注明含税/不含税及 EXW/FOB）；② 当前生产交期（天）。如参数无变化无需重复填写，谢谢！',
+  ].join('\n');
+
+  const vi = [
+    `Xin chào${input.supplierNameZh?.trim() ? ` ${input.supplierNameZh.trim()}` : ''}, chúng tôi đã từng hỏi giá sản phẩm dưới đây${referenceVi ? ` (${referenceVi})` : ''}.`,
+    'Hiện khách hàng Việt Nam có kế hoạch mua mới, vui lòng báo lại theo đúng thông số đã chốt:',
+    `• Sản phẩm: ${prodVi}`,
+    `• Số lượng cần hỏi hôm nay: ${qtyVi}`,
+    `• Thông số (giữ nguyên lần trước): ${specsVi}`,
+    ...(imagesVi ? [imagesVi] : []),
+    ...(notesVi ? [notesVi] : []),
+    'Quý công ty chỉ cần trả lời 2 mục: ① Đơn giá CNY mới hôm nay (ghi rõ 含税/不含税 và EXW/FOB); ② Thời gian giao hàng hiện tại (ngày). Nếu thông số không đổi thì không cần nhập lại, xin cảm ơn!',
+  ].join('\n');
+
+  return { zh, vi };
+}

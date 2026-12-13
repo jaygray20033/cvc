@@ -1,0 +1,784 @@
+import { buildFastReQuoteTemplate, type NormalizedBilingualSpec } from '@cvc/shared';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { AuditService } from '../common/audit/audit.service';
+import type { AccessPayload } from '../common/decorators/current-user.decorator';
+import { ErrorCode } from '../common/errors/error-codes';
+import { PrismaService } from '../prisma/prisma.service';
+import { assertNoCustomerPiiInCnPayload } from './sourcing-data-access';
+import {
+  SourcingDataSeparationService,
+  type StaffSourcingContext,
+} from './sourcing-data-separation.service';
+import type {
+  SourcingWarehouseRequoteInput,
+  SourcingWarehouseSearchInput,
+} from './sourcing-warehouse.dto';
+
+interface WarehouseSupplierView {
+  id: string;
+  legalNameZh: string;
+  displayNameVi: string | null;
+  unifiedSocialCreditCode: string | null;
+  province: string | null;
+  city: string | null;
+  industrialCluster: string | null;
+  source1688Url: string | null;
+  websiteUrl: string | null;
+  supplierContactName: string | null;
+  supplierContactPhone: string | null;
+  supplierContactWechat: string | null;
+  legalVerificationStatus: string;
+}
+
+interface WarehouseQuoteView {
+  id: string;
+  quotedAt: Date;
+  quantity: number;
+  unit: string;
+  unitPriceCny: string;
+  tieredPrices: unknown;
+  moq: number;
+  incoterms: string;
+  taxIncluded: boolean;
+  leadTimeDays: number | null;
+  warrantyTerms: string | null;
+  specMatchStatus: string;
+  specDiffNotes: string | null;
+  quoteAttachmentFileIds: string[];
+  sourceNote: string | null;
+}
+
+const PRODUCT_DETAIL_SELECT = Prisma.validator<Prisma.WarehouseProductSpecSelect>()({
+  id: true,
+  categoryId: true,
+  nameVi: true,
+  nameZh: true,
+  canonicalSpecs: true,
+  imageFileIds: true,
+  searchKeywords: true,
+  defaultUnit: true,
+  createdAt: true,
+  updatedAt: true,
+  category: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      nameZh: true,
+      nameEn: true,
+      cnTeamCode: true,
+    },
+  },
+  quoteHistories: {
+    orderBy: { quotedAt: 'desc' as const },
+    select: {
+      id: true,
+      quotedAt: true,
+      quantity: true,
+      unit: true,
+      unitPriceCny: true,
+      tieredPrices: true,
+      moq: true,
+      incoterms: true,
+      taxIncluded: true,
+      leadTimeDays: true,
+      warrantyTerms: true,
+      specMatchStatus: true,
+      specDiffNotes: true,
+      quoteAttachmentFileIds: true,
+      sourceNote: true,
+      warehouseSupplier: {
+        select: {
+          id: true,
+          legalNameZh: true,
+          displayNameVi: true,
+          unifiedSocialCreditCode: true,
+          province: true,
+          city: true,
+          industrialCluster: true,
+          source1688Url: true,
+          websiteUrl: true,
+          contactName: true,
+          contactPhone: true,
+          contactWechat: true,
+          legalVerificationStatus: true,
+        },
+      },
+    },
+  },
+});
+
+function parseStringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [
+    ...new Set(raw.filter((item): item is string => typeof item === 'string' && !!item.trim())),
+  ];
+}
+
+function parseNormalizedSpecs(raw: unknown): NormalizedBilingualSpec[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: NormalizedBilingualSpec[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const labelVi = typeof obj.labelVi === 'string' ? obj.labelVi.trim() : '';
+    const valueVi = typeof obj.valueVi === 'string' ? obj.valueVi.trim() : '';
+    if (!labelVi || !valueVi) continue;
+    rows.push({
+      key:
+        typeof obj.key === 'string' && obj.key.trim() ? obj.key.trim() : `spec_${rows.length + 1}`,
+      labelVi,
+      labelZh:
+        typeof obj.labelZh === 'string' && obj.labelZh.trim() ? obj.labelZh.trim() : undefined,
+      valueVi,
+      valueZh:
+        typeof obj.valueZh === 'string' && obj.valueZh.trim() ? obj.valueZh.trim() : undefined,
+      unit: typeof obj.unit === 'string' && obj.unit.trim() ? obj.unit.trim() : undefined,
+    });
+  }
+  return rows;
+}
+
+function mapSupplier(raw: {
+  id: string;
+  legalNameZh: string;
+  displayNameVi: string | null;
+  unifiedSocialCreditCode: string | null;
+  province: string | null;
+  city: string | null;
+  industrialCluster: string | null;
+  source1688Url: string | null;
+  websiteUrl: string | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  contactWechat: string | null;
+  legalVerificationStatus: string;
+}): WarehouseSupplierView {
+  // Rename supplier contact columns so CN staff payloads never collide with the
+  // customer-PII key registry (`contactName`/`contactPhone`).
+  return {
+    id: raw.id,
+    legalNameZh: raw.legalNameZh,
+    displayNameVi: raw.displayNameVi,
+    unifiedSocialCreditCode: raw.unifiedSocialCreditCode,
+    province: raw.province,
+    city: raw.city,
+    industrialCluster: raw.industrialCluster,
+    source1688Url: raw.source1688Url,
+    websiteUrl: raw.websiteUrl,
+    supplierContactName: raw.contactName,
+    supplierContactPhone: raw.contactPhone,
+    supplierContactWechat: raw.contactWechat,
+    legalVerificationStatus: raw.legalVerificationStatus,
+  };
+}
+
+function mapQuote(raw: {
+  id: string;
+  quotedAt: Date;
+  quantity: number;
+  unit: string;
+  unitPriceCny: Prisma.Decimal;
+  tieredPrices: unknown;
+  moq: number;
+  incoterms: string;
+  taxIncluded: boolean;
+  leadTimeDays: number | null;
+  warrantyTerms: string | null;
+  specMatchStatus: string;
+  specDiffNotes: string | null;
+  quoteAttachmentFileIds: unknown;
+  sourceNote: string | null;
+}): WarehouseQuoteView {
+  return {
+    id: raw.id,
+    quotedAt: raw.quotedAt,
+    quantity: raw.quantity,
+    unit: raw.unit,
+    unitPriceCny: raw.unitPriceCny.toString(),
+    tieredPrices: raw.tieredPrices,
+    moq: raw.moq,
+    incoterms: raw.incoterms,
+    taxIncluded: raw.taxIncluded,
+    leadTimeDays: raw.leadTimeDays,
+    warrantyTerms: raw.warrantyTerms,
+    specMatchStatus: raw.specMatchStatus,
+    specDiffNotes: raw.specDiffNotes,
+    quoteAttachmentFileIds: parseStringArray(raw.quoteAttachmentFileIds),
+    sourceNote: raw.sourceNote,
+  };
+}
+
+// H5.4 — Sourcing Warehouse accumulation + 1-click time-based re-quote:
+// - Every CN submission / Deal Room final price appends an immutable quote point.
+// - Product detail returns all historical suppliers + time/quantity price series.
+// - Re-quote reuses 100% of Chinese specs & sample images and only asks for
+//   today's CNY price + current lead time (optionally dispatched as
+//   `REQUOTE_FAST_TRACK` to the matching CN team).
+@Injectable()
+export class SourcingWarehouseService {
+  private readonly logger = new Logger(SourcingWarehouseService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly dataSeparation: SourcingDataSeparationService,
+    private readonly audit: AuditService,
+  ) {}
+
+  private async requireWarehouseActor(actor: AccessPayload): Promise<StaffSourcingContext> {
+    const ctx = await this.dataSeparation.resolveStaffContext(actor);
+    if (actor.role === 'admin' || ctx.isVnSide || ctx.isCnSide) return ctx;
+    throw new ForbiddenException({
+      code: ErrorCode.Forbidden,
+      message:
+        'Kho dữ liệu nguồn hàng chỉ dành cho nhân sự VN/TQ hoặc Admin. / 数据仓仅限越南/中国团队或管理员访问。',
+    });
+  }
+
+  async searchProducts(actor: AccessPayload, query: SourcingWarehouseSearchInput) {
+    await this.requireWarehouseActor(actor);
+
+    const where: Prisma.WarehouseProductSpecWhereInput = {};
+    if (query.categoryId) where.categoryId = query.categoryId;
+    if (query.q) {
+      const q = query.q;
+      where.OR = [
+        { nameVi: { contains: q } },
+        { nameZh: { contains: q } },
+        { searchKeywords: { contains: q } },
+      ];
+    }
+
+    const [rows, total] = await Promise.all([
+      this.prisma.warehouseProductSpec.findMany({
+        where,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+        select: {
+          id: true,
+          categoryId: true,
+          nameVi: true,
+          nameZh: true,
+          defaultUnit: true,
+          imageFileIds: true,
+          createdAt: true,
+          updatedAt: true,
+          category: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              nameZh: true,
+              nameEn: true,
+              cnTeamCode: true,
+            },
+          },
+          quoteHistories: {
+            orderBy: { quotedAt: 'desc' as const },
+            select: {
+              id: true,
+              warehouseSupplierId: true,
+              quotedAt: true,
+              quantity: true,
+              unit: true,
+              unitPriceCny: true,
+              leadTimeDays: true,
+              warehouseSupplier: {
+                select: { id: true, legalNameZh: true, displayNameVi: true },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.warehouseProductSpec.count({ where }),
+    ]);
+
+    const items = rows.map((row) => {
+      const supplierIds = new Set(row.quoteHistories.map((quote) => quote.warehouseSupplierId));
+      const latest = row.quoteHistories[0] ?? null;
+      return {
+        id: row.id,
+        categoryId: row.categoryId,
+        nameVi: row.nameVi,
+        nameZh: row.nameZh,
+        defaultUnit: row.defaultUnit,
+        category: row.category,
+        imageCount: parseStringArray(row.imageFileIds).length,
+        supplierCount: supplierIds.size,
+        quoteCount: row.quoteHistories.length,
+        latestQuote: latest
+          ? {
+              id: latest.id,
+              quotedAt: latest.quotedAt,
+              quantity: latest.quantity,
+              unit: latest.unit,
+              unitPriceCny: latest.unitPriceCny.toString(),
+              leadTimeDays: latest.leadTimeDays,
+              supplierId: latest.warehouseSupplier.id,
+              supplierNameZh: latest.warehouseSupplier.legalNameZh,
+              supplierNameVi: latest.warehouseSupplier.displayNameVi,
+            }
+          : null,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      };
+    });
+
+    return assertNoCustomerPiiInCnPayload({
+      items,
+      total,
+      page: query.page,
+      limit: query.limit,
+    });
+  }
+
+  async getProductDetail(actor: AccessPayload, productId: string) {
+    const ctx = await this.requireWarehouseActor(actor);
+    const product = await this.loadProduct(productId);
+
+    const quotesAscending = [...product.quoteHistories].reverse();
+    const suppliersById = new Map<
+      string,
+      {
+        supplier: WarehouseSupplierView;
+        quoteCount: number;
+        latestQuote: WarehouseQuoteView;
+        quotes: WarehouseQuoteView[];
+      }
+    >();
+
+    for (const raw of quotesAscending) {
+      const supplier = mapSupplier(raw.warehouseSupplier);
+      const quote = mapQuote(raw);
+      const existing = suppliersById.get(supplier.id);
+      if (existing) {
+        existing.quoteCount += 1;
+        existing.quotes.push(quote);
+        existing.latestQuote = quote;
+      } else {
+        suppliersById.set(supplier.id, {
+          supplier,
+          quoteCount: 1,
+          latestQuote: quote,
+          quotes: [quote],
+        });
+      }
+    }
+
+    const suppliers = [...suppliersById.values()]
+      .map((entry) => ({
+        ...entry.supplier,
+        quoteCount: entry.quoteCount,
+        latestQuote: entry.latestQuote,
+        quotes: [...entry.quotes].reverse(),
+      }))
+      .sort((a, b) => b.latestQuote.quotedAt.getTime() - a.latestQuote.quotedAt.getTime());
+
+    const priceHistory = quotesAscending.map((raw) => {
+      const quote = mapQuote(raw);
+      return {
+        quoteId: quote.id,
+        supplierId: raw.warehouseSupplier.id,
+        supplierNameZh: raw.warehouseSupplier.legalNameZh,
+        supplierNameVi: raw.warehouseSupplier.displayNameVi,
+        quotedAt: quote.quotedAt,
+        quantity: quote.quantity,
+        unit: quote.unit,
+        unitPriceCny: quote.unitPriceCny,
+        leadTimeDays: quote.leadTimeDays,
+        incoterms: quote.incoterms,
+        taxIncluded: quote.taxIncluded,
+        tieredPrices: quote.tieredPrices,
+        sourceNote: quote.sourceNote,
+      };
+    });
+
+    return assertNoCustomerPiiInCnPayload({
+      viewer: {
+        userId: ctx.userId,
+        canDispatchToCn: ctx.isVnSide || ctx.isCnSide || ctx.platformRole === 'admin',
+      },
+      product: {
+        id: product.id,
+        categoryId: product.categoryId,
+        nameVi: product.nameVi,
+        nameZh: product.nameZh,
+        category: product.category,
+        defaultUnit: product.defaultUnit,
+        specifications: parseNormalizedSpecs(product.canonicalSpecs),
+        imageFileIds: parseStringArray(product.imageFileIds),
+        searchKeywords: product.searchKeywords,
+        createdAt: product.createdAt,
+        updatedAt: product.updatedAt,
+      },
+      summary: {
+        supplierCount: suppliers.length,
+        quoteCount: priceHistory.length,
+        unitPriceRangeCny:
+          priceHistory.length > 0
+            ? {
+                min: priceHistory.reduce(
+                  (min, row) => (Number(row.unitPriceCny) < Number(min) ? row.unitPriceCny : min),
+                  priceHistory[0].unitPriceCny,
+                ),
+                max: priceHistory.reduce(
+                  (max, row) => (Number(row.unitPriceCny) > Number(max) ? row.unitPriceCny : max),
+                  priceHistory[0].unitPriceCny,
+                ),
+              }
+            : null,
+        latestQuotedAt:
+          priceHistory.length > 0 ? priceHistory[priceHistory.length - 1].quotedAt : null,
+      },
+      suppliers,
+      priceHistory,
+    });
+  }
+
+  async buildAndDispatchReQuote(actor: AccessPayload, input: SourcingWarehouseRequoteInput) {
+    await this.requireWarehouseActor(actor);
+    const product = await this.loadProduct(input.productId);
+
+    const quotesAscending = [...product.quoteHistories].reverse();
+    const latestBySupplier = new Map<
+      string,
+      {
+        supplier: WarehouseSupplierView;
+        quote: WarehouseQuoteView;
+      }
+    >();
+    for (const raw of quotesAscending) {
+      latestBySupplier.set(raw.warehouseSupplier.id, {
+        supplier: mapSupplier(raw.warehouseSupplier),
+        quote: mapQuote(raw),
+      });
+    }
+
+    const selected = [...new Set(input.supplierIds)].map((supplierId) => {
+      const entry = latestBySupplier.get(supplierId);
+      if (!entry) {
+        throw new BadRequestException({
+          code: 'WAREHOUSE_SUPPLIER_NOT_QUOTED',
+          message:
+            'Nhà cung cấp được chọn chưa từng báo giá cho sản phẩm này. / 所选供应商未对该产品报过价。',
+        });
+      }
+      return entry;
+    });
+
+    const specs = parseNormalizedSpecs(product.canonicalSpecs);
+    const imageFileIds = parseStringArray(product.imageFileIds);
+    const unit = input.unit ?? product.defaultUnit;
+    const generatedAt = new Date();
+
+    const targets = selected.map(({ supplier, quote }) => {
+      const message = buildFastReQuoteTemplate({
+        productNameZh: product.nameZh,
+        productNameVi: product.nameVi,
+        supplierNameZh: supplier.legalNameZh,
+        quantity: input.quantity,
+        unit,
+        specs,
+        imageCount: imageFileIds.length,
+        lastQuote: {
+          quotedAt: quote.quotedAt,
+          quantity: quote.quantity,
+          unit: quote.unit,
+          unitPriceCny: quote.unitPriceCny,
+          leadTimeDays: quote.leadTimeDays,
+        },
+      });
+      return {
+        supplier,
+        lastQuote: quote,
+        messageZh: message.zh,
+        messageVi: message.vi,
+      };
+    });
+
+    let dispatchedTaskId: string | null = null;
+    let dispatchedTeamCode: string | null = null;
+    if (input.dispatchToCn) {
+      const requestId = input.requestId;
+      if (!requestId) {
+        throw new BadRequestException({
+          code: 'WAREHOUSE_RFQ_REQUIRED',
+          message: 'Cần mã RFQ để đẩy tác vụ hỏi lại giá cho đội TQ. / 派单需提供需求单号。',
+        });
+      }
+      const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
+        where: { requestId },
+        select: {
+          id: true,
+          requestId: true,
+          targetCnTeamCode: true,
+          confirmedCategory: { select: { cnTeamCode: true } },
+        },
+      });
+      if (!sheet) {
+        throw new BadRequestException({
+          code: 'WAREHOUSE_RFQ_INTAKE_NOT_FOUND',
+          message: 'Không tìm thấy phiếu tiếp nhận cho RFQ này. / 未找到该需求单的越南接单表。',
+        });
+      }
+      const teamCode = sheet.targetCnTeamCode ?? sheet.confirmedCategory?.cnTeamCode ?? 'CN01';
+      const task = await this.prisma.cnSourcingTask.create({
+        data: {
+          intakeSheetId: sheet.id,
+          requestId: sheet.requestId,
+          teamCode,
+          taskKind: 'REQUOTE_FAST_TRACK',
+          dispatchedByVnUserId: actor.sub,
+          cnResultNotes: input.note ?? null,
+        },
+        select: { id: true, teamCode: true },
+      });
+      dispatchedTaskId = task.id;
+      dispatchedTeamCode = task.teamCode;
+    }
+
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'sourcing.warehouse.requote',
+      entityType: 'WarehouseProductSpec',
+      entityId: product.id,
+      after: {
+        quantity: input.quantity,
+        unit,
+        supplierIds: selected.map((entry) => entry.supplier.id),
+        dispatchedTaskId,
+        dispatchedTeamCode,
+        generatedAt: generatedAt.toISOString(),
+      },
+    });
+
+    return {
+      productId: product.id,
+      productNameZh: product.nameZh,
+      productNameVi: product.nameVi,
+      quantity: input.quantity,
+      unit,
+      imageFileIds,
+      specificationCount: specs.length,
+      dispatchedTaskId,
+      dispatchedTeamCode,
+      generatedAt,
+      targets: targets.map((target) => ({
+        supplierId: target.supplier.id,
+        supplierNameZh: target.supplier.legalNameZh,
+        supplierNameVi: target.supplier.displayNameVi,
+        contactWechat: target.supplier.supplierContactWechat,
+        source1688Url: target.supplier.source1688Url,
+        lastQuote: target.lastQuote,
+        messageZh: target.messageZh,
+        messageVi: target.messageVi,
+      })),
+    };
+  }
+
+  /**
+   * Called (defensively) when a Deal Room offer is accepted for an RFQ-linked
+   * room. Appends the finalized price as a new immutable history point; existing
+   * rows are never updated or deleted.
+   */
+  async recordDealRoomFinalPrice(input: {
+    roomId: string;
+    orderId: string | null;
+    requestId: string | null;
+    supplierEntityId: string | null;
+    supplierName: string | null;
+    offerId: string;
+    unitPrice: string;
+    currency: string;
+    quantity: number;
+    actorUserId: string | null;
+  }): Promise<{ recorded: boolean; quoteHistoryId?: string; reason?: string }> {
+    if (!input.requestId) return { recorded: false, reason: 'RFQ_REQUIRED' };
+
+    let unitPriceCny: Prisma.Decimal | null = null;
+    let exchangeRateVnd: Prisma.Decimal | null = null;
+    if (input.currency === 'CNY') {
+      unitPriceCny = new Prisma.Decimal(input.unitPrice);
+    } else if (input.currency === 'VND') {
+      const rate = await this.prisma.exchangeRate.findFirst({
+        where: { baseCode: 'CNY', quoteCode: 'VND', status: 'APPROVED' },
+        orderBy: { effectiveAt: 'desc' },
+        select: { rate: true },
+      });
+      if (rate && !rate.rate.equals(0)) {
+        exchangeRateVnd = rate.rate;
+        unitPriceCny = new Prisma.Decimal(input.unitPrice).div(rate.rate);
+      }
+    }
+    if (!unitPriceCny || unitPriceCny.lessThanOrEqualTo(0)) {
+      return { recorded: false, reason: 'NO_CNY_RATE' };
+    }
+
+    let warehouseSupplierId: string | null = null;
+    if (input.supplierEntityId) {
+      const linked = await this.prisma.warehouseSupplier.findUnique({
+        where: { supplierId: input.supplierEntityId },
+        select: { id: true },
+      });
+      warehouseSupplierId = linked?.id ?? null;
+      if (!warehouseSupplierId) {
+        const supplier = await this.prisma.supplier.findUnique({
+          where: { id: input.supplierEntityId },
+          select: {
+            id: true,
+            name: true,
+            province: true,
+            contactName: true,
+            contactPhone: true,
+            contactWechat: true,
+            taxId: true,
+          },
+        });
+        if (supplier) {
+          const byCode = supplier.taxId
+            ? await this.prisma.warehouseSupplier.findUnique({
+                where: { unifiedSocialCreditCode: supplier.taxId },
+                select: { id: true },
+              })
+            : null;
+          warehouseSupplierId =
+            byCode?.id ??
+            (
+              await this.prisma.warehouseSupplier.create({
+                data: {
+                  supplierId: supplier.id,
+                  legalNameZh: supplier.name,
+                  displayNameVi: supplier.name,
+                  unifiedSocialCreditCode: supplier.taxId ?? null,
+                  province: supplier.province,
+                  contactName: supplier.contactName,
+                  contactPhone: supplier.contactPhone,
+                  contactWechat: supplier.contactWechat,
+                  legalVerificationStatus: 'PENDING',
+                },
+                select: { id: true },
+              })
+            ).id;
+        }
+      }
+    }
+
+    if (!warehouseSupplierId && input.supplierName) {
+      const existing = await this.prisma.warehouseSupplier.findFirst({
+        where: { legalNameZh: input.supplierName },
+        select: { id: true },
+      });
+      warehouseSupplierId =
+        existing?.id ??
+        (
+          await this.prisma.warehouseSupplier.create({
+            data: { legalNameZh: input.supplierName, legalVerificationStatus: 'PENDING' },
+            select: { id: true },
+          })
+        ).id;
+    }
+    if (!warehouseSupplierId) return { recorded: false, reason: 'NO_SUPPLIER' };
+
+    const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
+      where: { requestId: input.requestId },
+      select: {
+        normalizedProductNameVi: true,
+        normalizedProductNameZh: true,
+        confirmedCategoryId: true,
+        normalizedUnit: true,
+        normalizedSpecs: true,
+      },
+    });
+
+    let warehouseProductId: string | null = null;
+    const productNameVi = sheet?.normalizedProductNameVi ?? sheet?.normalizedProductNameZh;
+    if (productNameVi) {
+      const existingProduct = await this.prisma.warehouseProductSpec.findFirst({
+        where: {
+          ...(sheet?.confirmedCategoryId ? { categoryId: sheet.confirmedCategoryId } : {}),
+          OR: [
+            { nameVi: productNameVi },
+            ...(sheet?.normalizedProductNameZh ? [{ nameZh: sheet.normalizedProductNameZh }] : []),
+          ],
+        },
+        select: { id: true },
+      });
+      warehouseProductId =
+        existingProduct?.id ??
+        (
+          await this.prisma.warehouseProductSpec.create({
+            data: {
+              categoryId: sheet?.confirmedCategoryId ?? null,
+              nameVi: productNameVi,
+              nameZh: sheet?.normalizedProductNameZh ?? null,
+              canonicalSpecs: (sheet?.normalizedSpecs ?? []) as Prisma.InputJsonValue,
+              defaultUnit: sheet?.normalizedUnit ?? 'Cái',
+              searchKeywords: [productNameVi, sheet?.normalizedProductNameZh]
+                .filter(Boolean)
+                .join(' '),
+            },
+            select: { id: true },
+          })
+        ).id;
+    }
+
+    if (!warehouseProductId) {
+      const latest = await this.prisma.warehouseQuoteHistory.findFirst({
+        where: { warehouseSupplierId },
+        orderBy: { quotedAt: 'desc' },
+        select: { warehouseProductId: true },
+      });
+      warehouseProductId = latest?.warehouseProductId ?? null;
+    }
+    if (!warehouseProductId) return { recorded: false, reason: 'NO_PRODUCT' };
+
+    const created = await this.prisma.warehouseQuoteHistory.create({
+      data: {
+        warehouseSupplierId,
+        warehouseProductId,
+        rfqId: input.requestId,
+        quotedByUserId: input.actorUserId,
+        quotedAt: new Date(),
+        quantity: input.quantity,
+        unit: sheet?.normalizedUnit ?? 'Cái',
+        unitPriceCny,
+        moq: 1,
+        incoterms: 'EXW',
+        taxIncluded: false,
+        specMatchStatus: 'EXACT_MATCH',
+        exchangeRateVnd,
+        sourceNote: `DEAL_ROOM_FINAL:${input.roomId}:${input.offerId}`,
+      },
+      select: { id: true },
+    });
+
+    this.logger.log(
+      { roomId: input.roomId, offerId: input.offerId, quoteHistoryId: created.id },
+      'deal room final price appended to sourcing warehouse',
+    );
+    return { recorded: true, quoteHistoryId: created.id };
+  }
+
+  private async loadProduct(productId: string) {
+    const product = await this.prisma.warehouseProductSpec.findUnique({
+      where: { id: productId },
+      select: PRODUCT_DETAIL_SELECT,
+    });
+    if (!product) {
+      throw new NotFoundException(
+        'Không tìm thấy sản phẩm trong kho dữ liệu. / 未找到该数据仓产品。',
+      );
+    }
+    return product;
+  }
+}

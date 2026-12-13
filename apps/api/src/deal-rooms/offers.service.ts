@@ -12,6 +12,7 @@ import type { AccessPayload } from '../common/decorators/current-user.decorator'
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { SourcingWarehouseService } from '../sourcing-ops/sourcing-warehouse.service';
 import type { CounterOfferInput, CreateOfferInput, SaveDealTermsInput } from './deal-rooms.dto';
 import { DealRoomsService } from './deal-rooms.service';
 import { DealRoomMessagesService } from './messages.service';
@@ -36,6 +37,7 @@ export class OffersService {
     private readonly messages: DealRoomMessagesService,
     private readonly notifications: NotificationsService,
     private readonly realtime: RealtimeService,
+    private readonly warehouse: SourcingWarehouseService,
   ) {}
 
   // POST /deal-rooms/:id/offers
@@ -163,6 +165,35 @@ export class OffersService {
       { roomId: offer.roomId, offerId: offer.id, actor: actor.sub },
       'offer accepted',
     );
+
+    // H5.4 — accumulate the finalized Deal Room price into the sourcing warehouse.
+    // Defensive: never block accepting an offer if warehouse capture fails.
+    if (room.order && room.sourcingRequest) {
+      try {
+        await this.warehouse.recordDealRoomFinalPrice({
+          roomId: offer.roomId,
+          orderId: room.order.id,
+          requestId: room.sourcingRequest.id,
+          supplierEntityId: room.order.supplierId,
+          supplierName: room.order.supplier?.name ?? null,
+          offerId: offer.id,
+          unitPrice: offer.unitPrice.toString(),
+          currency: offer.currency,
+          quantity: offer.quantity,
+          actorUserId: actor.sub,
+        });
+      } catch (err) {
+        this.logger.warn(
+          {
+            roomId: offer.roomId,
+            offerId: offer.id,
+            err: err instanceof Error ? err.message : err,
+          },
+          'warehouse final-price accumulation skipped',
+        );
+      }
+    }
+
     return mapped;
   }
 

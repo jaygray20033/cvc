@@ -1,0 +1,197 @@
+import { apiRequest } from '@/lib/api-client';
+
+export interface SourcingWarehouseCategory {
+  id: string;
+  name: string;
+  slug: string;
+  nameZh: string | null;
+  nameEn: string | null;
+  cnTeamCode: string | null;
+}
+
+export interface SourcingWarehouseLatestQuote {
+  id: string;
+  quotedAt: string;
+  quantity: number;
+  unit: string;
+  unitPriceCny: string;
+  leadTimeDays: number | null;
+  supplierId: string;
+  supplierNameZh: string;
+  supplierNameVi: string | null;
+}
+
+export interface SourcingWarehouseProductListItem {
+  id: string;
+  categoryId: string | null;
+  nameVi: string;
+  nameZh: string | null;
+  defaultUnit: string;
+  category: SourcingWarehouseCategory | null;
+  imageCount: number;
+  supplierCount: number;
+  quoteCount: number;
+  latestQuote: SourcingWarehouseLatestQuote | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SourcingWarehouseProductListResponse {
+  items: SourcingWarehouseProductListItem[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface SourcingWarehouseQuote {
+  id: string;
+  quotedAt: string;
+  quantity: number;
+  unit: string;
+  unitPriceCny: string;
+  tieredPrices: unknown;
+  moq: number;
+  incoterms: string;
+  taxIncluded: boolean;
+  leadTimeDays: number | null;
+  warrantyTerms: string | null;
+  specMatchStatus: string;
+  specDiffNotes: string | null;
+  quoteAttachmentFileIds: string[];
+  sourceNote: string | null;
+}
+
+export interface SourcingWarehouseSupplier {
+  id: string;
+  legalNameZh: string;
+  displayNameVi: string | null;
+  unifiedSocialCreditCode: string | null;
+  province: string | null;
+  city: string | null;
+  industrialCluster: string | null;
+  source1688Url: string | null;
+  websiteUrl: string | null;
+  supplierContactName: string | null;
+  supplierContactPhone: string | null;
+  supplierContactWechat: string | null;
+  legalVerificationStatus: 'VERIFIED' | 'PENDING' | 'FLAGGED' | string;
+  quoteCount: number;
+  latestQuote: SourcingWarehouseQuote;
+  quotes: SourcingWarehouseQuote[];
+}
+
+export interface SourcingWarehouseHistoryPoint {
+  quoteId: string;
+  supplierId: string;
+  supplierNameZh: string;
+  supplierNameVi: string | null;
+  quotedAt: string;
+  quantity: number;
+  unit: string;
+  unitPriceCny: string;
+  leadTimeDays: number | null;
+  incoterms: string;
+  taxIncluded: boolean;
+  tieredPrices: unknown;
+  sourceNote: string | null;
+}
+
+export interface SourcingWarehouseProductDetailResponse {
+  viewer: { userId: string; canDispatchToCn: boolean };
+  product: {
+    id: string;
+    categoryId: string | null;
+    nameVi: string;
+    nameZh: string | null;
+    category: SourcingWarehouseCategory | null;
+    defaultUnit: string;
+    specifications: Array<{
+      key: string;
+      labelVi: string;
+      labelZh?: string;
+      valueVi: string;
+      valueZh?: string;
+      unit?: string;
+    }>;
+    imageFileIds: string[];
+    searchKeywords: string | null;
+    createdAt: string;
+    updatedAt: string;
+  };
+  summary: {
+    supplierCount: number;
+    quoteCount: number;
+    unitPriceRangeCny: { min: string; max: string } | null;
+    latestQuotedAt: string | null;
+  };
+  suppliers: SourcingWarehouseSupplier[];
+  priceHistory: SourcingWarehouseHistoryPoint[];
+}
+
+export interface SourcingWarehouseReQuoteResponse {
+  productId: string;
+  productNameZh: string | null;
+  productNameVi: string;
+  quantity: number;
+  unit: string;
+  imageFileIds: string[];
+  specificationCount: number;
+  dispatchedTaskId: string | null;
+  dispatchedTeamCode: string | null;
+  generatedAt: string;
+  targets: Array<{
+    supplierId: string;
+    supplierNameZh: string;
+    supplierNameVi: string | null;
+    contactWechat: string | null;
+    source1688Url: string | null;
+    lastQuote: SourcingWarehouseQuote;
+    messageZh: string;
+    messageVi: string;
+  }>;
+}
+
+function buildQuery(params: Record<string, string | number | undefined>): string {
+  const sp = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') sp.set(key, String(value));
+  }
+  const query = sp.toString();
+  return query ? `?${query}` : '';
+}
+
+export const sourcingWarehouseApi = {
+  searchProducts: (
+    params: { q?: string; categoryId?: string; page?: number; limit?: number } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiRequest<SourcingWarehouseProductListResponse>(
+      `/api/v1/staff/sourcing-warehouse${buildQuery({
+        q: params.q,
+        categoryId: params.categoryId,
+        page: params.page,
+        limit: params.limit,
+      })}`,
+      { signal },
+    ),
+
+  getProduct: (productId: string, signal?: AbortSignal) =>
+    apiRequest<SourcingWarehouseProductDetailResponse>(
+      `/api/v1/staff/sourcing-warehouse/${encodeURIComponent(productId)}`,
+      { signal },
+    ),
+
+  reQuote: (body: {
+    productId: string;
+    quantity: number;
+    unit?: string;
+    supplierIds: string[];
+    requestId?: string;
+    dispatchToCn: boolean;
+    note?: string;
+  }) =>
+    apiRequest<SourcingWarehouseReQuoteResponse>('/api/v1/staff/sourcing-warehouse/re-quote', {
+      method: 'POST',
+      body,
+    }),
+};

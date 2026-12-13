@@ -116,6 +116,7 @@ const VnIntakeWorkspacePage = lazy(() => import('@/features/staff/pages/VnIntake
 const CnSourcingWorkspacePage = lazy(
   () => import('@/features/staff/pages/CnSourcingWorkspacePage'),
 );
+const SourcingWarehousePage = lazy(() => import('@/features/staff/pages/SourcingWarehousePage'));
 const SalesPipelinePage = lazy(() => import('@/features/staff/pages/SalesPipelinePage'));
 const StaffNetworkCrmPage = lazy(() => import('@/features/staff/pages/StaffNetworkCrmPage'));
 const FieldInspectionPage = lazy(() => import('@/features/staff/pages/FieldInspectionPage'));
@@ -272,6 +273,11 @@ export function AppRouter() {
               <Route path="staff/vn-intake/:requestId" element={<VnIntakeWorkspacePage />} />
               <Route path="staff/cn-sourcing" element={<CnSourcingWorkspacePage />} />
               <Route path="staff/cn-sourcing/:taskId" element={<CnSourcingWorkspacePage />} />
+              <Route path="staff/sourcing-warehouse" element={<SourcingWarehousePage />} />
+              <Route
+                path="staff/sourcing-warehouse/:productId"
+                element={<SourcingWarehousePage />}
+              />
             </Route>
             <Route path="staff/pipeline" element={<SalesPipelinePage defaultTab="pipeline" />} />
             <Route path="staff/orders" element={<SalesPipelinePage defaultTab="orders" />} />
@@ -304,6 +310,8 @@ export function AppRouter() {
           <Route path="vn-intake/:requestId" element={<VnIntakeWorkspacePage />} />
           <Route path="cn-sourcing" element={<CnSourcingWorkspacePage />} />
           <Route path="cn-sourcing/:taskId" element={<CnSourcingWorkspacePage />} />
+          <Route path="sourcing-warehouse" element={<SourcingWarehousePage />} />
+          <Route path="sourcing-warehouse/:productId" element={<SourcingWarehousePage />} />
           <Route path="users" element={<AdminUsersAndKycPage />} />
           <Route path="kyc" element={<Navigate to="/admin/users?tab=kyc" replace />} />
           <Route path="catalog" element={<AdminCatalogPage />} />

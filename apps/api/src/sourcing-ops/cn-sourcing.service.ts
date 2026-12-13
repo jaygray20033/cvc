@@ -842,6 +842,10 @@ export class CnSourcingService {
       taskMeta.intakeSheet.normalizedUnit ?? taskMeta.intakeSheet.request.quantityUnit ?? 'pcs';
 
     await this.prisma.$transaction(async (tx) => {
+      const quoteAttachmentFileIds = [
+        ...new Set(input.options.flatMap((opt) => opt.quoteAttachmentFileIds)),
+      ];
+
       // 1. Upsert/find canonical WarehouseProductSpec for this normalized product
       let productSpec = await tx.warehouseProductSpec.findFirst({
         where: {
@@ -850,7 +854,7 @@ export class CnSourcingService {
             : {}),
           OR: [{ nameVi: productNameVi }, ...(productNameZh ? [{ nameZh: productNameZh }] : [])],
         },
-        select: { id: true },
+        select: { id: true, imageFileIds: true },
       });
 
       if (!productSpec) {
@@ -860,11 +864,28 @@ export class CnSourcingService {
             nameVi: productNameVi,
             nameZh: productNameZh,
             canonicalSpecs: (taskMeta.intakeSheet.normalizedSpecs ?? []) as Prisma.InputJsonValue,
+            imageFileIds:
+              quoteAttachmentFileIds.length > 0
+                ? (quoteAttachmentFileIds as unknown as Prisma.InputJsonValue)
+                : undefined,
             defaultUnit,
             searchKeywords: [productNameVi, productNameZh].filter(Boolean).join(' '),
           },
-          select: { id: true },
+          select: { id: true, imageFileIds: true },
         });
+      } else {
+        // Never overwrite history, but enrich the canonical sample images when empty.
+        const existingImages = Array.isArray(productSpec.imageFileIds)
+          ? (productSpec.imageFileIds as unknown[])
+          : [];
+        if (existingImages.length === 0 && quoteAttachmentFileIds.length > 0) {
+          await tx.warehouseProductSpec.update({
+            where: { id: productSpec.id },
+            data: {
+              imageFileIds: quoteAttachmentFileIds as unknown as Prisma.InputJsonValue,
+            },
+          });
+        }
       }
 
       // 2. Upsert/deduplicate WarehouseSupplier & append WarehouseQuoteHistory for each option (1..N)
@@ -916,13 +937,15 @@ export class CnSourcingService {
         } else {
           const legalNameZh = (opt.legalNameZh ?? '').trim();
           const creditCode = opt.unifiedSocialCreditCode?.trim() || null;
+          const source1688Url = opt.source1688Url?.trim() || null;
 
-          // Deduplicate by Unified Social Credit Code first, then exact Chinese legal name
+          // Deduplicate by Unified Social Credit Code, exact Chinese legal name, then 1688 store URL.
           const dedupFound = await tx.warehouseSupplier.findFirst({
             where: {
               OR: [
                 ...(creditCode ? [{ unifiedSocialCreditCode: creditCode }] : []),
-                { legalNameZh },
+                ...(legalNameZh ? [{ legalNameZh }] : []),
+                ...(source1688Url ? [{ source1688Url }] : []),
               ],
             },
             select: { id: true, legalVerificationStatus: true },

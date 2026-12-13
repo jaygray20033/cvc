@@ -250,6 +250,12 @@ export function getRoleNavItems(
             icon: 'globe',
             to: '/app/staff/cn-sourcing',
           },
+          {
+            key: 'sourcing-warehouse',
+            labelKey: 'nav.sourcingWarehouse',
+            icon: 'box',
+            to: '/app/staff/sourcing-warehouse',
+          },
           { key: 'messages', labelKey: 'nav.messages', icon: 'message', to: '/app/staff/messages' },
           {
             key: 'notifications',
@@ -272,6 +278,12 @@ export function getRoleNavItems(
           labelKey: 'nav.cnSourcing',
           icon: 'globe',
           to: '/app/staff/cn-sourcing',
+        },
+        {
+          key: 'sourcing-warehouse',
+          labelKey: 'nav.sourcingWarehouse',
+          icon: 'box',
+          to: '/app/staff/sourcing-warehouse',
         },
         {
           key: 'pipeline',
@@ -329,6 +341,12 @@ export function getRoleNavItems(
           labelKey: 'nav.cnSourcing',
           icon: 'globe',
           to: '/app/staff/cn-sourcing',
+        },
+        {
+          key: 'sourcing-warehouse',
+          labelKey: 'nav.sourcingWarehouse',
+          icon: 'box',
+          to: '/app/staff/sourcing-warehouse',
         },
         { key: 'users', labelKey: 'nav.adminUsers', icon: 'users', to: '/admin/users' },
         { key: 'catalog', labelKey: 'nav.adminCatalog', icon: 'store', to: '/admin/catalog' },
