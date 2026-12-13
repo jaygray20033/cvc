@@ -96,9 +96,14 @@ export class ProductionService {
 
   // POST /orders/:id/ready — supplier declares production complete; P4.16
   // then allows PRODUCTION → QC (role matrix: supplier).
-  async ready(actor: AccessPayload, orderId: string, input: ProductionReadyInput) {
+  async ready(
+    actor: AccessPayload,
+    orderId: string,
+    input: ProductionReadyInput,
+    guestOrderId?: string,
+  ) {
     const order = await this.loadOrder(orderId);
-    const role = await this.resolveRole(order, actor);
+    const role = guestOrderId === order.id ? 'supplier' : await this.resolveRole(order, actor);
     if (!role) throw new NotFoundException(ORDER_NOT_FOUND);
     if (role !== 'supplier') {
       throw new ForbiddenException('Chỉ nhà cung cấp của đơn được báo hoàn tất sản xuất.');
@@ -140,10 +145,12 @@ export class ProductionService {
 
     let moved = false;
     if (order.status === 'PRODUCTION') {
-      await this.orders.transition(actor, orderId, {
-        to: 'QC',
-        reason: 'Nhà cung cấp báo hoàn tất sản xuất.',
-      });
+      await this.orders.transition(
+        actor,
+        orderId,
+        { to: 'QC', reason: 'Nhà cung cấp báo hoàn tất sản xuất.' },
+        guestOrderId,
+      );
       moved = true;
     }
 

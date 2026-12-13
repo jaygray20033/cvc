@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
-import { JwtModule } from '@nestjs/jwt';
 
 import { FilesModule } from '../files/files.module';
+import { ProductionModule } from '../production/production.module';
+import { SamplesModule } from '../samples/samples.module';
 import { DealRoomsController } from './deal-rooms.controller';
 import { DealRoomsService } from './deal-rooms.service';
 import { GuestInviteController, GuestRoomController } from './guest-invite.controller';
-import { GuestInviteService } from './guest-invite.service';
+import { GuestInviteModule } from './guest-invite.module';
 import { MessagesController } from './messages.controller';
 import { DealRoomMessagesService } from './messages.service';
 import { OffersController } from './offers.controller';
@@ -18,7 +19,7 @@ import { TranslationsService } from './translations.service';
 // Prisma/Realtime/Redis/Settings are global; FilesModule provides the
 // attachment gate. P5.22 swaps the TRANSLATION_PROVIDER binding.
 @Module({
-  imports: [FilesModule, JwtModule.register({})],
+  imports: [FilesModule, GuestInviteModule, ProductionModule, SamplesModule],
   controllers: [
     GuestInviteController,
     GuestRoomController,
@@ -27,7 +28,6 @@ import { TranslationsService } from './translations.service';
     OffersController,
   ],
   providers: [
-    GuestInviteService,
     DealRoomsService,
     DealRoomMessagesService,
     OffersService,

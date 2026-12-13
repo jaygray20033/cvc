@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { AsyncStateView, Button, Card, CardHeader, Notice, useToast } from '@/components/ui';
 import { apiRequest } from '@/lib/api-client';
+import { uploadPlatformFile } from '@/lib/files-upload';
 
 import type { VnIntakeDetailResponse } from '../vn-intake-api';
 
@@ -29,13 +30,25 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
     queryKey: ['staff', 'proposal-candidates', request.requestId],
     queryFn: ({ signal }) => apiRequest<Candidate[]>(base + '/proposal-candidates', { signal }),
   });
+  const [files, setFiles] = useState<Record<string, File[]>>({});
   const [selected, setSelected] = useState<string[]>([]);
   const reminder = request.preferredReplyChannels
     .filter((c) => c === 'ZALO' || c === 'PHONE')
     .join(', ');
   const publish = useMutation({
-    mutationFn: (options: unknown[]) =>
-      apiRequest(base + '/proposals', { method: 'POST', body: { options } }),
+    mutationFn: async (drafts: Array<{ quoteId: string }>) => {
+      const options = await Promise.all(
+        drafts.map(async (draft) => ({
+          ...draft,
+          mediaFileIds: await Promise.all(
+            (files[draft.quoteId] ?? []).map(
+              async (file) => (await uploadPlatformFile(file, 'general')).fileId,
+            ),
+          ),
+        })),
+      );
+      return apiRequest(base + '/proposals', { method: 'POST', body: { options } });
+    },
     onSuccess: () => {
       pushToast(
         t('buyer.rfq.optionsSent') +
@@ -109,6 +122,17 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                       step="0.01"
                       min="0.01"
                       defaultValue={q.exchangeRateVnd ?? ''}
+                    />
+                  </label>
+                  <label>
+                    {t('buyer.rfq.proposalMedia')}{' '}
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      onChange={(e) =>
+                        setFiles({ ...files, [q.id]: Array.from(e.target.files ?? []) })
+                      }
                     />
                   </label>
                   {specs.map((spec, i) => (

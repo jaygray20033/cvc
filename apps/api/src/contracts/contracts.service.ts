@@ -384,7 +384,17 @@ export class ContractsService {
         sourceTemplate,
         await this.buildContractVariables(contract, owner, template.id),
       );
-    const rendered = await this.renderAndStoreVersion(contract, template, content);
+    const reviewed = input.reviewVersion
+      ? await this.prisma.contractVersion.findUniqueOrThrow({
+          where: { contractId_version: { contractId, version: input.reviewVersion } },
+        })
+      : null;
+    const rendered = await this.renderAndStoreVersion(
+      contract,
+      template,
+      reviewed?.content ?? content,
+      input.reviewVersion,
+    );
     await this.audit.log({
       actorId: actor.sub,
       actorRole: actor.role,
@@ -1506,8 +1516,9 @@ export class ContractsService {
       legalApprovalNote: string | null;
     },
     content: string,
+    reviewVersion?: number,
   ) {
-    const version = await this.nextVersion(contract.id);
+    const version = reviewVersion ? reviewVersion + 1 : await this.nextVersion(contract.id);
     const buffer = await this.pdf.render({
       contractNo: contract.providerRef ?? contract.id,
       title: template.title,
@@ -1525,11 +1536,29 @@ export class ContractsService {
       // Keep the legal-approval warning visible until C5 approves the template.
       legalApprovalNote: template.legalApprovedAt ? null : template.legalApprovalNote,
     });
-    const pdfFileKey = `contracts/${contract.id}/v${version}.pdf`;
+    const pdfFileKey = reviewVersion
+      ? `contracts/${contract.id}/v${version}-${randomBytes(8).toString('hex')}.pdf`
+      : `contracts/${contract.id}/v${version}.pdf`;
     await this.s3.uploadObject(this.s3.privateBucket, pdfFileKey, buffer, 'application/pdf');
     const pdfFileHash = createHash('sha256').update(buffer).digest('hex');
     const renderedAt = new Date();
     await this.prisma.$transaction(async (tx) => {
+      if (reviewVersion) {
+        const editable = await tx.contract.updateMany({
+          where: { id: contract.id, status: 'DRAFT', documentVersion: 0 },
+          data: { updatedAt: renderedAt },
+        });
+        const latest = await tx.contractVersion.findFirst({
+          where: { contractId: contract.id },
+          orderBy: { version: 'desc' },
+          select: { version: true },
+        });
+        if (!editable.count || latest?.version !== reviewVersion)
+          throw this.conflict(
+            'CONTRACT_CHANGED',
+            'Bản nháp đã thay đổi. Vui lòng xem lại trước khi xuất PDF.',
+          );
+      }
       await tx.contractVersion.upsert({
         where: { contractId_version: { contractId: contract.id, version } },
         create: {
@@ -1673,12 +1702,32 @@ export class ContractsService {
         );
       }
       const terms = (order.LockedTerms?.terms ?? {}) as Record<string, unknown>;
+      const selectedSupplier =
+        order.LockedTerms && order.sourcingRequestId
+          ? await this.prisma.sourcingOptionProposal.findFirst({
+              where: { requestId: order.sourcingRequestId, status: 'SELECTED' },
+              select: {
+                warehouseSupplier: {
+                  select: { legalNameZh: true, province: true, city: true },
+                },
+              },
+            })
+          : null;
+      const supplierName = selectedSupplier?.warehouseSupplier?.legalNameZh ?? order.supplier.name;
+      const supplierAddress =
+        order.supplier.address ??
+        ([selectedSupplier?.warehouseSupplier?.province, selectedSupplier?.warehouseSupplier?.city]
+          .filter(Boolean)
+          .join(', ') ||
+          order.supplier.province ||
+          '');
       const price = (terms.price ?? {}) as Record<string, unknown>;
       const quantity =
         Number(price.quantity ?? order.sourcingRequest?.quantity ?? terms.quantity ?? 1) || 1;
       const total = Number(order.totalAmount);
       const unitPrice =
         Number(price.unitPrice ?? order.selectedQuote?.unitPrice ?? total / quantity) || 0;
+      const priceFormatter = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
       const supplierContact = [order.supplier.contactName, order.supplier.contactPhone]
         .filter(Boolean)
         .join(' · ');
@@ -1698,7 +1747,33 @@ export class ContractsService {
             .map((item) => `${String(item.name).trim()}: ${String(item.value).trim()}`)
         : [];
       const extraSpecs = customSpecsList.filter((pair) => !baseSpec.includes(pair));
-      const mergedProductSpec = [baseSpec, ...extraSpecs].filter(Boolean).join('; ');
+      const extraDetails = [
+        ['unit', 'Đơn vị / Unit'],
+        ['packaging', 'Đóng gói / Packaging'],
+        ['qc', 'Kiểm hàng / Inspection'],
+        ['claims', 'Khiếu nại / Claims'],
+        ['specialConditions', 'Điều kiện đặc thù / Additional conditions'],
+      ].flatMap(([key, label]) =>
+        typeof terms[key] === 'string' && terms[key] ? [label + ' — ' + terms[key]] : [],
+      );
+      const paymentDetails = [terms.paymentTerms];
+      if (terms.depositPercent != null && order.depositAmount != null) {
+        paymentDetails.push(
+          'Đặt cọc / Deposit (' +
+            terms.depositPercent +
+            '%) ' +
+            order.depositAmount.toFixed(2) +
+            ' ' +
+            order.currency,
+          'Còn lại / Balance ' +
+            order.totalAmount.minus(order.depositAmount).toFixed(2) +
+            ' ' +
+            order.currency,
+        );
+      }
+      const mergedProductSpec = [baseSpec, ...extraSpecs, ...extraDetails]
+        .filter(Boolean)
+        .join('; ');
       return {
         templateType: PrismaContractType.SOURCING,
         valueAmount: order.totalAmount,
@@ -1709,22 +1784,28 @@ export class ContractsService {
           buyerTaxId: buyerDocument ?? '',
           buyerAddress: info.address,
           buyerRepresentative: info.representativeName ?? info.legalName,
-          supplierName: order.supplier.name,
+          supplierName,
           supplierCountry: order.supplier.country,
-          supplierAddress: order.supplier.address ?? order.supplier.province ?? '',
+          supplierAddress,
           supplierContact,
           productName: String(
             terms.productName ?? order.sourcingRequest?.title ?? `Đơn hàng ${order.orderNo}`,
           ),
           productSpec: mergedProductSpec,
           quantity,
-          unitPrice: formatVnd(unitPrice),
-          totalAmount: formatVnd(total),
+          unitPrice: priceFormatter.format(unitPrice),
+          totalAmount: priceFormatter.format(total),
           currency: order.currency,
           deliveryTerms: String(
-            terms.deliveryTerms ?? order.selectedQuote?.deliveryTerms ?? 'Theo thỏa thuận',
+            [
+              terms.deliveryTerms ?? order.selectedQuote?.deliveryTerms,
+              terms.sampleSchedule && 'Giao mẫu / Samples — ' + terms.sampleSchedule,
+              terms.productionSchedule && 'Sản xuất / Production — ' + terms.productionSchedule,
+            ]
+              .filter(Boolean)
+              .join('; ') || 'Theo thỏa thuận',
           ),
-          paymentTerms: String(terms.paymentTerms ?? 'Theo thỏa thuận của các bên'),
+          paymentTerms: paymentDetails.filter(Boolean).join('; ') || 'Theo thỏa thuận của các bên',
           riskWarning: DEFAULT_RISK_WARNING,
         },
         parties: [
@@ -1739,9 +1820,9 @@ export class ContractsService {
           },
           {
             role: 'supplier',
-            displayName: order.supplier.name,
+            displayName: supplierName,
             partyType: 'organization',
-            contactAddress: order.supplier.address ?? order.supplier.province ?? undefined,
+            contactAddress: supplierAddress || undefined,
             contactPhone: order.supplier.contactPhone ?? undefined,
             signOrder: 2,
           },

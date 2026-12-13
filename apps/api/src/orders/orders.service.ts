@@ -165,9 +165,17 @@ export class OrdersService {
   }
 
   // POST /orders/:id/transition — one edge per call, guards then audit rows.
-  async transition(actor: AccessPayload, orderId: string, input: TransitionOrderInput) {
+  async transition(
+    actor: AccessPayload,
+    orderId: string,
+    input: TransitionOrderInput,
+    guestOrderId?: string,
+  ) {
     const order = await this.loadOrder(orderId);
-    const actorRole = await this.resolveActorRole(order, actor);
+    const actorRole =
+      guestOrderId === order.id && input.to === 'QC'
+        ? 'supplier'
+        : await this.resolveActorRole(order, actor);
     if (!actorRole) {
       this.logger.warn({ orderId, actor: actor.sub }, 'order transition denied');
       throw new NotFoundException(ORDER_NOT_FOUND);

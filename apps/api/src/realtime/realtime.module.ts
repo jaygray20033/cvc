@@ -2,6 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 
+import { GuestInviteModule } from '../deal-rooms/guest-invite.module';
 import { RealtimeGateway } from './realtime.gateway';
 import { RealtimeService } from './realtime.service';
 
@@ -11,6 +12,7 @@ import { RealtimeService } from './realtime.service';
 @Global()
 @Module({
   imports: [
+    GuestInviteModule,
     // Handshake verification uses the same JWT config as the HTTP guards.
     JwtModule.registerAsync({
       inject: [ConfigService],

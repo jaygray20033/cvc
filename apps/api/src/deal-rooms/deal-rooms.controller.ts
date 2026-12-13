@@ -18,6 +18,8 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
   AddDealRoomMemberInput,
   addDealRoomMemberSchema,
+  type ContractClauseInput,
+  contractClauseSchema,
   CreateOfferInput,
   createOfferSchema,
   ListDealRoomMessagesInput,
@@ -133,6 +135,16 @@ export class DealRoomsController {
     @Body(new ZodValidationPipe(createOfferSchema)) body: CreateOfferInput,
   ) {
     return this.offers.create(user, id, body);
+  }
+
+  @Post(':id/contracts/:contractId/clauses')
+  addClause(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id') roomId: string,
+    @Param('contractId') contractId: string,
+    @Body(new ZodValidationPipe(contractClauseSchema)) input: ContractClauseInput,
+  ) {
+    return this.rooms.addContractClause(actor, roomId, contractId, input);
   }
 
   @Get(':id/terms')

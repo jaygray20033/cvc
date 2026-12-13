@@ -15,6 +15,7 @@ import { Redis } from 'ioredis';
 import type { Server as IoServer, Socket } from 'socket.io';
 
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
+import { GuestInviteService } from '../deal-rooms/guest-invite.service';
 import { RealtimeService } from './realtime.service';
 
 // Socket.IO gateway (P2.20). JWT in the handshake (`auth.token`); private
@@ -33,6 +34,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly realtime: RealtimeService,
+    private readonly guest: GuestInviteService,
   ) {}
 
   afterInit(_httpServer: HttpServer): void {
@@ -65,7 +67,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     }
   }
 
-  handleConnection(client: Socket): void {
+  async handleConnection(client: Socket): Promise<void> {
     const token = this.realtime.extractToken(client);
     if (!token) {
       client.emit('error', { message: 'Thiếu token.' });
@@ -73,6 +75,20 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       return;
     }
     try {
+      if (client.handshake.auth?.guestRoom) {
+        const id = String(client.handshake.auth.guestRoom);
+        const { expiresAt } = await this.guest.session('Bearer ' + token, id, false);
+        await client.join('guest-updates:' + id);
+        // Catch revocation between the session check and subscription.
+        await this.guest.session('Bearer ' + token, id, false);
+        const timer = setTimeout(
+          () => client.disconnect(true),
+          Math.max(0, expiresAt.getTime() - Date.now()),
+        );
+        client.once('disconnect', () => clearTimeout(timer));
+        client.emit('deal.ready');
+        return;
+      }
       const payload = this.jwt.verify<AccessPayload>(token, {
         secret: this.config.get<string>('jwt.accessSecret'),
       });

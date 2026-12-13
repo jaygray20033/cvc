@@ -16,6 +16,7 @@ export const publishOptionsSchema = z
           priceCny: positiveAmount(14, 4),
           exchangeRate: positiveAmount(10, 2),
           notes: z.string().trim().max(2000),
+          mediaFileIds: z.array(z.string().cuid()).max(12).optional(),
           specs: z
             .array(
               z.object({

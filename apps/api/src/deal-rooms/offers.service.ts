@@ -17,9 +17,8 @@ import type { CounterOfferInput, CreateOfferInput, SaveDealTermsInput } from './
 import { DealRoomsService } from './deal-rooms.service';
 import { DealRoomMessagesService } from './messages.service';
 
-// P4.15 — offers, counter-offers and locked terms. Only the two parties may
-// act: buyers and suppliers. Sales/admin keep read access through P4.12 but
-// cannot set prices or confirm terms. Accepting an offer updates the order's
+// Assigned sourcing coordinators may propose prices and draft terms. Only the
+// buyer and supplier confirm the final agreement. Accepting an offer updates the order's
 // current price; locking terms requires both sides to confirm the same draft
 // version and freezes an immutable LockedTerms snapshot.
 type PartySide = 'buyer' | 'supplier';
@@ -42,7 +41,7 @@ export class OffersService {
 
   // POST /deal-rooms/:id/offers
   async create(actor: AccessPayload, roomId: string, input: CreateOfferInput) {
-    const { room, side } = await this.roomFor(actor, roomId);
+    const { room, side } = await this.proposer(actor, roomId);
     this.assertNegotiating(room);
     const currency = this.resolveCurrency(room, input.currency);
 
@@ -84,8 +83,9 @@ export class OffersService {
   }
 
   // POST /offers/:id/accept — only the other side, only the current offer.
-  async accept(actor: AccessPayload, offerId: string) {
+  async accept(actor: AccessPayload, offerId: string, scope?: string) {
     const offer = await this.loadOffer(offerId);
+    if (scope && offer.roomId !== scope) throw new ForbiddenException();
     const { room, side } = await this.roomFor(actor, offer.roomId);
     if (offer.createdById === actor.sub) {
       throw new ForbiddenException('Bạn không thể chấp nhận đề nghị của chính mình.');
@@ -142,7 +142,11 @@ export class OffersService {
       });
     }
 
-    const mapped = this.mapOffer(accepted, side === 'buyer' ? 'supplier' : 'buyer', actor.sub);
+    const mapped = this.mapOffer(
+      accepted,
+      this.sideOf(room.members.find((m) => m.userId === offer.createdById) ?? null),
+      actor.sub,
+    );
     await this.messages.postOfferMessage(
       offer.roomId,
       actor.sub,
@@ -170,6 +174,17 @@ export class OffersService {
     // Defensive: never block accepting an offer if warehouse capture fails.
     if (room.order && room.sourcingRequest) {
       try {
+        // Published options are captured atomically when both parties lock terms.
+        if (
+          await this.prisma.sourcingOptionProposal.count({
+            where: {
+              requestId: room.sourcingRequest.id,
+              status: 'SELECTED',
+              quoteHistoryId: { not: null },
+            },
+          })
+        )
+          return mapped;
         await this.warehouse.recordDealRoomFinalPrice({
           roomId: offer.roomId,
           orderId: room.order.id,
@@ -297,7 +312,7 @@ export class OffersService {
 
   // PUT /deal-rooms/:id/terms — save the editable draft (versioned).
   async saveTerms(actor: AccessPayload, roomId: string, input: SaveDealTermsInput) {
-    const { room } = await this.roomFor(actor, roomId);
+    const { room } = await this.proposer(actor, roomId);
     this.assertNegotiating(room);
     await this.assertUnlocked(room);
     const currency = this.resolveCurrency(room, input.currency);
@@ -471,11 +486,57 @@ export class OffersService {
           },
           select: { id: true, version: true, lockedAt: true, terms: true },
         });
+        if (room.sourcingRequest) {
+          const option = await tx.sourcingOptionProposal.findFirst({
+            where: { requestId: room.sourcingRequest.id, status: 'SELECTED' },
+            include: { quoteHistory: true },
+          });
+          const source = option?.quoteHistory;
+          if (source && option) {
+            const rate = option.exchangeRateUsed;
+            if (
+              latestOffer.currency !== 'CNY' &&
+              (latestOffer.currency !== 'VND' || !rate?.isPositive())
+            )
+              throw this.conflict('QUOTE_RATE_REQUIRED', 'Thiếu tỷ giá của phương án đã chọn.');
+            await tx.warehouseQuoteHistory.create({
+              data: {
+                warehouseProductId: source.warehouseProductId,
+                warehouseSupplierId: source.warehouseSupplierId,
+                rfqId: room.sourcingRequest.id,
+                quantity: latestOffer.quantity,
+                unit: source.unit,
+                unitPriceCny:
+                  latestOffer.currency === 'CNY'
+                    ? latestOffer.unitPrice
+                    : latestOffer.unitPrice.div(rate!),
+                exchangeRateVnd: rate,
+                moq: source.moq,
+                incoterms: source.incoterms,
+                taxIncluded: source.taxIncluded,
+                quotedByUserId: actor.sub,
+                sourceNote: 'LOCKED_TERMS:' + row.id,
+              },
+            });
+          }
+        }
         await tx.dealRoom.update({ where: { id: roomId }, data: { status: 'LOCKED' } });
         await tx.order.update({
           where: { id: room.order!.id },
           data: {
             status: room.order!.status === 'NEGOTIATING' ? 'SAMPLING' : room.order!.status,
+            ...(typeof draft.terms === 'object' &&
+            draft.terms &&
+            !Array.isArray(draft.terms) &&
+            draft.terms.depositPercent != null
+              ? {
+                  depositAmount: latestOffer.unitPrice
+                    .mul(latestOffer.quantity)
+                    .mul(String(draft.terms.depositPercent))
+                    .div(100)
+                    .toDecimalPlaces(2),
+                }
+              : {}),
             stageIndex: Math.max(room.order!.stageIndex, 1),
             totalAmount: latestOffer.unitPrice.mul(latestOffer.quantity),
             currency: latestOffer.currency,
@@ -593,11 +654,48 @@ export class OffersService {
           select: { id: true, version: true, lockedAt: true, terms: true, currency: true },
         })
       : null;
+    const [contract, payments] =
+      locked && room.order
+        ? await Promise.all([
+            this.prisma.contract.findFirst({
+              where: {
+                ownerType: 'sourcing_order',
+                ownerId: room.order.id,
+                status: { notIn: ['CANCELLED', 'DECLINED', 'EXPIRED', 'REJECTED'] },
+              },
+              orderBy: { createdAt: 'desc' },
+              select: {
+                id: true,
+                status: true,
+                documentVersion: true,
+                versions: {
+                  orderBy: { version: 'desc' },
+                  take: 1,
+                  select: { version: true, content: true },
+                },
+              },
+            }),
+            this.prisma.payment.findMany({
+              where: {
+                purposeType: 'order',
+                purposeId: room.order.id,
+                kind: { in: ['DEPOSIT', 'FINAL'] },
+              },
+              orderBy: { createdAt: 'asc' },
+              select: { id: true, kind: true, amount: true, currency: true, status: true },
+            }),
+          ])
+        : [null, []];
     const state = draft
       ? await this.termsState(roomId, draft.id, draft.version)
       : { confirmedSides: [] as PartySide[], awaiting: ['buyer', 'supplier'] as PartySide[] };
     return {
       roomId,
+      orderId: room.order?.id,
+      orderStatus: room.order?.status,
+      currency: room.order?.currency,
+      contract,
+      payments,
       viewerSide: this.sideOf(membership),
       locked: room.status === 'LOCKED',
       draft: draft
@@ -615,6 +713,16 @@ export class OffersService {
   }
 
   // ---------------------------------------------------------------- helpers
+
+  private async proposer(actor: AccessPayload, roomId: string) {
+    const { room, membership } = await this.rooms.assertMember(actor, roomId);
+    const side = this.sideOf(membership);
+    if (side) return { room, side };
+    if (room.sourcingRequest && (membership?.role === 'sales' || membership?.role === 'admin')) {
+      return { room, side: 'support' as const };
+    }
+    throw new ForbiddenException();
+  }
 
   private async roomFor(
     actor: AccessPayload,
@@ -635,7 +743,8 @@ export class OffersService {
     return membership.role === 'buyer' || membership.role === 'supplier' ? membership.role : null;
   }
 
-  private sideLabel(side: PartySide): string {
+  private sideLabel(side: PartySide | 'support'): string {
+    if (side === 'support') return 'Hỗ trợ CVC';
     return side === 'buyer' ? 'Khách hàng' : 'Nhà cung cấp';
   }
 
@@ -737,7 +846,7 @@ export class OffersService {
     }
   }
 
-  private mapOffer(offer: Offer, side: PartySide | null, viewerId?: string) {
+  private mapOffer(offer: Offer, side: PartySide | 'support' | null, viewerId?: string) {
     return {
       id: offer.id,
       roomId: offer.roomId,

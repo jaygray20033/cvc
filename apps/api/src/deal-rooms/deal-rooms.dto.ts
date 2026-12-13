@@ -92,6 +92,12 @@ const customSpecItemSchema = z.object({
   value: z.string().trim().min(1, 'Nhập đủ giá trị thông số.').max(500),
 });
 
+export const contractClauseSchema = z.object({
+  version: z.number().int().positive(),
+  clause: z.string().trim().min(1).max(2000),
+});
+export type ContractClauseInput = z.infer<typeof contractClauseSchema>;
+
 const termsValue = z.union([
   z.string().max(2000),
   z.number(),
@@ -111,6 +117,19 @@ export const saveDealTermsSchema = z
       .optional(),
   })
   .superRefine((input, ctx) => {
+    const percent = input.terms.depositPercent;
+    if (
+      percent !== undefined &&
+      ((typeof percent !== 'number' && typeof percent !== 'string') ||
+        !/^\d{1,3}(\.\d{1,2})?$/.test(String(percent)) ||
+        Number(percent) > 100)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['terms', 'depositPercent'],
+        message: 'Tỷ lệ cọc phải từ 0 đến 100%.',
+      });
+    }
     if (
       'customSpecs' in input.terms &&
       input.terms.customSpecs !== null &&

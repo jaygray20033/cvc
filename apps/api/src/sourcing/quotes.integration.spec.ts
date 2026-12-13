@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
 
 import { AppModule } from '../app.module';
@@ -103,14 +104,14 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = module.createNestApplication();
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'ready'] });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     prisma = app.get(PrismaService);
     tokens = app.get(TokenService);
     await cleanup();
 
     buyer = await createUser(['buyer']);
     sales = await createUser(['sales']);
-    admin = await createUser(['admin']);
+    admin = await createUser(['admin', 'admin_finance']);
 
     const category = await prisma.category.create({
       data: {
@@ -239,7 +240,49 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
     const warehouse = await prisma.warehouseSupplier.create({
       data: { legalNameZh: 'H6 guest factory' },
     });
+    const product = await prisma.warehouseProductSpec.create({
+      data: { nameVi: 'H6 fixture', canonicalSpecs: [] },
+    });
+    const source = await prisma.warehouseQuoteHistory.create({
+      data: {
+        warehouseProductId: product.id,
+        warehouseSupplierId: warehouse.id,
+        rfqId: rfq.id,
+        quantity: 100,
+        unitPriceCny: 10,
+      },
+    });
     let identityId: string | undefined;
+    let contractId: string | undefined;
+    let qcReportId: string | undefined;
+    let guestSocket: Socket | undefined;
+    const paymentIds: string[] = [];
+    const uploaded: string[] = [];
+    async function upload(actor: TestUser, mime: string, purpose: string, bytes: Buffer) {
+      const slot = await api()
+        .post('/api/v1/files/presign')
+        .set(auth(actor))
+        .send({ mime, purpose, sizeBytes: bytes.length })
+        .expect(200);
+      const id = slot.body.fileId as string;
+      uploaded.push(id);
+      const put = await fetch(slot.body.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': mime },
+        body: new Uint8Array(bytes),
+      });
+      expect(put.ok).toBe(true);
+      await api()
+        .post('/api/v1/files/' + id + '/confirm')
+        .set(auth(actor))
+        .expect(200);
+      for (let retry = 0; retry < 50; retry++) {
+        if ((await prisma.fileObject.findUniqueOrThrow({ where: { id } })).scanStatus === 'CLEAN')
+          return id;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      throw Error('Fixture scan did not finish');
+    }
     try {
       await prisma.sourcingIntakeSheet.update({
         where: { requestId: rfq.id },
@@ -251,6 +294,8 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
           warehouseSupplierId: warehouse.id,
           optionCode: '01',
           optionLabel: SUPPLIER_PREFIX + 'guest',
+          quoteHistoryId: source.id,
+          exchangeRateUsed: 3500,
           displayUnitPriceVnd: '1200',
           anonymizedSupplierSummary: {},
           status: 'PUBLISHED',
@@ -273,23 +318,280 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
       const [a, b] = await Promise.all([claim(issue.body.pin), claim(issue.body.pin)]);
       expect([a.status, b.status].sort()).toEqual([201, 403]);
       const jwt = (a.status === 201 ? a : b).body.token;
-      const guest = { Authorization: 'Bearer ' + jwt };
+      let guest = { Authorization: 'Bearer ' + jwt };
       const base = '/api/v1/guest/deals/' + roomId;
       identityId = (
         await prisma.dealRoomGuestInvite.findUniqueOrThrow({ where: { dealRoomId: roomId } })
       ).guestUserId!;
       await api().get('/api/v1/sourcing-requests').set(guest).expect(403);
       await api().get('/api/v1/guest/deals/other').set(guest).expect(403);
-      await api()
+      guestSocket = io(await app.getUrl(), {
+        path: '/ws',
+        autoConnect: false,
+        reconnection: false,
+        transports: ['websocket'],
+        auth: { token: jwt, guestRoom: roomId },
+      });
+      const socket = guestSocket;
+      const guestEvent = (event: string) =>
+        new Promise<unknown[]>((resolve, reject) => {
+          const handler = (...args: unknown[]) => {
+            clearTimeout(timeout);
+            resolve(args);
+          };
+          const timeout = setTimeout(() => {
+            socket.off(event, handler);
+            reject(new Error('Timed out waiting for ' + event));
+          }, 5000);
+          socket.once(event, handler);
+        });
+      const subscribed = guestEvent('deal.ready');
+      socket.connect();
+      await subscribed;
+      const change = guestEvent('deal.changed');
+      const message = await api()
         .post(base + '/messages')
         .set(guest)
         .send({ body: '样品已准备' })
         .expect(201);
+      expect(await change).toEqual([]);
       await api()
         .post(base + '/offers')
         .set(guest)
         .send({ unitPrice: 25000, quantity: 120, currency: 'VND' })
         .expect(201);
+      await api()
+        .put('/api/v1/messages/' + message.body.id + '/translations/vi')
+        .set(auth(sales))
+        .send({ text: 'Mẫu đã sẵn sàng' })
+        .expect(200);
+      expect(
+        (await api().get(base).set(guest)).body.messages.find(
+          (m: { id: string }) => m.id === message.body.id,
+        ).translations[0].text,
+      ).toBe('Mẫu đã sẵn sàng');
+      const counter = await api()
+        .post('/api/v1/deal-rooms/' + roomId + '/offers')
+        .set(auth(sales))
+        .send({ unitPrice: 21000, quantity: 100 })
+        .expect(201);
+      await api()
+        .post(base + '/offers/' + counter.body.id + '/accept')
+        .set(guest)
+        .expect(201);
+      await api()
+        .post(base + '/terms')
+        .set(guest)
+        .send({ terms: { depositPercent: 30, packaging: 'Logo', specification: '10 mm' } })
+        .expect(201);
+      await api()
+        .post('/api/v1/deal-rooms/' + roomId + '/terms/lock')
+        .set(auth(buyer))
+        .expect(200);
+      await api()
+        .post(base + '/confirm-terms')
+        .set(guest)
+        .expect(201);
+      const locked = await prisma.lockedTerms.findUniqueOrThrow({
+        where: { orderId: opened.body.orderId },
+      });
+      const history = await prisma.warehouseQuoteHistory.findMany({
+        where: { sourceNote: 'LOCKED_TERMS:' + locked.id },
+      });
+      expect(history.map((q) => q.unitPriceCny.toString())).toEqual(['6']);
+      expect(
+        (
+          await prisma.order.findUniqueOrThrow({ where: { id: opened.body.orderId } })
+        ).depositAmount?.toString(),
+      ).toBe('630000');
+      const orderId = opened.body.orderId as string;
+      const invitePath = '/api/v1/deal-rooms/' + roomId + '/guest-invite';
+      const disconnected = guestEvent('disconnect');
+      await api()
+        .post(invitePath + '/revoke')
+        .set(auth(sales))
+        .expect(201);
+      await disconnected;
+      await api().get(base).set(guest).expect(403);
+      const replacement = await api()
+        .post(invitePath)
+        .set(auth(sales))
+        .send({ withPin: false })
+        .expect(201);
+      const replacementClaim = await api()
+        .post('/api/v1/guest/deals/claim')
+        .send({ token: String(replacement.body.path).split('/').pop(), name: '代表' })
+        .expect(201);
+      guest = { Authorization: 'Bearer ' + replacementClaim.body.token };
+      await prisma.orderCustomerInfo.create({
+        data: { orderId, legalName: 'H6 buyer fixture', address: 'Ho Chi Minh City' },
+      });
+      const advance = (to: string, actor = admin) =>
+        api()
+          .post('/api/v1/orders/' + orderId + '/transition')
+          .set(auth(actor))
+          .send({ to })
+          .expect(200);
+      const sample = await api()
+        .post('/api/v1/orders/' + orderId + '/samples')
+        .set(auth(buyer))
+        .send({ note: 'Please send a sample.' })
+        .expect(201);
+      const samplePath = '/samples/' + sample.body.id;
+      expect((await api().get(base).set(guest).expect(200)).body.samples).toEqual([
+        expect.objectContaining({ id: sample.body.id, status: 'REQUESTED' }),
+      ]);
+      await api()
+        .post(base + samplePath + '/upload')
+        .set(guest)
+        .send({ note: 'Ready' })
+        .expect(201);
+      await api()
+        .post(base + samplePath + '/ship')
+        .set(guest)
+        .send({ carrier: 'SF Express', trackingNo: 'SF123456' })
+        .expect(201);
+      await api()
+        .post('/api/v1' + samplePath + '/receive')
+        .set(auth(buyer))
+        .send({})
+        .expect(200);
+      await api()
+        .post('/api/v1' + samplePath + '/approve')
+        .set(auth(buyer))
+        .send({})
+        .expect(200);
+      const created = await api()
+        .post('/api/v1/admin/contracts/from-owner')
+        .set(auth(sales))
+        .send({ ownerType: 'sourcing_order', ownerId: orderId, autoRender: false, locale: 'vi-en' })
+        .expect(201);
+      contractId = created.body.id;
+      expect(created.body.parties).toContainEqual(
+        expect.objectContaining({ role: 'supplier', displayName: warehouse.legalNameZh }),
+      );
+      const contractPath = '/api/v1/admin/contracts/' + contractId;
+      const clausePath = base + '/contracts/' + contractId + '/clauses';
+      await api()
+        .post(clausePath)
+        .set(guest)
+        .send({ version: 1, clause: 'Pack 10 per box.' })
+        .expect(201);
+      await api()
+        .post(contractPath + '/render')
+        .set(auth(sales))
+        .send({ reviewVersion: 2, locale: 'vi-en' })
+        .expect(200);
+      const doc = await api()
+        .get(base + '/contracts/' + contractId + '/document')
+        .set(guest)
+        .expect(200);
+      const bytes = Buffer.from(await (await fetch(doc.body.url)).arrayBuffer());
+      expect(bytes.subarray(0, 4).toString()).toBe('%PDF');
+      await api()
+        .post(contractPath + '/send')
+        .set(auth(sales))
+        .send({})
+        .expect(200);
+      const signedId = await upload(
+        admin,
+        'application/pdf',
+        'general',
+        Buffer.concat([bytes, Buffer.from('\n% manual-signing fixture ' + randomUUID())]),
+      );
+      await api()
+        .post(contractPath + '/signed-file')
+        .set(auth(admin))
+        .send({ fileId: signedId })
+        .expect(200);
+      for (const party of created.body.parties)
+        await api()
+          .post(contractPath + '/parties/' + party.id + '/confirm')
+          .set(auth(admin))
+          .send({})
+          .expect(200);
+      await advance('DEPOSIT', buyer);
+      const sharp = (await import('sharp')).default;
+      const pay = async (kind: 'DEPOSIT' | 'FINAL', amount: number, shade: number) => {
+        const payment = await api()
+          .post('/api/v1/orders/' + orderId + '/payments')
+          .set(auth(buyer))
+          .send({ kind })
+          .expect(201);
+        const paymentId = payment.body.id as string;
+        paymentIds.push(paymentId);
+        expect(Number(payment.body.amount)).toBe(amount);
+        const qr = await api()
+          .get('/api/v1/payments/' + paymentId + '/qr?format=json')
+          .set(auth(buyer))
+          .expect(200);
+        expect(JSON.stringify(qr.body)).toContain(payment.body.referenceCode);
+        const image = await sharp({
+          create: {
+            width: 420,
+            height: 420,
+            channels: 3,
+            background: { r: shade, g: 100, b: 180 },
+          },
+        })
+          .png()
+          .toBuffer();
+        const proof = await upload(buyer, 'image/png', 'payment_proof', image);
+        await api()
+          .post('/api/v1/payments/' + paymentId + '/proofs')
+          .set(auth(buyer))
+          .send({
+            fileObjectIds: [proof],
+            amount,
+            senderBank: 'Fixture',
+            transactionRef: randomUUID(),
+            transferredAt: new Date().toISOString(),
+          })
+          .expect(200);
+        const approved = await api()
+          .post('/api/v1/admin/payments/' + paymentId + '/approve')
+          .set(auth(admin))
+          .send({
+            receivedAmount: amount,
+            checklist: {
+              correctReceivingAccount: true,
+              correctAmount: true,
+              correctReference: true,
+              validTransferTime: true,
+              uniqueProofImage: true,
+              settledInBankStatement: true,
+            },
+          })
+          .expect(200);
+        const entries = await prisma.ledgerEntry.findMany({
+          where: { transactionId: approved.body.ledgerTransactionId },
+        });
+        expect(entries.map((e) => [e.side, e.amount.toString()]).sort()).toEqual([
+          ['CREDIT', String(amount)],
+          ['DEBIT', String(amount)],
+        ]);
+      };
+      await pay('DEPOSIT', 630000, 30);
+      await advance('PRODUCTION');
+      const ready = await api()
+        .post(base + '/production/ready')
+        .set(guest)
+        .send({})
+        .expect(201);
+      expect(ready.body.orderMovedTo).toBe('QC');
+      const qc = await api()
+        .post('/api/v1/inspector/qc-reports')
+        .set(auth(admin))
+        .send({ orderId, passed: true })
+        .expect(201);
+      qcReportId = qc.body.id;
+      await advance('FINAL_PAYMENT');
+      await pay('FINAL', 1470000, 210);
+      await advance('SHIPPING');
+      expect((await api().get(base).set(guest).expect(200)).body.payments).toEqual([
+        expect.objectContaining({ kind: 'DEPOSIT', status: 'APPROVED' }),
+        expect.objectContaining({ kind: 'FINAL', status: 'APPROVED' }),
+      ]);
       await prisma.order.update({
         where: { id: opened.body.orderId },
         data: { status: 'COMPLETED' },
@@ -306,11 +608,35 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
         .expect(201);
       await api().get(base).set(guest).expect(403);
     } finally {
+      guestSocket?.close();
       await prisma.dealRoom.deleteMany({ where: { sourcingRequestId: rfq.id } });
+      if (qcReportId) await prisma.qcReport.delete({ where: { id: qcReportId } });
+      for (const id of paymentIds) {
+        await prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SET @cvc_ledger_unlocked = 1`;
+          try {
+            await tx.ledgerEntry.deleteMany({
+              where: { transaction: { refType: 'payment', refId: id } },
+            });
+            await tx.ledgerTransaction.deleteMany({ where: { refType: 'payment', refId: id } });
+            await tx.paymentProofFile.deleteMany({ where: { paymentId: id } });
+            await tx.paymentProof.deleteMany({ where: { paymentId: id } });
+            await tx.paymentProofRef.deleteMany({ where: { paymentId: id } });
+            await tx.payment.delete({ where: { id } });
+          } finally {
+            await tx.$executeRaw`SET @cvc_ledger_unlocked = NULL`;
+          }
+        });
+      }
+      if (contractId) await prisma.contract.delete({ where: { id: contractId } });
+      await prisma.fileObject.deleteMany({ where: { id: { in: uploaded } } });
+      await prisma.warehouseQuoteHistory.deleteMany({ where: { warehouseProductId: product.id } });
+      await prisma.warehouseProductSpec.delete({ where: { id: product.id } });
+      await prisma.order.deleteMany({ where: { sourcingRequestId: rfq.id } });
       if (identityId) await prisma.user.delete({ where: { id: identityId } });
       await prisma.warehouseSupplier.delete({ where: { id: warehouse.id } });
     }
-  });
+  }, 90000);
 
   it('RBAC: suppliers quote, buyers compare; roles never overlap', async () => {
     const requestId = (await createRequest()).id;

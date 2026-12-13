@@ -1,14 +1,58 @@
-﻿import { Currency } from '@cvc/shared';
+import { Currency } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
 import { AsyncStateView, Button, Card, CardHeader, ConfirmDialog, Notice } from '@/components/ui';
+import { apiRequest } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 
 import { buyerApi, type PublishedSourcingOption } from '../api';
 
+function ProposalFile({
+  requestId,
+  optionId,
+  fileId,
+  label,
+}: {
+  requestId: string;
+  optionId: string;
+  fileId: string;
+  label: string;
+}) {
+  const file = useQuery({
+    queryKey: ['buyer', 'proposal-file', requestId, optionId, fileId],
+    queryFn: ({ signal }) =>
+      apiRequest<{ url: string; mime: string }>(
+        `/api/v1/sourcing-requests/${encodeURIComponent(requestId)}/proposals/${encodeURIComponent(optionId)}/files/${encodeURIComponent(fileId)}`,
+        { signal },
+      ),
+    staleTime: 180000,
+    refetchInterval: 240000,
+  });
+  if (file.error)
+    return (
+      <Button onClick={() => void file.refetch()}>
+        {label} · {file.error.message}
+      </Button>
+    );
+  if (!file.data) return <span>{label} …</span>;
+  return (
+    <a className="block text-teal underline" target="_blank" rel="noreferrer" href={file.data.url}>
+      {file.data.mime.startsWith('image/') ? (
+        <img
+          className="max-h-40 w-full object-contain"
+          src={file.data.url}
+          alt={label}
+          loading="lazy"
+        />
+      ) : (
+        label + ' · PDF'
+      )}
+    </a>
+  );
+}
 export function PublishedOptionsTable({
   requestId,
   quantity,
@@ -81,10 +125,15 @@ export function PublishedOptionsTable({
         onRetry={() => void query.refetch()}
       >
         <div className="overflow-x-auto">
-          <table className="w-full border-separate border-spacing-0 text-left text-sm">
+          <table
+            style={{ minWidth: '100%', width: 'max-content' }}
+            className="border-separate border-spacing-0 text-left text-sm"
+          >
             <thead>
               <tr>
-                <th className="sticky left-0 bg-white p-3">{t('buyer.rfq.criterion')}</th>
+                <th style={{ left: 0, zIndex: 1 }} className="sticky bg-white p-3">
+                  {t('buyer.rfq.criterion')}
+                </th>
                 {options.map((o) => (
                   <th key={o.id} scope="col" className="min-w-44 bg-surface-alt p-3">
                     {o.optionLabel}
@@ -93,11 +142,38 @@ export function PublishedOptionsTable({
               </tr>
             </thead>
             <tbody>
+              <tr>
+                <th scope="row" style={{ left: 0, zIndex: 1 }} className="sticky bg-white p-3">
+                  {t('buyer.rfq.proposalMedia')}
+                </th>
+                {options.map((o) => (
+                  <td className="p-3" key={o.id}>
+                    {o.mediaFileIds?.length
+                      ? o.mediaFileIds.map((fileId, index) => (
+                          <ProposalFile
+                            key={fileId}
+                            fileId={fileId}
+                            optionId={o.id}
+                            requestId={requestId}
+                            label={
+                              o.optionLabel +
+                              ' · ' +
+                              t('buyer.rfq.proposalMedia') +
+                              ' ' +
+                              (index + 1)
+                            }
+                          />
+                        ))
+                      : '—'}
+                  </td>
+                ))}
+              </tr>
               {rows.map(([label, value]) => (
                 <tr key={label}>
                   <th
                     scope="row"
-                    className="sticky left-0 max-w-36 border-b border-line bg-white p-3"
+                    style={{ left: 0, zIndex: 1 }}
+                    className="sticky max-w-36 border-b border-line bg-white p-3"
                   >
                     {label}
                   </th>
@@ -110,7 +186,11 @@ export function PublishedOptionsTable({
               ))}
               {Array.from(specLabels, ([key, label]) => (
                 <tr key={key}>
-                  <th scope="row" className="sticky left-0 border-b bg-white p-3">
+                  <th
+                    scope="row"
+                    style={{ left: 0, zIndex: 1 }}
+                    className="sticky border-b bg-white p-3"
+                  >
                     {label}
                   </th>
                   {options.map((option) => {
@@ -132,7 +212,7 @@ export function PublishedOptionsTable({
                 </tr>
               ))}
               <tr>
-                <th scope="row" className="sticky left-0 bg-white p-3">
+                <th scope="row" style={{ left: 0, zIndex: 1 }} className="sticky bg-white p-3">
                   {t('common.actions')}
                 </th>
                 {options.map((option) => (
@@ -144,6 +224,7 @@ export function PublishedOptionsTable({
             </tbody>
           </table>
         </div>
+
         {select.error && <Notice variant="danger">{select.error.message}</Notice>}
         <ConfirmDialog
           open={!!selected}

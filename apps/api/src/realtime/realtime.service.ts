@@ -44,12 +44,17 @@ export class RealtimeService {
     if (!this.server) return;
     try {
       this.server.to(`dealRoom:${dealRoomId}`).emit(event, payload);
+      this.server.to('guest-updates:' + dealRoomId).emit('deal.changed');
     } catch (err) {
       this.logger.warn(
         { dealRoomId, event, err: err instanceof Error ? err.message : String(err) },
         'realtime emit to deal room failed',
       );
     }
+  }
+
+  disconnectGuest(roomId: string) {
+    this.server?.in('guest-updates:' + roomId).disconnectSockets(true);
   }
 
   // Deal room membership is stored in Redis so future modules (P3.4) can

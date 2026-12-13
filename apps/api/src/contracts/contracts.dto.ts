@@ -152,6 +152,7 @@ export const activateContractTemplateSchema = z.object({
 export type ActivateContractTemplateInput = z.infer<typeof activateContractTemplateSchema>;
 
 export const renderContractSchema = z.object({
+  reviewVersion: z.number().int().positive().optional(),
   // Optional override for UAT/typo fixes; the rendered content is persisted in
   // ContractVersion either way.
   content: z.string().trim().min(20).optional(),

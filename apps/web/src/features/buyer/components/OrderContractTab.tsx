@@ -20,6 +20,7 @@ import {
   StatusBadge,
   useToast,
 } from '@/components/ui';
+import { RoomContractReview } from '@/features/deal-room/RoomContractReview';
 import { ApiClientError } from '@/lib/api-client';
 import { uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime } from '@/lib/format';
@@ -66,6 +67,11 @@ export function OrderContractTab({
     queryFn: ({ signal }) => buyerApi.getOrderCustomerInfo(orderId, signal),
   });
 
+  const terms = useQuery({
+    queryKey: ['buyer', 'deal-room', dealRoomId, 'terms'],
+    queryFn: () => buyerApi.getRoomTerms(dealRoomId!),
+    enabled: !!dealRoomId,
+  });
   const contractsListQuery = useQuery({
     queryKey: ['buyer', 'order', orderId, 'contracts'],
     queryFn: ({ signal }) =>
@@ -285,6 +291,16 @@ export function OrderContractTab({
         </form>
       </Card>
 
+      {dealRoomId && terms.data?.contract?.status === 'DRAFT' && (
+        <Card>
+          <RoomContractReview
+            contract={terms.data.contract}
+            roomId={dealRoomId}
+            locale={i18n.language}
+            refresh={() => void terms.refetch()}
+          />
+        </Card>
+      )}
       {/* Contract Document & Signing Flow (F25) */}
       <AsyncStateView
         isLoading={contractsListQuery.isLoading || contractDetailQuery.isLoading}

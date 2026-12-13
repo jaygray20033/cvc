@@ -36,7 +36,7 @@ const ALL_EVENTS: readonly RealtimeEventName[] = [
 let sharedSocket: Socket | null = null;
 let sharedToken: string | null = null;
 
-function resolveWsOrigin(): string | undefined {
+export function resolveWsOrigin(): string | undefined {
   if (runtimeConfig.wsUrl?.trim()) return runtimeConfig.wsUrl.trim();
   if (runtimeConfig.apiUrl?.trim()) return runtimeConfig.apiUrl.trim();
   return undefined;

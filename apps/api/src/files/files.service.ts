@@ -476,7 +476,12 @@ export class FilesService {
       entityType: 'file',
       entityId: file.id,
     });
-    return { url, expiresIn: 300, variant: key === file.thumbnailKey ? 'thumbnail' : 'original' };
+    return {
+      url,
+      mime: file.detectedMime ?? file.declaredMime,
+      expiresIn: 300,
+      variant: key === file.thumbnailKey ? 'thumbnail' : 'original',
+    };
   }
 
   // GET /deal-rooms/:id/attachments/:id/download (P4.13)

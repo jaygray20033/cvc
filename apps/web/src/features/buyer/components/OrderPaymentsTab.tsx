@@ -478,7 +478,7 @@ export function OrderPaymentsTab({
       {createError ? <Notice variant="danger">{createError.message}</Notice> : null}
 
       <div className="flex flex-wrap items-center gap-2.5">
-        {orderStatus === 'DEPOSIT' || orderStatus === 'CONTRACT' ? (
+        {orderStatus === 'DEPOSIT' ? (
           <Button
             size="sm"
             loading={createPaymentMutation.isPending}
@@ -487,7 +487,7 @@ export function OrderPaymentsTab({
             {t('buyer.payments.createDepositAction')}
           </Button>
         ) : null}
-        {orderStatus === 'FINAL_PAYMENT' || orderStatus === 'QC' ? (
+        {orderStatus === 'FINAL_PAYMENT' ? (
           <Button
             size="sm"
             loading={createPaymentMutation.isPending}

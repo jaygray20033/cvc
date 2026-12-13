@@ -1,9 +1,14 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { io } from 'socket.io-client';
 
 import { Button, Card, Notice } from '@/components/ui';
-import { apiRequest } from '@/lib/api-client';
+import { apiRequest, uploadToPresignedUrl } from '@/lib/api-client';
+import { resolveWsOrigin } from '@/lib/realtime';
+
+import { type RoomContract, RoomContractReview } from './RoomContractReview';
+import { type EditableTerms, ThreePartyDealRoomView } from './ThreePartyDealRoomView';
 
 interface GuestSession {
   roomId: string;
@@ -12,16 +17,31 @@ interface GuestSession {
 interface GuestView {
   currency: string;
   readonly: boolean;
+  orderStatus?: string;
+  members: Array<{ userId: string; role: string }>;
+  payments: Array<{ id: string; kind: string; amount: string; currency: string; status: string }>;
+  samples: Array<{
+    id: string;
+    sampleNo: string;
+    status: string;
+    note: string | null;
+    carrier: string | null;
+    trackingNo: string | null;
+  }>;
   messages: Array<{
+    readCount: number;
+    readByMe: boolean;
     id: string;
     body: string;
-    sender: { name: string | null } | null;
+    sender: { id: string; name: string | null } | null;
     translations: Array<{ id: string; text: string }>;
     attachments: Array<{ id: string; mime: string }>;
   }>;
   offers: {
     offers: Array<{
       id: string;
+      mine: boolean;
+      conditions: string | null;
       unitPrice: string;
       quantity: number;
       currency: string;
@@ -29,8 +49,9 @@ interface GuestView {
     }>;
   };
   terms: {
-    draft: { terms: Record<string, unknown> } | null;
-    snapshot: { terms: Record<string, unknown> } | null;
+    contract?: RoomContract | null;
+    draft: { version: number; terms: Record<string, unknown> } | null;
+    snapshot: { version: number; terms: Record<string, unknown> } | null;
   };
 }
 
@@ -55,9 +76,34 @@ export default function GuestSupplierDealRoomPage() {
     queryKey: ['guest-room', session?.roomId],
     queryFn: () => apiRequest<GuestView>(room, options),
     enabled: !!session,
-    refetchInterval: 3000,
+    refetchInterval: 15000,
     retry: false,
   });
+  const refetchRoom = view.refetch;
+  useEffect(() => {
+    if (!session) return;
+    const socket = io(resolveWsOrigin(), {
+      path: '/ws',
+      forceNew: true,
+      auth: { token: session.token, guestRoom: session.roomId },
+    });
+    const refresh = () => void refetchRoom();
+    socket.on('deal.changed', refresh).on('deal.ready', refresh).on('disconnect', refresh);
+    return () => {
+      socket.off('disconnect', refresh);
+      socket.disconnect();
+    };
+  }, [session, refetchRoom]);
+  const lastMessage = view.data?.messages.at(-1);
+  useEffect(() => {
+    if (session && lastMessage && !lastMessage.readByMe && !view.data?.readonly) {
+      void apiRequest(room + '/messages/' + lastMessage.id + '/read', {
+        skipAuth: true,
+        headers: { Authorization: 'Bearer ' + session.token },
+        method: 'POST',
+      }).catch(() => undefined);
+    }
+  }, [session, lastMessage?.id, lastMessage?.readByMe, view.data?.readonly, room]);
   const claim = useMutation({
     mutationFn: (form: FormData) =>
       apiRequest<GuestSession>(base + '/claim', {
@@ -73,24 +119,19 @@ export default function GuestSupplierDealRoomPage() {
   });
   const post = <T,>(path: string, body: unknown) =>
     apiRequest<T>(room + path, { ...options, method: 'POST', body });
+  const uploadFile = async (attachment: File) => {
+    const slot = await post<{ fileId: string; uploadUrl: string }>('/files', {
+      purpose: 'general',
+      mime: attachment.type,
+      sizeBytes: attachment.size,
+    });
+    await uploadToPresignedUrl(slot.uploadUrl, attachment, attachment.type);
+    await post('/files/' + slot.fileId + '/confirm', {});
+    return slot.fileId;
+  };
   const send = useMutation({
     mutationFn: async () => {
-      const attachmentIds: string[] = [];
-      if (file) {
-        const slot = await post<{ fileId: string; uploadUrl: string }>('/files', {
-          purpose: 'general',
-          mime: file.type,
-          sizeBytes: file.size,
-        });
-        const put = await fetch(slot.uploadUrl, {
-          method: 'PUT',
-          body: file,
-          headers: { 'Content-Type': file.type },
-        });
-        if (!put.ok) throw new Error('上传失败');
-        await post('/files/' + slot.fileId + '/confirm', {});
-        attachmentIds.push(slot.fileId);
-      }
+      const attachmentIds = file ? [await uploadFile(file)] : [];
       return post('/messages', { body: message.trim() || file?.name, attachmentIds });
     },
     onSuccess: () => {
@@ -98,6 +139,15 @@ export default function GuestSupplierDealRoomPage() {
       setFile(null);
       void view.refetch();
     },
+  });
+  const updateSample = useMutation({
+    mutationFn: ({ id, form, action }: { id: string; form: FormData; action: 'upload' | 'ship' }) =>
+      post('/samples/' + id + '/' + action, Object.fromEntries(form)),
+    onSuccess: () => void view.refetch(),
+  });
+  const productionReady = useMutation({
+    mutationFn: () => post('/production/ready', {}),
+    onSuccess: () => void view.refetch(),
   });
   const offer = useMutation({
     mutationFn: (form: FormData) =>
@@ -109,16 +159,34 @@ export default function GuestSupplierDealRoomPage() {
       }),
     onSuccess: () => void view.refetch(),
   });
+  const accept = useMutation({
+    mutationFn: (id: string) => post('/offers/' + id + '/accept', {}),
+    onSuccess: () => void view.refetch(),
+  });
+  const saveTerms = useMutation({
+    mutationFn: (terms: EditableTerms) => post('/terms', { terms }),
+    onSuccess: () => void view.refetch(),
+  });
   const confirm = useMutation({
     mutationFn: () => post('/confirm-terms', {}),
     onSuccess: () => void view.refetch(),
   });
+
   const download = useMutation({
     mutationFn: (id: string) => apiRequest<{ url: string }>(room + '/attachments/' + id, options),
     onSuccess: (data) => window.location.assign(data.url),
   });
   const error =
-    claim.error || view.error || send.error || offer.error || confirm.error || download.error;
+    accept.error ||
+    saveTerms.error ||
+    claim.error ||
+    view.error ||
+    send.error ||
+    offer.error ||
+    confirm.error ||
+    updateSample.error ||
+    productionReady.error ||
+    download.error;
   return (
     <main lang="zh" className="mx-auto max-w-3xl space-y-4 p-4">
       <h1 className="text-2xl font-bold">供应商洽谈室</h1>
@@ -151,7 +219,23 @@ export default function GuestSupplierDealRoomPage() {
               <h2>洽谈记录</h2>
               {view.data.messages.map((m) => (
                 <article key={m.id} className="border-b py-2">
-                  <strong>{m.sender?.name ?? 'CVC'}</strong>
+                  <strong>
+                    {m.sender?.name ?? 'CVC'} ·{' '}
+                    {
+                      (
+                        {
+                          buyer: '买方',
+                          supplier: '供应商',
+                          sales: 'CVC 协调员',
+                          admin: 'CVC 协调员',
+                        } as Record<string, string>
+                      )[
+                        view.data?.members.find((member) => member.userId === m.sender?.id)?.role ??
+                          ''
+                      ]
+                    }
+                  </strong>
+                  <small> 已读 {m.readCount}</small>
                   <p>{m.body}</p>
                   {m.translations.map((tr) => (
                     <p key={tr.id}>{tr.text}</p>
@@ -192,14 +276,110 @@ export default function GuestSupplierDealRoomPage() {
                 </form>
               )}
             </Card>
+            {!!view.data.samples?.length && (
+              <Card className="space-y-3">
+                <h2>样品</h2>
+                {view.data.samples.map((sample) => (
+                  <section key={sample.id} className="space-y-2">
+                    <p>
+                      {sample.sampleNo} ·{' '}
+                      {(
+                        {
+                          REQUESTED: '已申请',
+                          REVISION_REQUESTED: '待修改',
+                          UPLOADED: '已更新',
+                          SENT: '已发货',
+                          DELIVERED: '已收货',
+                          APPROVED: '已确认',
+                          REJECTED: '已拒绝',
+                          STOPPED: '已终止',
+                        } as Record<string, string>
+                      )[sample.status] ?? sample.status}
+                    </p>
+                    {sample.note && <p>{sample.note}</p>}
+                    {sample.trackingNo && (
+                      <p>
+                        {sample.carrier} · {sample.trackingNo}
+                      </p>
+                    )}
+                    {!view.data?.readonly &&
+                      ['REQUESTED', 'REVISION_REQUESTED'].includes(sample.status) && (
+                        <form
+                          className="grid gap-2"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            updateSample.mutate({
+                              id: sample.id,
+                              action: 'upload',
+                              form: new FormData(event.currentTarget),
+                            });
+                          }}
+                        >
+                          <label>
+                            样品说明 <input name="note" maxLength={500} />
+                          </label>
+                          <Button type="submit" disabled={updateSample.isPending}>
+                            更新样品
+                          </Button>
+                        </form>
+                      )}
+                    {!view.data?.readonly &&
+                      ['REQUESTED', 'REVISION_REQUESTED', 'UPLOADED'].includes(sample.status) && (
+                        <form
+                          className="grid gap-2"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            updateSample.mutate({
+                              id: sample.id,
+                              action: 'ship',
+                              form: new FormData(event.currentTarget),
+                            });
+                          }}
+                        >
+                          <label>
+                            承运商 <input name="carrier" required maxLength={100} />
+                          </label>
+                          <label>
+                            运单号 <input name="trackingNo" required maxLength={100} />
+                          </label>
+                          <Button type="submit" disabled={updateSample.isPending}>
+                            确认寄出样品
+                          </Button>
+                        </form>
+                      )}
+                  </section>
+                ))}
+              </Card>
+            )}
+            {!view.data.readonly && view.data.orderStatus === 'PRODUCTION' && (
+              <Card>
+                <Button
+                  disabled={productionReady.isPending}
+                  onClick={() => {
+                    if (window.confirm('确认生产已完成并提交验货？')) productionReady.mutate();
+                  }}
+                >
+                  生产完成，提交验货
+                </Button>
+              </Card>
+            )}
             <Card>
               <h2>报价</h2>
               {view.data.offers.offers.map((o) => (
                 <p key={o.id}>
-                  {o.unitPrice} {o.currency} × {o.quantity} · {o.status}
+                  {o.unitPrice} {o.currency} × {o.quantity} · {o.status} {o.conditions}
+                  {!view.data?.readonly &&
+                    !view.data?.terms.snapshot &&
+                    !o.mine &&
+                    o.status === 'PENDING' &&
+                    o.id === view.data?.offers.offers.at(-1)?.id && (
+                      <Button disabled={accept.isPending} onClick={() => accept.mutate(o.id)}>
+                        接受报价
+                      </Button>
+                    )}
                 </p>
               ))}
-              {!view.data.readonly && (
+              {!view.data.readonly && !view.data.terms.snapshot && (
                 <form
                   className="grid gap-2"
                   onSubmit={(e) => {
@@ -225,6 +405,22 @@ export default function GuestSupplierDealRoomPage() {
             </Card>
             <Card>
               <h2>交易条款</h2>
+              <ThreePartyDealRoomView
+                key={
+                  String(view.data.terms.snapshot?.version ?? 'draft') +
+                  '-' +
+                  (view.data.terms.draft?.version ?? 0)
+                }
+                locale="zh"
+                terms={
+                  (view.data.terms.snapshot?.terms ??
+                    view.data.terms.draft?.terms ??
+                    {}) as EditableTerms
+                }
+                readonly={view.data.readonly || !!view.data.terms.snapshot}
+                pending={saveTerms.isPending}
+                onSave={(terms) => saveTerms.mutate(terms)}
+              />
               <dl>
                 {Object.entries(
                   view.data.terms.snapshot?.terms ?? view.data.terms.draft?.terms ?? {},
@@ -241,9 +437,34 @@ export default function GuestSupplierDealRoomPage() {
                 </Button>
               )}
             </Card>
+            {view.data.terms.contract && (
+              <Card>
+                <h2>合同</h2>
+                <RoomContractReview
+                  contract={view.data.terms.contract}
+                  roomId={session.roomId}
+                  guestToken={session.token}
+                  locale="zh"
+                  readonly={view.data.readonly}
+                  refresh={() => void view.refetch()}
+                />
+              </Card>
+            )}
+            <Card>
+              <h2>付款进度</h2>
+              {view.data.payments.length === 0 ? (
+                <p>暂无付款记录</p>
+              ) : (
+                view.data.payments.map((p) => (
+                  <p key={p.id}>
+                    {p.kind === 'DEPOSIT' ? '定金' : '尾款'} · {p.amount} {p.currency} · {p.status}
+                  </p>
+                ))
+              )}
+            </Card>
             {view.data.readonly && (
               <p>
-                本次交易已停止接受更新。 <Link to="/register">注册正式供应商账号</Link>
+                本次交易已停止接受更新。 <Link to="/contact">联系 CVC 申请正式供应商账号</Link>
               </p>
             )}
           </>

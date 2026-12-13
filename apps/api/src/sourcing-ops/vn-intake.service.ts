@@ -1314,6 +1314,21 @@ export class VnIntakeService {
             matches: offered === spec.valueVi,
           };
         });
+        const mediaFileIds = [...new Set(option.mediaFileIds ?? [])];
+        if (mediaFileIds.length) {
+          const available = await tx.fileObject.count({
+            where: {
+              id: { in: mediaFileIds },
+              ownerId: actor.sub,
+              purpose: 'general',
+              status: 'READY',
+              scanStatus: { notIn: ['INFECTED', 'ERROR'] },
+              declaredMime: { in: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
+            },
+          });
+          if (available !== mediaFileIds.length)
+            throw new UnprocessableEntityException('Invalid proposal attachment');
+        }
         const code = String(index + 1).padStart(2, '0');
         await tx.sourcingOptionProposal.create({
           data: {
@@ -1332,6 +1347,7 @@ export class VnIntakeService {
             warrantyTerms: quote.warrantyTerms,
             specMatchStatus: quote.specMatchStatus,
             specComparisonRows: rows,
+            mediaFileIds,
             anonymizedSupplierSummary: {
               ...buildAnonymizedSupplierSummary(quote.warehouseSupplier),
             },

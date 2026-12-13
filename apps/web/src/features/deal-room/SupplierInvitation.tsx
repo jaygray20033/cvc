@@ -1,10 +1,12 @@
 ﻿import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { Button, Notice } from '@/components/ui';
 import { apiRequest } from '@/lib/api-client';
 
 export function SupplierInvitation({ roomId }: { roomId: string }) {
+  const { t } = useTranslation();
   const [withPin, setPin] = useState(true);
   const [invitation, setInvitation] = useState('');
   const base = '/api/v1/deal-rooms/' + encodeURIComponent(roomId) + '/guest-invite';
@@ -13,7 +15,12 @@ export function SupplierInvitation({ roomId }: { roomId: string }) {
       apiRequest<{ path: string; pin: string | null }>(base, { method: 'POST', body: { withPin } }),
     onSuccess: (data) =>
       setInvitation(
-        `请通过此一次性链接加入本次交易洽谈室。\nVui lòng dùng link một lần để tham gia Deal Room.\n${new URL(data.path, window.location.origin).href}${data.pin ? '\nPIN: ' + data.pin : ''}`,
+        [
+          t('dealRoom.inviteMessage', { lng: 'zh' }),
+          t('dealRoom.inviteMessage', { lng: 'vi' }),
+          new URL(data.path, window.location.origin).href,
+          ...(data.pin ? ['PIN: ' + data.pin] : []),
+        ].join('\n'),
       ),
   });
   const revoke = useMutation({
@@ -26,14 +33,14 @@ export function SupplierInvitation({ roomId }: { roomId: string }) {
         <input type="checkbox" checked={withPin} onChange={(e) => setPin(e.target.checked)} /> PIN
       </label>
       <Button onClick={() => issue.mutate()} disabled={issue.isPending}>
-        Tạo link tham gia 1 lần cho Nhà cung cấp
+        {t('dealRoom.createInvite')}
       </Button>
       <Button variant="secondary" onClick={() => revoke.mutate()} disabled={revoke.isPending}>
-        Thu hồi link
+        {t('dealRoom.revokeInvite')}
       </Button>
       {invitation && (
         <textarea
-          aria-label="Lời mời song ngữ"
+          aria-label={t('dealRoom.invitation')}
           className="w-full"
           readOnly
           rows={4}
@@ -44,7 +51,7 @@ export function SupplierInvitation({ roomId }: { roomId: string }) {
       {(issue.error || revoke.error) && (
         <Notice variant="danger">{(issue.error || revoke.error)?.message}</Notice>
       )}
-      {revoke.isSuccess && !invitation && <p>Đã thu hồi link.</p>}
+      {revoke.isSuccess && !invitation && <p>{t('dealRoom.revoked')}</p>}
     </section>
   );
 }

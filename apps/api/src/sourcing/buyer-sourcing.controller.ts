@@ -1,10 +1,21 @@
 import { Role } from '@cvc/shared';
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { FilesService } from '../files/files.service';
 import { SourcingDataSeparationService } from '../sourcing-ops/sourcing-data-separation.service';
 import { ConciergeService } from './concierge.service';
 import { QuoteSelectionService } from './quote-selection.service';
@@ -28,6 +39,7 @@ export class BuyerSourcingController {
     private readonly requests: SourcingRequestsService,
     private readonly quotes: QuoteSelectionService,
     private readonly concierge: ConciergeService,
+    private readonly files: FilesService,
     private readonly sourcingData: SourcingDataSeparationService,
   ) {}
 
@@ -71,6 +83,20 @@ export class BuyerSourcingController {
   @ApiOperation({ summary: 'List published sourcing options for the buyer' })
   proposals(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
     return this.sourcingData.listProposalsForBuyer(user.sub, id);
+  }
+
+  @Get(':id/proposals/:optionId/files/:fileId')
+  async proposalFile(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id') id: string,
+    @Param('optionId') optionId: string,
+    @Param('fileId') fileId: string,
+  ) {
+    const options = await this.sourcingData.listProposalsForBuyer(actor.sub, id);
+    const media = options.find((o) => o.id === optionId)?.mediaFileIds;
+    if (!Array.isArray(media) || !media.includes(fileId)) throw new NotFoundException();
+    const download = await this.files.presignAuthorized(actor, fileId);
+    return download;
   }
 
   @Post(':id/proposals/:proposalId/select')

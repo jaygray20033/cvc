@@ -1,10 +1,21 @@
 import { Role } from '@cvc/shared';
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import type { AddDealRoomMemberInput, DealRoomMemberRole } from './deal-rooms.dto';
+import type {
+  AddDealRoomMemberInput,
+  ContractClauseInput,
+  DealRoomMemberRole,
+} from './deal-rooms.dto';
 
 // P4.12 — private negotiation room per deal. Every read checks membership:
 // non-members get 404 (not 403) so the room's existence is not leaked; admins
@@ -112,6 +123,55 @@ export class DealRoomsService {
   }
 
   // P4.13: messages reuse the same access policy (members only, 404 outside).
+  async addContractClause(
+    actor: AccessPayload,
+    roomId: string,
+    contractId: string,
+    input: ContractClauseInput,
+  ) {
+    const { room, membership } = await this.loadRoom(actor, roomId);
+    if (
+      !room.order ||
+      !membership ||
+      !['supplier', 'buyer', 'sales', 'admin'].includes(membership.role)
+    )
+      throw new ForbiddenException();
+    await this.prisma.$transaction(async (tx) => {
+      // Serialize reviewers with each other and with PDF finalization.
+      const writable = await tx.contract.updateMany({
+        where: {
+          id: contractId,
+          ownerType: 'sourcing_order',
+          ownerId: room.order!.id,
+          status: 'DRAFT',
+          documentVersion: 0,
+        },
+        data: { updatedAt: new Date() },
+      });
+      if (!writable.count) throw new ConflictException('Contract is no longer editable');
+      const latest = await tx.contractVersion.findFirstOrThrow({
+        where: { contractId },
+        orderBy: { version: 'desc' },
+      });
+      if (latest.version !== input.version)
+        throw new ConflictException('Contract draft has changed');
+      const content =
+        latest.content + '\n\nĐiều kiện bổ sung / Additional conditions\n' + input.clause;
+      if (Buffer.byteLength(content) > 60000) throw new BadRequestException('Contract is too long');
+      await tx.contractVersion.create({
+        data: {
+          contractId,
+          version: latest.version + 1,
+          templateId: latest.templateId,
+          templateVersion: latest.templateVersion,
+          content,
+        },
+      });
+    });
+    this.realtime.toDealRoom(roomId, 'order.status', { orderId: room.order.id });
+    return { saved: true };
+  }
+
   async assertMember(actor: AccessPayload, roomId: string) {
     return this.loadRoom(actor, roomId);
   }

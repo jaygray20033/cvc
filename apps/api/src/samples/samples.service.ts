@@ -164,13 +164,13 @@ export class SamplesService {
   }
 
   // GET /orders/:id/samples
-  async list(actor: AccessPayload, orderId: string) {
+  async list(actor: AccessPayload, orderId: string, guestOrderId?: string) {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       select: { id: true, buyerId: true, supplierId: true },
     });
     if (!order) throw new NotFoundException('Đơn hàng không tồn tại.');
-    const role = await this.readRole(order, actor);
+    const role = order.id === guestOrderId ? 'supplier' : await this.readRole(order, actor);
     if (!role) throw new NotFoundException('Đơn hàng không tồn tại.');
     const samples = await this.prisma.sample.findMany({
       where: { orderId },
@@ -193,10 +193,23 @@ export class SamplesService {
   }
 
   // POST /samples/:id/upload — supplier uploads the actual sample photo.
-  async upload(actor: AccessPayload, sampleId: string, input: UploadSampleInput) {
+  async upload(
+    actor: AccessPayload,
+    sampleId: string,
+    input: UploadSampleInput,
+    guestOrderId?: string,
+  ) {
     const sample = await this.loadSample(sampleId);
-    const role = await this.requireRole(sample, actor);
+    if (guestOrderId && sample.orderId !== guestOrderId) throw new ForbiddenException();
+    const role = guestOrderId ? 'supplier' : await this.requireRole(sample, actor);
     this.assertEdge(sample, 'UPLOADED', role);
+    if (guestOrderId && input.fileObjectId) {
+      const ownFile = await this.prisma.fileObject.findFirst({
+        where: { id: input.fileObjectId, ownerId: actor.sub },
+        select: { id: true },
+      });
+      if (!ownFile) throw new ForbiddenException();
+    }
     if (input.fileObjectId) await this.assertFileReady(input.fileObjectId);
 
     const now = new Date();
@@ -245,9 +258,15 @@ export class SamplesService {
 
   // POST /samples/:id/ship — supplier ships the sample with a hand-entered
   // carrier/tracking number (D13: no carrier API).
-  async ship(actor: AccessPayload, sampleId: string, input: ShipSampleInput) {
+  async ship(
+    actor: AccessPayload,
+    sampleId: string,
+    input: ShipSampleInput,
+    guestOrderId?: string,
+  ) {
     const sample = await this.loadSample(sampleId);
-    const role = await this.requireRole(sample, actor);
+    if (guestOrderId && sample.orderId !== guestOrderId) throw new ForbiddenException();
+    const role = guestOrderId ? 'supplier' : await this.requireRole(sample, actor);
     this.assertEdge(sample, 'SENT', role);
     const shippedAt = input.shippedAt ?? new Date();
     const resolvedTrackingUrl = resolveCarrierTrackingUrl(

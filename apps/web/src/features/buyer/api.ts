@@ -81,6 +81,7 @@ export interface SourcingRequestItem {
 }
 
 export interface PublishedSourcingOption {
+  mediaFileIds?: string[] | null;
   status: string;
   id: string;
   optionLabel: string;
@@ -272,6 +273,7 @@ export interface OrderDetailRecord {
 // ---------------------------------------------------------------------------
 
 export interface DealRoomMemberItem {
+  name?: string | null;
   id: string;
   userId: string;
   role: string;
@@ -291,7 +293,8 @@ export interface MessageTranslationItem {
 export interface DealRoomMessageItem {
   id: string;
   roomId: string;
-  senderId: string | null;
+  sender?: { id: string; name: string | null } | null;
+  senderId?: string | null;
   senderName?: string | null;
   senderRole?: string | null;
   isSystem?: boolean;
@@ -324,6 +327,18 @@ export interface DealOfferItem {
 }
 
 export interface DealTermsResponse {
+  orderId?: string;
+  contract?: {
+    id: string;
+    status: string;
+    documentVersion: number;
+    versions: { version: number; content: string }[];
+  } | null;
+  payments?: Array<{ id: string; kind: string; status: string; amount: string; currency: string }>;
+  orderStatus?: string;
+  currency?: string;
+  snapshot?: DealTermsResponse['lockedTerms'];
+  confirmedSides?: string[];
   locked: boolean;
   lockedTerms?: {
     id: string;
@@ -803,10 +818,9 @@ export const buyerApi = {
 
   // ---- Deal Room (F22) ----
   listRoomMembers(roomId: string, signal?: AbortSignal) {
-    return apiRequest<{ items?: DealRoomMemberItem[] } | DealRoomMemberItem[]>(
-      `/api/v1/deal-rooms/${encodeURIComponent(roomId)}/members`,
-      { signal },
-    );
+    return apiRequest<
+      { members?: DealRoomMemberItem[]; items?: DealRoomMemberItem[] } | DealRoomMemberItem[]
+    >(`/api/v1/deal-rooms/${encodeURIComponent(roomId)}/members`, { signal });
   },
 
   listRoomMessages(
@@ -815,7 +829,8 @@ export const buyerApi = {
     signal?: AbortSignal,
   ) {
     return apiRequest<{
-      items: DealRoomMessageItem[];
+      messages?: DealRoomMessageItem[];
+      items?: DealRoomMessageItem[];
       nextCursor?: string | null;
       translationConfig?: { autoTranslateEnabled: boolean; provider?: string };
     }>(`/api/v1/deal-rooms/${encodeURIComponent(roomId)}/messages${buildQs(query ?? {})}`, {
@@ -858,7 +873,7 @@ export const buyerApi = {
   },
 
   listRoomOffers(roomId: string, signal?: AbortSignal) {
-    return apiRequest<{ items?: DealOfferItem[] } | DealOfferItem[]>(
+    return apiRequest<{ offers?: DealOfferItem[]; items?: DealOfferItem[] } | DealOfferItem[]>(
       `/api/v1/deal-rooms/${encodeURIComponent(roomId)}/offers`,
       { signal },
     );
@@ -918,7 +933,10 @@ export const buyerApi = {
 
   saveRoomTerms(
     roomId: string,
-    input: { terms: Record<string, string | number | boolean | null>; currency?: string },
+    input: {
+      terms: Record<string, string | number | boolean | null | { name: string; value: string }[]>;
+      currency?: string;
+    },
   ) {
     return apiRequest<DealTermsResponse>(`/api/v1/deal-rooms/${encodeURIComponent(roomId)}/terms`, {
       method: 'PUT',

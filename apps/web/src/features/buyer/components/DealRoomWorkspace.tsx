@@ -2,6 +2,7 @@ import { Currency } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 
 import {
   Badge,
@@ -18,7 +19,12 @@ import {
   useToast,
 } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
-import { ApiClientError } from '@/lib/api-client';
+import { RoomContractReview } from '@/features/deal-room/RoomContractReview';
+import {
+  type EditableTerms,
+  ThreePartyDealRoomView,
+} from '@/features/deal-room/ThreePartyDealRoomView';
+import { ApiClientError, apiRequest } from '@/lib/api-client';
 import { type UploadedFileResult, uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { useRealtimeSubscription } from '@/lib/realtime';
@@ -53,14 +59,11 @@ export function DealRoomWorkspace({
   const [actionError, setActionError] = useState<ApiClientError | null>(null);
 
   // Offer form state
+  const [translationLang, setTranslationLang] = useState('vi');
   const [offerPrice, setOfferPrice] = useState('');
   const [offerQty, setOfferQty] = useState('500');
   const [offerConditions, setOfferConditions] = useState('');
   const [counterTargetId, setCounterTargetId] = useState<string | null>(null);
-
-  // Terms draft editor state
-  const [termRows, setTermRows] = useState<Array<{ key: string; value: string }>>([]);
-  const [termsHydratedVersion, setTermsHydratedVersion] = useState<number | null>(null);
 
   useEffect(() => {
     unsentMessageBuffer.set(roomId, draftText);
@@ -86,17 +89,10 @@ export function DealRoomWorkspace({
     queryFn: ({ signal }) => buyerApi.getRoomTerms(roomId, signal),
   });
 
-  useEffect(() => {
-    const sourceTerms = termsQuery.data?.lockedTerms ?? termsQuery.data?.draft;
-    if (!sourceTerms) return;
-    if (termsHydratedVersion === sourceTerms.version) return;
-    setTermsHydratedVersion(sourceTerms.version);
-    const entries = Object.entries(sourceTerms.terms ?? {}).map(([k, v]) => ({
-      key: k,
-      value: typeof v === 'string' ? v : JSON.stringify(v),
-    }));
-    setTermRows(entries.length > 0 ? entries : [{ key: '', value: '' }]);
-  }, [termsHydratedVersion, termsQuery.data]);
+  const sourceTerms =
+    termsQuery.data?.snapshot ?? termsQuery.data?.lockedTerms ?? termsQuery.data?.draft;
+  const currency = termsQuery.data?.currency ?? orderCurrency;
+  const orderId = termsQuery.data?.orderId;
 
   const { connected } = useRealtimeSubscription({
     dealRoomId: roomId,
@@ -106,7 +102,12 @@ export function DealRoomWorkspace({
           queryKey: ['buyer', 'deal-room', roomId, 'messages'],
         });
       }
-      if (event === 'order.status') {
+      if (
+        event === 'order.status' ||
+        event === 'payment.status' ||
+        event === 'sample.status' ||
+        event === 'message.new'
+      ) {
         void queryClient.invalidateQueries({
           queryKey: ['buyer', 'deal-room', roomId, 'offers'],
         });
@@ -118,14 +119,18 @@ export function DealRoomWorkspace({
     },
   });
 
-  const messages: DealRoomMessageItem[] = messagesQuery.data?.items ?? [];
+  const messages: DealRoomMessageItem[] =
+    messagesQuery.data?.messages ?? messagesQuery.data?.items ?? [];
   const members: DealRoomMemberItem[] = Array.isArray(membersQuery.data)
     ? membersQuery.data
-    : (membersQuery.data?.items ?? []);
+    : (membersQuery.data?.members ?? membersQuery.data?.items ?? []);
   const offers: DealOfferItem[] = Array.isArray(offersQuery.data)
     ? offersQuery.data
-    : (offersQuery.data?.items ?? []);
+    : (offersQuery.data?.offers ?? offersQuery.data?.items ?? []);
 
+  const viewerRole = members.find((member) => member.userId === me?.id)?.role;
+  const coordinator = viewerRole === 'sales' || viewerRole === 'admin';
+  const party = viewerRole === 'buyer' || viewerRole === 'supplier';
   // Automatically mark latest message read when messages arrive
   const latestMessageId = messages[messages.length - 1]?.id;
   useEffect(() => {
@@ -193,7 +198,7 @@ export function DealRoomWorkspace({
 
   const saveManualTransMutation = useMutation({
     mutationFn: ({ messageId, text }: { messageId: string; text: string }) =>
-      buyerApi.saveManualTranslation(messageId, i18n.language || 'vi', text),
+      buyerApi.saveManualTranslation(messageId, translationLang, text),
     onSuccess: () => {
       setTranslatingMsgId(null);
       setManualTransText('');
@@ -218,7 +223,7 @@ export function DealRoomWorkspace({
       const payload = {
         unitPrice: Number(offerPrice),
         quantity: Number(offerQty),
-        currency: orderCurrency,
+        currency,
         conditions: offerConditions.trim() ? offerConditions.trim() : undefined,
       };
       if (counterTargetId) {
@@ -251,15 +256,7 @@ export function DealRoomWorkspace({
   });
 
   const saveTermsMutation = useMutation({
-    mutationFn: () => {
-      const record: Record<string, string> = {};
-      for (const row of termRows) {
-        if (row.key.trim() && row.value.trim()) {
-          record[row.key.trim()] = row.value.trim();
-        }
-      }
-      return buyerApi.saveRoomTerms(roomId, { terms: record, currency: orderCurrency });
-    },
+    mutationFn: (terms: EditableTerms) => buyerApi.saveRoomTerms(roomId, { terms }),
     onSuccess: () => {
       void termsQuery.refetch();
       pushToast(t('common.save'));
@@ -267,6 +264,21 @@ export function DealRoomWorkspace({
     onError: (err) => {
       if (err instanceof ApiClientError) setActionError(err);
     },
+  });
+
+  const contract = termsQuery.data?.contract;
+  const prepareContract = useMutation({
+    mutationFn: () =>
+      apiRequest('/api/v1/admin/contracts/from-owner', {
+        method: 'POST',
+        body: {
+          ownerType: 'sourcing_order',
+          ownerId: termsQuery.data?.orderId,
+          locale: 'vi-en',
+          autoRender: false,
+        },
+      }),
+    onSuccess: () => void termsQuery.refetch(),
   });
 
   const lockTermsMutation = useMutation({
@@ -280,7 +292,7 @@ export function DealRoomWorkspace({
     },
   });
 
-  const currEnum = String(orderCurrency).toUpperCase() === 'CNY' ? Currency.CNY : Currency.VND;
+  const currEnum = currency.toUpperCase() === 'CNY' ? Currency.CNY : Currency.VND;
   const autoTranslateEnabled = Boolean(
     messagesQuery.data?.translationConfig?.autoTranslateEnabled ??
     termsQuery.data?.translationConfig?.autoTranslateEnabled,
@@ -314,7 +326,10 @@ export function DealRoomWorkspace({
               <EmptyState title={t('buyer.dealRoom.chatEmpty')} />
             ) : (
               messages.map((msg) => {
-                const isMine = Boolean(me?.id && msg.senderId === me.id);
+                const senderId = msg.sender?.id ?? msg.senderId;
+                const senderRole =
+                  members.find((m) => m.userId === senderId)?.role ?? msg.senderRole;
+                const isMine = Boolean(me?.id && senderId === me.id);
                 const readCount = msg.readCount ?? msg.reads?.length ?? 0;
                 return (
                   <div
@@ -329,7 +344,8 @@ export function DealRoomWorkspace({
                   >
                     <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
                       <span className="font-bold text-ink">
-                        {msg.senderName ?? msg.senderRole ?? 'CVC'}
+                        {msg.sender?.name ?? msg.senderName ?? 'CVC'}{' '}
+                        {senderRole && <Badge tone="gray">{t('roles.' + senderRole)}</Badge>}
                       </span>
                       <span>{formatDateTime(msg.createdAt, i18n.language)}</span>
                     </div>
@@ -376,12 +392,13 @@ export function DealRoomWorkspace({
                             {t('buyer.dealRoom.autoTranslateAction')}
                           </button>
                         ) : null}
-                        {isMine ? (
+                        {(isMine || coordinator) && senderId ? (
                           <button
                             type="button"
                             onClick={() => {
                               setTranslatingMsgId((curr) => (curr === msg.id ? null : msg.id));
                               setManualTransText('');
+                              setTranslationLang(senderRole === 'buyer' ? 'zh' : 'vi');
                             }}
                             className="font-semibold text-teal hover:underline"
                           >
@@ -393,11 +410,22 @@ export function DealRoomWorkspace({
 
                     {translatingMsgId === msg.id ? (
                       <div className="mt-2 flex items-center gap-2 pt-1">
+                        <select
+                          aria-label={t('buyer.dealRoom.translateToggle')}
+                          value={translationLang}
+                          onChange={(e) => setTranslationLang(e.target.value)}
+                        >
+                          <option value="vi">
+                            {new Intl.DisplayNames(['vi'], { type: 'language' }).of('vi')}
+                          </option>
+                          <option value="zh">中文</option>
+                          <option value="en">English</option>
+                        </select>
                         <Input
                           value={manualTransText}
                           onChange={(e) => setManualTransText(e.target.value)}
                           placeholder={t('buyer.dealRoom.manualTranslationLabel', {
-                            lang: i18n.language || 'vi',
+                            lang: translationLang,
                           })}
                         />
                         <Button
@@ -468,18 +496,60 @@ export function DealRoomWorkspace({
             <ul className="space-y-2 text-xs">
               {members.map((m) => (
                 <li
-                  key={m.id}
+                  key={m.userId}
                   className="flex items-center justify-between gap-2 rounded bg-surface-alt px-3 py-2"
                 >
                   <span className="truncate font-semibold text-ink">
-                    {m.displayName ?? m.email ?? m.userId}
+                    {m.name ?? m.displayName ?? m.email ?? m.userId}
                   </span>
-                  <Badge tone="gray">{m.role}</Badge>
+                  <Badge tone="gray">{t('roles.' + m.role)}</Badge>
                 </li>
               ))}
             </ul>
           </Card>
 
+          {termsQuery.data?.snapshot && (
+            <Card className="space-y-3">
+              <CardHeader title={t('buyer.orders.tabContract')} />
+              {contract ? (
+                <RoomContractReview
+                  contract={contract}
+                  roomId={roomId}
+                  locale={i18n.language}
+                  coordinator={coordinator}
+                  readonly={!party && !coordinator}
+                  refresh={() => void termsQuery.refetch()}
+                />
+              ) : (
+                coordinator &&
+                termsQuery.data.orderStatus === 'CONTRACT' && (
+                  <Button
+                    disabled={prepareContract.isPending}
+                    onClick={() => prepareContract.mutate()}
+                  >
+                    {t('buyer.orders.tabContract')} · PDF (VI/EN)
+                  </Button>
+                )
+              )}
+              {prepareContract.error && (
+                <Notice variant="danger">{prepareContract.error.message}</Notice>
+              )}
+              <CardHeader title={t('buyer.orders.tabPayments')} />
+              {viewerRole === 'buyer' && orderId && (
+                <Link
+                  className="font-semibold text-teal underline"
+                  to={`/app/buyer/orders/${orderId}?tab=payments`}
+                >
+                  {t('buyer.orders.tabPayments')}
+                </Link>
+              )}
+              {termsQuery.data.payments?.map((p) => (
+                <p key={p.id}>
+                  {p.kind} · {p.amount} {p.currency} · <StatusBadge status={p.status} />
+                </p>
+              ))}
+            </Card>
+          )}
           {/* Deal Terms Panel */}
           <Card className="space-y-3">
             <CardHeader
@@ -488,7 +558,10 @@ export function DealRoomWorkspace({
                 termsLocked ? (
                   <Badge tone="teal">
                     {t('buyer.dealRoom.termsLockedBadge', {
-                      version: termsQuery.data?.lockedTerms?.version ?? 1,
+                      version:
+                        termsQuery.data?.snapshot?.version ??
+                        termsQuery.data?.lockedTerms?.version ??
+                        1,
                     })}
                   </Badge>
                 ) : (
@@ -501,46 +574,23 @@ export function DealRoomWorkspace({
               }
             />
 
-            <div className="space-y-2">
-              {termRows.map((row, idx) => (
-                <div key={`term-${idx}`} className="grid grid-cols-2 gap-2">
-                  <Input
-                    disabled={termsLocked}
-                    value={row.key}
-                    onChange={(e) =>
-                      setTermRows((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, key: e.target.value } : r)),
-                      )
-                    }
-                    placeholder={t('buyer.dealRoom.termsKeyPlaceholder')}
-                  />
-                  <Input
-                    disabled={termsLocked}
-                    value={row.value}
-                    onChange={(e) =>
-                      setTermRows((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)),
-                      )
-                    }
-                    placeholder={t('buyer.dealRoom.termsValPlaceholder')}
-                  />
-                </div>
-              ))}
-            </div>
-
+            <ThreePartyDealRoomView
+              key={roomId + '-' + (sourceTerms?.version ?? 0) + '-' + termsLocked}
+              terms={(sourceTerms?.terms ?? {}) as EditableTerms}
+              locale={i18n.language}
+              readonly={termsLocked || !(coordinator || party)}
+              pending={saveTermsMutation.isPending}
+              onSave={(terms) => saveTermsMutation.mutate(terms)}
+            />
             {!termsLocked ? (
               <div className="space-y-2 pt-2">
-                <div className="flex items-center justify-between text-[11px] text-muted">
-                  <button
-                    type="button"
-                    onClick={() => setTermRows((prev) => [...prev, { key: '', value: '' }])}
-                    className="font-semibold text-teal hover:underline"
-                  >
-                    + {t('buyer.dealRoom.addTermRow')}
-                  </button>
+                <div>
                   <span>
                     {t('buyer.dealRoom.confirmationsCount', {
-                      count: termsQuery.data?.confirmations?.length ?? 0,
+                      count:
+                        termsQuery.data?.confirmedSides?.length ??
+                        termsQuery.data?.confirmations?.length ??
+                        0,
                     })}
                   </span>
                 </div>
@@ -548,14 +598,7 @@ export function DealRoomWorkspace({
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"
-                    variant="secondary"
-                    loading={saveTermsMutation.isPending}
-                    onClick={() => saveTermsMutation.mutate()}
-                  >
-                    {t('buyer.dealRoom.saveTermsDraft')}
-                  </Button>
-                  <Button
-                    size="sm"
+                    disabled={!party}
                     loading={lockTermsMutation.isPending}
                     onClick={() => lockTermsMutation.mutate()}
                   >
@@ -597,7 +640,11 @@ export function DealRoomWorkspace({
               <tbody>
                 {offers.map((offer) => {
                   const isCounterpartyPending =
-                    offer.status === 'PENDING' && Boolean(me?.id && offer.createdById !== me.id);
+                    party &&
+                    !termsLocked &&
+                    offer.status === 'PENDING' &&
+                    offer.id === offers.at(-1)?.id &&
+                    Boolean(me?.id && offer.createdById !== me.id);
                   return (
                     <tr key={offer.id} className="border-t border-line/80">
                       <td className="px-3 py-2.5 font-mono font-bold text-ink">

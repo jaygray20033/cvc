@@ -40,7 +40,13 @@ export class GuestInviteService {
           select: {
             status: true,
             supplier: {
-              select: { accounts: { where: { status: 'ACTIVE' }, select: { id: true }, take: 1 } },
+              select: {
+                accounts: {
+                  where: { status: 'ACTIVE', user: { status: 'ACTIVE' } },
+                  select: { id: true },
+                  take: 1,
+                },
+              },
             },
           },
         },
@@ -53,7 +59,7 @@ export class GuestInviteService {
   async issue(actor: AccessPayload, roomId: string, withPin: boolean) {
     const room = await this.coordinator(actor, roomId);
     if (
-      room.status !== 'OPEN' ||
+      room.status === 'CLOSED' ||
       closed(room.order?.status) ||
       room.order?.supplier.accounts.length
     )
@@ -106,7 +112,7 @@ export class GuestInviteService {
       !invite ||
       invite.status !== 'ACTIVE' ||
       invite.expiresAt <= new Date() ||
-      invite.room.status !== 'OPEN' ||
+      invite.room.status === 'CLOSED' ||
       closed(invite.room.order?.status)
     )
       throw new ForbiddenException();
@@ -123,7 +129,10 @@ export class GuestInviteService {
           tokenHash: invite.tokenHash,
           status: 'ACTIVE',
           expiresAt: { gt: now },
-          room: { status: 'OPEN', order: { status: { notIn: ['CANCELLED', 'COMPLETED'] } } },
+          room: {
+            status: { not: 'CLOSED' },
+            order: { status: { notIn: ['CANCELLED', 'COMPLETED'] } },
+          },
         },
         data: { status: 'CLAIMED', firstJoinedAt: now, lastSeenAt: now },
       });
@@ -185,7 +194,9 @@ export class GuestInviteService {
         expiresAt: { gt: new Date() },
       },
       include: {
-        room: { select: { status: true, order: { select: { status: true, currency: true } } } },
+        room: {
+          select: { status: true, order: { select: { id: true, status: true, currency: true } } },
+        },
       },
     });
     if (!invite) throw new ForbiddenException();
@@ -195,7 +206,11 @@ export class GuestInviteService {
       invite.room.status === 'CLOSED';
     if (write && readonly) throw new ForbiddenException();
     const seen = await this.prisma.dealRoomGuestInvite.updateMany({
-      where: { id: invite.id, tokenHash: payload.jti, status: invite.status },
+      where: {
+        id: invite.id,
+        tokenHash: payload.jti,
+        status: { in: ['CLAIMED', 'DEAL_CLOSED_READONLY'] },
+      },
       data: {
         lastSeenAt: new Date(),
         ...(closed(invite.room.order?.status) ? { status: 'DEAL_CLOSED_READONLY' as const } : {}),
@@ -204,6 +219,8 @@ export class GuestInviteService {
     if (!seen.count) throw new ForbiddenException();
     return {
       actor: { sub: payload.sub, role: 'supplier', email: '', sid: invite.id },
+      expiresAt: invite.expiresAt,
+      orderId: invite.room.order?.id,
       currency: invite.room.order?.currency,
       readonly,
     };
