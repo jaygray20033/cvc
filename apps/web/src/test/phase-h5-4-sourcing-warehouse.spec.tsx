@@ -393,19 +393,14 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
 
     await user.click(screen.getByRole('button', { name: /Hỏi lại giá nhanh theo thời điểm/ }));
 
-    await waitFor(() => expect(reQuotePayload).not.toBeNull());
-    const payload = reQuotePayload as {
-      productId: string;
-      quantity: number;
-      supplierIds: string[];
-      dispatchToCn: boolean;
-    };
-    expect(payload).toMatchObject({
-      productId: 'wh-prod-led',
-      quantity: 1500,
-      dispatchToCn: false,
-    });
-    expect(payload.supplierIds).toEqual(['sup-a', 'sup-b', 'sup-c']);
+    await waitFor(() =>
+      expect(captured.payload).toMatchObject({
+        productId: 'wh-prod-led',
+        quantity: 1500,
+        dispatchToCn: false,
+        supplierIds: ['sup-a', 'sup-b', 'sup-c'],
+      }),
+    );
 
     // Generated Chinese messages are ready to copy/send on WeChat or 1688.
     expect(await screen.findByTestId('requote-result')).toBeInTheDocument();
