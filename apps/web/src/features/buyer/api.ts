@@ -90,6 +90,14 @@ export interface PublishedSourcingOption {
   leadTimeDays: number | null;
   warrantyTerms: string | null;
   cvcAdvisorNotes: string | null;
+  specComparisonRows?: Array<{
+    key: string;
+    label: string;
+    requested: string;
+    offered: string;
+    unit: string;
+    matches: boolean;
+  }> | null;
   anonymizedSupplierSummary: {
     province?: string | null;
     establishedYear?: number | null;

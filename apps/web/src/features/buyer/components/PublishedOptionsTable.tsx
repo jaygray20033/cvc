@@ -55,6 +55,11 @@ export function PublishedOptionsTable({
       ],
       [t('buyer.rfq.advice'), (o) => o.cvcAdvisorNotes],
     ];
+  const specLabels = new Map(
+    options.flatMap((option) =>
+      (option.specComparisonRows ?? []).map((row) => [row.key, row.label] as const),
+    ),
+  );
   return (
     <Card>
       <CardHeader title={t('buyer.rfq.optionHeading')} />
@@ -89,6 +94,29 @@ export function PublishedOptionsTable({
                       {value(o) ?? '—'}
                     </td>
                   ))}
+                </tr>
+              ))}
+              {Array.from(specLabels, ([key, label]) => (
+                <tr key={key}>
+                  <th scope="row" className="sticky left-0 border-b bg-white p-3">
+                    {label}
+                  </th>
+                  {options.map((option) => {
+                    const row = option.specComparisonRows?.find((s) => s.key === key);
+                    return (
+                      <td className="border-b p-3" key={option.id}>
+                        {row ? (
+                          <span className={row.matches ? 'bg-green-100 p-1' : 'bg-yellow-100 p-1'}>
+                            {t(row.matches ? 'buyer.rfq.specExact' : 'buyer.rfq.specDifferent')} ·{' '}
+                            {row.offered} {row.unit}
+                            {!row.matches && ` (← ${row.requested} ${row.unit})`}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>

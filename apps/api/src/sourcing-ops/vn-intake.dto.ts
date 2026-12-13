@@ -1,6 +1,41 @@
 import { CN_TASK_KINDS, CN_TEAM_CODES } from '@cvc/shared';
 import { z } from 'zod';
 
+const positiveAmount = (digits: number, scale: number) =>
+  z
+    .string()
+    .regex(new RegExp(`^\\d{1,${digits}}(?:\\.\\d{1,${scale}})?$`))
+    .refine((value) => /[1-9]/.test(value), 'Amount must be positive');
+
+export const publishOptionsSchema = z
+  .object({
+    options: z
+      .array(
+        z.object({
+          quoteId: z.string().min(1),
+          priceCny: positiveAmount(14, 4),
+          exchangeRate: positiveAmount(10, 2),
+          notes: z.string().trim().max(2000),
+          specs: z
+            .array(
+              z.object({
+                key: z.string().min(1).max(100),
+                offered: z.string().trim().min(1).max(1000),
+              }),
+            )
+            .max(100),
+        }),
+      )
+      .min(1)
+      .max(100),
+  })
+  .refine(
+    (input) => new Set(input.options.map((o) => o.quoteId)).size === input.options.length,
+    'Duplicate quote',
+  );
+
+export type PublishOptionsInput = z.infer<typeof publishOptionsSchema>;
+
 export const VN_INTAKE_SLA_FILTERS = [
   'ALL',
   'UNCLAIMED',

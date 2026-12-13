@@ -46,6 +46,7 @@ import {
   type VnIntakeSlaFilter,
   type VnIntakeSlaView,
 } from '../vn-intake-api';
+import { PublishOptionsForm } from './PublishOptionsForm';
 
 const CLIENT_PII_RE =
   /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\+?84|0)(?:[\s.-]*\d){8,10}\b|\bzalo\s*[:=-]?\s*[a-z0-9_.+-]{3,}/i;
@@ -1029,6 +1030,9 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
             </Notice>
           ) : null}
 
+          {canEdit && sheet.status === 'CN_QUOTED' && (
+            <PublishOptionsForm key={requestId} detail={detail} />
+          )}
           {/* 2-Column Side-by-Side Processing Grid */}
           <h2 className="sr-only">{t('vnIntake.pageTitle')}</h2>
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">

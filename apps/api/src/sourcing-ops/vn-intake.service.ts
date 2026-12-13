@@ -32,6 +32,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import {
   assertNoCustomerPiiInCnPayload,
   assertPiiFreeNotesForCn,
+  buildAnonymizedSupplierSummary,
   CN_SOURCING_TASK_SELECT,
   normalizeAssignedCnTeams,
 } from './sourcing-data-access';
@@ -42,6 +43,7 @@ import {
 import type {
   AddCustomerContactLogInput,
   DispatchToCnInput,
+  PublishOptionsInput,
   ReassignVnIntakeInput,
   UpdateVnIntakeSheetInput,
   VnIntakeQueueQueryInput,
@@ -1235,6 +1237,120 @@ export class VnIntakeService {
     }
 
     return this.getSheetDetail(actor, requestId, now);
+  }
+
+  async proposalCandidates(actor: AccessPayload, requestId: string) {
+    await this.requireVnActorContext(actor);
+    return this.prisma.warehouseQuoteHistory.findMany({
+      where: { rfqId: requestId },
+      orderBy: { quotedAt: 'desc' },
+      select: {
+        id: true,
+        unitPriceCny: true,
+        exchangeRateVnd: true,
+        moq: true,
+        incoterms: true,
+        leadTimeDays: true,
+        warrantyTerms: true,
+        specDiffNotes: true,
+        warehouseSupplier: { select: { legalNameZh: true } },
+      },
+    });
+  }
+
+  async publishOptions(actor: AccessPayload, requestId: string, input: PublishOptionsInput) {
+    const ctx = await this.requireVnActorContext(actor);
+    const publishedAt = new Date();
+    const request = await this.prisma.$transaction(async (tx) => {
+      const sheet = await tx.sourcingIntakeSheet.findUniqueOrThrow({
+        where: { requestId },
+        include: {
+          request: {
+            select: { buyerId: true, requestNo: true, title: true, structuredSpecs: true },
+          },
+        },
+      });
+      this.assertCanMutateSheet(ctx, actor.sub, sheet);
+      const transition = sourcingIntakeTransition(sheet.status, 'PROPOSALS_PUBLISHED', {
+        role: this.actorTransitionRole(ctx),
+      });
+      if (!transition.ok) throw new ConflictException(transition.message);
+      const updated = await tx.sourcingIntakeSheet.updateMany({
+        where: {
+          requestId,
+          status: sheet.status,
+          claimedByVnUserId: sheet.claimedByVnUserId,
+          request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] }, dealRoom: null },
+        },
+        data: { status: 'PROPOSALS_PUBLISHED', proposalsPublishedAt: publishedAt },
+      });
+      if (!updated.count)
+        throw new ConflictException('Request is no longer available for publication');
+      const quotes = await tx.warehouseQuoteHistory.findMany({
+        where: { rfqId: requestId, id: { in: input.options.map((o) => o.quoteId) } },
+        include: { warehouseSupplier: true },
+      });
+      if (quotes.length !== input.options.length)
+        throw new UnprocessableEntityException('Invalid quotes for request');
+      const specs = buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs);
+      for (const [index, option] of input.options.entries()) {
+        const quote = quotes.find((q) => q.id === option.quoteId)!;
+        const price = new Prisma.Decimal(option.priceCny);
+        const rate = new Prisma.Decimal(option.exchangeRate);
+        const displayVnd = price.mul(rate).toDecimalPlaces(2);
+        if (displayVnd.gte('10000000000000000'))
+          throw new UnprocessableEntityException('Price exceeds limit');
+        if (option.specs.length !== specs.length)
+          throw new UnprocessableEntityException('Review all requested specifications');
+        const rows = specs.map((spec) => {
+          const offered = option.specs.find((s) => s.key === spec.key)?.offered;
+          if (!offered) throw new UnprocessableEntityException('Missing offered specification');
+          return {
+            key: spec.key,
+            label: spec.labelVi,
+            requested: spec.valueVi,
+            unit: spec.unit ?? '',
+            offered,
+            matches: offered === spec.valueVi,
+          };
+        });
+        const code = String(index + 1).padStart(2, '0');
+        await tx.sourcingOptionProposal.create({
+          data: {
+            requestId,
+            quoteHistoryId: quote.id,
+            warehouseSupplierId: quote.warehouseSupplierId,
+            optionCode: code,
+            optionLabel: `Phương án NCC ${code}`,
+            displayUnitPriceCny: price,
+            displayUnitPriceVnd: displayVnd,
+            exchangeRateUsed: rate,
+            moq: quote.moq,
+            incoterms: quote.incoterms,
+            taxIncluded: quote.taxIncluded,
+            leadTimeDays: quote.leadTimeDays,
+            warrantyTerms: quote.warrantyTerms,
+            specMatchStatus: quote.specMatchStatus,
+            specComparisonRows: rows,
+            anonymizedSupplierSummary: {
+              ...buildAnonymizedSupplierSummary(quote.warehouseSupplier),
+            },
+            cvcAdvisorNotes: option.notes,
+            publishedAt,
+            publishedByUserId: actor.sub,
+            status: 'PUBLISHED',
+            sortOrder: index,
+          },
+        });
+      }
+      return sheet.request;
+    });
+    await this.notifications.emit('sourcing.proposals_published', request.buyerId, {
+      requestId,
+      requestNo: request.requestNo,
+      count: input.options.length,
+    });
+    return { count: input.options.length };
   }
 
   private assertCanMutateSheet(

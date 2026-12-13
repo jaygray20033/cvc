@@ -20,6 +20,8 @@ import {
   addCustomerContactLogSchema,
   type DispatchToCnInput,
   dispatchToCnSchema,
+  type PublishOptionsInput,
+  publishOptionsSchema,
   type ReassignVnIntakeInput,
   reassignVnIntakeSchema,
   type UpdateVnIntakeSheetInput,
@@ -74,6 +76,20 @@ export class VnIntakeController {
   })
   getSheetDetail(@CurrentUser() user: AccessPayload, @Param('requestId') requestId: string) {
     return this.vnIntake.getSheetDetail(user, requestId);
+  }
+
+  @Get(':requestId/proposal-candidates')
+  candidates(@CurrentUser() user: AccessPayload, @Param('requestId') requestId: string) {
+    return this.vnIntake.proposalCandidates(user, requestId);
+  }
+
+  @Post(':requestId/proposals')
+  publish(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Body(new ZodValidationPipe(publishOptionsSchema)) input: PublishOptionsInput,
+  ) {
+    return this.vnIntake.publishOptions(user, requestId, input);
   }
 
   @Post(':requestId/claim')

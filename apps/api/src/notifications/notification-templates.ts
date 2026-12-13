@@ -415,6 +415,19 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       };
     },
   },
+  'sourcing.proposals_published': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const subject = `CVC — Phương án tìm nguồn cho ${String(data.requestNo)}`;
+      const body = `CVC đã gửi ${String(data.count)} phương án. Mở phiếu yêu cầu để so sánh giá và thông số.`;
+      return {
+        title: subject,
+        body,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({ subject, heading: subject, leadHtml: body }),
+      };
+    },
+  },
   'sourcing.quote_received': {
     channels: ['in_app', 'email'],
     render: (data) => {
