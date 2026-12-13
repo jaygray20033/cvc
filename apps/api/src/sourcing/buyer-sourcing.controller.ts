@@ -73,6 +73,16 @@ export class BuyerSourcingController {
     return this.sourcingData.listProposalsForBuyer(user.sub, id);
   }
 
+  @Post(':id/proposals/:proposalId/select')
+  @HttpCode(HttpStatus.OK)
+  selectProposal(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') id: string,
+    @Param('proposalId') proposalId: string,
+  ) {
+    return this.quotes.selectPublishedOption(user, id, proposalId);
+  }
+
   @Post(':id/select-quote')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Chọn báo giá, tạo đơn + phòng thương lượng (selectQuote)' })

@@ -81,6 +81,7 @@ export interface SourcingRequestItem {
 }
 
 export interface PublishedSourcingOption {
+  status: string;
   id: string;
   optionLabel: string;
   displayUnitPriceCny: string | null;
@@ -708,6 +709,13 @@ export const buyerApi = {
       method: 'POST',
       body: input,
     });
+  },
+
+  selectProposal(requestId: string, proposalId: string) {
+    return apiRequest<{ orderId: string; dealRoomId: string }>(
+      `/api/v1/sourcing-requests/${encodeURIComponent(requestId)}/proposals/${encodeURIComponent(proposalId)}/select`,
+      { method: 'POST' },
+    );
   },
 
   listProposals(rfqId: string, signal?: AbortSignal) {

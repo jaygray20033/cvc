@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
+import { sourcingIntakeTransition } from '@cvc/shared';
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -24,6 +25,134 @@ export class QuoteSelectionService {
     private readonly requests: SourcingRequestsService,
     private readonly realtime: RealtimeService,
   ) {}
+
+  async selectPublishedOption(buyer: AccessPayload, requestId: string, proposalId: string) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const selectedAt = new Date();
+      const claimed = await tx.sourcingRequest.updateMany({
+        where: {
+          id: requestId,
+          buyerId: buyer.sub,
+          deletedAt: null,
+          status: { in: ['OPEN', 'QUOTED'] },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: selectedAt } }],
+          dealRoom: null,
+        },
+        data: { status: 'CONVERTED' },
+      });
+      const request = await tx.sourcingRequest.findFirst({
+        where: { id: requestId, buyerId: buyer.sub, deletedAt: null },
+        include: { intakeSheet: true, dealRoom: { select: { id: true, orderId: true } } },
+      });
+      if (!request) throw new NotFoundException('Request not found');
+      const option = await tx.sourcingOptionProposal.findFirst({
+        where: { id: proposalId, requestId, status: { in: ['PUBLISHED', 'SELECTED'] } },
+        include: { warehouseSupplier: true },
+      });
+      if (!option) throw new NotFoundException('Option not found');
+      if (!claimed.count) {
+        if (option.status === 'SELECTED' && request.dealRoom?.orderId)
+          return {
+            orderId: request.dealRoom.orderId,
+            roomId: request.dealRoom.id,
+            accounts: [],
+            memberIds: [],
+            requestNo: request.requestNo,
+          };
+        throw new ConflictException('Request is no longer available');
+      }
+      const sheet = request.intakeSheet;
+      const support = sheet?.claimedByVnUserId ?? request.assignedToId ?? option.publishedByUserId;
+      if (
+        !sheet ||
+        !support ||
+        !option.warehouseSupplier ||
+        !sourcingIntakeTransition(sheet.status, 'DEAL_ROOM_OPENED', { role: 'buyer' }).ok
+      )
+        throw new ConflictException('Option is no longer available');
+      let supplierId = option.warehouseSupplier.supplierId;
+      if (!supplierId) {
+        // An order requires a supplier entity. Guest factories have no user account.
+        const supplier = await tx.supplier.create({
+          data: { name: option.optionLabel, province: option.warehouseSupplier.province },
+        });
+        const linked = await tx.warehouseSupplier.updateMany({
+          where: { id: option.warehouseSupplier.id, supplierId: null },
+          data: { supplierId: supplier.id },
+        });
+        if (!linked.count) throw new ConflictException('Supplier changed. Please retry.');
+        supplierId = supplier.id;
+      }
+      const accounts = await tx.supplierAccount.findMany({
+        where: { supplierId, status: 'ACTIVE', user: { status: 'ACTIVE' } },
+        select: { userId: true },
+      });
+      const order = await tx.order.create({
+        data: {
+          orderNo: `CVC-ORD-${randomBytes(5).toString('hex').toUpperCase()}`,
+          sourcingRequestId: requestId,
+          buyerId: buyer.sub,
+          supplierId,
+          status: 'NEGOTIATING',
+          currency: 'VND',
+          totalAmount: option.displayUnitPriceVnd.mul(request.quantity ?? option.moq),
+          stageLogs: {
+            create: {
+              stageIndex: 0,
+              status: 'NEGOTIATING',
+              actorId: buyer.sub,
+              note: 'Selected published option',
+            },
+          },
+        },
+      });
+      const members = [
+        { userId: buyer.sub, role: 'buyer' },
+        { userId: support, role: 'sales' },
+        ...accounts.map((a) => ({ userId: a.userId, role: 'supplier' })),
+      ];
+      const room = await tx.dealRoom.create({
+        data: {
+          orderId: order.id,
+          sourcingRequestId: requestId,
+          title: request.title,
+          members: { create: members },
+        },
+      });
+      await tx.sourcingIntakeSheet.update({
+        where: { requestId },
+        data: { status: 'DEAL_ROOM_OPENED' },
+      });
+      await tx.sourcingOptionProposal.update({
+        where: { id: proposalId },
+        data: { status: 'SELECTED', selectedAt },
+      });
+      await tx.sourcingOptionProposal.updateMany({
+        where: { requestId, status: 'PUBLISHED' },
+        data: { status: 'SUPERSEDED' },
+      });
+      return {
+        orderId: order.id,
+        roomId: room.id,
+        accounts,
+        memberIds: members.map((m) => m.userId),
+        requestNo: request.requestNo,
+      };
+    });
+    await Promise.all(
+      result.memberIds.map((id) => this.realtime.grantDealRoomAccess(result.roomId, id)),
+    );
+    await Promise.all(
+      result.accounts.map((a) =>
+        this.notifications.emit('sourcing.room_invitation', a.userId, {
+          requestNo: result.requestNo,
+          dealRoomId: result.roomId,
+          orderId: result.orderId,
+        }),
+      ),
+    );
+    return { orderId: result.orderId, dealRoomId: result.roomId };
+  }
 
   // Compare columns: unit price, MOQ, lead time, validity (DoD).
   async listQuotes(buyer: AccessPayload, requestId: string) {

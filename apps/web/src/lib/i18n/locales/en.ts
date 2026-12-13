@@ -1000,6 +1000,7 @@ export const en: TranslationShape = {
       contactReminder: 'Follow up via {{channels}}',
       specExact: '✅ Meets requirement',
       specDifferent: '⚠️ Difference',
+      openOption: 'Select option & open Deal Room',
       compareHeading: 'Quotation Comparison Table',
       compareEmpty: 'CVC specialists are inviting matched factories to quote on your request.',
       colSupplier: 'Supplier Option',

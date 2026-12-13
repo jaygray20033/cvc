@@ -989,6 +989,7 @@ export const vi = {
       contactReminder: 'Báo thêm cho khách qua {{channels}}',
       specExact: '✅ Đúng yêu cầu',
       specDifferent: '⚠️ Khác biệt',
+      openOption: 'Chọn phương án này & Mở Deal Room',
       compareHeading: 'Bảng so sánh báo giá nhận được',
       compareEmpty: 'Đội ngũ CVC đang mời các nhà cung cấp phù hợp gửi báo giá cho yêu cầu này.',
       colSupplier: 'Phương án nhà cung cấp',

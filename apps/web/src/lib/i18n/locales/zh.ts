@@ -924,6 +924,7 @@ export const zh: TranslationShape = {
       contactReminder: '请通过 {{channels}} 联系客户',
       specExact: '✅ 符合要求',
       specDifferent: '⚠️ 差异',
+      openOption: '选择方案并进入洽谈室',
       compareHeading: '供应商报价横向对比表',
       compareEmpty: 'CVC 顾问正在邀请合适工厂为您的需求提交报价。',
       colSupplier: '供应商方案',

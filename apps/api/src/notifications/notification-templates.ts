@@ -415,6 +415,19 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       };
     },
   },
+  'sourcing.room_invitation': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const title = 'CVC — Mời tham gia Deal Room';
+      const body = `Khách đã chọn phương án cho ${String(data.requestNo)}. Đăng nhập để trao đổi trong Deal Room.`;
+      return {
+        title,
+        body,
+        emailSubject: title,
+        emailHtml: buildEmailLayout({ subject: title, heading: title, leadHtml: escHtml(body) }),
+      };
+    },
+  },
   'sourcing.proposals_published': {
     channels: ['in_app', 'email'],
     render: (data) => {

@@ -1,8 +1,10 @@
 ﻿import { Currency } from '@cvc/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 
-import { AsyncStateView, Card, CardHeader } from '@/components/ui';
+import { AsyncStateView, Button, Card, CardHeader, ConfirmDialog, Notice } from '@/components/ui';
 import { formatMoney } from '@/lib/format';
 
 import { buyerApi, type PublishedSourcingOption } from '../api';
@@ -15,6 +17,16 @@ export function PublishedOptionsTable({
   quantity: number | null;
 }) {
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const [selected, setSelected] = useState<PublishedSourcingOption | null>(null);
+  const select = useMutation({
+    mutationFn: (id: string) => buyerApi.selectProposal(requestId, id),
+    onSuccess: (result) => {
+      void client.invalidateQueries({ queryKey: ['buyer'] });
+      navigate('/app/buyer/orders/' + encodeURIComponent(result.orderId));
+    },
+  });
   const query = useQuery({
     queryKey: ['buyer', 'published-options', requestId],
     queryFn: ({ signal }) => buyerApi.listProposals(requestId, signal),
@@ -119,9 +131,31 @@ export function PublishedOptionsTable({
                   })}
                 </tr>
               ))}
+              <tr>
+                <th scope="row" className="sticky left-0 bg-white p-3">
+                  {t('common.actions')}
+                </th>
+                {options.map((option) => (
+                  <td key={option.id} className="p-3">
+                    <Button onClick={() => setSelected(option)}>{t('buyer.rfq.openOption')}</Button>
+                  </td>
+                ))}
+              </tr>
             </tbody>
           </table>
         </div>
+        {select.error && <Notice variant="danger">{select.error.message}</Notice>}
+        <ConfirmDialog
+          open={!!selected}
+          onClose={() => setSelected(null)}
+          loading={select.isPending}
+          title={t('buyer.rfq.openOption')}
+          description={selected?.optionLabel}
+          confirmLabel={t('buyer.rfq.openOption')}
+          onConfirm={() => {
+            if (selected) select.mutate(selected.id, { onError: () => setSelected(null) });
+          }}
+        />
       </AsyncStateView>
     </Card>
   );

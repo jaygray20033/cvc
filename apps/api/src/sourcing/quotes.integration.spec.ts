@@ -188,6 +188,52 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
     };
   }
 
+  it('H6 opens one room for the selected option and includes the assigned coordinator', async () => {
+    const rfq = await createRequest();
+    const warehouse = await prisma.warehouseSupplier.create({
+      data: { legalNameZh: 'H6 test', supplierId: supA.id },
+    });
+    try {
+      await prisma.sourcingIntakeSheet.update({
+        where: { requestId: rfq.id },
+        data: { status: 'PROPOSALS_PUBLISHED', claimedByVnUserId: sales.id },
+      });
+      const option = await prisma.sourcingOptionProposal.create({
+        data: {
+          requestId: rfq.id,
+          warehouseSupplierId: warehouse.id,
+          optionCode: '01',
+          optionLabel: 'Option 01',
+          displayUnitPriceVnd: '10000',
+          anonymizedSupplierSummary: {},
+          status: 'PUBLISHED',
+        },
+      });
+      const select = () =>
+        api()
+          .post(`/api/v1/sourcing-requests/${rfq.id}/proposals/${option.id}/select`)
+          .set(auth(buyer));
+      const first = await select();
+      expect(first.status).toBe(200);
+      expect((await select()).body).toEqual(first.body);
+      const members = await prisma.dealRoomMember.findMany({
+        where: { roomId: first.body.dealRoomId },
+        select: { userId: true, role: true },
+      });
+      expect(members).toHaveLength(3);
+      expect(members).toEqual(
+        expect.arrayContaining([
+          { userId: buyer.id, role: 'buyer' },
+          { userId: sales.id, role: 'sales' },
+          { userId: supA.user.id, role: 'supplier' },
+        ]),
+      );
+      expect(await prisma.order.count({ where: { sourcingRequestId: rfq.id } })).toBe(1);
+    } finally {
+      await prisma.warehouseSupplier.delete({ where: { id: warehouse.id } });
+    }
+  });
+
   it('RBAC: suppliers quote, buyers compare; roles never overlap', async () => {
     const requestId = (await createRequest()).id;
 
