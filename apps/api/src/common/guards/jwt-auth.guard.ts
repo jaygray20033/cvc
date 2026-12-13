@@ -1,4 +1,10 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
@@ -41,13 +47,15 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     try {
-      const payload = await this.jwt.verifyAsync<AccessPayload>(token, {
+      const payload = await this.jwt.verifyAsync<AccessPayload & { typ?: string }>(token, {
         secret: this.config.get<string>('jwt.accessSecret'),
       });
+      if (payload.typ === 'DEAL_GUEST') throw new ForbiddenException();
       if (!payload.sub || !payload.sid) throw new Error('Malformed token payload.');
       request.user = payload;
       return true;
-    } catch {
+    } catch (error) {
+      if (error instanceof ForbiddenException) throw error;
       throw new UnauthorizedException({
         code: ErrorCode.Unauthorized,
         message: 'Invalid or expired access token.',

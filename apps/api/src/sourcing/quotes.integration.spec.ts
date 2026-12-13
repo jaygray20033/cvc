@@ -234,6 +234,84 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
     }
   });
 
+  it('H6 guest claims once, chats and quotes only inside the selected room until closure', async () => {
+    const rfq = await createRequest();
+    const warehouse = await prisma.warehouseSupplier.create({
+      data: { legalNameZh: 'H6 guest factory' },
+    });
+    let identityId: string | undefined;
+    try {
+      await prisma.sourcingIntakeSheet.update({
+        where: { requestId: rfq.id },
+        data: { status: 'PROPOSALS_PUBLISHED', claimedByVnUserId: sales.id },
+      });
+      const option = await prisma.sourcingOptionProposal.create({
+        data: {
+          requestId: rfq.id,
+          warehouseSupplierId: warehouse.id,
+          optionCode: '01',
+          optionLabel: SUPPLIER_PREFIX + 'guest',
+          displayUnitPriceVnd: '1200',
+          anonymizedSupplierSummary: {},
+          status: 'PUBLISHED',
+        },
+      });
+      const opened = await api()
+        .post(`/api/v1/sourcing-requests/${rfq.id}/proposals/${option.id}/select`)
+        .set(auth(buyer))
+        .expect(200);
+      const roomId = opened.body.dealRoomId as string;
+      const issue = await api()
+        .post(`/api/v1/deal-rooms/${roomId}/guest-invite`)
+        .set(auth(sales))
+        .send({ withPin: true })
+        .expect(201);
+      const token = String(issue.body.path).split('/').pop();
+      const claim = (pin: string) =>
+        api().post('/api/v1/guest/deals/claim').send({ token, name: '代表', pin });
+      await claim(issue.body.pin === '000000' ? '000001' : '000000').expect(403);
+      const [a, b] = await Promise.all([claim(issue.body.pin), claim(issue.body.pin)]);
+      expect([a.status, b.status].sort()).toEqual([201, 403]);
+      const jwt = (a.status === 201 ? a : b).body.token;
+      const guest = { Authorization: 'Bearer ' + jwt };
+      const base = '/api/v1/guest/deals/' + roomId;
+      identityId = (
+        await prisma.dealRoomGuestInvite.findUniqueOrThrow({ where: { dealRoomId: roomId } })
+      ).guestUserId!;
+      await api().get('/api/v1/sourcing-requests').set(guest).expect(403);
+      await api().get('/api/v1/guest/deals/other').set(guest).expect(403);
+      await api()
+        .post(base + '/messages')
+        .set(guest)
+        .send({ body: '样品已准备' })
+        .expect(201);
+      await api()
+        .post(base + '/offers')
+        .set(guest)
+        .send({ unitPrice: 25000, quantity: 120, currency: 'VND' })
+        .expect(201);
+      await prisma.order.update({
+        where: { id: opened.body.orderId },
+        data: { status: 'COMPLETED' },
+      });
+      expect((await api().get(base).set(guest).expect(200)).body.readonly).toBe(true);
+      await api()
+        .post(base + '/messages')
+        .set(guest)
+        .send({ body: 'new' })
+        .expect(403);
+      await api()
+        .post(`/api/v1/deal-rooms/${roomId}/guest-invite/revoke`)
+        .set(auth(sales))
+        .expect(201);
+      await api().get(base).set(guest).expect(403);
+    } finally {
+      await prisma.dealRoom.deleteMany({ where: { sourcingRequestId: rfq.id } });
+      if (identityId) await prisma.user.delete({ where: { id: identityId } });
+      await prisma.warehouseSupplier.delete({ where: { id: warehouse.id } });
+    }
+  });
+
   it('RBAC: suppliers quote, buyers compare; roles never overlap', async () => {
     const requestId = (await createRequest()).id;
 

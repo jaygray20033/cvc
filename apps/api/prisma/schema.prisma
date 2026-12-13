@@ -45,6 +45,8 @@ enum TokenType {
 }
 
 model User {
+  createdGuestInvites DealRoomGuestInvite[] @relation("GuestInviteCreator")
+  guestRoomIdentity DealRoomGuestInvite? @relation("GuestRoomIdentity")
   id              String     @id @default(cuid())
   // Nullable email + phone-only signup lands with P4 (phone unique below is
   // already reserved); every current flow requires email, so the column stays
@@ -1920,6 +1922,7 @@ enum DealRoomStatus {
 
 // One room per order, or per RFQ before it converts to an order (P3.4).
 model DealRoom {
+  guestInvite DealRoomGuestInvite?
   id                String           @id @default(cuid())
   orderId           String?          @unique
   order             Order?           @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -1939,6 +1942,36 @@ model DealRoom {
 
   @@index([status])
   @@map("deal_rooms")
+}
+
+enum GuestInviteStatus {
+  ACTIVE
+  CLAIMED
+  DEAL_CLOSED_READONLY
+  REVOKED
+}
+
+model DealRoomGuestInvite {
+  id String @id @default(cuid())
+  dealRoomId String @unique
+  room DealRoom @relation(fields:[dealRoomId],references:[id],onDelete:Cascade)
+  warehouseSupplierId String
+  warehouseSupplier WarehouseSupplier @relation(fields:[warehouseSupplierId],references:[id],onDelete:Restrict)
+  createdByUserId String
+  createdBy User @relation("GuestInviteCreator",fields:[createdByUserId],references:[id],onDelete:Restrict)
+  guestUserId String? @unique
+  guestUser User? @relation("GuestRoomIdentity",fields:[guestUserId],references:[id],onDelete:SetNull)
+  tokenHash String @unique @db.Char(64)
+  accessPinHash String? @db.VarChar(255)
+  supplierDisplayName String @db.VarChar(120)
+  preferredLocale String @default("zh") @db.VarChar(8)
+  status GuestInviteStatus @default(ACTIVE)
+  firstJoinedAt DateTime?
+  lastSeenAt DateTime?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("deal_room_guest_invites")
 }
 
 model DealRoomMember {
@@ -5104,6 +5137,7 @@ model CnSourcingClarification {
 }
 
 model WarehouseSupplier {
+  guestInvites DealRoomGuestInvite[]
   id                      String                      @id @default(cuid())
   // Linked to Supplier if the factory has registered an account on CVC.
   supplierId              String?                     @unique

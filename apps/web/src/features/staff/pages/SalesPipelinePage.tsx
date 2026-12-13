@@ -26,6 +26,7 @@ import {
   useToast,
 } from '@/components/ui';
 import { DealRoomWorkspace } from '@/features/buyer/components/DealRoomWorkspace';
+import { SupplierInvitation } from '@/features/deal-room/SupplierInvitation';
 import { ApiClientError } from '@/lib/api-client';
 import { formatDateTime, formatMoney } from '@/lib/format';
 
@@ -358,6 +359,7 @@ export default function SalesPipelinePage({
               {t('common.close')}
             </Button>
           </div>
+          <SupplierInvitation key={activeDealRoomId} roomId={activeDealRoomId} />
           <DealRoomWorkspace roomId={activeDealRoomId} orderCurrency="VND" />
         </Card>
       ) : null}

@@ -17,6 +17,9 @@ import {
   ServerErrorPage,
 } from '@/features/errors/ErrorPages';
 
+const GuestSupplierDealRoomPage = lazy(
+  () => import('@/features/deal-room/GuestSupplierDealRoomPage'),
+);
 const PublicLandingPage = lazy(() => import('@/features/public/PublicLandingPage'));
 const CatalogPage = lazy(() => import('@/features/public/CatalogPage'));
 const ProductDetailPage = lazy(() => import('@/features/public/ProductDetailPage'));
@@ -147,6 +150,7 @@ export function AppRouter() {
   return (
     <Suspense fallback={<PageSkeleton />}>
       <Routes>
+        <Route path="guest/deal/:token" element={<GuestSupplierDealRoomPage />} />
         {/* Public shell (F13 – F18) */}
         <Route element={<PublicLayout />}>
           <Route index element={<PublicLandingPage />} />
