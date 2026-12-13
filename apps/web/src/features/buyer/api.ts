@@ -80,6 +80,25 @@ export interface SourcingRequestItem {
   updatedAt: string;
 }
 
+export interface PublishedSourcingOption {
+  id: string;
+  optionLabel: string;
+  displayUnitPriceCny: string | null;
+  displayUnitPriceVnd: string;
+  moq: number;
+  incoterms: string;
+  leadTimeDays: number | null;
+  warrantyTerms: string | null;
+  cvcAdvisorNotes: string | null;
+  anonymizedSupplierSummary: {
+    province?: string | null;
+    establishedYear?: number | null;
+    factoryScale?: string | null;
+    certificationsSummary?: string | null;
+    legalVerified?: boolean;
+  };
+}
+
 export interface SourcingQuoteItem {
   id: string;
   supplierLabel?: string;
@@ -681,6 +700,13 @@ export const buyerApi = {
       method: 'POST',
       body: input,
     });
+  },
+
+  listProposals(rfqId: string, signal?: AbortSignal) {
+    return apiRequest<PublishedSourcingOption[]>(
+      `/api/v1/sourcing-requests/${encodeURIComponent(rfqId)}/proposals`,
+      { signal },
+    );
   },
 
   listQuotes(rfqId: string, signal?: AbortSignal) {

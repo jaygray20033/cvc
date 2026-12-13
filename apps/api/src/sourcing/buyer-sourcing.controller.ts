@@ -5,6 +5,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { SourcingDataSeparationService } from '../sourcing-ops/sourcing-data-separation.service';
 import { ConciergeService } from './concierge.service';
 import { QuoteSelectionService } from './quote-selection.service';
 import {
@@ -27,6 +28,7 @@ export class BuyerSourcingController {
     private readonly requests: SourcingRequestsService,
     private readonly quotes: QuoteSelectionService,
     private readonly concierge: ConciergeService,
+    private readonly sourcingData: SourcingDataSeparationService,
   ) {}
 
   @Post()
@@ -63,6 +65,12 @@ export class BuyerSourcingController {
   @ApiOperation({ summary: 'So sánh báo giá (đơn giá, MOQ, lead time, hiệu lực)' })
   compare(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
     return this.quotes.listQuotes(user, id);
+  }
+
+  @Get(':id/proposals')
+  @ApiOperation({ summary: 'List published sourcing options for the buyer' })
+  proposals(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
+    return this.sourcingData.listProposalsForBuyer(user.sub, id);
   }
 
   @Post(':id/select-quote')

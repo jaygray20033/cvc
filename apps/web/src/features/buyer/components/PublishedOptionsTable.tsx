@@ -1,0 +1,100 @@
+﻿import { Currency } from '@cvc/shared';
+import { useQuery } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+
+import { AsyncStateView, Card, CardHeader } from '@/components/ui';
+import { formatMoney } from '@/lib/format';
+
+import { buyerApi, type PublishedSourcingOption } from '../api';
+
+export function PublishedOptionsTable({
+  requestId,
+  quantity,
+}: {
+  requestId: string;
+  quantity: number | null;
+}) {
+  const { t, i18n } = useTranslation();
+  const query = useQuery({
+    queryKey: ['buyer', 'published-options', requestId],
+    queryFn: ({ signal }) => buyerApi.listProposals(requestId, signal),
+  });
+  const options = query.data ?? [];
+  if (query.isSuccess && !options.length) return null;
+  const rows: [string, (option: PublishedSourcingOption) => string | number | null | undefined][] =
+    [
+      [
+        t('buyer.rfq.colUnitPrice'),
+        (o) =>
+          o.displayUnitPriceCny && formatMoney(o.displayUnitPriceCny, Currency.CNY, i18n.language),
+      ],
+      [
+        t('buyer.rfq.estimatedVnd'),
+        (o) => formatMoney(o.displayUnitPriceVnd, Currency.VND, i18n.language),
+      ],
+      [
+        t('buyer.rfq.goodsTotal'),
+        (o) => {
+          if (quantity == null) return null;
+          const [whole, fraction = ''] = o.displayUnitPriceVnd.split('.');
+          const cents = BigInt(whole + fraction.padEnd(2, '0')) * BigInt(quantity);
+          return ((cents + 50n) / 100n).toLocaleString(i18n.language);
+        },
+      ],
+      [t('buyer.rfq.colMoq'), (o) => o.moq],
+      [t('buyer.rfq.colTerms'), (o) => o.incoterms],
+      [t('buyer.rfq.colLeadTime'), (o) => o.leadTimeDays],
+      [t('buyer.rfq.warranty'), (o) => o.warrantyTerms],
+      [t('buyer.rfq.province'), (o) => o.anonymizedSupplierSummary?.province],
+      [t('buyer.rfq.established'), (o) => o.anonymizedSupplierSummary?.establishedYear],
+      [t('buyer.rfq.scale'), (o) => o.anonymizedSupplierSummary?.factoryScale],
+      [t('buyer.rfq.certificates'), (o) => o.anonymizedSupplierSummary?.certificationsSummary],
+      [
+        t('buyer.rfq.licence'),
+        (o) => (o.anonymizedSupplierSummary?.legalVerified ? t('buyer.rfq.verified') : null),
+      ],
+      [t('buyer.rfq.advice'), (o) => o.cvcAdvisorNotes],
+    ];
+  return (
+    <Card>
+      <CardHeader title={t('buyer.rfq.optionHeading')} />
+      <AsyncStateView
+        isLoading={query.isLoading}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full border-separate border-spacing-0 text-left text-sm">
+            <thead>
+              <tr>
+                <th className="sticky left-0 bg-white p-3">{t('buyer.rfq.criterion')}</th>
+                {options.map((o) => (
+                  <th key={o.id} scope="col" className="min-w-44 bg-surface-alt p-3">
+                    {o.optionLabel}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([label, value]) => (
+                <tr key={label}>
+                  <th
+                    scope="row"
+                    className="sticky left-0 max-w-36 border-b border-line bg-white p-3"
+                  >
+                    {label}
+                  </th>
+                  {options.map((o) => (
+                    <td key={o.id} className="border-b border-line p-3">
+                      {value(o) ?? '—'}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </AsyncStateView>
+    </Card>
+  );
+}

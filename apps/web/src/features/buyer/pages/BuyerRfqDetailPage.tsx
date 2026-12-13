@@ -24,6 +24,7 @@ import { cn } from '@/lib/cn';
 import { formatDate, formatDateTime, formatMoney, formatNumber } from '@/lib/format';
 
 import { buyerApi, type SourcingQuoteItem } from '../api';
+import { PublishedOptionsTable } from '../components/PublishedOptionsTable';
 
 function isQuoteExpired(quote: SourcingQuoteItem): boolean {
   if (quote.expired === true) return true;
@@ -325,6 +326,8 @@ export default function BuyerRfqDetailPage() {
                 </div>
               ) : null}
             </Card>
+
+            <PublishedOptionsTable requestId={id} quantity={rfq.quantity} />
 
             {/* F21 Quote Comparison Table */}
             <Card>
