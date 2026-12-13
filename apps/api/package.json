@@ -59,6 +59,7 @@
     "collectCoverageFrom": [
       "**/*.(t|j)s",
       "!**/*.spec.ts",
+      "!**/*-integration-fixture.ts",
       "!**/*.module.ts",
       "!**/*.dto.ts",
       "!**/*.controller.ts",

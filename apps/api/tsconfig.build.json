@@ -1,4 +1,11 @@
 {
   "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "dist-seed", "test", "**/*spec.ts"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "dist-seed",
+    "test",
+    "**/*spec.ts",
+    "**/*-integration-fixture.ts"
+  ]
 }

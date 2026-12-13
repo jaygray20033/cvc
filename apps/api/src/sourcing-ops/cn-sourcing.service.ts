@@ -320,7 +320,14 @@ export class CnSourcingService {
       },
     });
 
-    return assertNoCustomerPiiInCnPayload({ items });
+    return assertNoCustomerPiiInCnPayload({
+      items: items.map(({ contactName, contactPhone, contactWechat, ...supplier }) => ({
+        ...supplier,
+        supplierContactName: contactName,
+        supplierContactPhone: contactPhone,
+        supplierContactWechat: contactWechat,
+      })),
+    });
   }
 
   async getTaskDetail(actor: AccessPayload, taskId: string, now = new Date()) {
@@ -403,7 +410,6 @@ export class CnSourcingService {
                     city: true,
                     industrialCluster: true,
                     source1688Url: true,
-                    contactName: true,
                     contactWechat: true,
                     legalVerificationStatus: true,
                   },

@@ -1,0 +1,210 @@
+import { randomUUID } from 'node:crypto';
+
+import { Test } from '@nestjs/testing';
+import type { SourcingStaffRole } from '@prisma/client';
+import request from 'supertest';
+
+import { AppModule } from '../app.module';
+import { TokenService } from '../auth/token.service';
+import { PrismaService } from '../prisma/prisma.service';
+
+export const describeSourcingDb = process.env.RUN_DB_TESTS === '1' ? describe : describe.skip;
+
+export const fullChecklist = {
+  hasClearProductAndCategory: true,
+  hasSufficientSpecsOrSample: true,
+  hasConfirmedPurchaseDemand: true,
+  hasVerifiedCustomerContact: true,
+};
+
+const specs = [
+  { key: 'power', labelVi: 'Công suất', labelZh: '功率', valueVi: '200W', valueZh: '200W' },
+];
+
+export async function createSourcingFixture() {
+  const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const app = module.createNestApplication();
+  app.setGlobalPrefix('api/v1');
+  await app.init();
+  const api = request(app.getHttpServer());
+  const prisma = app.get(PrismaService);
+  const tokens = app.get(TokenService);
+  const key = randomUUID().slice(0, 12);
+  const productName = 'H7 LED ' + key;
+  const productNameZh = '测试灯 ' + key;
+  const supplierName = '测试供应商 ' + key;
+  const privateContact = {
+    contactPhone: '0908127456',
+    contactZalo: 'zalo-' + key,
+    contactEmail: 'contact-' + key + '@example.com',
+  };
+  const users: string[] = [];
+  const requestIds: string[] = [];
+
+  async function user(role: string, sourcingRole?: SourcingStaffRole) {
+    const email = 'h7-' + randomUUID() + '@example.com';
+    const { id } = await prisma.user.create({
+      data: { email, passwordHash: 'fixture', emailVerifiedAt: new Date(), status: 'ACTIVE' },
+    });
+    users.push(id);
+    await prisma.userRole.create({ data: { userId: id, role } });
+    if (sourcingRole) {
+      await prisma.sourcingStaffProfile.create({
+        data: {
+          userId: id,
+          sourcingRole,
+          cnTeamCodes: sourcingRole === 'CN_SOURCING' ? ['CN01'] : [],
+        },
+      });
+    }
+    const sid = randomUUID();
+    await prisma.session.create({
+      data: {
+        id: sid,
+        userId: id,
+        familyId: randomUUID(),
+        refreshHash: tokens.hashToken(randomUUID()),
+        activeRole: role,
+        expiresAt: new Date(Date.now() + 3600_000),
+      },
+    });
+    return {
+      id,
+      auth: { Authorization: 'Bearer ' + tokens.accessToken({ sub: id, email, role, sid }) },
+    };
+  }
+
+  const buyer = await user('buyer');
+  const vn = await user('sales', 'VN_INTAKE');
+  const cn = await user('sales', 'CN_SOURCING');
+  const category = await prisma.category.create({
+    data: { name: productName, slug: 'h7-' + key, cnTeamCode: 'CN01' },
+  });
+
+  async function createRequest() {
+    const result = await api
+      .post('/api/v1/sourcing-requests')
+      .set(buyer.auth)
+      .send({
+        title: productName,
+        quantity: 200,
+        categoryId: category.id,
+        ...privateContact,
+      })
+      .expect(201);
+    const id = result.body.id as string;
+    requestIds.push(id);
+    return id;
+  }
+
+  const vnPath = (id: string) => '/api/v1/staff/vn-intake/' + id;
+  const cnPath = (id: string) => '/api/v1/staff/cn-sourcing/' + id;
+  const sheet = {
+    normalizedProductNameVi: productName,
+    normalizedProductNameZh: productNameZh,
+    confirmedCategoryId: category.id,
+    targetCnTeamCode: 'CN01',
+    normalizedSpecs: specs,
+    normalizedQuantity: 200,
+    normalizedUnit: '个',
+  };
+
+  async function quote(price: string) {
+    const id = await createRequest();
+    await api
+      .post(vnPath(id) + '/claim')
+      .set(vn.auth)
+      .expect(200);
+    await api
+      .patch(vnPath(id))
+      .set(vn.auth)
+      .send({ ...sheet, checklistState: fullChecklist })
+      .expect(200);
+    const dispatched = await api
+      .post(vnPath(id) + '/dispatch-cn')
+      .set(vn.auth)
+      .send({})
+      .expect(200);
+    const taskPath = cnPath(dispatched.body.dispatchedTask.id);
+    await api
+      .post(taskPath + '/accept')
+      .set(cn.auth)
+      .expect(200);
+    await api
+      .post(taskPath + '/submit-results')
+      .set(cn.auth)
+      .send({
+        sourcingChannelsUsed: ['1688'],
+        options: [
+          {
+            legalNameZh: supplierName,
+            contactPhone: '13801057719',
+            contactWechat: 'wx-' + key,
+            unitPriceCny: price,
+            quantity: 200,
+          },
+        ],
+      })
+      .expect(200);
+    return id;
+  }
+
+  async function close() {
+    try {
+      const roomWhere = { sourcingRequestId: { in: requestIds } };
+      const invites = await prisma.dealRoomGuestInvite.findMany({
+        where: { room: roomWhere },
+        select: { guestUserId: true },
+      });
+      const suppliers = await prisma.warehouseSupplier.findMany({
+        where: { legalNameZh: supplierName },
+        select: { supplierId: true },
+      });
+      await prisma.dealRoom.deleteMany({ where: roomWhere });
+      await prisma.order.deleteMany({ where: roomWhere });
+      await prisma.sourcingRequest.deleteMany({ where: { id: { in: requestIds } } });
+      await prisma.warehouseQuoteHistory.deleteMany({
+        where: { warehouseSupplier: { legalNameZh: supplierName } },
+      });
+      await prisma.warehouseProductSpec.deleteMany({ where: { categoryId: category.id } });
+      await prisma.warehouseSupplier.deleteMany({ where: { legalNameZh: supplierName } });
+      await prisma.supplier.deleteMany({
+        where: {
+          id: { in: suppliers.flatMap(({ supplierId }) => (supplierId ? [supplierId] : [])) },
+        },
+      });
+      await prisma.product.deleteMany({ where: { categoryId: category.id } });
+      await prisma.category.delete({ where: { id: category.id } });
+      await prisma.user.deleteMany({
+        where: {
+          id: {
+            in: [
+              ...users,
+              ...invites.flatMap(({ guestUserId }) => (guestUserId ? [guestUserId] : [])),
+            ],
+          },
+        },
+      });
+    } finally {
+      await app.close();
+    }
+  }
+
+  return {
+    api,
+    prisma,
+    buyer,
+    vn,
+    cn,
+    key,
+    category,
+    privateContact,
+    sheet,
+    user,
+    createRequest,
+    vnPath,
+    cnPath,
+    quote,
+    close,
+  };
+}

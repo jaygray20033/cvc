@@ -82,9 +82,9 @@ export interface CnWarehouseSupplierOption {
   industrialCluster: string | null;
   source1688Url?: string | null;
   websiteUrl?: string | null;
-  contactName?: string | null;
-  contactPhone?: string | null;
-  contactWechat?: string | null;
+  supplierContactName?: string | null;
+  supplierContactPhone?: string | null;
+  supplierContactWechat?: string | null;
   businessLicenseFileId?: string | null;
   businessCardFileId?: string | null;
   legalVerificationStatus: 'VERIFIED' | 'PENDING' | 'FLAGGED' | string;
