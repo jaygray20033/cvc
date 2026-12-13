@@ -56,6 +56,7 @@ export interface SourcingRequestItem {
   contactEmail?: string | null;
   status: SourcingRequestStatus;
   expiresAt: string | null;
+  progressStep?: number;
   quoteCount?: number;
   attachments?: Array<{
     id: string;

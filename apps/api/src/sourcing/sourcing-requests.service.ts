@@ -342,11 +342,17 @@ export class SourcingRequestsService {
         dealRoom: { select: { id: true } },
         _count: { select: { quotes: true } },
         selection: { select: { id: true } },
+        intakeSheet: { select: { status: true } },
       },
     });
     if (!request) throw new NotFoundException('Yêu cầu không tồn tại.');
     return {
       ...this.mapBuyer(request, request._count.quotes),
+      progressStep: buyerProgressStep(
+        request.intakeSheet?.status,
+        Boolean(request.dealRoom || request.selection),
+        request._count.quotes,
+      ),
       hasSelection: request.selection !== null,
     };
   }
@@ -874,4 +880,12 @@ export class SourcingRequestsService {
       })),
     };
   }
+}
+
+function buyerProgressStep(intake: string | undefined, selected: boolean, quoteCount: number) {
+  if (selected || intake === 'DEAL_ROOM_OPENED') return 5;
+  if (quoteCount > 0 || intake === 'PROPOSALS_PUBLISHED') return 4;
+  if (['SENT_TO_CN', 'CN_ACCEPTED', 'CN_QUOTED'].includes(intake ?? '')) return 3;
+  if (intake && intake !== 'NEW') return 2;
+  return 1;
 }

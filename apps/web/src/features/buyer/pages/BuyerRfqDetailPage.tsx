@@ -175,6 +175,27 @@ export default function BuyerRfqDetailPage() {
                 </div>
               </div>
 
+              <section aria-label={t('buyer.rfq.progressHeading')}>
+                <h2 className="font-bold text-ink">{t('buyer.rfq.progressHeading')}</h2>
+                <ol className="my-3 grid gap-2 sm:grid-cols-5">
+                  {[1, 2, 3, 4, 5].map((step) => (
+                    <li
+                      key={step}
+                      aria-current={step === rfq.progressStep ? 'step' : undefined}
+                      className={cn(
+                        'border-l-4 p-2 text-sm sm:border-l-0 sm:border-t-4',
+                        step <= (rfq.progressStep ?? 1)
+                          ? 'border-teal font-semibold text-ink'
+                          : 'border-line text-muted',
+                      )}
+                    >
+                      {step}. {t(`buyer.rfq.progress${step}`)}
+                    </li>
+                  ))}
+                </ol>
+                <p className="text-sm text-muted">{t('buyer.rfq.responseCommitment')}</p>
+              </section>
+
               <dl className="grid grid-cols-1 gap-3 rounded-md bg-surface-alt p-3.5 text-xs sm:grid-cols-4">
                 <div>
                   <dt className="text-muted">{t('buyer.rfq.colQuantity')}</dt>
