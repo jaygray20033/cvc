@@ -99,3 +99,12 @@ export const dispatchToCnSchema = z.object({
 });
 
 export type DispatchToCnInput = z.infer<typeof dispatchToCnSchema>;
+
+export const vnReplyClarificationSchema = z.object({
+  cnTaskId: z.string().trim().min(1).max(64),
+  message: z.string().trim().min(2).max(2000),
+  replyToId: z.string().trim().max(64).optional(),
+  markResolved: z.boolean().default(true),
+});
+
+export type VnReplyClarificationInput = z.infer<typeof vnReplyClarificationSchema>;

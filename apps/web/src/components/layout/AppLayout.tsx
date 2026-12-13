@@ -67,7 +67,7 @@ export function AppLayout() {
   const unreadCount = headerNotifQuery.data?.unreadCount ?? 0;
   const notificationsPath = roleNotificationsPath(activeRole);
 
-  const navItems = useMemo(() => getRoleNavItems(activeRole), [activeRole]);
+  const navItems = useMemo(() => getRoleNavItems(activeRole, me?.roles), [activeRole, me?.roles]);
   const allItems = useMemo(() => [...navItems, ...ACCOUNT_NAV_ITEMS], [navItems]);
 
   const currentNav = allItems.find((item) => location.pathname.startsWith(item.to));

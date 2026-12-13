@@ -1,6 +1,7 @@
 import { Role } from '@cvc/shared';
 
 import type { IconName } from '@/components/icons/icon-paths';
+import { isCnSourcingOnlyRoles } from '@/lib/i18n';
 
 // F5 / F62 — Role navigation mapped to production routes. Every role includes shared messages & notifications.
 
@@ -97,7 +98,10 @@ export function customerQuickLinks(
   }
 }
 
-export function getRoleNavItems(role: Role | string | null | undefined): NavItemConfig[] {
+export function getRoleNavItems(
+  role: Role | string | null | undefined,
+  heldRoles?: readonly string[] | null,
+): NavItemConfig[] {
   switch (role) {
     case Role.Participant:
       return [
@@ -237,7 +241,24 @@ export function getRoleNavItems(role: Role | string | null | undefined): NavItem
         },
         { key: 'reports', labelKey: 'nav.reports', icon: 'chart', to: '/app/supplier/reports' },
       ];
-    case Role.Sales:
+    case Role.Sales: {
+      if (isCnSourcingOnlyRoles(heldRoles)) {
+        return [
+          {
+            key: 'cn-sourcing',
+            labelKey: 'nav.cnSourcing',
+            icon: 'globe',
+            to: '/app/staff/cn-sourcing',
+          },
+          { key: 'messages', labelKey: 'nav.messages', icon: 'message', to: '/app/staff/messages' },
+          {
+            key: 'notifications',
+            labelKey: 'nav.notifications',
+            icon: 'bell',
+            to: '/app/staff/notifications',
+          },
+        ];
+      }
       return [
         { key: 'overview', labelKey: 'nav.dashboard', icon: 'grid', to: '/app/staff/overview' },
         {
@@ -245,6 +266,12 @@ export function getRoleNavItems(role: Role | string | null | undefined): NavItem
           labelKey: 'nav.vnIntake',
           icon: 'clock',
           to: '/app/staff/vn-intake',
+        },
+        {
+          key: 'cn-sourcing',
+          labelKey: 'nav.cnSourcing',
+          icon: 'globe',
+          to: '/app/staff/cn-sourcing',
         },
         {
           key: 'pipeline',
@@ -269,6 +296,7 @@ export function getRoleNavItems(role: Role | string | null | undefined): NavItem
         },
         { key: 'reports', labelKey: 'nav.reports', icon: 'chart', to: '/app/staff/reports' },
       ];
+    }
     case Role.Inspector:
       return [
         { key: 'overview', labelKey: 'nav.dashboard', icon: 'grid', to: '/app/staff/overview' },
@@ -295,6 +323,12 @@ export function getRoleNavItems(role: Role | string | null | undefined): NavItem
           labelKey: 'nav.vnIntake',
           icon: 'clock',
           to: '/app/staff/vn-intake',
+        },
+        {
+          key: 'cn-sourcing',
+          labelKey: 'nav.cnSourcing',
+          icon: 'globe',
+          to: '/app/staff/cn-sourcing',
         },
         { key: 'users', labelKey: 'nav.adminUsers', icon: 'users', to: '/admin/users' },
         { key: 'catalog', labelKey: 'nav.adminCatalog', icon: 'store', to: '/admin/catalog' },

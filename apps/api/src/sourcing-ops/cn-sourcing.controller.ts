@@ -1,0 +1,121 @@
+import { Role } from '@cvc/shared';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+
+import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import {
+  type CnAskClarificationInput,
+  cnAskClarificationSchema,
+  type CnSaveProgressInput,
+  cnSaveProgressSchema,
+  type CnSourcingQueueQueryInput,
+  cnSourcingQueueQuerySchema,
+  type CnSubmitResultsInput,
+  cnSubmitResultsSchema,
+  type CnWarehouseSupplierSearchInput,
+  cnWarehouseSupplierSearchSchema,
+} from './cn-sourcing.dto';
+import { CnSourcingService } from './cn-sourcing.service';
+
+// H5.3 — China 9-Industry Sourcing Team Portal API (`/api/v1/staff/cn-sourcing`).
+// Strictly scoped to `CN_SOURCING` (own assigned CN01..CN09 teams), `CN_SOURCING_LEAD`
+// and `Admin`; returns zero customer PII (`CN_SOURCING_TASK_SELECT`).
+@ApiTags('staff-cn-sourcing')
+@Roles(Role.Admin, Role.Sales)
+@Controller('staff/cn-sourcing')
+export class CnSourcingController {
+  constructor(private readonly cnSourcing: CnSourcingService) {}
+
+  @Get()
+  @ApiOperation({
+    summary: '中国寻源工作台队列与统计 (CN01–CN09) / Hàng đợi Đội Tìm nguồn Trung Quốc theo ngành',
+  })
+  getDashboardAndQueue(
+    @CurrentUser() user: AccessPayload,
+    @Query(new ZodValidationPipe(cnSourcingQueueQuerySchema)) query: CnSourcingQueueQueryInput,
+  ) {
+    return this.cnSourcing.getDashboardAndQueue(user, query);
+  }
+
+  @Get('suppliers')
+  @ApiOperation({
+    summary: '检索数据仓已有供应商（防重录入）/ Tra cứu nhà cung cấp có sẵn trong kho nội bộ',
+  })
+  searchWarehouseSuppliers(
+    @CurrentUser() user: AccessPayload,
+    @Query(new ZodValidationPipe(cnWarehouseSupplierSearchSchema))
+    query: CnWarehouseSupplierSearchInput,
+  ) {
+    return this.cnSourcing.searchWarehouseSuppliers(user, query);
+  }
+
+  @Get(':taskId')
+  @ApiOperation({
+    summary:
+      '寻源任务详情、31省产业带推荐与工厂询盘模板 / Chi tiết nhiệm vụ tìm nguồn & bộ công cụ cụm công nghiệp TQ',
+  })
+  getTaskDetail(@CurrentUser() user: AccessPayload, @Param('taskId') taskId: string) {
+    return this.cnSourcing.getTaskDetail(user, taskId);
+  }
+
+  @Post(':taskId/accept')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      '接单处理（独立记录接单时间）/ Nhận xử lý yêu cầu tìm nguồn (ghi acceptedAt độc lập dispatchedAt)',
+  })
+  acceptTask(@CurrentUser() user: AccessPayload, @Param('taskId') taskId: string) {
+    return this.cnSourcing.acceptTask(user, taskId);
+  }
+
+  @Post(':taskId/clarifications')
+  @ApiOperation({
+    summary: '向越南团队提问澄清参数 / Gửi câu hỏi làm rõ thông số về bộ phận Việt Nam',
+  })
+  askClarificationToVn(
+    @CurrentUser() user: AccessPayload,
+    @Param('taskId') taskId: string,
+    @Body(new ZodValidationPipe(cnAskClarificationSchema)) body: CnAskClarificationInput,
+  ) {
+    return this.cnSourcing.askClarificationToVn(user, taskId, body);
+  }
+
+  @Patch(':taskId/progress')
+  @ApiOperation({
+    summary:
+      '保存已核查寻源渠道（6大渠道）与备注草稿 / Lưu tiến độ 6 kênh tìm nguồn & ghi chú nháp',
+  })
+  saveProgress(
+    @CurrentUser() user: AccessPayload,
+    @Param('taskId') taskId: string,
+    @Body(new ZodValidationPipe(cnSaveProgressSchema)) body: CnSaveProgressInput,
+  ) {
+    return this.cnSourcing.saveProgress(user, taskId, body);
+  }
+
+  @Post(':taskId/submit-results')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      '提交 1..N 个供应商资质（营业执照/名片）与人民币报价结果回传越南团队 / Nộp 1..N phương án NCC & báo giá CNY về Việt Nam',
+  })
+  submitResultsToVn(
+    @CurrentUser() user: AccessPayload,
+    @Param('taskId') taskId: string,
+    @Body(new ZodValidationPipe(cnSubmitResultsSchema)) body: CnSubmitResultsInput,
+  ) {
+    return this.cnSourcing.submitResultsToVn(user, taskId, body);
+  }
+}

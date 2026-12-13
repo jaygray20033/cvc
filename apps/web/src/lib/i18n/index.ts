@@ -10,19 +10,41 @@ export const SUPPORTED_LOCALES: readonly SupportedLocale[] = ['vi', 'en', 'zh'] 
 
 const UI_LOCALE_KEY_PREFIX = 'cvc.ui.locale';
 
-function readUiLocalePreference(userId?: string | null): SupportedLocale {
-  if (typeof window === 'undefined') return 'vi';
+export function isCnSourcingOnlyRoles(roles?: readonly string[] | null): boolean {
+  if (!roles || roles.length === 0) return false;
+  const set = new Set(roles);
+  const hasCn = set.has('cn_sourcing') || set.has('cn_sourcing_lead');
+  const hasVn = set.has('vn_intake') || set.has('vn_intake_lead') || set.has('admin');
+  return hasCn && !hasVn;
+}
+
+function readUiLocalePreference(
+  userId?: string | null,
+  roles?: readonly string[] | null,
+): SupportedLocale {
+  if (typeof window === 'undefined') {
+    return isCnSourcingOnlyRoles(roles) ? 'zh' : 'vi';
+  }
   try {
-    const scopedKey = userId ? `${UI_LOCALE_KEY_PREFIX}:${userId}` : UI_LOCALE_KEY_PREFIX;
-    const raw =
-      window.localStorage.getItem(scopedKey) ?? window.localStorage.getItem(UI_LOCALE_KEY_PREFIX);
-    if (raw && (SUPPORTED_LOCALES as readonly string[]).includes(raw)) {
-      return raw as SupportedLocale;
+    if (userId) {
+      const userScoped = window.localStorage.getItem(`${UI_LOCALE_KEY_PREFIX}:${userId}`);
+      if (userScoped && (SUPPORTED_LOCALES as readonly string[]).includes(userScoped)) {
+        return userScoped as SupportedLocale;
+      }
+      // H5.3 — CN sourcing staff default to Simplified Chinese (`zh`) on login
+      // until they explicitly toggle `zh <-> vi` for their account.
+      if (isCnSourcingOnlyRoles(roles)) {
+        return 'zh';
+      }
+    }
+    const globalRaw = window.localStorage.getItem(UI_LOCALE_KEY_PREFIX);
+    if (globalRaw && (SUPPORTED_LOCALES as readonly string[]).includes(globalRaw)) {
+      return globalRaw as SupportedLocale;
     }
   } catch {
     // Ignore storage access errors in restricted webviews.
   }
-  return 'vi';
+  return isCnSourcingOnlyRoles(roles) ? 'zh' : 'vi';
 }
 
 export function setActiveLocale(locale: SupportedLocale, userId?: string | null): void {
@@ -42,8 +64,8 @@ export function setActiveLocale(locale: SupportedLocale, userId?: string | null)
   }
 }
 
-export function syncLocaleForUser(userId?: string | null): void {
-  const preferred = readUiLocalePreference(userId);
+export function syncLocaleForUser(userId?: string | null, roles?: readonly string[] | null): void {
+  const preferred = readUiLocalePreference(userId, roles);
   if (i18n.language !== preferred) {
     void i18n.changeLanguage(preferred);
   }

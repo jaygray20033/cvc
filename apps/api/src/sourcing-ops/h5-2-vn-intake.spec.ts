@@ -277,7 +277,7 @@ function buildStatefulVnIntakeHarness() {
     };
   };
 
-  const prismaMock = {
+  const prismaMock: Record<string, unknown> = {
     sourcingStaffProfile: {
       findUnique: jest.fn(async ({ where }: { where: { userId: string } }) => {
         const u = users[where.userId];
@@ -509,9 +509,9 @@ function buildStatefulVnIntakeHarness() {
         },
       ),
     },
-    $transaction: jest.fn(async (arg: unknown) => {
+    $transaction: jest.fn(async (arg: unknown): Promise<unknown> => {
       if (typeof arg === 'function') {
-        return (arg as (tx: typeof prismaMock) => Promise<unknown>)(prismaMock);
+        return (arg as (tx: Record<string, unknown>) => Promise<unknown>)(prismaMock);
       }
       if (Array.isArray(arg)) {
         return Promise.all(arg);
@@ -542,11 +542,36 @@ function buildStatefulVnIntakeHarness() {
 }
 
 describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & PII-Free CN Dispatch', () => {
-  const staffA: AccessPayload = { sub: 'vn-staff-a', role: 'sales', sid: 's-a' };
-  const staffB: AccessPayload = { sub: 'vn-staff-b', role: 'sales', sid: 's-b' };
-  const vnLead: AccessPayload = { sub: 'vn-lead-1', role: 'sales', sid: 's-lead' };
-  const cnOfficer: AccessPayload = { sub: 'cn-staff-1', role: 'sales', sid: 's-cn' };
-  const adminActor: AccessPayload = { sub: 'admin-1', role: 'admin', sid: 's-adm' };
+  const staffA: AccessPayload = {
+    sub: 'vn-staff-a',
+    email: 'vn.a@cvc.dev',
+    role: 'sales',
+    sid: 's-a',
+  };
+  const staffB: AccessPayload = {
+    sub: 'vn-staff-b',
+    email: 'vn.b@cvc.dev',
+    role: 'sales',
+    sid: 's-b',
+  };
+  const vnLead: AccessPayload = {
+    sub: 'vn-lead-1',
+    email: 'vn.lead@cvc.dev',
+    role: 'sales',
+    sid: 's-lead',
+  };
+  const cnOfficer: AccessPayload = {
+    sub: 'cn-staff-1',
+    email: 'cn.lighting@cvc.dev',
+    role: 'sales',
+    sid: 's-cn',
+  };
+  const adminActor: AccessPayload = {
+    sub: 'admin-1',
+    email: 'admin@cvc.dev',
+    role: 'admin',
+    sid: 's-adm',
+  };
 
   it('declares @Roles(Role.Admin, Role.Sales) on VnIntakeController for T5 RBAC compliance', () => {
     const reflector = new Reflector();
@@ -691,9 +716,9 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
     expect(updatedPartial.warehouseSuggestions[0].recentQuotes[0].unitPriceCny).toBe('48.5');
 
     // DoD #2: 3/4 checklist items -> dispatchToCn MUST fail with 422
-    await expect(service.dispatchToCn(staffA, 'rfq-101', {}, now)).rejects.toThrow(
-      UnprocessableEntityException,
-    );
+    await expect(
+      service.dispatchToCn(staffA, 'rfq-101', { taskKind: 'FULL_SOURCING' }, now),
+    ).rejects.toThrow(UnprocessableEntityException);
 
     // Pasting customer phone / Zalo / email / company name into CN notes MUST be blocked with 422
     await expect(

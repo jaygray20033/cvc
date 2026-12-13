@@ -59,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const meData = await authApi.getMe();
       setMe(meData);
-      syncLocaleForUser(meData.id);
+      syncLocaleForUser(meData.id, meData.roles);
 
       const [kycRows, bankRows] = await Promise.all([
         apiRequest<Array<{ status: KycSummaryStatus }>>('/api/v1/me/kyc').catch(() => []),

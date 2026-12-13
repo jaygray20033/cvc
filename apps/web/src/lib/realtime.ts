@@ -15,7 +15,8 @@ export type RealtimeEventName =
   | 'sample.status'
   | 'payment.status'
   | 'shipment.status'
-  | 'claim.status';
+  | 'claim.status'
+  | 'sourcing.clarification';
 
 const ALL_EVENTS: readonly RealtimeEventName[] = [
   'notification.new',
@@ -29,6 +30,7 @@ const ALL_EVENTS: readonly RealtimeEventName[] = [
   'payment.status',
   'shipment.status',
   'claim.status',
+  'sourcing.clarification',
 ];
 
 let sharedSocket: Socket | null = null;

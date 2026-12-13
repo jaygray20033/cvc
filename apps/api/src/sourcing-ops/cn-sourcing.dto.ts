@@ -1,0 +1,127 @@
+import {
+  CN_SOURCING_CHANNELS,
+  CN_TEAM_CODES,
+  SOURCING_INCOTERMS,
+  SPEC_MATCH_STATUSES,
+} from '@cvc/shared';
+import { z } from 'zod';
+
+export const CN_QUEUE_STAGE_FILTERS = [
+  'ALL',
+  'PENDING_ACCEPT',
+  'IN_PROGRESS',
+  'COMPLETED',
+] as const;
+
+export type CnQueueStageFilter = (typeof CN_QUEUE_STAGE_FILTERS)[number];
+
+export const cnSourcingQueueQuerySchema = z.object({
+  teamCode: z.enum(CN_TEAM_CODES).optional(),
+  stage: z.enum(CN_QUEUE_STAGE_FILTERS).default('ALL'),
+  mineOnly: z.coerce.boolean().default(false),
+  q: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+export type CnSourcingQueueQueryInput = z.infer<typeof cnSourcingQueueQuerySchema>;
+
+export const cnWarehouseSupplierSearchSchema = z.object({
+  q: z.string().trim().max(120).optional(),
+  province: z.string().trim().max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export type CnWarehouseSupplierSearchInput = z.infer<typeof cnWarehouseSupplierSearchSchema>;
+
+export const cnAskClarificationSchema = z.object({
+  message: z.string().trim().min(2).max(2000),
+  replyToId: z.string().trim().max(64).optional(),
+});
+
+export type CnAskClarificationInput = z.infer<typeof cnAskClarificationSchema>;
+
+export const cnSaveProgressSchema = z.object({
+  sourcingChannelsUsed: z.array(z.enum(CN_SOURCING_CHANNELS)).max(6).optional(),
+  cnResultNotes: z.string().trim().max(4000).nullable().optional(),
+});
+
+export type CnSaveProgressInput = z.infer<typeof cnSaveProgressSchema>;
+
+export const tieredCnyPriceItemSchema = z.object({
+  minQty: z.number().int().min(1).max(100_000_000),
+  maxQty: z.number().int().min(1).max(100_000_000).nullable().optional(),
+  unitPriceCny: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,4})?$/, 'Invalid CNY decimal amount'),
+});
+
+export const cnSupplierOptionSubmissionSchema = z
+  .object({
+    existingWarehouseSupplierId: z.string().trim().max(64).optional(),
+    legalNameZh: z.string().trim().max(191).optional(),
+    displayNameVi: z.string().trim().max(191).optional(),
+    unifiedSocialCreditCode: z.string().trim().max(64).optional(),
+    province: z.string().trim().max(100).optional(),
+    city: z.string().trim().max(100).optional(),
+    industrialCluster: z.string().trim().max(191).optional(),
+    source1688Url: z.string().trim().max(500).optional(),
+    websiteUrl: z.string().trim().max(500).optional(),
+    contactName: z.string().trim().max(100).optional(),
+    contactPhone: z.string().trim().max(64).optional(),
+    contactWechat: z.string().trim().max(100).optional(),
+    businessLicenseFileId: z.string().trim().max(64).nullable().optional(),
+    businessCardFileId: z.string().trim().max(64).nullable().optional(),
+    legalVerificationConfirmed: z.boolean().default(false),
+    sourceChannel: z.enum(CN_SOURCING_CHANNELS).default('1688'),
+    unitPriceCny: z
+      .string()
+      .trim()
+      .regex(/^\d+(\.\d{1,4})?$/, 'Invalid CNY unit price'),
+    tieredPrices: z.array(tieredCnyPriceItemSchema).max(10).optional(),
+    quantity: z.number().int().min(1).max(100_000_000),
+    unit: z.string().trim().min(1).max(32).default('pcs'),
+    moq: z.number().int().min(1).max(100_000_000).default(1),
+    incoterms: z.enum(SOURCING_INCOTERMS).default('EXW'),
+    taxIncluded: z.boolean().default(false),
+    leadTimeDays: z.number().int().min(1).max(365).optional(),
+    warrantyTerms: z.string().trim().max(300).optional(),
+    specMatchStatus: z.enum(SPEC_MATCH_STATUSES).default('EXACT_MATCH'),
+    specDiffNotes: z.string().trim().max(2000).optional(),
+    quoteAttachmentFileIds: z.array(z.string().trim().min(1).max(64)).max(15).default([]),
+  })
+  .refine(
+    (opt) =>
+      Boolean(
+        (opt.existingWarehouseSupplierId && opt.existingWarehouseSupplierId.length > 0) ||
+        (opt.legalNameZh && opt.legalNameZh.length >= 2),
+      ),
+    {
+      message: 'Either existingWarehouseSupplierId or legalNameZh (公司全称) is required.',
+      path: ['legalNameZh'],
+    },
+  )
+  .refine(
+    (opt) =>
+      opt.specMatchStatus === 'EXACT_MATCH' ||
+      Boolean(opt.specDiffNotes && opt.specDiffNotes.trim().length >= 2),
+    {
+      message: 'specDiffNotes is required when specMatchStatus is not EXACT_MATCH.',
+      path: ['specDiffNotes'],
+    },
+  )
+  .refine((opt) => Number(opt.unitPriceCny) > 0, {
+    message: 'unitPriceCny must be greater than 0.',
+    path: ['unitPriceCny'],
+  });
+
+export type CnSupplierOptionSubmissionInput = z.infer<typeof cnSupplierOptionSubmissionSchema>;
+
+export const cnSubmitResultsSchema = z.object({
+  sourcingChannelsUsed: z.array(z.enum(CN_SOURCING_CHANNELS)).min(1).max(6),
+  cnResultNotes: z.string().trim().max(4000).nullable().optional(),
+  options: z.array(cnSupplierOptionSubmissionSchema).min(1).max(10),
+});
+
+export type CnSubmitResultsInput = z.infer<typeof cnSubmitResultsSchema>;

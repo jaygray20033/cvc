@@ -1,0 +1,313 @@
+import type {
+  CnIndustrialClusterEntry,
+  CnSourcingChannel,
+  CnSourcingTeamDefinition,
+  CnTeamCode,
+  NormalizedBilingualSpec,
+  SourcingIncotermsCode,
+  SpecMatchStatusCode,
+  TieredCnyPrice,
+} from '@cvc/shared';
+
+import { apiRequest } from '@/lib/api-client';
+
+export type CnQueueStageFilter = 'ALL' | 'PENDING_ACCEPT' | 'IN_PROGRESS' | 'COMPLETED';
+
+export interface CnSourcingSlaView {
+  slaDueAt: string;
+  isPaused: boolean;
+  remainingMs: number;
+  isWarning: boolean;
+  isBreached: boolean;
+}
+
+export interface CnSourcingQueueItem {
+  id: string;
+  requestId: string;
+  requestNo: string;
+  teamCode: CnTeamCode | string;
+  taskKind: 'FULL_SOURCING' | 'REQUOTE_FAST_TRACK' | string;
+  stage: 'PENDING_ACCEPT' | 'IN_PROGRESS' | 'COMPLETED';
+  intakeStatus: string;
+  productNameZh: string | null;
+  productNameVi: string | null;
+  category: {
+    id: string;
+    name: string;
+    slug: string;
+    nameZh: string | null;
+    nameEn: string | null;
+    cnTeamCode: string | null;
+  } | null;
+  quantity: number | null;
+  quantityUndetermined: boolean;
+  unit: string;
+  dispatchedAt: string;
+  acceptedByCnUserId: string | null;
+  acceptedAt: string | null;
+  completedAt: string | null;
+  sourcingChannelsUsed: CnSourcingChannel[];
+  submittedQuoteCount: number;
+  clarificationCount: number;
+  sla: CnSourcingSlaView;
+}
+
+export interface CnSourcingQueueResponse {
+  viewerContext: {
+    userId: string;
+    sourcingRole: string | null;
+    assignedTeams: CnTeamCode[];
+    isLeadOrAdmin: boolean;
+  };
+  kpis: {
+    pendingAcceptCount: number;
+    inProgressCount: number;
+    completedCount: number;
+    clarificationCount: number;
+  };
+  teams: CnSourcingTeamDefinition[];
+  items: CnSourcingQueueItem[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface CnWarehouseSupplierOption {
+  id: string;
+  legalNameZh: string;
+  displayNameVi: string | null;
+  unifiedSocialCreditCode: string | null;
+  province: string | null;
+  city: string | null;
+  industrialCluster: string | null;
+  source1688Url?: string | null;
+  websiteUrl?: string | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  contactWechat?: string | null;
+  businessLicenseFileId?: string | null;
+  businessCardFileId?: string | null;
+  legalVerificationStatus: 'VERIFIED' | 'PENDING' | 'FLAGGED' | string;
+}
+
+export interface CnSourcingTaskDetailResponse {
+  viewerContext: {
+    userId: string;
+    isLeadOrAdmin: boolean;
+    isAcceptedByMe: boolean;
+    canAccept: boolean;
+    canEdit: boolean;
+  };
+  task: {
+    id: string;
+    intakeSheetId: string;
+    requestId: string;
+    requestNo: string;
+    teamCode: CnTeamCode | string;
+    teamDefinition: CnSourcingTeamDefinition | null;
+    taskKind: string;
+    intakeStatus: string;
+    dispatchedAt: string;
+    acceptedByCnUserId: string | null;
+    acceptedAt: string | null;
+    completedAt: string | null;
+    sourcingChannelsUsed: CnSourcingChannel[];
+    cnResultNotes: string | null;
+    sla: CnSourcingSlaView;
+    requirement: {
+      productNameZh: string | null;
+      productNameVi: string | null;
+      category: {
+        id: string;
+        name: string;
+        slug: string;
+        nameZh: string | null;
+        nameEn: string | null;
+        cnTeamCode: string | null;
+      } | null;
+      quantity: number | null;
+      quantityUndetermined: boolean;
+      unit: string;
+      specifications: NormalizedBilingualSpec[];
+      technicalNotesForCn: string | null;
+      specFilesProvided: boolean;
+      referenceLinks: string[];
+      attachments: Array<{
+        id: string;
+        fileObjectId: string;
+        kind: string;
+        fileName: string;
+        declaredMime: string;
+        sizeBytes: number;
+      }>;
+    };
+    clarifications: Array<{
+      id: string;
+      authorSide: 'VN' | 'CN';
+      message: string;
+      replyToId: string | null;
+      resolvedAt: string | null;
+      createdAt: string;
+    }>;
+    submittedQuotes: Array<{
+      id: string;
+      quotedAt: string;
+      quantity: number;
+      unit: string;
+      unitPriceCny: string;
+      tieredPrices: TieredCnyPrice[];
+      moq: number;
+      incoterms: SourcingIncotermsCode | string;
+      taxIncluded: boolean;
+      leadTimeDays: number | null;
+      warrantyTerms: string | null;
+      specMatchStatus: SpecMatchStatusCode | string;
+      specDiffNotes: string | null;
+      quoteAttachmentFileIds: string[];
+      sourceChannel: string | null;
+      supplier: CnWarehouseSupplierOption;
+    }>;
+  };
+  toolkit: {
+    recommendedClusters: CnIndustrialClusterEntry[];
+    provincesCount: number;
+    suggestedKeywordsZh: string[];
+    inquiryTemplate: { zh: string; vi: string };
+    internalWarehouseMatches: Array<{
+      productId: string;
+      nameVi: string;
+      nameZh: string | null;
+      defaultUnit: string;
+      quotes: Array<{
+        id: string;
+        quotedAt: string;
+        unitPriceCny: string;
+        quantity: number;
+        unit: string;
+        moq: number;
+        incoterms: string;
+        taxIncluded: boolean;
+        leadTimeDays: number | null;
+        warrantyTerms: string | null;
+        supplier: CnWarehouseSupplierOption;
+      }>;
+    }>;
+  };
+}
+
+export interface CnSupplierOptionSubmissionPayload {
+  existingWarehouseSupplierId?: string;
+  legalNameZh?: string;
+  displayNameVi?: string;
+  unifiedSocialCreditCode?: string;
+  province?: string;
+  city?: string;
+  industrialCluster?: string;
+  source1688Url?: string;
+  websiteUrl?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactWechat?: string;
+  businessLicenseFileId?: string | null;
+  businessCardFileId?: string | null;
+  legalVerificationConfirmed: boolean;
+  sourceChannel: CnSourcingChannel;
+  unitPriceCny: string;
+  tieredPrices?: TieredCnyPrice[];
+  quantity: number;
+  unit: string;
+  moq: number;
+  incoterms: SourcingIncotermsCode;
+  taxIncluded: boolean;
+  leadTimeDays?: number;
+  warrantyTerms?: string;
+  specMatchStatus: SpecMatchStatusCode;
+  specDiffNotes?: string;
+  quoteAttachmentFileIds: string[];
+}
+
+function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== '') {
+      sp.set(k, String(v));
+    }
+  }
+  const s = sp.toString();
+  return s ? `?${s}` : '';
+}
+
+export const cnSourcingApi = {
+  getDashboardAndQueue: (
+    params: {
+      teamCode?: string;
+      stage?: CnQueueStageFilter;
+      mineOnly?: boolean;
+      q?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiRequest<CnSourcingQueueResponse>(
+      `/api/v1/staff/cn-sourcing${buildQuery({
+        teamCode: params.teamCode,
+        stage: params.stage,
+        mineOnly: params.mineOnly ? 'true' : undefined,
+        q: params.q,
+        page: params.page,
+        limit: params.limit,
+      })}`,
+      { signal },
+    ),
+
+  searchSuppliers: (params: { q?: string; province?: string } = {}, signal?: AbortSignal) =>
+    apiRequest<{ items: CnWarehouseSupplierOption[] }>(
+      `/api/v1/staff/cn-sourcing/suppliers${buildQuery({
+        q: params.q,
+        province: params.province,
+        limit: 25,
+      })}`,
+      { signal },
+    ),
+
+  getTaskDetail: (taskId: string, signal?: AbortSignal) =>
+    apiRequest<CnSourcingTaskDetailResponse>(
+      `/api/v1/staff/cn-sourcing/${encodeURIComponent(taskId)}`,
+      { signal },
+    ),
+
+  acceptTask: (taskId: string) =>
+    apiRequest<CnSourcingTaskDetailResponse>(
+      `/api/v1/staff/cn-sourcing/${encodeURIComponent(taskId)}/accept`,
+      { method: 'POST', body: {} },
+    ),
+
+  askClarification: (taskId: string, body: { message: string; replyToId?: string }) =>
+    apiRequest<CnSourcingTaskDetailResponse>(
+      `/api/v1/staff/cn-sourcing/${encodeURIComponent(taskId)}/clarifications`,
+      { method: 'POST', body },
+    ),
+
+  saveProgress: (
+    taskId: string,
+    body: { sourcingChannelsUsed?: CnSourcingChannel[]; cnResultNotes?: string | null },
+  ) =>
+    apiRequest<CnSourcingTaskDetailResponse>(
+      `/api/v1/staff/cn-sourcing/${encodeURIComponent(taskId)}/progress`,
+      { method: 'PATCH', body },
+    ),
+
+  submitResults: (
+    taskId: string,
+    body: {
+      sourcingChannelsUsed: CnSourcingChannel[];
+      cnResultNotes?: string | null;
+      options: CnSupplierOptionSubmissionPayload[];
+    },
+  ) =>
+    apiRequest<CnSourcingTaskDetailResponse>(
+      `/api/v1/staff/cn-sourcing/${encodeURIComponent(taskId)}/submit-results`,
+      { method: 'POST', body },
+    ),
+};

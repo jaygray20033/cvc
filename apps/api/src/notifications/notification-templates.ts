@@ -2414,4 +2414,83 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
       };
     },
   },
+  // H5.3 — CN team asks VN intake team a technical clarification question.
+  'sourcing.cn_clarification_asked': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const requestNo = String(data.requestNo ?? '');
+      const teamCode = String(data.teamCode ?? '');
+      const question = String(data.message ?? '');
+      const subject = `CVC — Đội ${teamCode} cần làm rõ thông số phiếu ${requestNo}`;
+      return {
+        title: `Đội ${teamCode} hỏi lại thông số phiếu ${requestNo}`,
+        body: question.slice(0, 220),
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: `Câu hỏi làm rõ thông số từ Đội Tìm nguồn ${escHtml(teamCode)}`,
+          leadHtml: `Nhân viên đội <strong>${escHtml(teamCode)}</strong> vừa gửi câu hỏi làm rõ kỹ thuật cho phiếu <strong>${escHtml(requestNo)}</strong>.`,
+          rows: [
+            ['Mã phiếu', data.requestNo],
+            ['Đội Trung Quốc', data.teamCode],
+            ['Nội dung câu hỏi', data.message],
+          ],
+          data,
+        }),
+        emailText: `Đội ${teamCode} hỏi lại thông số phiếu ${requestNo}: ${question}`,
+      };
+    },
+  },
+  // H5.3 — VN intake team replies to CN team's technical clarification.
+  'sourcing.vn_clarification_replied': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const requestNo = String(data.requestNo ?? '');
+      const reply = String(data.message ?? '');
+      const subject = `CVC — 越南团队已回复参数疑问 / Phản hồi làm rõ ${requestNo}`;
+      return {
+        title: `越南团队已回复 / Bộ phận VN đã phản hồi ${requestNo}`,
+        body: reply.slice(0, 220),
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: `越南团队已回复参数说明 / Phản hồi kỹ thuật cho ${escHtml(requestNo)}`,
+          leadHtml: `越南接单团队已回复单号 <strong>${escHtml(requestNo)}</strong> 的技术参数疑问。`,
+          rows: [
+            ['单号 / Mã phiếu', data.requestNo],
+            ['回复内容 / Nội dung', data.message],
+          ],
+          data,
+        }),
+        emailText: `[${requestNo}] ${reply}`,
+      };
+    },
+  },
+  // H5.3 — CN team submits 1..N vetted supplier quote options back to VN team.
+  'sourcing.cn_results_submitted': {
+    channels: ['in_app', 'email'],
+    render: (data) => {
+      const requestNo = String(data.requestNo ?? '');
+      const teamCode = String(data.teamCode ?? '');
+      const optionCount = String(data.optionCount ?? '1');
+      const subject = `CVC — Đội ${teamCode} đã gửi ${optionCount} phương án báo giá cho phiếu ${requestNo}`;
+      return {
+        title: `Đội ${teamCode} đã trả ${optionCount} phương án NCC cho ${requestNo}`,
+        body: `Phiếu ${requestNo} vừa nhận ${optionCount} phương án nhà cung cấp & báo giá CNY từ đội ${teamCode}. Vui lòng kiểm duyệt để gửi khách.`,
+        emailSubject: subject,
+        emailHtml: buildEmailLayout({
+          subject,
+          heading: 'Đội Tìm nguồn Trung Quốc đã bàn giao kết quả báo giá',
+          leadHtml: `Đội <strong>${escHtml(teamCode)}</strong> vừa hoàn tất tìm nguồn và gửi <strong>${escHtml(optionCount)} phương án nhà cung cấp</strong> về bộ phận Việt Nam cho phiếu <strong>${escHtml(requestNo)}</strong>.`,
+          rows: [
+            ['Mã phiếu', data.requestNo],
+            ['Đội Trung Quốc', data.teamCode],
+            ['Số phương án NCC', data.optionCount],
+          ],
+          data,
+        }),
+        emailText: `Đội ${teamCode} đã gửi ${optionCount} phương án báo giá CNY cho phiếu ${requestNo}.`,
+      };
+    },
+  },
 };

@@ -1,0 +1,419 @@
+import '@/lib/i18n';
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import {
+  buildFactoryInquiryTemplate,
+  buildSuggestedChineseKeywords,
+  CN_SOURCING_TEAMS,
+  getClustersForCnTeam,
+} from '@cvc/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('socket.io-client', () => ({
+  io: vi.fn(() => ({
+    connected: true,
+    on: vi.fn(),
+    off: vi.fn(),
+    emit: vi.fn(),
+    disconnect: vi.fn(),
+  })),
+}));
+
+import { AppRouter } from '@/app/router';
+import { ToastProvider } from '@/components/ui';
+import { AuthProvider } from '@/features/auth/AuthContext';
+import { sessionStore } from '@/features/auth/session-store';
+import { writeCookieConsent } from '@/lib/cookie-consent';
+import { i18n, setActiveLocale } from '@/lib/i18n';
+import { resetRealtimeSocketForTests } from '@/lib/realtime';
+
+function LocationProbe() {
+  const loc = useLocation();
+  return (
+    <div data-testid="router-url" className="sr-only">
+      {loc.pathname}
+      {loc.search}
+    </div>
+  );
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function walkWebSourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'test' || entry.name === 'generated') continue;
+      out.push(...walkWebSourceFiles(full));
+    } else if (/\.(ts|tsx|css|html)$/.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function renderAt(initialEntry: string) {
+  sessionStore.setTokens('test-jwt-token', 'test-refresh-token-1234567890');
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <QueryClientProvider client={qc}>
+        <AuthProvider>
+          <ToastProvider>
+            <LocationProbe />
+            <AppRouter />
+          </ToastProvider>
+        </AuthProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
+describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcing), GFW Safety & 3-Option CNY Submission', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    writeCookieConsent({ functional: false, analytics: false });
+  });
+
+  afterEach(() => {
+    sessionStore.clearAllTabs();
+    resetRealtimeSocketForTests();
+    setActiveLocale('vi');
+    vi.restoreAllMocks();
+  });
+
+  it('DoD #1 (GFW Safety): loads zero external resources blocked in Mainland China across index.html and web bundle sources', () => {
+    const webRoot = path.resolve(process.cwd());
+    const indexHtml = fs.readFileSync(path.join(webRoot, 'index.html'), 'utf8');
+    const srcFiles = walkWebSourceFiles(path.join(webRoot, 'src'));
+
+    // External domains commonly blocked or throttled across the Great Firewall
+    const gfwBlockedUrlPattern =
+      /https?:\/\/(?:fonts\.googleapis\.com|fonts\.gstatic\.com|ajax\.googleapis\.com|www\.google\.com\/recaptcha|www\.gstatic\.com|unpkg\.com|cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|connect\.facebook\.net)/i;
+
+    expect(gfwBlockedUrlPattern.test(indexHtml)).toBe(false);
+
+    const offenders: string[] = [];
+    for (const file of srcFiles) {
+      const content = fs
+        .readFileSync(file, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '');
+      if (gfwBlockedUrlPattern.test(content)) {
+        offenders.push(path.relative(webRoot, file));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('DoD #2: defaults CN staff to Simplified Chinese (zh), supports 1-tap zh<->vi toggle, accepts task independently, and submits 3 supplier options in 1 ticket', async () => {
+    const user = userEvent.setup();
+    const dispatchedIso = '2026-12-12T09:00:00.000Z';
+    const dueIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    let acceptedAtIso: string | null = null;
+    let completedAtIso: string | null = null;
+    let submittedPayloadCapture: {
+      sourcingChannelsUsed: string[];
+      options: Array<Record<string, unknown>>;
+    } | null = null;
+
+    const specs = [
+      { key: 'power', labelVi: 'Cong suat', labelZh: '功率', valueVi: '200W', valueZh: '200W' },
+      { key: 'ip', labelVi: 'Chong nuoc', labelZh: '防护等级', valueVi: 'IP66', valueZh: 'IP66' },
+    ];
+    const clusters = getClustersForCnTeam('CN01');
+
+    const buildTaskDetail = () => ({
+      viewerContext: {
+        userId: 'cn-user-1',
+        isLeadOrAdmin: false,
+        isAcceptedByMe: Boolean(acceptedAtIso),
+        canAccept: !acceptedAtIso && !completedAtIso,
+        canEdit: Boolean(acceptedAtIso) && !completedAtIso,
+      },
+      task: {
+        id: 'cn-task-101',
+        intakeSheetId: 'sheet-101',
+        requestId: 'rfq-101',
+        requestNo: 'CVC-RFQ-2026-0101',
+        teamCode: 'CN01',
+        teamDefinition: CN_SOURCING_TEAMS[0],
+        taskKind: 'FULL_SOURCING',
+        intakeStatus: completedAtIso ? 'CN_QUOTED' : acceptedAtIso ? 'CN_ACCEPTED' : 'SENT_TO_CN',
+        dispatchedAt: dispatchedIso,
+        acceptedByCnUserId: acceptedAtIso ? 'cn-user-1' : null,
+        acceptedAt: acceptedAtIso,
+        completedAt: completedAtIso,
+        sourcingChannelsUsed: submittedPayloadCapture?.sourcingChannelsUsed ?? [],
+        cnResultNotes: null,
+        sla: {
+          slaDueAt: dueIso,
+          isPaused: false,
+          remainingMs: 24 * 60 * 60 * 1000,
+          isWarning: false,
+          isBreached: false,
+        },
+        requirement: {
+          productNameZh: '200W户外防水LED投光灯 IP66',
+          productNameVi: 'Outdoor LED Floodlight 200W IP66',
+          category: {
+            id: 'cat-lighting',
+            name: 'Lighting & Electrical',
+            slug: 'lighting',
+            nameZh: '照明与电气',
+            nameEn: 'Lighting',
+            cnTeamCode: 'CN01',
+          },
+          quantity: 1000,
+          quantityUndetermined: false,
+          unit: 'sets',
+          specifications: specs,
+          technicalNotesForCn: '5-year warranty, neutral export carton',
+          specFilesProvided: false,
+          referenceLinks: [],
+          attachments: [],
+        },
+        clarifications: [],
+        submittedQuotes: (submittedPayloadCapture?.options ?? []).map((opt, i) => ({
+          id: `sq-${i + 1}`,
+          quotedAt: new Date().toISOString(),
+          quantity: Number(opt.quantity ?? 1000),
+          unit: String(opt.unit ?? 'sets'),
+          unitPriceCny: String(opt.unitPriceCny),
+          tieredPrices: [],
+          moq: Number(opt.moq ?? 100),
+          incoterms: String(opt.incoterms ?? 'EXW'),
+          taxIncluded: Boolean(opt.taxIncluded),
+          leadTimeDays: 15,
+          warrantyTerms: '5Y',
+          specMatchStatus: String(opt.specMatchStatus ?? 'EXACT_MATCH'),
+          specDiffNotes: opt.specDiffNotes ? String(opt.specDiffNotes) : null,
+          quoteAttachmentFileIds: [],
+          sourceChannel: String(opt.sourceChannel ?? '1688'),
+          supplier: {
+            id: `sup-${i + 1}`,
+            legalNameZh: String(opt.legalNameZh ?? '中山市古镇光耀照明科技有限公司'),
+            displayNameVi: null,
+            unifiedSocialCreditCode: '91442000MA5100001A',
+            province: '广东省',
+            city: '中山市',
+            industrialCluster: '古镇灯饰照明产业带',
+            legalVerificationStatus: 'VERIFIED',
+          },
+        })),
+      },
+      toolkit: {
+        recommendedClusters: clusters,
+        provincesCount: 31,
+        suggestedKeywordsZh: buildSuggestedChineseKeywords({
+          productNameZh: '200W户外防水LED投光灯',
+          specs,
+          topClusterCityZh: clusters[0]?.cityZh,
+        }),
+        inquiryTemplate: buildFactoryInquiryTemplate({
+          productNameZh: '200W户外防水LED投光灯',
+          quantity: 1000,
+          unit: '套',
+          specs,
+        }),
+        internalWarehouseMatches: [],
+      },
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? 'GET').toUpperCase();
+
+        if (url.endsWith('/api/v1/me')) {
+          return jsonResponse({
+            id: 'cn-user-1',
+            email: 'cn-sourcing@cvc.dev',
+            status: 'ACTIVE',
+            emailVerifiedAt: dispatchedIso,
+            roles: ['sales', 'cn_sourcing'],
+            activeRole: 'sales',
+          });
+        }
+        if (url.includes('/api/v1/notifications')) {
+          return jsonResponse({ items: [], unreadCount: 0, total: 0 });
+        }
+        if (url.includes('/api/v1/staff/cn-sourcing/suppliers')) {
+          return jsonResponse({
+            items: [
+              {
+                id: 'wh-sup-existing-1',
+                legalNameZh: '中山市古镇光耀照明科技有限公司',
+                displayNameVi: null,
+                unifiedSocialCreditCode: '91442000MA5100001A',
+                province: '广东省',
+                city: '中山市',
+                industrialCluster: '古镇灯饰照明产业带',
+                legalVerificationStatus: 'VERIFIED',
+              },
+            ],
+          });
+        }
+        if (url.includes('/api/v1/staff/cn-sourcing/cn-task-101/accept') && method === 'POST') {
+          acceptedAtIso = '2026-12-12T10:30:00.000Z';
+          return jsonResponse(buildTaskDetail());
+        }
+        if (
+          url.includes('/api/v1/staff/cn-sourcing/cn-task-101/submit-results') &&
+          method === 'POST'
+        ) {
+          submittedPayloadCapture = JSON.parse(String(init?.body ?? '{}')) as {
+            sourcingChannelsUsed: string[];
+            options: Array<Record<string, unknown>>;
+          };
+          completedAtIso = '2026-12-12T15:00:00.000Z';
+          return jsonResponse(buildTaskDetail());
+        }
+        if (url.includes('/api/v1/staff/cn-sourcing/cn-task-101')) {
+          return jsonResponse(buildTaskDetail());
+        }
+        if (url.includes('/api/v1/staff/cn-sourcing')) {
+          return jsonResponse({
+            viewerContext: {
+              userId: 'cn-user-1',
+              sourcingRole: 'CN_SOURCING',
+              assignedTeams: ['CN01'],
+              isLeadOrAdmin: false,
+            },
+            kpis: {
+              pendingAcceptCount: 1,
+              inProgressCount: 0,
+              completedCount: 0,
+              clarificationCount: 0,
+            },
+            teams: CN_SOURCING_TEAMS,
+            items: [
+              {
+                id: 'cn-task-101',
+                requestId: 'rfq-101',
+                requestNo: 'CVC-RFQ-2026-0101',
+                teamCode: 'CN01',
+                taskKind: 'FULL_SOURCING',
+                stage: 'PENDING_ACCEPT',
+                intakeStatus: 'SENT_TO_CN',
+                productNameZh: '200W户外防水LED投光灯 IP66',
+                productNameVi: 'Outdoor LED Floodlight 200W IP66',
+                category: null,
+                quantity: 1000,
+                quantityUndetermined: false,
+                unit: 'sets',
+                dispatchedAt: dispatchedIso,
+                acceptedByCnUserId: null,
+                acceptedAt: null,
+                completedAt: null,
+                sourcingChannelsUsed: [],
+                submittedQuoteCount: 0,
+                clarificationCount: 0,
+                sla: {
+                  slaDueAt: dueIso,
+                  isPaused: false,
+                  remainingMs: 24 * 60 * 60 * 1000,
+                  isWarning: false,
+                  isBreached: false,
+                },
+              },
+            ],
+            total: 1,
+            page: 1,
+            limit: 20,
+          });
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    const { container } = renderAt('/app/staff/cn-sourcing');
+
+    // 1. Automatically defaults to Simplified Chinese (`zh`) for CN sourcing login!
+    expect(await screen.findByText('中国团队寻源与供应商报价工作台')).toBeInTheDocument();
+    expect(i18n.language).toBe('zh');
+
+    // 1-tap toggle switches zh <-> vi cleanly
+    const localeBtn = screen.getByTestId('cn-one-tap-locale-toggle');
+    await user.click(localeBtn);
+    await waitFor(() => expect(i18n.language).toBe('vi'));
+    await user.click(localeBtn);
+    await waitFor(() => expect(i18n.language).toBe('zh'));
+
+    // 2. Click "接单处理" -> navigates to task workspace and records acceptedAt
+    const acceptBtn = screen.getByRole('button', { name: '接单处理' });
+    await user.click(acceptBtn);
+
+    // Toolkit Tab 1 shows Guzhen cluster & 31-province directory in Simplified Chinese
+    expect(await screen.findByText(/古镇灯饰照明产业带/)).toBeInTheDocument();
+    expect(screen.getByText(/中国大陆 31 省/)).toBeInTheDocument();
+
+    // 3. Switch to Tab 2 (6 Sourcing Channels) and check INTERNAL_DB + 1688 + INDUSTRIAL_CLUSTER
+    await user.click(screen.getByRole('tab', { name: /2\. 6大寻源渠道与数据仓/ }));
+    const channelCheckboxes = screen.getAllByRole('checkbox');
+    await user.click(channelCheckboxes[0]); // INTERNAL_DB
+    await user.click(channelCheckboxes[1]); // 1688
+    await user.click(channelCheckboxes[4]); // INDUSTRIAL_CLUSTER
+
+    // 4. Switch to Tab 3 (Supplier & CNY Quotes) and submit 3 supplier options in 1 ticket!
+    await user.click(screen.getByRole('tab', { name: /3\. 录入供应商与人民币报价/ }));
+
+    // Add 2 more supplier cards -> total 3 supplier option cards
+    const addOptionBtn = screen.getByRole('button', { name: /\+ 添加另一套供应商报价方案/ });
+    await user.click(addOptionBtn);
+    await user.click(addOptionBtn);
+
+    expect(screen.getByTestId('cn-supplier-option-card-1')).toBeInTheDocument();
+    expect(screen.getByTestId('cn-supplier-option-card-2')).toBeInTheDocument();
+    expect(screen.getByTestId('cn-supplier-option-card-3')).toBeInTheDocument();
+
+    // Fill Option 1 (Existing supplier from warehouse + ¥82.00)
+    await user.click(screen.getAllByRole('button', { name: /从数据仓选择已有供应商/ })[0]);
+    await user.selectOptions(screen.getByLabelText(/选择数据仓已有供应商/), 'wh-sup-existing-1');
+
+    const priceInputs = screen.getAllByPlaceholderText('82.50');
+    await user.type(priceInputs[0], '82.00');
+
+    // Fill Option 2 (New supplier #2 + ¥79.50)
+    const legalNameInputs = screen.getAllByPlaceholderText(/中山市古镇光耀照明科技有限公司/);
+    await user.type(legalNameInputs[0], '中山市古镇星辉照明电器有限公司');
+    await user.type(priceInputs[1], '79.50');
+
+    // Fill Option 3 (New supplier #3 + ¥76.00)
+    await user.type(legalNameInputs[1], '中山市古镇宏达光电制造厂');
+    await user.type(priceInputs[2], '76.00');
+
+    // Submit all 3 options back to Vietnam!
+    const submitBtn = screen.getByRole('button', { name: /提交寻源结果回越南/ });
+    await user.click(submitBtn);
+
+    await waitFor(() => expect(submittedPayloadCapture).not.toBeNull());
+    const submitted = submittedPayloadCapture as unknown as {
+      sourcingChannelsUsed: string[];
+      options: Array<Record<string, unknown>>;
+    } | null;
+    expect(submitted?.options).toHaveLength(3);
+    expect(submitted?.sourcingChannelsUsed).toEqual(['INTERNAL_DB', '1688', 'INDUSTRIAL_CLUSTER']);
+
+    // Accessibility check (axe-core) in Simplified Chinese UI
+    const axeResults = await axe.run(container);
+    expect(axeResults.violations).toEqual([]);
+  }, 30000);
+});

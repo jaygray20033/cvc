@@ -26,6 +26,8 @@ import {
   updateVnIntakeSheetSchema,
   type VnIntakeQueueQueryInput,
   vnIntakeQueueQuerySchema,
+  type VnReplyClarificationInput,
+  vnReplyClarificationSchema,
 } from './vn-intake.dto';
 import { VnIntakeService } from './vn-intake.service';
 
@@ -133,5 +135,18 @@ export class VnIntakeController {
     @Body(new ZodValidationPipe(dispatchToCnSchema)) body: DispatchToCnInput,
   ) {
     return this.vnIntake.dispatchToCn(user, requestId, body);
+  }
+
+  @Post(':requestId/clarifications')
+  @ApiOperation({
+    summary:
+      'Phản hồi câu hỏi làm rõ thông số từ Đội Trung Quốc (kiểm tra tự động chống rò rỉ PII khách hàng)',
+  })
+  replyClarificationToCn(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Body(new ZodValidationPipe(vnReplyClarificationSchema)) body: VnReplyClarificationInput,
+  ) {
+    return this.vnIntake.replyClarificationToCn(user, requestId, body);
   }
 }

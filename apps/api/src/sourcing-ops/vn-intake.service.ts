@@ -18,6 +18,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -27,6 +28,7 @@ import type { AccessPayload } from '../common/decorators/current-user.decorator'
 import { ErrorCode } from '../common/errors/error-codes';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import {
   assertNoCustomerPiiInCnPayload,
   assertPiiFreeNotesForCn,
@@ -43,6 +45,7 @@ import type {
   ReassignVnIntakeInput,
   UpdateVnIntakeSheetInput,
   VnIntakeQueueQueryInput,
+  VnReplyClarificationInput,
 } from './vn-intake.dto';
 
 const POST_SLA_STATUSES = new Set<string>(['PROPOSALS_PUBLISHED', 'DEAL_ROOM_OPENED']);
@@ -130,6 +133,7 @@ export class VnIntakeService {
     private readonly dataSeparation: SourcingDataSeparationService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   private async requireVnActorContext(actor: AccessPayload): Promise<StaffSourcingContext> {
@@ -1793,5 +1797,96 @@ export class VnIntakeService {
       dispatchedTask: sanitizedCnTask,
       bilingualHandoffSheet: detail.bilingualHandoffPreview,
     };
+  }
+
+  /**
+   * H5.3 — VN Intake officer replies to a CN Sourcing Team clarification question
+   * (strictly PII-guarded so customer phone/Zalo/email/company never leak into the thread).
+   */
+  async replyClarificationToCn(
+    actor: AccessPayload,
+    requestId: string,
+    input: VnReplyClarificationInput,
+    now = new Date(),
+  ) {
+    const ctx = await this.requireVnActorContext(actor);
+
+    const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
+      where: { requestId },
+      include: {
+        request: {
+          select: {
+            requestNo: true,
+            deletedAt: true,
+            companyName: true,
+            contactPhone: true,
+            contactZalo: true,
+            contactEmail: true,
+            contactFullName: true,
+          },
+        },
+      },
+    });
+    if (!sheet || sheet.request.deletedAt) {
+      throw new NotFoundException('Phiếu yêu cầu tìm nguồn không tồn tại.');
+    }
+
+    this.assertCanMutateSheet(ctx, actor.sub, sheet);
+    assertPiiFreeNotesForCn(input.message);
+    this.assertNoExactCustomerPiiLeakedToCnFields([input.message], sheet.request);
+
+    const cnTask = await this.prisma.cnSourcingTask.findFirst({
+      where: { id: input.cnTaskId, requestId },
+      select: { id: true, acceptedByCnUserId: true, teamCode: true },
+    });
+    if (!cnTask) {
+      throw new NotFoundException('Không tìm thấy nhiệm vụ tìm nguồn Trung Quốc tương ứng.');
+    }
+
+    const reply = await this.prisma.$transaction(async (tx) => {
+      if (input.replyToId && input.markResolved) {
+        await tx.cnSourcingClarification.updateMany({
+          where: { id: input.replyToId, cnTaskId: cnTask.id },
+          data: { resolvedAt: now },
+        });
+      }
+      return tx.cnSourcingClarification.create({
+        data: {
+          cnTaskId: cnTask.id,
+          authorUserId: actor.sub,
+          authorSide: 'VN',
+          message: input.message,
+          replyToId: input.replyToId ?? null,
+          resolvedAt: input.markResolved ? now : null,
+        },
+      });
+    });
+
+    if (cnTask.acceptedByCnUserId) {
+      this.realtime?.toUser(cnTask.acceptedByCnUserId, 'sourcing.clarification', {
+        taskId: cnTask.id,
+        requestId,
+        authorSide: 'VN',
+        clarificationId: reply.id,
+      });
+      try {
+        await this.notifications.emit(
+          'sourcing.vn_clarification_replied',
+          cnTask.acceptedByCnUserId,
+          {
+            taskId: cnTask.id,
+            requestNo: sheet.request.requestNo,
+            message: input.message,
+          },
+        );
+      } catch (err) {
+        this.logger.warn(
+          { err: err instanceof Error ? err.message : String(err), requestId },
+          'failed to emit sourcing.vn_clarification_replied',
+        );
+      }
+    }
+
+    return this.getSheetDetail(actor, requestId, now);
   }
 }
