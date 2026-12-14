@@ -55,7 +55,7 @@ const PURCHASE_PRICE_LABEL =
 const CURRENCY_AMOUNT =
   /(?:\d[\d.,]*\s*(?:CNY\b|RMB\b|NDT\b|VND\b|VNĐ|元|人民币)|(?:\bCNY|\bRMB|\bNDT|\bVND|\bVNĐ|人民币|[¥￥])\s*\d)/iu;
 
-function containsPurchasePrice(value: string): boolean {
+export function containsPurchasePrice(value: string): boolean {
   return PURCHASE_PRICE_LABEL.test(value.trim()) || CURRENCY_AMOUNT.test(value);
 }
 

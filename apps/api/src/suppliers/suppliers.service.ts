@@ -24,6 +24,7 @@ import { Prisma, ProductStatus } from '@prisma/client';
 
 import { AUTH_LIMITS } from '../auth/auth.constants';
 import { PublicCatalogService } from '../catalog/public-catalog.service';
+import { detectStorefrontContactViolation } from '../catalog/public-contact';
 import { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { MailService } from '../common/mail/mail.service';
@@ -175,20 +176,7 @@ export function isAllowedStoreVideoUrl(rawUrl: string): boolean {
   }
 }
 
-// G3 / G10: Strict anti-circumvention contact info patterns for public storefronts.
-const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
-const PHONE_RE = /(?:\+?\d[\d\s().-]{7,}\d)/;
-const URL_RE = /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|cn|vn|net|org|io|co|me)\b)/i;
-const HANDLE_RE = /\b(?:zalo|wechat|weixin|whatsapp|telegram|viber|line\s*id|qq)\b/i;
-
-export function detectStorefrontContactViolation(text: string | null | undefined): string | null {
-  if (!text) return null;
-  if (EMAIL_RE.test(text)) return 'email';
-  if (PHONE_RE.test(text)) return 'phone';
-  if (URL_RE.test(text)) return 'url';
-  if (HANDLE_RE.test(text)) return 'messaging_handle';
-  return null;
-}
+export { detectStorefrontContactViolation } from '../catalog/public-contact';
 
 // P4.4 supplier portal (own listings only) + P4.5 admin supplier accounts +
 // F43 images/specs + G10 storefront ("Gian hàng của tôi") + F46 legal/bank profile.
