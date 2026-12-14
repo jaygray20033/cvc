@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { AppModule } from '../app.module';
+import { reserveMailQuotaForIntegration } from '../common/mail/mail-quota-integration-fixture';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 
@@ -15,7 +16,6 @@ const describeDb = RUN_DB_TESTS ? describe : describe.skip;
 const MAILPIT_URL = process.env.MAILPIT_URL ?? 'http://mailpit:8025';
 const PASSWORD = 'Sup3r-Secret-Pass!';
 const EMAIL_PREFIX = 'p2-test-';
-const MAIL_QUOTAS = { 'mail.dailyLimit': 1_000_000, 'mail.perMinuteLimit': 10_000 };
 
 let app: INestApplication;
 let prisma: PrismaService;
@@ -54,7 +54,7 @@ async function findMailTo(email: string, subject?: string, tries = 10): Promise<
 
 describeDb('Profile + KYC API (integration: P2.11–P2.13)', () => {
   jest.setTimeout(30_000);
-  const previousMailQuotas = new Map<string, number | null>();
+  let restoreMailQuota: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -65,16 +65,7 @@ describeDb('Profile + KYC API (integration: P2.11–P2.13)', () => {
     redis = app.get(RedisService);
     await cleanup();
     // Assert delivery in this suite even when earlier integration suites consumed the quota.
-    for (const [key, value] of Object.entries(MAIL_QUOTAS)) {
-      const previous = await prisma.systemSetting.findUnique({ where: { key } });
-      previousMailQuotas.set(key, previous ? Number(previous.value) : null);
-      await prisma.systemSetting.upsert({
-        where: { key },
-        create: { key, value },
-        update: { value },
-      });
-      await redis.del(`setting:${key}`);
-    }
+    restoreMailQuota = await reserveMailQuotaForIntegration(prisma, redis);
   });
 
   beforeEach(async () => {
@@ -85,11 +76,7 @@ describeDb('Profile + KYC API (integration: P2.11–P2.13)', () => {
 
   afterAll(async () => {
     try {
-      for (const [key, value] of previousMailQuotas) {
-        if (value === null) await prisma.systemSetting.deleteMany({ where: { key } });
-        else await prisma.systemSetting.update({ where: { key }, data: { value } });
-        await redis.del(`setting:${key}`);
-      }
+      await restoreMailQuota?.();
       await cleanup();
     } finally {
       await app?.close();

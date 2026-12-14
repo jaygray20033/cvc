@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { AppModule } from '../app.module';
+import { reserveMailQuotaForIntegration } from '../common/mail/mail-quota-integration-fixture';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { NotificationsService } from './notifications.service';
@@ -14,7 +15,7 @@ const describeDb = RUN_DB_TESTS ? describe : describe.skip;
 
 const MAILPIT_URL = process.env.MAILPIT_URL ?? 'http://mailpit:8025';
 const PASSWORD = 'Sup3r-Secret-Pass!';
-const EMAIL_PREFIX = 'p2-test-';
+const EMAIL_PREFIX = 'p218-notify-test-';
 
 interface MailDetail {
   Subject: string;
@@ -75,6 +76,8 @@ async function countMails(email: string, subjectIncludes: string): Promise<numbe
 }
 
 describeDb('Notifications (integration: P2.18)', () => {
+  let restoreMailQuota: (() => Promise<void>) | undefined;
+
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = module.createNestApplication();
@@ -84,6 +87,7 @@ describeDb('Notifications (integration: P2.18)', () => {
     redis = app.get(RedisService);
     notifications = app.get(NotificationsService);
     await prisma.user.deleteMany({ where: { email: { startsWith: EMAIL_PREFIX } } });
+    restoreMailQuota = await reserveMailQuotaForIntegration(prisma, redis);
   });
 
   beforeEach(async () => {
@@ -92,8 +96,12 @@ describeDb('Notifications (integration: P2.18)', () => {
   });
 
   afterAll(async () => {
-    await prisma.user.deleteMany({ where: { email: { startsWith: EMAIL_PREFIX } } });
-    await app.close();
+    try {
+      await restoreMailQuota?.();
+      await prisma.user.deleteMany({ where: { email: { startsWith: EMAIL_PREFIX } } });
+    } finally {
+      await app?.close();
+    }
   });
 
   const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
