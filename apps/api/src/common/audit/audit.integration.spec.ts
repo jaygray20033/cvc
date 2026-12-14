@@ -198,7 +198,7 @@ describeDb('Audit log (integration: P2.16)', () => {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
       let prevHash = 'GENESIS';
-      for (const row of rows) {
+      const updates = rows.flatMap((row) => {
         const hash = AuditService.rowHash(prevHash, {
           actorId: row.actorId ?? undefined,
           actorRole: row.actorRole ?? undefined,
@@ -211,9 +211,18 @@ describeDb('Audit log (integration: P2.16)', () => {
           userAgent: row.userAgent ?? undefined,
           requestId: row.requestId ?? undefined,
         });
-        await prisma.auditLog.update({ where: { id: row.id }, data: { prevHash, hash } });
+        const expectedPrevHash = prevHash;
         prevHash = hash;
-      }
+        return row.prevHash === expectedPrevHash && row.hash === hash
+          ? []
+          : [
+              prisma.auditLog.update({
+                where: { id: row.id },
+                data: { prevHash: expectedPrevHash, hash },
+              }),
+            ];
+      });
+      if (updates.length > 0) await prisma.$transaction(updates, { timeout: 30_000 });
     };
     await rebuild();
     expect((await audit.verifyChain()).ok).toBe(true);
@@ -232,7 +241,7 @@ describeDb('Audit log (integration: P2.16)', () => {
     expect(broken.brokenAtId).toBe(tampered!.id);
 
     // Repair restores the chain.
-    await rebuild();
+    await prisma.auditLog.update({ where: { id: tampered!.id }, data: { after: { n: 1 } } });
     expect((await audit.verifyChain()).ok).toBe(true);
   }, 60000);
 });

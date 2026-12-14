@@ -111,11 +111,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
   await page.getByRole('button', { name: /Gửi yêu cầu chính thức/i }).click();
   const submitted = await submission;
   expect(submitted.status()).toBe(201);
-  const rfq = (await submitted.json()) as {
-    id: string;
-    categoryId: string;
-    structuredSpecs: Array<{ value: string }>;
-  };
+  const rfq = (await submitted.json()) as { id: string; structuredSpecs: Array<{ value: string }> };
   expect(rfq.structuredSpecs.some((spec) => spec.value.includes('AC220V'))).toBe(true);
   await expect(page).toHaveURL(new RegExp('/app/buyer/rfqs/' + rfq.id + '$'));
   expect(external).toEqual([]);
@@ -136,6 +132,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
   try {
     await mountBrowserSession(staff, vn);
     await staff.goto('/app' + vnPath);
+    await staff.getByRole('button', { name: 'Chỉ dùng thiết yếu' }).click();
     await expect(staff.getByRole('main')).toBeVisible();
     const claim = staff.waitForResponse(
       (response) =>
@@ -144,35 +141,55 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     );
     await staff.getByRole('button', { name: 'Nhận xử lý phiếu' }).first().click();
     expect((await claim).status()).toBe(200);
-    await send(vn, 'PATCH', vnPath, {
-      normalizedProductNameVi: normalizedName,
-      normalizedProductNameZh: normalizedZh,
-      confirmedCategoryId: rfq.categoryId,
-      targetCnTeamCode: 'CN02',
-      normalizedQuantity: 200,
-      normalizedUnit: '个',
-      normalizedSpecs: [
-        { key: 'power', labelVi: 'Công suất', labelZh: '功率', valueVi: '300W', valueZh: '300W' },
-      ],
-      checklistState: {
-        hasClearProductAndCategory: true,
-        hasSufficientSpecsOrSample: true,
-        hasConfirmedPurchaseDemand: true,
-        hasVerifiedCustomerContact: true,
-      },
-    });
-    const dispatched = await send<{ dispatchedTask: { id: string; teamCode: string } }>(
-      vn,
-      'POST',
-      vnPath + '/dispatch-cn',
-      {},
+    await staff.getByLabel('Tên sản phẩm chuẩn hóa (Tiếng Việt)').fill(normalizedName);
+    await staff.getByLabel(/Tên sản phẩm Tiếng Trung/).fill(normalizedZh);
+    const category = staff.getByLabel(/Ngành hàng xác nhận/);
+    const mappedCategory = category.getByRole('option', { name: /→ CN02$/ }).first();
+    await expect(mappedCategory).toBeAttached();
+    await category.selectOption((await mappedCategory.getAttribute('value')) ?? '');
+    await expect(staff.getByLabel(/Đội tìm nguồn Trung Quốc nhận phiếu/)).toHaveValue('CN02');
+    await staff.getByLabel('Số lượng chuẩn hóa').fill('200');
+    await staff.getByRole('textbox', { name: 'Đơn vị tính', exact: true }).fill('个');
+    await staff.getByRole('button', { name: /Thêm dòng thông số/ }).click();
+    await staff
+      .getByLabel(/Tên thông số \(VI\)/)
+      .last()
+      .fill('Công suất');
+    await staff
+      .getByLabel(/参数名 \(ZH\)/)
+      .last()
+      .fill('功率');
+    await staff
+      .getByLabel(/Giá trị \(VI\)/)
+      .last()
+      .fill('300W');
+    await staff
+      .getByLabel(/参数值 \(ZH\)/)
+      .last()
+      .fill('300W');
+    const dispatchButton = staff.getByRole('button', { name: /Gửi sang Đội Trung Quốc/ });
+    await expect(dispatchButton).toBeDisabled();
+    for (const item of [/^1\. Đã xác định/, /^2\. Đã đủ/, /^3\. Đã xác nhận/, /^4\. Đã xác minh/]) {
+      await staff.getByRole('checkbox', { name: item }).check();
+    }
+    const dispatchResponse = staff.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === api + vnPath + '/dispatch-cn',
     );
+    await dispatchButton.click();
+    const dispatch = await dispatchResponse;
+    expect(dispatch.ok()).toBe(true);
+    const dispatched = (await dispatch.json()) as {
+      dispatchedTask: { id: string; teamCode: string };
+    };
     expect(dispatched.dispatchedTask.teamCode).toBe('CN02');
     const cnPath = '/staff/cn-sourcing/' + dispatched.dispatchedTask.id;
     await mountBrowserSession(china, cn);
     await china.addInitScript(() => localStorage.setItem('cvc.ui.locale', 'zh'));
     await china.goto('/app' + cnPath);
     await expect(china.locator('html')).toHaveAttribute('lang', 'zh');
+    await china.getByRole('button', { name: '仅使用必要项' }).click();
     await expect(china.getByText(normalizedZh, { exact: false }).first()).toBeVisible();
     const acceptTask = china.waitForResponse(
       (response) =>
@@ -181,19 +198,33 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     );
     await china.getByRole('button', { name: '接单处理' }).first().click();
     expect((await acceptTask).status()).toBe(200);
-    await send(cn, 'POST', cnPath + '/submit-results', {
-      sourcingChannelsUsed: ['1688'],
-      options: [
-        { legalNameZh: '储能测试 A ' + key, unitPriceCny: '95', quantity: 200, moq: 50 },
-        { legalNameZh: '储能测试 B ' + key, unitPriceCny: '97', quantity: 200, moq: 60 },
-      ],
-    });
-    const candidates = await send<Array<{ id: string; unitPriceCny: string }>>(
-      vn,
-      'GET',
-      vnPath + '/proposal-candidates',
+    await china.getByRole('tab', { name: /6大寻源渠道与数据仓/ }).click();
+    await china.getByRole('checkbox', { name: /渠道 2 · 1688/ }).check();
+    await china.getByRole('tab', { name: /录入供应商与人民币报价/ }).click();
+    await china.getByRole('button', { name: /添加另一套供应商报价方案/ }).click();
+    const supplierNames = ['储能测试 A ' + key, '储能测试 B ' + key];
+    for (const [index, name] of supplierNames.entries()) {
+      await china
+        .getByLabel(/供应商公司全称/)
+        .nth(index)
+        .fill(name);
+      await china
+        .getByLabel(/人民币单价 CNY/)
+        .nth(index)
+        .fill(index === 0 ? '95' : '97');
+      await china.getByLabel('对应报价数量').nth(index).fill('200');
+      await china
+        .getByLabel(/最小起订量/)
+        .nth(index)
+        .fill(index === 0 ? '50' : '60');
+    }
+    const submittedQuotes = china.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === api + cnPath + '/submit-results',
     );
-    expect(candidates).toHaveLength(2);
+    await china.getByRole('button', { name: '提交寻源结果回越南' }).click();
+    expect((await submittedQuotes).ok()).toBe(true);
     const warehousePath = '/staff/sourcing-warehouse';
     const warehouse = await send<{
       items: Array<{
@@ -216,18 +247,22 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
       },
     );
     expect(requote.targets[0].messageZh).toMatch(/功率.*300W/s);
-    await send(vn, 'POST', vnPath + '/proposals', {
-      options: candidates.map((candidate, index) => ({
-        quoteId: candidate.id,
-        priceCny: candidate.unitPriceCny,
-        exchangeRate: '3500',
-        notes: '',
-        specs: rfq.structuredSpecs.map((spec, row) => ({
-          key: 'spec_' + (row + 1),
-          offered: index === 1 && row === 0 ? 'AC110V' : spec.value,
-        })),
-      })),
-    });
+    await staff.reload();
+    for (const [index, name] of supplierNames.entries()) {
+      const option = staff.locator('fieldset').filter({ hasText: name });
+      await option.getByRole('checkbox').check();
+      await option.getByLabel('VND / CNY').fill('3500');
+      if (index === 1) {
+        await option.locator('input[name$="-spec-0"]').fill('AC110V');
+      }
+    }
+    const published = staff.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === api + vnPath + '/proposals',
+    );
+    await staff.getByRole('button', { name: 'Gửi bảng phương án cho khách hàng' }).click();
+    expect((await published).ok()).toBe(true);
     await page.reload();
     const matrix = page
       .getByRole('table')
@@ -243,17 +278,23 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     await expect(page).toHaveURL(/\/app\/buyer\/orders\/[^/]+$/);
     const orderId = new URL(page.url()).pathname.split('/').pop()!;
     const orderPath = '/orders/' + orderId;
-    const order = await send<{ dealRoomId: string }>(buyer, 'GET', orderPath);
+    const order = await send<{ dealRoomId: string; orderNo: string }>(buyer, 'GET', orderPath);
     const roomId = order.dealRoomId;
-    const invite = await send<{ path: string; pin: string }>(
-      vn,
-      'POST',
-      '/deal-rooms/' + roomId + '/guest-invite',
-      { withPin: true },
-    );
-    await guest.goto(invite.path);
+    await staff.goto('/app/staff/orders');
+    await staff
+      .getByRole('row')
+      .filter({ has: staff.getByText(order.orderNo, { exact: true }) })
+      .getByRole('button', { name: 'Deal Room' })
+      .click();
+    await staff.getByRole('button', { name: 'Tạo link tham gia 1 lần cho Nhà cung cấp' }).click();
+    const invitation = staff.getByRole('textbox', { name: 'Lời mời song ngữ' });
+    await expect(invitation).toHaveValue(/\/guest\/deal\/[^\s]+\nPIN: \d{6}$/);
+    const invitationLines = (await invitation.inputValue()).split('\n');
+    const guestUrl = invitationLines.find((line) => line.startsWith(baseURL + '/guest/deal/'))!;
+    const pin = invitationLines.at(-1)!.slice('PIN: '.length);
+    await guest.goto(guestUrl);
     await guest.getByLabel('代表姓名').fill('供应商代表');
-    await guest.getByLabel(/PIN/).fill(invite.pin);
+    await guest.getByLabel(/PIN/).fill(pin);
     const claimed = guest.waitForResponse(
       (response) => new URL(response.url()).pathname === api + '/guest/deals/claim',
     );
@@ -272,11 +313,18 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     await expect(guest.getByText('样品已准备 ' + key, { exact: true })).toBeVisible();
     const message = (await (await posted).json()) as { id: string };
     expect(message.id).toBeTruthy();
-    await send(vn, 'PUT', '/messages/' + message.id + '/translations/vi', {
-      text: 'Mẫu đã sẵn sàng ' + key,
-    });
+    await staff
+      .getByText('样品已准备 ' + key, { exact: true })
+      .locator('..')
+      .getByRole('button', { name: 'Dịch tin nhắn' })
+      .click();
+    await staff.getByPlaceholder('Nhập bản dịch thủ công (vi)').fill('Mẫu đã sẵn sàng ' + key);
+    await staff.getByRole('button', { name: 'Lưu bản dịch' }).click();
     await send(buyer, 'POST', authenticated + '/messages', { body: 'Khách xác nhận ' + key });
-    await send(vn, 'POST', authenticated + '/messages', { body: 'CVC đã kiểm tra ' + key });
+    await staff
+      .getByRole('textbox', { name: 'Trao đổi trực tiếp trong Deal Room' })
+      .fill('CVC đã kiểm tra ' + key);
+    await staff.getByRole('button', { name: 'Gửi tin' }).click();
     for (const text of ['Mẫu đã sẵn sàng ', 'Khách xác nhận ', 'CVC đã kiểm tra ']) {
       await expect(guest.getByText(text + key, { exact: true })).toBeVisible();
     }
@@ -285,7 +333,13 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
       quantity: 100,
       currency: 'VND',
     });
-    await send(guestActor, 'POST', scoped + '/offers/' + offer.id + '/accept', {});
+    const accepted = guest.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === api + scoped + '/offers/' + offer.id + '/accept',
+    );
+    await guest.getByRole('button', { name: '接受报价' }).click();
+    expect((await accepted).ok()).toBe(true);
     await send(guestActor, 'POST', scoped + '/terms', {
       terms: { specification: '300W', depositPercent: 30 },
     });
