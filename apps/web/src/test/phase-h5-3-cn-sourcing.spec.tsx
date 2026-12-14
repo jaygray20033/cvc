@@ -205,7 +205,8 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
           specMatchStatus: String(opt.specMatchStatus ?? 'EXACT_MATCH'),
           specDiffNotes: opt.specDiffNotes ? String(opt.specDiffNotes) : null,
           quoteAttachmentFileIds: [],
-          sourceChannel: String(opt.sourceChannel ?? '1688'),
+          sourceChannel: opt.sourceChannel,
+          sourceNote: opt.sourceNote,
           supplier: {
             id: `sup-${i + 1}`,
             legalNameZh: String(opt.legalNameZh ?? '中山市古镇光耀照明科技有限公司'),
@@ -402,6 +403,15 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
 
     // Submit all 3 options back to Vietnam!
     const submitBtn = screen.getByRole('button', { name: /提交寻源结果回越南/ });
+    const sources = screen.getAllByLabelText(/该供应商发现渠道/);
+    expect(sources).toHaveLength(3);
+    for (const source of sources) expect(source).toHaveValue('');
+    await user.click(submitBtn);
+    expect(submittedPayloadCapture).toBeNull();
+    await user.selectOptions(sources[0], 'INTERNAL_DB');
+    await user.selectOptions(sources[1], '1688');
+    await user.selectOptions(sources[2], 'INDUSTRIAL_CLUSTER');
+    await user.type(screen.getAllByLabelText(/渠道详情/)[2], '古镇');
     await user.click(submitBtn);
 
     await waitFor(() => expect(submittedPayloadCapture).not.toBeNull());
@@ -410,6 +420,12 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
       options: Array<Record<string, unknown>>;
     } | null;
     expect(submitted?.options).toHaveLength(3);
+    expect(submitted?.options.map((o) => o.sourceChannel)).toEqual([
+      'INTERNAL_DB',
+      '1688',
+      'INDUSTRIAL_CLUSTER',
+    ]);
+    expect(submitted?.options[2]?.sourceNote).toBe('古镇');
     expect(submitted?.sourcingChannelsUsed).toEqual(['INTERNAL_DB', '1688', 'INDUSTRIAL_CLUSTER']);
 
     // Accessibility check (axe-core) in Simplified Chinese UI

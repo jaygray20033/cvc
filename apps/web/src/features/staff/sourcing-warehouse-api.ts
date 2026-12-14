@@ -58,6 +58,7 @@ export interface SourcingWarehouseQuote {
   specMatchStatus: string;
   specDiffNotes: string | null;
   quoteAttachmentFileIds: string[];
+  sourceChannel: string | null;
   sourceNote: string | null;
 }
 
@@ -93,6 +94,7 @@ export interface SourcingWarehouseHistoryPoint {
   incoterms: string;
   taxIncluded: boolean;
   tieredPrices: unknown;
+  sourceChannel: string | null;
   sourceNote: string | null;
 }
 

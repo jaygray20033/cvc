@@ -210,10 +210,18 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     expect((await acceptTask).status()).toBe(200);
     await china.getByRole('tab', { name: /6大寻源渠道与数据仓/ }).click();
     await china.getByRole('checkbox', { name: /渠道 2 · 1688/ }).check();
+    await china.getByRole('checkbox', { name: /渠道 3 · Alibaba/ }).check();
     await china.getByRole('tab', { name: /录入供应商与人民币报价/ }).click();
     await china.getByRole('button', { name: /添加另一套供应商报价方案/ }).click();
     const supplierNames = ['储能测试 A ' + key, '储能测试 B ' + key];
     for (const [index, name] of supplierNames.entries()) {
+      const channel = china.getByLabel(/该供应商发现渠道/).nth(index);
+      await expect(channel).toHaveValue('');
+      await channel.selectOption(index === 0 ? '1688' : 'ALIBABA');
+      await china
+        .getByLabel(/渠道详情/)
+        .nth(index)
+        .fill('internal-' + key + '-' + index);
       await china
         .getByLabel(/供应商公司全称/)
         .nth(index)
@@ -260,6 +268,8 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     await staff.reload();
     for (const [index, name] of supplierNames.entries()) {
       const option = staff.locator('fieldset').filter({ hasText: name });
+      await expect(option).toContainText(index === 0 ? '1688.com' : 'Alibaba.com');
+      await expect(option).toContainText('internal-' + key + '-' + index);
       await option.getByRole('checkbox').check();
       await option.getByLabel('VND / CNY').fill('3500');
       if (index === 1) {
@@ -279,6 +289,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
       .filter({ has: page.getByRole('columnheader', { name: /01/ }) });
     await expect(matrix.getByRole('columnheader')).toHaveCount(3);
     await expect(matrix.getByText(/AC110V/)).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('internal-' + key);
     const selection = matrix.getByRole('button', { name: /Mở Deal Room/i }).first();
     await selection.click();
     await page

@@ -5,7 +5,7 @@
 | Phạm vi                             | Tiến độ                                                  | Việc tiếp theo                                                    |
 | ----------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------- |
 | Phase H · Nền tảng hiện có          | H1–H6 đã triển khai trong mã nguồn, H7.2 đang nghiệm thu | [Đối chiếu các mục còn mở của H](#phase-h-dod) trước khi bàn giao |
-| Phase I · Nâng cấp theo yêu cầu TTH | 2/10 công việc đạt kiểm thử dev                          | I2.1 · Ghi nhận nguồn tìm kiếm từng nhà cung cấp                  |
+| Phase I · Nâng cấp theo yêu cầu TTH | 3/10 công việc đạt kiểm thử dev                          | I2.2 · Tích lũy hồ sơ và kiểm soát trùng lặp                      |
 
 **Cách cập nhật** — Mỗi ID là một công việc và một commit riêng. Khi bắt đầu, ghi người phụ trách, ngày và trạng thái vào nhật ký. Khi hoàn tất, đính kèm kết quả kiểm thử, mã commit, đánh dấu ô của ID và cập nhật tổng số trên bảng. Theo dõi nghiệm thu staging và triển khai thực tế riêng.
 
@@ -22,7 +22,7 @@
 | Đã xác minh trong mã nguồn                                                                                                                                              | Phần còn thiếu                                                                                                    |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Admin có thể tạo ngành hàng ở `AdminCatalogPage.tsx`. API quản lý danh mục đã có.                                                                                       | I1.1 đã chuyển danh sách đội sang MySQL. I1.2 đã thêm chọn đội khi tạo và sửa ngành.                              |
-| `CnSourcingWorkspacePage.tsx` cho tích nhiều kênh đã tìm và chọn nguồn từng phương án.                                                                                  | Giao diện và API đang mặc định 1688. Cần ghi nhận nguồn thực tế và hiển thị cho đội VN.                           |
+| `CnSourcingWorkspacePage.tsx` cho tích nhiều kênh đã tìm và chọn nguồn từng phương án.                                                                                  | I2.1 đã bỏ mặc định 1688. Nguồn và ghi chú hiển thị cho nhân viên trong màn hình duyệt và lịch sử báo giá.        |
 | `cn-sourcing.service.ts` lưu NCC, thông số và báo giá khi trả kết quả. Kho hỗ trợ hỏi lại giá.                                                                          | Cần quản lý theo NCC, tách nguồn ban đầu với nguồn từng lần và xác nhận liên kết tài khoản.                       |
 | `company-profile-ui.ts` dịch nhãn chuẩn. Nội dung tự nhập vẫn giữ nguyên. Deal Room có dịch thủ công, dịch tự động mặc định tắt và đang dùng `StubTranslationProvider`. | Chưa có máy dịch thật cho nội dung sản phẩm, gian hàng. Cấu hình chat riêng, không tính bản mô phỏng là bản dịch. |
 
@@ -46,7 +46,8 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 ### I2 – Nguồn tìm kiếm và tự động tích lũy
 
-- 14/12/2026 · I2.1a · Codex · API và migration trên MySQL dev, 24/24 test đạt. Một phiếu thử có sáu NCC thuộc đủ sáu nguồn. Đã kiểm tra thiếu nguồn, sai kênh, thiếu liên kết nội bộ, tệp không hợp lệ và phân quyền.
+- 14/12/2026 · I2.1a · Codex · `1e94106` API và migration trên MySQL dev, 24/24 test đạt. Một phiếu thử có sáu NCC thuộc đủ sáu nguồn. Đã kiểm tra thiếu nguồn, sai kênh, thiếu liên kết nội bộ, tệp không hợp lệ và phân quyền.
+- 14/12/2026 · I2.1b · Codex · 5/5 test giao diện, TypeScript và build web đạt. Playwright H7 trên Chromium chạy thành công với API mới và bản build trong Docker dev. Đội VN nhận đúng hai nguồn 1688 và Alibaba cùng ghi chú riêng, trang so sánh của khách không hiện ghi chú. Khi triển khai cần kiểm tra API đang chạy đã nạp cột mới, vì phiên cũ vẫn ghi nguồn vào ghi chú. Chưa triển khai production.
 - POST `/api/v1/staff/cn-sourcing/:taskId/submit-results` yêu cầu `options[].sourceChannel` thuộc `sourcingChannelsUsed`. Nguồn nội bộ cần `existingWarehouseSupplierId`. Ghi chú riêng `sourceNote` tối đa 300 ký tự. GET `/api/v1/staff/vn-intake/:requestId/proposal-candidates` trả nguồn, ghi chú, nhân viên, thời điểm và mã tệp cho điều phối VN. Mã nguồn cũ chưa xác minh để trống. Khi triển khai, áp dụng migration trước và cập nhật web cùng API để tránh form cũ gửi mặc định 1688.
 
 | Mã hiện có         | Lựa chọn của nhân viên TQ                       | Chi tiết có thể bổ sung                            |
@@ -58,7 +59,7 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 | INDUSTRIAL_CLUSTER | Chợ sỉ, trung tâm thương mại, cụm nhà máy       | Địa điểm khảo sát, danh thiếp                      |
 | FAIR_WECHAT        | Hội chợ, hiệp hội ngành hàng, mạng lưới quan hệ | Sự kiện, hiệp hội hoặc đầu mối giới thiệu          |
 
-- [ ] **I2.1 · Ghi nhận nguồn** — Bỏ mặc định 1688 ở cả web và API. Cho tích nhiều kênh đã tra cứu, bắt buộc một nguồn thực tế cho mỗi phương án gửi về, đối chiếu với các kênh đã tích. Tự ghi người tìm, thời điểm, phiếu và tài liệu kèm theo. Hiện nguồn từng NCC trên màn hình VN. Lưu mã nguồn riêng với ghi chú, giữ dữ liệu cũ không xác định ở trạng thái chưa xác minh. Kiểm thử đủ sáu nguồn, trường hợp bỏ trống và một phiếu nhiều NCC khác nguồn.
+- [x] **I2.1 · Ghi nhận nguồn** — Bỏ mặc định 1688 ở cả web và API. Cho tích nhiều kênh đã tra cứu, bắt buộc một nguồn thực tế cho mỗi phương án gửi về, đối chiếu với các kênh đã tích. Tự ghi người tìm, thời điểm, phiếu và tài liệu kèm theo. Hiện nguồn từng NCC trên màn hình VN. Lưu mã nguồn riêng với ghi chú, giữ dữ liệu cũ không xác định ở trạng thái chưa xác minh. Kiểm thử đủ sáu nguồn, trường hợp bỏ trống và một phiếu nhiều NCC khác nguồn.
 - [ ] **I2.2 · Lưu hồ sơ khi gửi thành công** — Kế thừa giao dịch lưu kho hiện có. Lưu NCC, nhà máy, sản phẩm, thông số, tệp, giá gốc, tiền tệ, MOQ, hiệu lực, thời gian giao và lịch sử theo phiếu ngay khi TQ gửi VN, kể cả khách không mua. Giữ nguồn phát hiện đầu tiên khi hỏi lại từ kho. Ưu tiên mã doanh nghiệp và liên kết đã xác nhận, đưa trường hợp trùng tên nhưng khác pháp nhân vào hàng chờ đối chiếu. Thử gửi lại đồng thời không nhân đôi, lỗi giữa chừng không lưu dở, lần báo giá mới giữ được giá cũ.
 
 ### I3 – Trung tâm dữ liệu nội bộ

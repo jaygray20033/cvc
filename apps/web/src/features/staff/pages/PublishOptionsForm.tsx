@@ -5,8 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { AsyncStateView, Button, Card, CardHeader, Notice, useToast } from '@/components/ui';
 import { apiRequest } from '@/lib/api-client';
 import { uploadPlatformFile } from '@/lib/files-upload';
+import { formatDateTime } from '@/lib/format';
 
 import type { VnIntakeDetailResponse } from '../vn-intake-api';
+import { QuoteSource } from './QuoteSource';
 
 interface Candidate {
   id: string;
@@ -18,10 +20,15 @@ interface Candidate {
   warrantyTerms: string | null;
   specDiffNotes: string | null;
   warehouseSupplier: { legalNameZh: string };
+  sourceChannel: string | null;
+  sourceNote: string | null;
+  quotedByUser: { profile: { displayName: string } | null } | null;
+  quotedAt: string;
+  quoteAttachmentFileIds: string[] | null;
 }
 
 export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { pushToast } = useToast();
   const client = useQueryClient();
   const request = detail.customerOriginal;
@@ -99,6 +106,18 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                 {q.warehouseSupplier.legalNameZh} · {q.unitPriceCny} CNY · MOQ {q.moq} ·{' '}
                 {q.incoterms}
               </label>
+              <QuoteSource channel={q.sourceChannel} note={q.sourceNote} />
+              <p className="text-xs text-muted">
+                {[
+                  q.quotedByUser?.profile?.displayName,
+                  q.quotedAt && formatDateTime(q.quotedAt, i18n.language),
+                  q.quoteAttachmentFileIds?.length
+                    ? t('cnSourcing.quoteFilesCount', { count: q.quoteAttachmentFileIds.length })
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
               <p>{[q.warrantyTerms, q.specDiffNotes].filter(Boolean).join(' · ')}</p>
               {selected.includes(q.id) && (
                 <div className="grid gap-3 sm:grid-cols-2">

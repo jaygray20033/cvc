@@ -3108,10 +3108,11 @@ export const en: TranslationShape = {
     channelOTHER_B2B:
       'Source 4 · Other B2B Portals (Made-in-China, Global Sources, Baidu Aicaigou)',
     channelOTHER_B2BDesc: 'Cross-check industrial machinery, hardware, and electronic components.',
-    channelINDUSTRIAL_CLUSTER: 'Source 5 · Industrial Clusters & Wholesale Markets',
+    channelINDUSTRIAL_CLUSTER:
+      'Source 5 · Wholesale markets, trade centers, industrial clusters and field visits',
     channelINDUSTRIAL_CLUSTERDesc:
       'Direct factory outreach in Guzhen, Huaqiangbei, Yiwu, Shunde, Keqiao...',
-    channelFAIR_WECHAT: 'Source 6 · Trade Fairs (Canton Fair) / Associations / WeChat Networks',
+    channelFAIR_WECHAT: 'Source 6 · Trade fairs, industry associations and personal networks',
     channelFAIR_WECHATDesc:
       'Source from exhibition directories and specialized industry WeChat groups.',
     internalMatchesTitle: 'Historical Suppliers & CNY Quotes in Internal Warehouse',
@@ -3137,6 +3138,12 @@ export const en: TranslationShape = {
     cityPlaceholder: 'e.g., 中山市',
     clusterLabel: 'Industrial Cluster / Zone',
     clusterPlaceholder: 'e.g., 古镇灯饰产业带',
+    selectSource: 'Select a channel checked in step 2',
+    requireSource:
+      'Select a checked channel for each supplier. Internal sourcing requires an existing supplier.',
+    sourceNoteLabel: 'Source details (internal)',
+    sourceHint: 'Link, platform, location or referrer',
+    unconfirmedSource: 'Unverified source',
     sourceChannelLabel: 'Discovery channel',
     source1688UrlLabel: '1688 Store / Product URL (internal only)',
     websiteUrlLabel: 'Company Website URL',

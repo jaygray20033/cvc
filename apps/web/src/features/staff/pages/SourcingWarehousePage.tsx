@@ -31,6 +31,7 @@ import {
   type SourcingWarehouseReQuoteResponse,
   type SourcingWarehouseSupplier,
 } from '../sourcing-warehouse-api';
+import { QuoteSource } from './QuoteSource';
 
 function verificationTone(status: string): BadgeTone {
   if (status === 'VERIFIED') return 'teal';
@@ -567,7 +568,12 @@ function HistoryTable({
     {
       key: 'supplier',
       header: t('sourcingWarehouse.colSupplier'),
-      render: (row) => row.supplierNameZh,
+      render: (row) => (
+        <>
+          {row.supplierNameZh}
+          <QuoteSource channel={row.sourceChannel} note={row.sourceNote} />
+        </>
+      ),
       sortValue: (row) => row.supplierNameZh,
     },
     {

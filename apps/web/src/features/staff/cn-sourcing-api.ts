@@ -165,6 +165,7 @@ export interface CnSourcingTaskDetailResponse {
       specDiffNotes: string | null;
       quoteAttachmentFileIds: string[];
       sourceChannel: string | null;
+      sourceNote: string | null;
       supplier: CnWarehouseSupplierOption;
     }>;
   };
@@ -212,6 +213,7 @@ export interface CnSupplierOptionSubmissionPayload {
   businessCardFileId?: string | null;
   legalVerificationConfirmed: boolean;
   sourceChannel: CnSourcingChannel;
+  sourceNote?: string;
   unitPriceCny: string;
   tieredPrices?: TieredCnyPrice[];
   quantity: number;

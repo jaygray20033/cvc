@@ -51,6 +51,7 @@ import {
   type CnSupplierOptionSubmissionPayload,
   type CnWarehouseSupplierOption,
 } from '../cn-sourcing-api';
+import { QuoteSource } from './QuoteSource';
 
 interface OptionDraftState {
   uid: string;
@@ -61,7 +62,8 @@ interface OptionDraftState {
   province: string;
   city: string;
   industrialCluster: string;
-  sourceChannel: CnSourcingChannel;
+  sourceChannel: CnSourcingChannel | '';
+  sourceNote: string;
   source1688Url: string;
   websiteUrl: string;
   contactName: string;
@@ -100,7 +102,8 @@ function createEmptyOptionDraft(
     province: '',
     city: '',
     industrialCluster: '',
-    sourceChannel: '1688',
+    sourceChannel: '',
+    sourceNote: '',
     source1688Url: '',
     websiteUrl: '',
     contactName: '',
@@ -776,6 +779,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       for (const opt of optionsDraft) {
         const hasExisting = opt.mode === 'EXISTING' && opt.existingWarehouseSupplierId.trim();
         const hasNewName = opt.mode === 'NEW' && opt.legalNameZh.trim().length >= 2;
+        if (
+          !opt.sourceChannel ||
+          !checkedChannels.includes(opt.sourceChannel) ||
+          (opt.sourceChannel === 'INTERNAL_DB' && !hasExisting)
+        )
+          throw new Error(t('cnSourcing.requireSource'));
         const priceNum = Number(opt.unitPriceCny);
         if ((!hasExisting && !hasNewName) || !opt.unitPriceCny.trim() || !(priceNum > 0)) {
           throw new Error(t('cnSourcing.validationSupplierRequired'));
@@ -793,13 +802,14 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           city: opt.city.trim() || undefined,
           industrialCluster: opt.industrialCluster.trim() || undefined,
           sourceChannel: opt.sourceChannel,
+          sourceNote: opt.sourceNote.trim() || undefined,
           source1688Url: opt.source1688Url.trim() || undefined,
           websiteUrl: opt.websiteUrl.trim() || undefined,
           contactName: opt.contactName.trim() || undefined,
           contactPhone: opt.contactPhone.trim() || undefined,
           contactWechat: opt.contactWechat.trim() || undefined,
-          businessLicenseFileId: opt.businessLicenseFileId,
-          businessCardFileId: opt.businessCardFileId,
+          businessLicenseFileId: opt.businessLicenseFileId ?? undefined,
+          businessCardFileId: opt.businessCardFileId ?? undefined,
           legalVerificationConfirmed: opt.legalVerificationConfirmed,
           unitPriceCny: opt.unitPriceCny.trim(),
           tieredPrices: opt.tieredPrices.filter(
@@ -908,6 +918,10 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   );
 
   const toggleChannel = (channel: CnSourcingChannel, checked: boolean) => {
+    if (!checked)
+      setOptionsDraft((prev) =>
+        prev.map((opt) => (opt.sourceChannel === channel ? { ...opt, sourceChannel: '' } : opt)),
+      );
     setCheckedChannels((prev) =>
       checked ? [...new Set([...prev, channel])] : prev.filter((c) => c !== channel),
     );
@@ -1208,6 +1222,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         {sq.supplier.legalVerificationStatus}
                       </Badge>
                     </div>
+                    <QuoteSource channel={sq.sourceChannel} note={sq.sourceNote} />
                     <div className="mt-2 font-mono text-base font-bold text-teal">
                       ¥{sq.unitPriceCny} / {sq.unit}
                     </div>
@@ -1586,7 +1601,13 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                 size="sm"
                                 variant={opt.mode === 'NEW' ? 'primary' : 'secondary'}
                                 disabled={!canEdit}
-                                onClick={() => updateOption(idx, { mode: 'NEW' })}
+                                onClick={() =>
+                                  updateOption(idx, {
+                                    mode: 'NEW',
+                                    sourceChannel:
+                                      opt.sourceChannel === 'INTERNAL_DB' ? '' : opt.sourceChannel,
+                                  })
+                                }
                               >
                                 {t('cnSourcing.modeNewSupplier')}
                               </Button>
@@ -1641,25 +1662,6 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                   />
                                 )}
                               </FormField>
-
-                              <FormField label={t('cnSourcing.sourceChannelLabel')}>
-                                {(props) => (
-                                  <Select
-                                    {...props}
-                                    disabled={!canEdit}
-                                    value={opt.sourceChannel}
-                                    onChange={(e) =>
-                                      updateOption(idx, {
-                                        sourceChannel: e.target.value as CnSourcingChannel,
-                                      })
-                                    }
-                                    options={CN_SOURCING_CHANNELS.map((ch) => ({
-                                      value: ch,
-                                      label: t(`cnSourcing.channel${ch}`),
-                                    }))}
-                                  />
-                                )}
-                              </FormField>
                             </div>
                           ) : (
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1689,25 +1691,6 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                       })
                                     }
                                     placeholder={t('cnSourcing.creditCodePlaceholder')}
-                                  />
-                                )}
-                              </FormField>
-
-                              <FormField label={t('cnSourcing.sourceChannelLabel')}>
-                                {(props) => (
-                                  <Select
-                                    {...props}
-                                    disabled={!canEdit}
-                                    value={opt.sourceChannel}
-                                    onChange={(e) =>
-                                      updateOption(idx, {
-                                        sourceChannel: e.target.value as CnSourcingChannel,
-                                      })
-                                    }
-                                    options={CN_SOURCING_CHANNELS.map((ch) => ({
-                                      value: ch,
-                                      label: t(`cnSourcing.channel${ch}`),
-                                    }))}
                                   />
                                 )}
                               </FormField>
@@ -1794,6 +1777,48 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             </div>
                           )}
 
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <FormField label={t('cnSourcing.sourceChannelLabel')} required>
+                              {(props) => (
+                                <Select
+                                  {...props}
+                                  value={opt.sourceChannel}
+                                  disabled={!canEdit}
+                                  onChange={(e) =>
+                                    updateOption(idx, {
+                                      sourceChannel: e.target
+                                        .value as OptionDraftState['sourceChannel'],
+                                    })
+                                  }
+                                  options={[
+                                    { value: '', label: t('cnSourcing.selectSource') },
+                                    ...checkedChannels
+                                      .filter(
+                                        (ch) => ch !== 'INTERNAL_DB' || opt.mode === 'EXISTING',
+                                      )
+                                      .map((ch) => ({
+                                        value: ch,
+                                        label: t(`cnSourcing.channel${ch}`),
+                                      })),
+                                  ]}
+                                />
+                              )}
+                            </FormField>
+                            <FormField label={t('cnSourcing.sourceNoteLabel')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  value={opt.sourceNote}
+                                  maxLength={300}
+                                  disabled={!canEdit}
+                                  placeholder={t('cnSourcing.sourceHint')}
+                                  onChange={(e) =>
+                                    updateOption(idx, { sourceNote: e.target.value })
+                                  }
+                                />
+                              )}
+                            </FormField>
+                          </div>
                           {/* Business License (营业执照), Business Card & Legal Verification */}
                           <div className="grid grid-cols-1 gap-3 rounded-md border border-line bg-surface p-3 sm:grid-cols-2">
                             <FormField label={t('cnSourcing.uploadLicenseLabel')}>
@@ -2191,6 +2216,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           <Button
                             variant="primary"
                             icon="check"
+                            disabled={uploadingKey !== null}
                             loading={submitResultsMutation.isPending}
                             onClick={() => submitResultsMutation.mutate()}
                           >
