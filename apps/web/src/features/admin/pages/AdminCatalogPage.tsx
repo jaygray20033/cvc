@@ -34,6 +34,7 @@ import {
 import { CategoryManager } from '../components/CategoryManager';
 import { SourcingTeamsPanel } from '../components/SourcingTeamsPanel';
 import { StoreProfileDiff } from '../components/StoreProfileDiff';
+import { TranslationReview } from '../components/TranslationReview';
 import { WarehouseAccessPanel } from '../components/WarehouseAccessPanel';
 
 export default function AdminCatalogPage() {
@@ -43,7 +44,8 @@ export default function AdminCatalogPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const tab =
-    (searchParams.get('tab') as 'products' | 'categories' | 'suppliers' | 'stores' | 'banners') ??
+    (searchParams.get('tab') as
+      'products' | 'categories' | 'suppliers' | 'stores' | 'banners' | 'translations') ??
     'products';
   const setTab = (next: string) => {
     const sp = new URLSearchParams(searchParams);
@@ -1041,6 +1043,11 @@ export default function AdminCatalogPage() {
           { key: 'suppliers', label: t('admin.catalog.tabSuppliers'), content: suppliersPanel },
           { key: 'stores', label: t('admin.catalog.tabStores'), content: storesPanel },
           { key: 'banners', label: t('admin.catalog.tabBanners'), content: bannersPanel },
+          {
+            key: 'translations',
+            label: t('admin.catalog.translations'),
+            content: <TranslationReview />,
+          },
         ]}
       />
 
