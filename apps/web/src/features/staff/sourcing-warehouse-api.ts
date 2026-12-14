@@ -168,7 +168,34 @@ function buildQuery(params: Record<string, string | number | undefined>): string
   return query ? `?${query}` : '';
 }
 
+type DirectoryRow = Pick<
+  SourcingWarehouseSupplier,
+  | 'id'
+  | 'legalNameZh'
+  | 'displayNameVi'
+  | 'province'
+  | 'city'
+  | 'industrialCluster'
+  | 'firstSourceChannel'
+  | 'identityReviewRequired'
+  | 'legalVerificationStatus'
+  | 'quoteCount'
+> & {
+  account: 'linked' | 'external';
+  latestQuote: null | {
+    quotedAt: string;
+    unitPriceCny: string;
+    unit: string;
+    moq: number;
+    warehouseProduct: { id: string; nameVi: string; nameZh: string | null };
+  };
+};
 export const sourcingWarehouseApi = {
+  suppliers: (params: Record<string, string | number>, signal?: AbortSignal) =>
+    apiRequest<{ items: DirectoryRow[]; total: number; page: number; limit: number }>(
+      `/api/v1/staff/sourcing-warehouse/suppliers${buildQuery(params)}`,
+      { signal },
+    ),
   searchProducts: (
     params: {
       q?: string;

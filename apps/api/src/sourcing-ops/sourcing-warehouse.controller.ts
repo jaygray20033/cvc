@@ -10,6 +10,8 @@ import {
   sourcingWarehouseRequoteSchema,
   type SourcingWarehouseSearchInput,
   sourcingWarehouseSearchSchema,
+  type SupplierDirectoryInput,
+  supplierDirectorySchema,
 } from './sourcing-warehouse.dto';
 import { SourcingWarehouseService } from './sourcing-warehouse.service';
 
@@ -31,6 +33,15 @@ export class SourcingWarehouseController {
     query: SourcingWarehouseSearchInput,
   ) {
     return this.warehouse.searchProducts(user, query);
+  }
+
+  @Get('suppliers')
+  @ApiOperation({ summary: 'Danh bạ nội bộ nhà cung cấp và nhà máy theo báo giá' })
+  suppliers(
+    @CurrentUser() user: AccessPayload,
+    @Query(new ZodValidationPipe(supplierDirectorySchema)) query: SupplierDirectoryInput,
+  ) {
+    return this.warehouse.searchSuppliers(user, query);
   }
 
   @Get(':productId')

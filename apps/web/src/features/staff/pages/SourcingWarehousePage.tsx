@@ -32,6 +32,7 @@ import {
   type SourcingWarehouseSupplier,
 } from '../sourcing-warehouse-api';
 import { QuoteSource } from './QuoteSource';
+import { SupplierDirectory } from './SupplierDirectory';
 
 function verificationTone(status: string): BadgeTone {
   if (status === 'VERIFIED') return 'teal';
@@ -47,9 +48,31 @@ function formatDateTime(value: string | Date | null | undefined, locale: string)
 }
 
 export default function SourcingWarehousePage() {
+  const { t } = useTranslation();
+  const [directory, setDirectory] = useState(false);
   const { productId } = useParams<{ productId?: string }>();
   if (productId) return <SourcingWarehouseDetail productId={productId} />;
-  return <SourcingWarehouseList />;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <Button
+          aria-pressed={!directory}
+          variant={directory ? 'secondary' : 'primary'}
+          onClick={() => setDirectory(false)}
+        >
+          {t('supplierDirectory.products')}
+        </Button>
+        <Button
+          aria-pressed={directory}
+          variant={directory ? 'primary' : 'secondary'}
+          onClick={() => setDirectory(true)}
+        >
+          {t('supplierDirectory.title')}
+        </Button>
+      </div>
+      {directory ? <SupplierDirectory /> : <SourcingWarehouseList />}
+    </div>
+  );
 }
 
 function SourcingWarehouseList() {

@@ -1,0 +1,72 @@
+import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
+
+describeSourcingDb('I3.1 supplier directory', () => {
+  it('counts each supplier once and applies all quote filters to the same quote', async () => {
+    const f = await createSourcingFixture();
+    try {
+      const path = '/api/v1/staff/sourcing-warehouse/suppliers';
+      const search = (query: Record<string, string>) =>
+        f.api
+          .get(path)
+          .query({ q: f.key, ...query })
+          .set(f.vn.auth);
+      await f.api.get(path).set(f.buyer.auth).expect(403);
+      await search({ minPrice: '2', maxPrice: '1.9999' }).expect(400);
+      await search({ from: '2026-02-30' }).expect(400);
+      for (const [unitPriceCny, moq] of [
+        ['11.1234', 100],
+        ['15.1', 10],
+      ] as const) {
+        const { taskPath } = await f.prepareQuote();
+        await f.api
+          .post(taskPath + '/submit-results')
+          .set(f.cn.auth)
+          .send({
+            sourcingChannelsUsed: ['1688'],
+            options: [
+              {
+                legalNameZh: f.supplierName,
+                unifiedSocialCreditCode: 'A' + f.key.toUpperCase(),
+                province: '广东',
+                contactWechat: 'private',
+                sourceChannel: '1688',
+                quantity: 200,
+                unitPriceCny,
+                moq,
+              },
+            ],
+          })
+          .expect(200);
+      }
+      const result = await search({
+        categoryId: f.category.id,
+        location: '广东',
+        source: '1688',
+        account: 'external',
+        spec: '200W',
+        product: f.key,
+      }).expect(200);
+      expect(result.body).toMatchObject({
+        total: 1,
+        items: [{ account: 'external', quoteCount: 2, latestQuote: { unitPriceCny: '15.1' } }],
+      });
+      expect(result.body.items[0]).not.toHaveProperty('contactWechat');
+      expect((await search({ maxPrice: '11.1234' }).expect(200)).body.items[0]).toMatchObject({
+        quoteCount: 1,
+        latestQuote: { unitPriceCny: '11.1234' },
+      });
+      const excluded: Record<string, string>[] = [
+        { maxPrice: '12', maxMoq: '20' },
+        { spec: '9999W' },
+        { source: 'ALIBABA' },
+        { account: 'linked' },
+        { to: '2000-01-01' },
+      ];
+      for (const filter of excluded) {
+        expect((await search(filter).expect(200)).body.total).toBe(0);
+      }
+    } finally {
+      await f.close();
+    }
+  }, 60000);
+});

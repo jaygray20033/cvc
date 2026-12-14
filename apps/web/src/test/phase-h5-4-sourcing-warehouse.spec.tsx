@@ -302,6 +302,34 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
         if (url.includes('/api/v1/notifications')) {
           return jsonResponse({ items: [], unreadCount: 0, total: 0 });
         }
+        if (url.includes('/api/v1/staff/sourcing-warehouse/suppliers?')) {
+          const filters = new URL(url, 'http://localhost').searchParams;
+          const matched = filters.get('spec') === '200W' && filters.get('maxPrice') === '15.1234';
+          return jsonResponse({
+            page: 1,
+            limit: 20,
+            total: matched ? 1 : 0,
+            items: matched
+              ? [
+                  {
+                    id: 'supplier-1',
+                    legalNameZh: '工厂一',
+                    firstSourceChannel: '1688',
+                    account: 'external',
+                    legalVerificationStatus: 'PENDING',
+                    quoteCount: 2,
+                    latestQuote: {
+                      unitPriceCny: '15.1234',
+                      unit: 'kg',
+                      quotedAt: '2026-12-01T10:00:00Z',
+                      moq: 10,
+                      warehouseProduct: { id: 'wh-prod-led', nameVi: 'Đèn LED' },
+                    },
+                  },
+                ]
+              : [],
+          });
+        }
         if (url.includes('/api/v1/staff/sourcing-warehouse?') && method === 'GET') {
           return jsonResponse({
             items: [
@@ -376,6 +404,21 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
     ).toBeInTheDocument();
     expect(await screen.findByText('200W户外防水LED投光灯 IP66')).toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: 'Danh bạ nhà cung cấp và nhà máy' }));
+    expect(await screen.findByText('Không tìm thấy nhà cung cấp')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Thông số'), '200W');
+    await user.type(screen.getByLabelText('Giá đến (CNY)'), '15.1234');
+    await user.click(screen.getByRole('button', { name: 'Tìm trong kho' }));
+    expect(await screen.findByText('工厂一')).toBeInTheDocument();
+    expect(screen.getByText('Chưa liên kết', { selector: ':not(option)' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Đèn LED' })).toHaveAttribute(
+      'href',
+      '/app/staff/sourcing-warehouse/wh-prod-led',
+    );
+    await user.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
+    expect(await screen.findByText('Không tìm thấy nhà cung cấp')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Kho sản phẩm' }));
+    await screen.findByText('200W户外防水LED投光灯 IP66');
     // Open detail: all 3 suppliers + 4 independent price points are shown.
     await user.click(screen.getByRole('button', { name: 'Xem lịch sử giá' }));
     expect(

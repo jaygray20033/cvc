@@ -20,6 +20,7 @@ import {
 import type {
   SourcingWarehouseRequoteInput,
   SourcingWarehouseSearchInput,
+  SupplierDirectoryInput,
 } from './sourcing-warehouse.dto';
 import { lockActiveTeam } from './team-registry';
 
@@ -262,6 +263,108 @@ export class SourcingWarehouseService {
       message:
         'Kho dữ liệu nguồn hàng chỉ dành cho nhân sự VN/TQ hoặc Admin. / 数据仓仅限越南/中国团队或管理员访问。',
     });
+  }
+
+  async searchSuppliers(actor: AccessPayload, q: SupplierDirectoryInput) {
+    await this.requireWarehouseActor(actor);
+    const where: Prisma.WarehouseSupplierWhereInput = { firstSourceChannel: q.source };
+    if (q.review === 'true') where.identityReviewRequired = true;
+    if (q.account) where.supplierId = q.account === 'external' ? null : { not: null };
+    if (q.q)
+      where.OR = [
+        { legalNameZh: { contains: q.q } },
+        { displayNameVi: { contains: q.q } },
+        { unifiedSocialCreditCode: q.q },
+      ];
+    if (q.location)
+      where.AND = [
+        {
+          OR: [
+            { province: { contains: q.location } },
+            { city: { contains: q.location } },
+            { industrialCluster: { contains: q.location } },
+          ],
+        },
+      ];
+    const product: Prisma.WarehouseProductSpecWhereInput = {};
+    if (q.categoryId) product.categoryId = q.categoryId;
+    if (q.category)
+      product.category = {
+        OR: [
+          { name: { contains: q.category } },
+          { nameZh: { contains: q.category } },
+          { nameEn: { contains: q.category } },
+        ],
+      };
+    if (q.product)
+      product.OR = [{ nameVi: { contains: q.product } }, { nameZh: { contains: q.product } }];
+    if (q.spec) {
+      const pattern = '%' + q.spec.replace(/[!%_]/g, '!$&') + '%';
+      const matches = await this.prisma.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM warehouse_product_specs WHERE JSON_SEARCH(canonicalSpecs,'one',${pattern},'!') IS NOT NULL`;
+      product.id = { in: matches.map((row) => row.id) };
+    }
+    // Use the same quote predicate for eligibility, count and the latest matching quote.
+    const quote: Prisma.WarehouseQuoteHistoryWhereInput = {};
+    if (Object.keys(product).length) quote.warehouseProduct = product;
+    if (q.author) quote.quotedByUser = { profile: { displayName: { contains: q.author } } };
+    if (q.minPrice || q.maxPrice) quote.unitPriceCny = { gte: q.minPrice, lte: q.maxPrice };
+    if (q.maxMoq) quote.moq = { lte: q.maxMoq };
+    if (q.from || q.to)
+      quote.quotedAt = {
+        gte: q.from ? new Date(q.from) : undefined,
+        lte: q.to ? new Date(q.to + 'T23:59:59.999Z') : undefined,
+      };
+    if (Object.keys(quote).length) where.quoteHistories = { some: quote };
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.warehouseSupplier.findMany({
+        where,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        skip: (q.page - 1) * q.limit,
+        take: q.limit,
+        select: {
+          id: true,
+          legalNameZh: true,
+          displayNameVi: true,
+          province: true,
+          city: true,
+          industrialCluster: true,
+          firstSourceChannel: true,
+          supplierId: true,
+          identityReviewRequired: true,
+          legalVerificationStatus: true,
+          _count: { select: { quoteHistories: { where: quote } } },
+          quoteHistories: {
+            where: quote,
+            orderBy: [{ quotedAt: 'desc' }, { id: 'desc' }],
+            take: 1,
+            select: {
+              quotedAt: true,
+              unitPriceCny: true,
+              unit: true,
+              moq: true,
+              warehouseProduct: { select: { id: true, nameVi: true, nameZh: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.warehouseSupplier.count({ where }),
+    ]);
+    return {
+      page: q.page,
+      limit: q.limit,
+      total,
+      items: rows.map(({ supplierId, _count, quoteHistories, ...supplier }) => {
+        const latest = quoteHistories[0];
+        return {
+          ...supplier,
+          account: supplierId ? 'linked' : 'external',
+          quoteCount: _count.quoteHistories,
+          latestQuote: latest ? { ...latest, unitPriceCny: latest.unitPriceCny.toString() } : null,
+        };
+      }),
+    };
   }
 
   async searchProducts(actor: AccessPayload, query: SourcingWarehouseSearchInput) {

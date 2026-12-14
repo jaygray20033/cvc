@@ -1,3 +1,4 @@
+import { CN_SOURCING_CHANNELS } from '@cvc/shared';
 import { z } from 'zod';
 
 // H5.4 — Sourcing Warehouse ("Kho dữ liệu Nguồn hàng & Báo giá") query & re-quote DTOs.
@@ -10,6 +11,41 @@ export const sourcingWarehouseSearchSchema = z.object({
 });
 
 export type SourcingWarehouseSearchInput = z.infer<typeof sourcingWarehouseSearchSchema>;
+
+const keyword = z.string().trim().min(1).max(120).optional();
+const price = z
+  .string()
+  .regex(/^\d{1,14}(\.\d{1,4})?$/)
+  .optional();
+export const supplierDirectorySchema = sourcingWarehouseSearchSchema
+  .extend({
+    location: keyword,
+    category: keyword,
+    product: keyword,
+    spec: keyword,
+    author: keyword,
+    source: z.enum(CN_SOURCING_CHANNELS).optional(),
+    account: z.enum(['linked', 'external']).optional(),
+    minPrice: price,
+    maxPrice: price,
+    maxMoq: z.coerce.number().int().positive().max(2147483647).optional(),
+    from: z.string().date().optional(),
+    to: z.string().date().optional(),
+  })
+  .strict()
+  .refine((v) => !v.from || !v.to || v.from <= v.to, {
+    path: ['to'],
+    message: 'Invalid date range',
+  })
+  .refine((v) => !v.minPrice || !v.maxPrice || priceUnits(v.minPrice) <= priceUnits(v.maxPrice), {
+    path: ['maxPrice'],
+    message: 'Invalid price range',
+  });
+function priceUnits(value: string) {
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole + fraction.padEnd(4, '0'));
+}
+export type SupplierDirectoryInput = z.infer<typeof supplierDirectorySchema>;
 
 export const sourcingWarehouseRequoteSchema = z
   .object({
