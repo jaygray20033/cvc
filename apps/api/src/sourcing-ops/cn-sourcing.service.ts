@@ -941,6 +941,14 @@ export class CnSourcingService {
       // 2. Upsert/deduplicate WarehouseSupplier & append WarehouseQuoteHistory for each option (1..N)
       for (const opt of input.options) {
         let supplierId: string;
+        // Omitted details must not erase a previously collected factory profile.
+        const factoryDetails = {
+          ...(opt.establishedYear ? { establishedYear: opt.establishedYear } : {}),
+          ...(opt.factoryScale ? { factoryScale: opt.factoryScale } : {}),
+          ...(opt.certificationsSummary
+            ? { certificationsSummary: opt.certificationsSummary }
+            : {}),
+        };
         const creditCode = opt.unifiedSocialCreditCode?.trim().toUpperCase() || null;
 
         if (opt.existingWarehouseSupplierId) {
@@ -970,6 +978,7 @@ export class CnSourcingService {
               ...(opt.province ? { province: opt.province } : {}),
               ...(opt.city ? { city: opt.city } : {}),
               ...(opt.industrialCluster ? { industrialCluster: opt.industrialCluster } : {}),
+              ...factoryDetails,
               ...(opt.source1688Url ? { source1688Url: opt.source1688Url } : {}),
               ...(opt.websiteUrl ? { websiteUrl: opt.websiteUrl } : {}),
               ...(opt.contactName ? { contactName: opt.contactName } : {}),
@@ -1024,6 +1033,7 @@ export class CnSourcingService {
                 ...(opt.province ? { province: opt.province } : {}),
                 ...(opt.city ? { city: opt.city } : {}),
                 ...(opt.industrialCluster ? { industrialCluster: opt.industrialCluster } : {}),
+                ...factoryDetails,
                 ...(opt.source1688Url ? { source1688Url: opt.source1688Url } : {}),
                 ...(opt.websiteUrl ? { websiteUrl: opt.websiteUrl } : {}),
                 ...(opt.contactName ? { contactName: opt.contactName } : {}),
@@ -1058,6 +1068,7 @@ export class CnSourcingService {
                 province: opt.province ?? null,
                 city: opt.city ?? null,
                 industrialCluster: opt.industrialCluster ?? null,
+                ...factoryDetails,
                 source1688Url: opt.source1688Url ?? null,
                 websiteUrl: opt.websiteUrl ?? null,
                 contactName: opt.contactName ?? null,

@@ -3187,6 +3187,7 @@ export const vi = {
     submittedQuotesHistoryTitle: 'Các phương án NCC đã bàn giao về Việt Nam ({{count}})',
   },
   supplierDirectory: {
+    invalidYear: 'Nhập năm thành lập gồm 4 chữ số, không vượt quá năm hiện tại.',
     open: 'Xem hồ sơ',
     profile: 'Hồ sơ nhà cung cấp',
     year: 'Năm thành lập',

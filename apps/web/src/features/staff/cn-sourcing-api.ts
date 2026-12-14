@@ -205,6 +205,9 @@ export interface CnSupplierOptionSubmissionPayload {
   province?: string;
   city?: string;
   industrialCluster?: string;
+  establishedYear?: number;
+  factoryScale?: string;
+  certificationsSummary?: string;
   source1688Url?: string;
   websiteUrl?: string;
   contactName?: string;

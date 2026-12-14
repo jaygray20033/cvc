@@ -18,6 +18,24 @@ describeSourcingDb('I3.1 supplier directory', () => {
         ['15.1', 10],
       ] as const) {
         const { taskPath } = await f.prepareQuote();
+        if (moq === 100) {
+          await f.api
+            .post(taskPath + '/submit-results')
+            .set(f.cn.auth)
+            .send({
+              sourcingChannelsUsed: ['1688'],
+              options: [
+                {
+                  legalNameZh: f.supplierName,
+                  sourceChannel: '1688',
+                  quantity: 200,
+                  unitPriceCny,
+                  establishedYear: new Date().getUTCFullYear() + 1,
+                },
+              ],
+            })
+            .expect(400);
+        }
         await f.api
           .post(taskPath + '/submit-results')
           .set(f.cn.auth)
@@ -28,6 +46,9 @@ describeSourcingDb('I3.1 supplier directory', () => {
                 legalNameZh: f.supplierName,
                 unifiedSocialCreditCode: 'A' + f.key.toUpperCase(),
                 province: '广东',
+                ...(moq === 100
+                  ? { establishedYear: 2012, factoryScale: '100', certificationsSummary: 'ISO' }
+                  : { factoryScale: '  ' }),
                 contactWechat: 'private',
                 sourceChannel: '1688',
                 quantity: 200,
@@ -86,8 +107,6 @@ describeSourcingDb('I3.1 supplier directory', () => {
         await f.prisma.warehouseSupplier.update({
           where: { id: result.body.items[0].id },
           data: {
-            factoryScale: '100',
-            certificationsSummary: 'ISO',
             businessLicenseFileId: doc.id,
           },
         });
@@ -105,6 +124,7 @@ describeSourcingDb('I3.1 supplier directory', () => {
           hasLicense: true,
           hasCard: false,
           factoryScale: '100',
+          establishedYear: 2012,
           certificationsSummary: 'ISO',
           quoteCount: 2,
           quotes: [{ unitPriceCny: '15.1' }],

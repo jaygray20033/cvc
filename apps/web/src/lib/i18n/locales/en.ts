@@ -3197,6 +3197,7 @@ export const en: TranslationShape = {
     submittedQuotesHistoryTitle: 'Supplier Options Delivered to Vietnam ({{count}})',
   },
   supplierDirectory: {
+    invalidYear: 'Enter a four-digit founding year no later than this year.',
     open: 'View profile',
     profile: 'Supplier profile',
     year: 'Established',

@@ -3016,6 +3016,7 @@ export const zh: TranslationShape = {
     submittedQuotesHistoryTitle: '本任务已回传越南的供应商方案 ({{count}})',
   },
   supplierDirectory: {
+    invalidYear: '请输入四位数的成立年份，且不得晚于今年。',
     open: '查看档案',
     profile: '供应商档案',
     year: '成立年份',

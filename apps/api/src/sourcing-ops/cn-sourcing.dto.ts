@@ -66,6 +66,14 @@ export const cnSupplierOptionSubmissionSchema = z
     province: z.string().trim().max(100).optional(),
     city: z.string().trim().max(100).optional(),
     industrialCluster: z.string().trim().max(191).optional(),
+    establishedYear: z
+      .number()
+      .int()
+      .min(1000)
+      .refine((year) => year <= new Date().getUTCFullYear())
+      .optional(),
+    factoryScale: z.string().trim().max(191).optional(),
+    certificationsSummary: z.string().trim().max(500).optional(),
     source1688Url: z.string().trim().max(500).optional(),
     websiteUrl: z.string().trim().max(500).optional(),
     contactName: z.string().trim().max(100).optional(),

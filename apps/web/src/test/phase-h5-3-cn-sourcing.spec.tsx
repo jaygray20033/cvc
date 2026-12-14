@@ -412,6 +412,9 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     await user.selectOptions(sources[1], '1688');
     await user.selectOptions(sources[2], 'INDUSTRIAL_CLUSTER');
     await user.type(screen.getAllByLabelText(/渠道详情/)[2], '古镇');
+    fireEvent.change(screen.getAllByLabelText('成立年份')[2], { target: { value: '2012' } });
+    fireEvent.change(screen.getAllByLabelText('工厂规模')[2], { target: { value: '100 人' } });
+    fireEvent.change(screen.getAllByLabelText('认证')[2], { target: { value: 'ISO 9001' } });
     fireEvent.change(screen.getAllByLabelText(/报价有效期至/)[2], {
       target: { value: '2027-01-31' },
     });
@@ -430,6 +433,12 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     ]);
     expect(submitted?.options[2]?.sourceNote).toBe('古镇');
     expect(submitted?.options[2]?.validUntil).toBe('2027-01-31');
+    expect(submitted?.options[2]).toMatchObject({
+      establishedYear: 2012,
+      factoryScale: '100 人',
+      certificationsSummary: 'ISO 9001',
+    });
+    expect(submitted?.options[0]).not.toHaveProperty('factoryScale');
     expect(submitted?.sourcingChannelsUsed).toEqual(['INTERNAL_DB', '1688', 'INDUSTRIAL_CLUSTER']);
 
     // Accessibility check (axe-core) in Simplified Chinese UI

@@ -62,6 +62,9 @@ interface OptionDraftState {
   province: string;
   city: string;
   industrialCluster: string;
+  establishedYear: string;
+  factoryScale: string;
+  certificationsSummary: string;
   sourceChannel: CnSourcingChannel | '';
   sourceNote: string;
   validUntil: string;
@@ -89,6 +92,7 @@ interface OptionDraftState {
   quoteAttachmentFileIds: string[];
 }
 
+const emptyFactory = { establishedYear: '', factoryScale: '', certificationsSummary: '' };
 function createEmptyOptionDraft(
   defaultQuantity: number | null,
   defaultUnit: string,
@@ -103,6 +107,7 @@ function createEmptyOptionDraft(
     province: '',
     city: '',
     industrialCluster: '',
+    ...emptyFactory,
     sourceChannel: '',
     sourceNote: '',
     validUntil: '',
@@ -782,6 +787,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         const hasExisting = opt.mode === 'EXISTING' && opt.existingWarehouseSupplierId.trim();
         const hasNewName = opt.mode === 'NEW' && opt.legalNameZh.trim().length >= 2;
         if (
+          opt.establishedYear &&
+          (!/^[1-9]\d{3}$/.test(opt.establishedYear) ||
+            Number(opt.establishedYear) > new Date().getUTCFullYear())
+        )
+          throw new Error(t('supplierDirectory.invalidYear'));
+        if (
           !opt.sourceChannel ||
           !checkedChannels.includes(opt.sourceChannel) ||
           (opt.sourceChannel === 'INTERNAL_DB' && !hasExisting)
@@ -803,6 +814,9 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           province: opt.province.trim() || undefined,
           city: opt.city.trim() || undefined,
           industrialCluster: opt.industrialCluster.trim() || undefined,
+          establishedYear: opt.establishedYear ? Number(opt.establishedYear) : undefined,
+          factoryScale: opt.factoryScale.trim() || undefined,
+          certificationsSummary: opt.certificationsSummary.trim() || undefined,
           sourceChannel: opt.sourceChannel,
           sourceNote: opt.sourceNote.trim() || undefined,
           validUntil: opt.validUntil || undefined,
@@ -882,6 +896,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           idx === firstEmptyIdx
             ? {
                 ...o,
+                ...emptyFactory,
                 mode: 'EXISTING',
                 existingWarehouseSupplierId: sup.id,
                 sourceChannel: 'INTERNAL_DB',
@@ -1612,6 +1627,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                 onClick={() =>
                                   updateOption(idx, {
                                     mode: 'NEW',
+                                    ...(opt.mode === 'EXISTING' ? emptyFactory : {}),
                                     sourceChannel:
                                       opt.sourceChannel === 'INTERNAL_DB' ? '' : opt.sourceChannel,
                                   })
@@ -1623,7 +1639,10 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                 size="sm"
                                 variant={opt.mode === 'EXISTING' ? 'primary' : 'secondary'}
                                 disabled={!canEdit}
-                                onClick={() => updateOption(idx, { mode: 'EXISTING' })}
+                                onClick={() =>
+                                  opt.mode !== 'EXISTING' &&
+                                  updateOption(idx, { mode: 'EXISTING', ...emptyFactory })
+                                }
                               >
                                 {t('cnSourcing.modeExistingSupplier')}
                               </Button>
@@ -1655,6 +1674,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                     onChange={(e) =>
                                       updateOption(idx, {
                                         existingWarehouseSupplierId: e.target.value,
+                                        ...emptyFactory,
                                       })
                                     }
                                     options={[
@@ -1785,6 +1805,48 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             </div>
                           )}
 
+                          <div className="grid gap-3 sm:grid-cols-3">
+                            <FormField label={t('supplierDirectory.year')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  disabled={!canEdit}
+                                  inputMode="numeric"
+                                  maxLength={4}
+                                  value={opt.establishedYear}
+                                  onChange={(e) =>
+                                    updateOption(idx, { establishedYear: e.target.value })
+                                  }
+                                />
+                              )}
+                            </FormField>
+                            <FormField label={t('supplierDirectory.scale')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  disabled={!canEdit}
+                                  maxLength={191}
+                                  value={opt.factoryScale}
+                                  onChange={(e) =>
+                                    updateOption(idx, { factoryScale: e.target.value })
+                                  }
+                                />
+                              )}
+                            </FormField>
+                            <FormField label={t('supplierDirectory.certs')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  disabled={!canEdit}
+                                  maxLength={500}
+                                  value={opt.certificationsSummary}
+                                  onChange={(e) =>
+                                    updateOption(idx, { certificationsSummary: e.target.value })
+                                  }
+                                />
+                              )}
+                            </FormField>
+                          </div>
                           <div className="grid gap-3 sm:grid-cols-2">
                             <FormField label={t('cnSourcing.sourceChannelLabel')} required>
                               {(props) => (
