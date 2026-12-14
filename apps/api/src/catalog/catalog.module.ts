@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { SearchModule } from '../search/search.module';
 import { AdminProductsController } from './admin-products.controller';
 import { CatalogBackfillController } from './catalog-backfill.controller';
+import { CatalogReviewController } from './catalog-review.controller';
 import {
   CatalogTranslationTask,
   CatalogTranslator,
@@ -17,7 +18,12 @@ import { PublicCatalogService } from './public-catalog.service';
 // cases. SearchModule is not global, so it is imported for SearchService.
 @Module({
   imports: [SearchModule],
-  controllers: [AdminProductsController, PublicCatalogController, CatalogBackfillController],
+  controllers: [
+    AdminProductsController,
+    PublicCatalogController,
+    CatalogBackfillController,
+    CatalogReviewController,
+  ],
   providers: [
     ProductsService,
     PublicCatalogService,

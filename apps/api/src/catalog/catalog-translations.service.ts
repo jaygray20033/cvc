@@ -1,10 +1,22 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Prisma } from '@prisma/client';
+import type { CatalogTranslationStatus, Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
-import { isCatalogTextSafe, productFields, restoreText, storeFields } from './catalog-text';
+import {
+  isCatalogTextSafe,
+  productFields,
+  protectText,
+  restoreText,
+  storeFields,
+} from './catalog-text';
 
 type Target = { productId: string; storeId?: never } | { storeId: string; productId?: never };
 type Tx = Prisma.TransactionClient;
@@ -68,6 +80,7 @@ async function readSource(tx: Tx, target: Target) {
 }
 
 type Change =
+  | { kind: 'retry' }
   | { kind: 'machine'; text: string }
   | { kind: 'manual'; text: string; editorId: string }
   | { kind: 'approve'; reviewerId: string; expectedText: string }
@@ -100,10 +113,11 @@ export class CatalogTranslationsService {
     }
   }
 
-  private async submit(target: Target, retryFailed: boolean) {
+  private async submit(target: Target, retryFailed: boolean, id?: string) {
     const rows = await this.db.catalogTranslation.findMany({
       where: {
         ...target,
+        id,
         retiredAt: null,
         sourceLang: 'zh',
         targetLang: 'vi',
@@ -231,20 +245,96 @@ export class CatalogTranslationsService {
     return fields.find((f) => f.path === row.path && f.hash === row.sourceHash);
   }
 
-  // Internal persistence only. Jobs and the moderation API will supply the authenticated actor.
-  async record(id: string, change: Change) {
-    const ref = await this.db.catalogTranslation.findUniqueOrThrow({
+  async reviewList(page: number, status?: CatalogTranslationStatus, q?: string) {
+    const where: Prisma.CatalogTranslationWhereInput = {
+      retiredAt: null,
+      sourceLang: 'zh',
+      targetLang: 'vi',
+      status,
+      OR: [
+        { product: { status: 'PUBLISHED', deletedAt: null, category: { deletedAt: null } } },
+        {
+          store: {
+            status: 'APPROVED',
+            publishedAt: { not: null },
+            supplier: { status: 'ACTIVE', deletedAt: null },
+          },
+        },
+      ],
+      ...(q
+        ? {
+            AND: [
+              {
+                OR: [
+                  { original: { contains: q } },
+                  { translated: { contains: q } },
+                  { product: { sku: { contains: q } } },
+                  { store: { slug: { contains: q } } },
+                ],
+              },
+            ],
+          }
+        : {}),
+    };
+    const [total, rows] = await this.db.$transaction([
+      this.db.catalogTranslation.count({ where }),
+      this.db.catalogTranslation.findMany({
+        where,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        take: 20,
+        skip: (page - 1) * 20,
+        select: {
+          id: true,
+          path: true,
+          version: true,
+          original: true,
+          translated: true,
+          status: true,
+          updatedAt: true,
+          product: { select: { sku: true } },
+          store: { select: { slug: true } },
+        },
+      }),
+    ]);
+    return { items: rows, total, page, enabled: catalogTranslationEnabled(this.config) };
+  }
+
+  async record(id: string, change: Change, expectedAt?: string) {
+    const ref = await this.db.catalogTranslation.findUnique({
       where: { id },
       select: { productId: true, storeId: true },
     });
+    if (!ref) throw new NotFoundException('CATALOG_TRANSLATION_NOT_FOUND');
     const target: Target = ref.productId ? { productId: ref.productId } : { storeId: ref.storeId! };
-    return this.db.$transaction(async (tx) => {
+    const saved = await this.db.$transaction(async (tx) => {
       const fields = await readSource(tx, target);
       const row = await tx.catalogTranslation.findUniqueOrThrow({ where: { id } });
       const field = fields.find((f) => f.path === row.path);
       if (!field || row.retiredAt || row.sourceHash !== field.hash)
         throw new ConflictException('CATALOG_SOURCE_CHANGED');
       const where = { id, retiredAt: null };
+      if (expectedAt && row.updatedAt.toISOString() !== expectedAt)
+        throw new ConflictException('CATALOG_TEXT_CHANGED');
+      if (change.kind === 'retry') {
+        if (!catalogTranslationEnabled(this.config))
+          throw new ConflictException('CATALOG_TRANSLATION_DISABLED');
+        if (row.status === 'APPROVED' || row.status === 'MANUAL')
+          throw new ConflictException('CATALOG_TEXT_PROTECTED');
+        if (row.status !== 'MACHINE') return row;
+        await tx.catalogTranslation.update({ where, data: { retiredAt: new Date() } });
+        return tx.catalogTranslation.create({
+          data: {
+            ...target,
+            path: row.path,
+            original: field.original,
+            sourceHash: field.hash,
+            version: row.version + 1,
+            sourceLang: 'zh',
+            targetLang: 'vi',
+            protectedTerms: field.protectedTerms,
+          },
+        });
+      }
       if (change.kind === 'approve') {
         if (
           !row.translated ||
@@ -262,7 +352,31 @@ export class CatalogTranslationsService {
         throw new ConflictException('CATALOG_TEXT_PROTECTED');
       if (change.kind === 'failed')
         return tx.catalogTranslation.update({ where, data: { status: 'FAILED' } });
-      const translated = restoreText(field, change.text);
+      let translated: string;
+      try {
+        let text = change.text;
+        if (change.kind === 'manual' && expectedAt) {
+          if (!isCatalogTextSafe(text)) throw new Error();
+          const { tokens } = protectText(field);
+          // Editors work with literal units and identifiers, never internal markers.
+          const spans: { start: number; end: number; i: number }[] = [];
+          for (const { token, i } of tokens
+            .map((token, i) => ({ token, i }))
+            .sort((a, b) => b.token.length - a.token.length)) {
+            const start = text.indexOf(token);
+            if (start < 0) throw new Error();
+            spans.push({ start, end: start + token.length, i });
+            text =
+              text.slice(0, start) + '\0'.repeat(token.length) + text.slice(start + token.length);
+          }
+          text = change.text;
+          for (const { start, end, i } of spans.sort((a, b) => b.start - a.start))
+            text = text.slice(0, start) + '⟦' + i + '⟧' + text.slice(end);
+        }
+        translated = restoreText(field, text);
+      } catch {
+        throw new BadRequestException('INVALID_CATALOG_TRANSLATION');
+      }
       return tx.catalogTranslation.update({
         where,
         data: {
@@ -274,5 +388,7 @@ export class CatalogTranslationsService {
         },
       });
     });
+    if (change.kind === 'retry') await this.submit(target, true, saved.id);
+    return saved;
   }
 }
