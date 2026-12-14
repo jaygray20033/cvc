@@ -217,6 +217,14 @@ describeDb('Auth API (integration: P2.1–P2.4)', () => {
   // ------------------------------------------------------------- P2.2 flows
 
   describe('P2.2 email OTP login', () => {
+    it('rejects a code when no OTP was requested', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/auth/otp/verify')
+        .send({ email: makeEmail(), code: '000000' });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('AUTH_OTP_INVALID');
+    });
+
     it('request → code arrives by email → verify issues a session; wrong code rejected', async () => {
       const email = makeEmail();
       await registerAndLogin(email);
@@ -318,6 +326,16 @@ describeDb('Auth API (integration: P2.1–P2.4)', () => {
   // ------------------------------------------------------------- P2.3 flows
 
   describe('P2.3 forgot / reset / change password', () => {
+    it('rejects a password change to the current password', async () => {
+      const { accessToken } = await registerAndLogin(makeEmail());
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/auth/change-password')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ currentPassword: PASSWORD, newPassword: PASSWORD });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('AUTH_PASSWORD_POLICY');
+    });
+
     it('forgot-password does not reveal whether the email exists', async () => {
       const unknown = await request(app.getHttpServer())
         .post('/api/v1/auth/forgot-password')
@@ -549,6 +567,23 @@ describeDb('Auth API (integration: P2.1–P2.4)', () => {
       expect(res.status).toBe(401);
       expect(res.body.code).toBe('UNAUTHORIZED');
     });
+
+    it('rejects refresh after the account is disabled and returns 404 for an absent session', async () => {
+      const email = makeEmail();
+      const { accessToken, refreshToken } = await registerAndLogin(email);
+      const missing = await request(app.getHttpServer())
+        .delete('/api/v1/auth/sessions/nonexistent-session')
+        .set('Authorization', `Bearer ${accessToken}`);
+      expect(missing.status).toBe(404);
+      expect(missing.body.code).toBe('AUTH_SESSION_NOT_FOUND');
+
+      await prisma.user.update({ where: { email }, data: { status: 'DISABLED' } });
+      const refresh = await request(app.getHttpServer())
+        .post('/api/v1/auth/refresh')
+        .send({ refreshToken });
+      expect(refresh.status).toBe(403);
+      expect(refresh.body.code).toBe('AUTH_ACCOUNT_DISABLED');
+    });
   });
 
   // ------------------------------------------------------------- P2.5 TOTP 2FA
@@ -630,6 +665,23 @@ describeDb('Auth API (integration: P2.1–P2.4)', () => {
   }
 
   describe('P2.5 TOTP 2FA', () => {
+    it('rejects enabling 2FA before setup and disabling inactive 2FA', async () => {
+      const { accessToken } = await registerAndLogin(makeEmail());
+      const enable = await request(app.getHttpServer())
+        .post('/api/v1/auth/2fa/enable')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ code: '000000' });
+      expect(enable.status).toBe(400);
+      expect(enable.body.code).toBe('AUTH_2FA_INVALID');
+
+      const disable = await request(app.getHttpServer())
+        .post('/api/v1/auth/2fa/disable')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ password: PASSWORD });
+      expect(disable.status).toBe(400);
+      expect(disable.body.code).toBe('AUTH_2FA_INVALID');
+    });
+
     it('admin without 2FA is blocked from password login but can OTP-login to bootstrap', async () => {
       const { email } = await createRoleUser(['admin']);
 

@@ -300,9 +300,8 @@ export function parseStatementAmount(raw: string): Prisma.Decimal | null {
   } else {
     normalized = text.replace(/[.,]/g, '');
   }
-  const value = Number(normalized);
-  if (!Number.isFinite(value)) return null;
-  return new Prisma.Decimal(negative ? -value : value);
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) return null;
+  return new Prisma.Decimal(negative ? `-${normalized}` : normalized);
 }
 
 export function parseStatementDate(raw: string): Date | null {

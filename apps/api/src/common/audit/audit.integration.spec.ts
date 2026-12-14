@@ -222,7 +222,7 @@ describeDb('Audit log (integration: P2.16)', () => {
               }),
             ];
       });
-      if (updates.length > 0) await prisma.$transaction(updates, { timeout: 30_000 });
+      if (updates.length > 0) await prisma.$transaction(updates);
     };
     await rebuild();
     expect((await audit.verifyChain()).ok).toBe(true);

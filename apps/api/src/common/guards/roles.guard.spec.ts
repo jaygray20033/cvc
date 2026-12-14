@@ -5,6 +5,7 @@ import { ADMIN_GROUPS_KEY } from '../decorators/admin-groups.decorator';
 import type { AccessPayload } from '../decorators/current-user.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { ROLES_KEY } from '../decorators/roles.decorator';
+import { SOURCING_GROUPS_KEY } from '../decorators/sourcing-groups.decorator';
 import { RolesGuard } from './roles.guard';
 
 // Unit tests for the RBAC guard (P2.7) and the admin permission groups
@@ -111,5 +112,31 @@ describe('RolesGuard', () => {
     const plain = new RolesGuard(makeReflector({ [ROLES_KEY]: [] }), prisma as never);
     await plain.canActivate(makeContext({ [ROLES_KEY]: [] }, buyer));
     expect(prisma.userRole.count).not.toHaveBeenCalled();
+  });
+
+  it.each([ADMIN_GROUPS_KEY, SOURCING_GROUPS_KEY])(
+    'requires an authenticated user on group-restricted routes even with an empty role list (%s)',
+    async (groupKey) => {
+      const meta = { [ROLES_KEY]: [], [groupKey]: ['restricted'] };
+      const prisma = makePrisma([]);
+      const guard = new RolesGuard(makeReflector(meta), prisma as never);
+      await expect(guard.canActivate(makeContext(meta))).rejects.toMatchObject({ status: 403 });
+      expect(prisma.userRole.count).not.toHaveBeenCalled();
+    },
+  );
+
+  it('checks active VN intake profiles when no explicit sourcing group exists', async () => {
+    const meta = { [ROLES_KEY]: ['sales'], [SOURCING_GROUPS_KEY]: ['vn_intake'] };
+    const sales: AccessPayload = { ...buyer, role: 'sales' };
+    const count = jest.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    const prisma = { ...makePrisma([]), sourcingStaffProfile: { count } };
+    const guard = new RolesGuard(makeReflector(meta), prisma as never);
+    await expect(guard.canActivate(makeContext(meta, sales))).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(guard.canActivate(makeContext(meta, sales))).resolves.toBe(true);
+    expect(count).toHaveBeenCalledWith({
+      where: { userId: sales.sub, isActive: true, sourcingRole: { in: ['VN_INTAKE'] } },
+    });
   });
 });

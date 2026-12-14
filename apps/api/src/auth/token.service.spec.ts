@@ -62,6 +62,20 @@ describe('TokenService', () => {
     expect(() => other.verifyRefreshToken(token)).toThrow();
   });
 
+  it('keeps multifactor challenges and platform access credentials separate', () => {
+    const challenge = service.createMfaToken('user-1', '1m');
+    expect(service.verifyMfaToken(challenge)).toMatchObject({ sub: 'user-1', typ: 'mfa' });
+    expect(() => service.verifyAccessToken(challenge)).toThrow('Malformed token payload.');
+
+    const access = service.accessToken({
+      sub: 'user-1',
+      email: 'a@b.c',
+      sid: 'session-1',
+      role: 'buyer',
+    });
+    expect(() => service.verifyMfaToken(access)).toThrow('Not an MFA token.');
+  });
+
   it('hashes tokens deterministically (sha256)', () => {
     expect(service.hashToken('abc')).toBe(service.hashToken('abc'));
     expect(service.hashToken('abc')).toHaveLength(64);

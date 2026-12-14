@@ -50,4 +50,31 @@ describe('BreachCheckService', () => {
     globalThis.fetch = jest.fn().mockRejectedValue(new Error('network down'));
     await expect(service.isBreached(sha1Hex('whatever-password'))).resolves.toBe(false);
   });
+
+  it('uses cached range results until their TTL expires', async () => {
+    const service = new BreachCheckService(new ConfigService({ password: { breachCheck: true } }));
+    const sha1 = sha1Hex('cached-password-example');
+    const fetchRange = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: true, text: async () => `${sha1.slice(5)}:6\n` })
+      .mockResolvedValueOnce({ ok: true, text: async () => '' });
+    globalThis.fetch = fetchRange;
+    jest.useFakeTimers();
+    try {
+      await expect(service.isBreached(sha1)).resolves.toBe(true);
+      await expect(service.isBreached(sha1)).resolves.toBe(true);
+      expect(fetchRange).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(3600_000);
+      await expect(service.isBreached(sha1)).resolves.toBe(false);
+      expect(fetchRange).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('fails open for an unsuccessful range response', async () => {
+    const service = new BreachCheckService(new ConfigService({ password: { breachCheck: true } }));
+    globalThis.fetch = jest.fn().mockResolvedValue({ ok: false, status: 503 });
+    await expect(service.isBreached(sha1Hex('unavailable-range-example'))).resolves.toBe(false);
+  });
 });
