@@ -40,6 +40,7 @@ export async function createSourcingFixture() {
   };
   const users: string[] = [];
   const requestIds: string[] = [];
+  const extraCategoryIds: string[] = [];
 
   async function user(role: string, sourcingRole?: SourcingStaffRole) {
     const email = 'h7-' + randomUUID() + '@example.com';
@@ -81,14 +82,14 @@ export async function createSourcingFixture() {
     data: { name: productName, slug: 'h7-' + key, cnTeamCode: 'CN01' },
   });
 
-  async function createRequest() {
+  async function createRequest(categoryId = category.id) {
     const result = await api
       .post('/api/v1/sourcing-requests')
       .set(buyer.auth)
       .send({
         title: productName,
         quantity: 200,
-        categoryId: category.id,
+        categoryId,
         ...privateContact,
       })
       .expect(201);
@@ -174,6 +175,8 @@ export async function createSourcingFixture() {
         },
       });
       await prisma.product.deleteMany({ where: { categoryId: category.id } });
+      if (extraCategoryIds.length)
+        await prisma.category.deleteMany({ where: { id: { in: extraCategoryIds } } });
       await prisma.category.delete({ where: { id: category.id } });
       await prisma.user.deleteMany({
         where: {
@@ -198,6 +201,7 @@ export async function createSourcingFixture() {
     cn,
     key,
     category,
+    extraCategoryIds,
     privateContact,
     sheet,
     user,

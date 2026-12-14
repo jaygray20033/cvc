@@ -126,6 +126,13 @@ export class AdminProductsController {
   }
 
   @Roles(Role.Admin)
+  @Get('admin/categories/manage')
+  @ApiOperation({ summary: 'Quản lý cả ngành đã ẩn và đội phụ trách' })
+  manageCategories() {
+    return this.products.listCategories(true);
+  }
+
+  @Roles(Role.Admin)
   @Post('admin/categories')
   @ApiOperation({ summary: 'Tạo danh mục sản phẩm mới (F51)' })
   createCategory(

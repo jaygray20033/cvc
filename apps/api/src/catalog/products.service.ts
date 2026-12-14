@@ -12,6 +12,7 @@ import type { AccessPayload } from '../common/decorators/current-user.decorator'
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { SearchService } from '../search/search.service';
+import { lockActiveTeam } from '../sourcing-ops/team-registry';
 import type {
   CreateCategoryInput,
   CreateProductInput,
@@ -152,9 +153,9 @@ export class ProductsService {
 
   // --------------------------------------------------------------- categories (F51)
 
-  async listCategories() {
+  async listCategories(manage = false) {
     const rows = await this.prisma.category.findMany({
-      where: { deletedAt: null },
+      where: manage ? {} : { deletedAt: null },
       orderBy: [{ sortIndex: 'asc' }, { name: 'asc' }],
       include: {
         _count: {
@@ -163,9 +164,25 @@ export class ProductsService {
       },
     });
     return {
+      ...(manage
+        ? {
+            teams: await this.prisma.cnSourcingTeam.findMany({
+              orderBy: { code: 'asc' },
+              select: { code: true, nameVi: true, nameZh: true, nameEn: true, isActive: true },
+            }),
+          }
+        : {}),
       items: rows.map((row) => ({
         id: row.id,
         name: row.name,
+        ...(manage
+          ? {
+              nameZh: row.nameZh,
+              parentId: row.parentId,
+              cnTeamCode: row.cnTeamCode,
+              hidden: !!row.deletedAt,
+            }
+          : {}),
         slug: row.slug,
         sortIndex: row.sortIndex,
         productCount: row._count.products,
@@ -176,62 +193,82 @@ export class ProductsService {
   }
 
   async createCategory(actor: AccessPayload, input: CreateCategoryInput) {
-    const existing = await this.prisma.category.findFirst({
-      where: { slug: input.slug, deletedAt: null },
-      select: { id: true },
-    });
-    if (existing) {
-      throw new ConflictException('Slug danh mục đã tồn tại.');
-    }
-    const created = await this.prisma.category.create({
-      data: {
-        name: input.name,
-        slug: input.slug,
-        sortIndex: input.sortIndex ?? 0,
-      },
-    });
-    await this.publicCatalog.bustCache();
+    const created = await this.saveCategory(null, input);
     this.logger.log({ categoryId: created.id, actor: actor.sub }, 'category created');
     return created;
   }
 
-  async updateCategory(id: string, input: UpdateCategoryInput) {
-    const category = await this.prisma.category.findFirst({
-      where: { id, deletedAt: null },
-      select: { id: true },
-    });
-    if (!category) throw new NotFoundException('Danh mục không tồn tại.');
-    if (input.slug) {
-      const conflict = await this.prisma.category.findFirst({
-        where: { slug: input.slug, id: { not: id }, deletedAt: null },
-        select: { id: true },
-      });
-      if (conflict) throw new ConflictException('Slug danh mục đã tồn tại.');
-    }
-    const updated = await this.prisma.category.update({
-      where: { id },
-      data: {
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.slug !== undefined ? { slug: input.slug } : {}),
-        ...(input.sortIndex !== undefined ? { sortIndex: input.sortIndex } : {}),
-      },
-    });
-    await this.publicCatalog.bustCache();
-    return updated;
+  updateCategory(id: string, input: UpdateCategoryInput) {
+    return this.saveCategory(id, input);
   }
 
   async removeCategory(id: string) {
-    const category = await this.prisma.category.findFirst({
-      where: { id, deletedAt: null },
-      select: { id: true },
-    });
-    if (!category) throw new NotFoundException('Danh mục không tồn tại.');
-    await this.prisma.category.update({
-      where: { id },
-      data: { deletedAt: new Date() },
-    });
-    await this.publicCatalog.bustCache();
+    await this.saveCategory(id, { hidden: true });
     return { id, deleted: true };
+  }
+
+  // Lock the tree in a consistent order so two concurrent reparentings cannot create a cycle.
+  private async saveCategory(id: string | null, input: UpdateCategoryInput) {
+    const saved = await this.prisma
+      .$transaction(async (tx) => {
+        const rows = await tx.$queryRaw<
+          {
+            id: string;
+            parentId: string | null;
+            deletedAt: Date | null;
+            updatedAt: Date;
+            cnTeamCode: string | null;
+          }[]
+        >`SELECT id,parentId,deletedAt,updatedAt,cnTeamCode FROM categories ORDER BY id FOR UPDATE`;
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        const current = id ? byId.get(id) : undefined;
+        if (id && !current) throw new NotFoundException('Danh mục không tồn tại.');
+        const { hidden, updatedAt, ...fields } = input;
+        if (updatedAt && current?.updatedAt.toISOString() !== new Date(updatedAt).toISOString())
+          throw new ConflictException('Ngành hàng đã thay đổi. Vui lòng tải lại.');
+        const disabled = hidden ?? !!current?.deletedAt;
+        if (disabled && rows.some((row) => row.parentId === id && !row.deletedAt))
+          throw new ConflictException('Hãy chuyển hoặc ẩn các ngành con trước.');
+        const seen = new Set<string>(id ? [id] : []);
+        let parent = fields.parentId === undefined ? current?.parentId : fields.parentId;
+        while (parent) {
+          if (seen.has(parent))
+            throw new UnprocessableEntityException(
+              'Ngành cha không được là chính nó hoặc ngành con.',
+            );
+          seen.add(parent);
+          const ancestor = byId.get(parent);
+          if (!ancestor || (!disabled && ancestor.deletedAt))
+            throw new UnprocessableEntityException('Ngành cha không tồn tại hoặc đã ẩn.');
+          parent = ancestor.parentId;
+        }
+        const team = fields.cnTeamCode === undefined ? current?.cnTeamCode : fields.cnTeamCode;
+        if (team && (team !== current?.cnTeamCode || (!disabled && current?.deletedAt)))
+          await lockActiveTeam(tx, team);
+        if (id)
+          return tx.category.update({
+            where: { id },
+            data: {
+              ...fields,
+              ...(hidden === undefined
+                ? {}
+                : { deletedAt: hidden ? (current?.deletedAt ?? new Date()) : null }),
+            },
+          });
+        if (!fields.name || !fields.slug)
+          throw new BadRequestException('Thiếu tên hoặc đường dẫn ngành hàng.');
+        return tx.category.create({ data: { ...fields, name: fields.name, slug: fields.slug } });
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+          throw new ConflictException('Slug danh mục đã tồn tại.');
+        throw error;
+      });
+    await Promise.all([
+      this.publicCatalog.bustCache(),
+      this.redis.deleteByPattern('store:public:*'),
+    ]);
+    return saved;
   }
 
   // ------------------------------------------------------------------ update

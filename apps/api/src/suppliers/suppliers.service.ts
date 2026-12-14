@@ -549,7 +549,7 @@ export class SuppliersService {
           supplierId: supplier.id,
           storeVisible: true,
           approvedAt: { not: null },
-          product: { status: 'PUBLISHED', deletedAt: null },
+          product: { status: 'PUBLISHED', deletedAt: null, category: { deletedAt: null } },
         },
       }),
       this.prisma.sourcingRequest.count({
@@ -1534,7 +1534,7 @@ export class SuppliersService {
                   product: {
                     status: 'PUBLISHED',
                     deletedAt: null,
-                    category: { slug: query.category },
+                    category: { slug: query.category, deletedAt: null },
                   },
                 },
               },
@@ -1559,7 +1559,10 @@ export class SuppliersService {
                       product: {
                         status: 'PUBLISHED',
                         deletedAt: null,
-                        ...(query.category ? { category: { slug: query.category } } : {}),
+                        category: {
+                          deletedAt: null,
+                          ...(query.category ? { slug: query.category } : {}),
+                        },
                         OR: [
                           ...(productSearchIds && productSearchIds.length > 0
                             ? [{ id: { in: productSearchIds } }]
@@ -1596,7 +1599,11 @@ export class SuppliersService {
                   where: {
                     storeVisible: true,
                     approvedAt: { not: null },
-                    product: { status: 'PUBLISHED', deletedAt: null },
+                    product: {
+                      status: 'PUBLISHED',
+                      deletedAt: null,
+                      category: { deletedAt: null },
+                    },
                   },
                 },
               },
@@ -1638,7 +1645,7 @@ export class SuppliersService {
             supplierId: row.supplierId,
             storeVisible: true,
             approvedAt: { not: null },
-            product: { status: 'PUBLISHED', deletedAt: null },
+            product: { status: 'PUBLISHED', deletedAt: null, category: { deletedAt: null } },
           },
           orderBy: { approvedAt: 'desc' },
           take: 3,
@@ -1737,7 +1744,7 @@ export class SuppliersService {
                 where: {
                   storeVisible: true,
                   approvedAt: { not: null },
-                  product: { status: 'PUBLISHED', deletedAt: null },
+                  product: { status: 'PUBLISHED', deletedAt: null, category: { deletedAt: null } },
                 },
                 select: {
                   product: {
@@ -1873,7 +1880,7 @@ export class SuppliersService {
     const where: Prisma.ProductWhereInput = {
       status: 'PUBLISHED',
       deletedAt: null,
-      ...(query.category ? { category: { slug: query.category } } : {}),
+      category: { deletedAt: null, ...(query.category ? { slug: query.category } : {}) },
       ...(query.q
         ? {
             OR: [

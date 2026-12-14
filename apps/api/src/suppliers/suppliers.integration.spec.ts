@@ -16,7 +16,10 @@ const describeDb = RUN_DB_TESTS ? describe : describe.skip;
 
 const MAILPIT_URL = process.env.MAILPIT_URL ?? 'http://mailpit:8025';
 const PASSWORD = 'Sup3r-Secret-Pass!';
-const EMAIL_PREFIX = 'p4b-test-';
+const run = randomUUID();
+const EMAIL_PREFIX = `p4b-test-${run}-`;
+const supplierPrefix = `p4b-supplier-${run}-`;
+const categoryPrefix = `p4b-cat-${run}-`;
 
 let app: INestApplication;
 let prisma: PrismaService;
@@ -102,15 +105,21 @@ describeDb('Suppliers (P4A.2: portal P4.4 + accounts P4.5)', () => {
   });
 
   async function cleanup(): Promise<void> {
-    await prisma.product.deleteMany({ where: { sku: { startsWith: 'NCC-' } } });
-    await prisma.supplier.deleteMany({ where: { name: { startsWith: 'p4b-supplier-' } } });
+    const category = { slug: { startsWith: categoryPrefix } };
+    const products = await prisma.product.findMany({ where: { category }, select: { id: true } });
+    await prisma.searchDocument.deleteMany({
+      where: { entityType: 'product', entityId: { in: products.map((p) => p.id) } },
+    });
+    await prisma.product.deleteMany({ where: { category } });
+    await prisma.category.deleteMany({ where: category });
+    await prisma.supplier.deleteMany({ where: { name: { startsWith: supplierPrefix } } });
     await prisma.user.deleteMany({ where: { email: { startsWith: EMAIL_PREFIX } } });
     await redis.deleteByPattern('catalog:public:*');
   }
 
   async function createCategory(name: string): Promise<string> {
     const category = await prisma.category.create({
-      data: { name, slug: `p4b-cat-${Math.floor(Math.random() * 1e9)}` },
+      data: { name, slug: `${categoryPrefix}${Math.floor(Math.random() * 1e9)}` },
     });
     return category.id;
   }
@@ -124,7 +133,7 @@ describeDb('Suppliers (P4A.2: portal P4.4 + accounts P4.5)', () => {
     email: string;
   }> {
     const supplier = await prisma.supplier.create({
-      data: { name: `p4b-supplier-${label}-${Math.floor(Math.random() * 1e9)}` },
+      data: { name: `${supplierPrefix}${label}-${Math.floor(Math.random() * 1e9)}` },
     });
     const { email, accessToken } = await createUser(['supplier']);
     const user = await prisma.user.findUniqueOrThrow({ where: { email } });
@@ -277,7 +286,7 @@ describeDb('Suppliers (P4A.2: portal P4.4 + accounts P4.5)', () => {
     const supplier = await request(app.getHttpServer())
       .post('/api/v1/admin/suppliers')
       .set(admin)
-      .send({ name: `p4b-supplier-account-${Date.now()}`, province: 'Quảng Châu' });
+      .send({ name: `${supplierPrefix}account-${Date.now()}`, province: 'Quảng Châu' });
     expect(supplier.status).toBe(201);
 
     const email = makeEmail();

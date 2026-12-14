@@ -1,3 +1,4 @@
+import { isCnTeamCode } from '@cvc/shared';
 import { z } from 'zod';
 
 // P4A.1 — catalog DTOs (products, categories, sourcing cases).
@@ -92,7 +93,10 @@ export const adminProductQuerySchema = productQuerySchema.extend({
 export type AdminProductQueryInput = z.infer<typeof adminProductQuerySchema>;
 
 export const createCategorySchema = z.object({
-  name: z.string().trim().min(1).max(120),
+  name: z.string().trim().min(1).max(100),
+  nameZh: z.string().trim().min(1).max(100).nullable().optional(),
+  parentId: z.string().trim().min(1).max(191).nullable().optional(),
+  cnTeamCode: z.string().refine(isCnTeamCode).nullable().optional(),
   slug: z
     .string()
     .trim()
@@ -103,5 +107,7 @@ export const createCategorySchema = z.object({
 });
 export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
 
-export const updateCategorySchema = createCategorySchema.partial();
+export const updateCategorySchema = createCategorySchema
+  .partial()
+  .extend({ hidden: z.boolean().optional(), updatedAt: z.string().datetime().optional() });
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;

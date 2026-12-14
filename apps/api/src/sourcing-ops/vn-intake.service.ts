@@ -1530,15 +1530,15 @@ export class VnIntakeService {
           throw new NotFoundException('Ngành hàng được chọn không tồn tại.');
         }
         nextCategoryId = cat.id;
-        // Auto-map to CN01..CN09 unless staff explicitly supplied a manual team override in the same save.
+        // Keep the routing snapshot on existing requests, reset it when switching categories.
         if (
           input.targetCnTeamCode === undefined &&
-          cat.cnTeamCode &&
-          isCnTeamCode(cat.cnTeamCode)
+          (cat.id !== sheet.confirmedCategoryId || !nextTargetTeam)
         ) {
-          nextTargetTeam = cat.cnTeamCode;
+          nextTargetTeam = isCnTeamCode(cat.cnTeamCode) ? cat.cnTeamCode : null;
         }
       } else {
+        if (input.targetCnTeamCode === undefined) nextTargetTeam = null;
         nextCategoryId = null;
       }
     }

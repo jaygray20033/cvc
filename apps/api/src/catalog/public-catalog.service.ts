@@ -196,6 +196,8 @@ export class PublicCatalogService {
           id: true,
           name: true,
           slug: true,
+          nameZh: true,
+          parentId: true,
           sortIndex: true,
           _count: { select: { products: { where: { status: 'PUBLISHED', deletedAt: null } } } },
         },
@@ -204,6 +206,8 @@ export class PublicCatalogService {
         id: row.id,
         name: row.name,
         slug: row.slug,
+        nameZh: row.nameZh,
+        parentId: row.parentId,
         sortIndex: row.sortIndex,
         productCount: row._count.products,
       }));
@@ -252,7 +256,7 @@ export class PublicCatalogService {
     return this.cached(`${CACHE_PREFIX}sitemap`, async () => {
       const [products, stores] = await Promise.all([
         this.prisma.product.findMany({
-          where: { status: 'PUBLISHED', deletedAt: null },
+          where: { status: 'PUBLISHED', deletedAt: null, category: { deletedAt: null } },
           orderBy: { publishedAt: 'desc' },
           take: 1000,
           select: { sku: true, name: true, updatedAt: true, publishedAt: true },

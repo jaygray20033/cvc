@@ -15,7 +15,11 @@ import { RedisService } from '../redis/redis.service';
 const RUN_DB_TESTS = process.env.RUN_DB_TESTS === '1';
 const describeDb = RUN_DB_TESTS ? describe : describe.skip;
 
-const EMAIL_PREFIX = 'p4a-test-';
+const run = randomUUID();
+const EMAIL_PREFIX = `p4a-test-${run}-`;
+const categoryPrefix = `p4a-cat-${run}-`;
+const supplierPrefix = `p4a-supplier-${run}-`;
+const imageOwner = `p4a-image-${run}`;
 
 let app: INestApplication;
 let prisma: PrismaService;
@@ -90,19 +94,19 @@ describeDb('Catalog (P4A.1: products + public catalog + sourcing cases)', () => 
   });
 
   async function cleanup(): Promise<void> {
-    await prisma.sourcingCase.deleteMany({});
     // Delete test orders first: products/users restrict via orders.
     const testUsers = await prisma.user.findMany({
       where: { email: { startsWith: EMAIL_PREFIX } },
       select: { id: true },
     });
     const userIds = testUsers.map((user) => user.id);
+    await prisma.sourcingCase.deleteMany({ where: { publishedById: { in: userIds } } });
     await prisma.order.deleteMany({ where: { buyerId: { in: userIds } } });
     // Search docs are keyed by product id and survive product deletion, so a
     // repeated run would otherwise fill the top-200 window with stale rows.
     const testProducts = await prisma.product.findMany({
       where: {
-        OR: [{ sku: { startsWith: 'CVC-T' } }, { sku: { startsWith: 'CVC-CASE-' } }],
+        category: { slug: { startsWith: categoryPrefix } },
       },
       select: { id: true },
     });
@@ -114,18 +118,18 @@ describeDb('Catalog (P4A.1: products + public catalog + sourcing cases)', () => 
     });
     await prisma.product.deleteMany({
       where: {
-        OR: [{ sku: { startsWith: 'CVC-T' } }, { sku: { startsWith: 'CVC-CASE-' } }],
+        category: { slug: { startsWith: categoryPrefix } },
       },
     });
-    await prisma.fileObject.deleteMany({ where: { ownerId: { in: ['p4a-image-test'] } } });
-    await prisma.category.deleteMany({ where: { slug: { startsWith: 'p4a-cat-' } } });
-    await prisma.supplier.deleteMany({ where: { name: { startsWith: 'p4a-supplier-' } } });
+    await prisma.fileObject.deleteMany({ where: { ownerId: { in: [imageOwner] } } });
+    await prisma.category.deleteMany({ where: { slug: { startsWith: categoryPrefix } } });
+    await prisma.supplier.deleteMany({ where: { name: { startsWith: supplierPrefix } } });
     await prisma.user.deleteMany({ where: { email: { startsWith: EMAIL_PREFIX } } });
     await redis.deleteByPattern('catalog:public:*');
   }
 
   async function createCategory(name: string): Promise<{ id: string; slug: string }> {
-    const slug = `p4a-cat-${Math.floor(Math.random() * 1e9)}`;
+    const slug = `${categoryPrefix}${Math.floor(Math.random() * 1e9)}`;
     const category = await prisma.category.create({ data: { name, slug } });
     return { id: category.id, slug: category.slug };
   }
@@ -134,7 +138,7 @@ describeDb('Catalog (P4A.1: products + public catalog + sourcing cases)', () => 
     const file = await prisma.fileObject.create({
       data: {
         ownerType: 'product',
-        ownerId: 'p4a-image-test',
+        ownerId: imageOwner,
         bucket: 'files',
         s3Key: `p4a/image-${Date.now()}-${Math.floor(Math.random() * 1e9)}.png`,
         declaredMime: 'image/png',
@@ -149,7 +153,7 @@ describeDb('Catalog (P4A.1: products + public catalog + sourcing cases)', () => 
 
   async function createOrder(buyerId: string, status: 'COMPLETED' | 'NEGOTIATING') {
     const supplier = await prisma.supplier.create({
-      data: { name: `p4a-supplier-${Math.floor(Math.random() * 1e9)}` },
+      data: { name: `${supplierPrefix}${Math.floor(Math.random() * 1e9)}` },
     });
     return prisma.order.create({
       data: {

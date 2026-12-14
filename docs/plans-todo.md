@@ -28,12 +28,15 @@
 
 ### I1 – Ngành hàng và đội phụ trách
 
-| Ngày       | Bước I1.1                             | Người thực hiện | Kết quả                                                                                                        |
-| ---------- | ------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------- |
-| 14/12/2026 | I1.1a · Bảng đội `4f9f5a6`            | Codex           | Đã áp dụng migration bổ sung trên MySQL dev. 11/11 test I1 và H5.1 đạt, giữ chín mã ban đầu.                   |
-| 14/12/2026 | I1.1b · Điều phối `96480c0`           | Codex           | 27/27 test API, 4/4 test web. Kiểm tra đội mới, quyền, tạm dừng và đọc lịch sử.                                |
-| 14/12/2026 | I1.1c · API Super Admin `57c0c13`     | Codex           | 27/27 test API và typecheck đạt, gồm chặn sửa phân công cũ và quyền ngoài nhóm.                                |
-| 14/12/2026 | I1.1d · Admin → Danh mục → Ngành hàng | Codex           | Test giao diện tạo CN10, tạm dừng và phân công đạt. Đã kiểm tra API với MySQL dev. Chưa triển khai production. |
+| Ngày       | Bước I1.1                                       | Người thực hiện | Kết quả                                                                                                                                          |
+| ---------- | ----------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 14/12/2026 | I1.1a · Bảng đội `4f9f5a6`                      | Codex           | Đã áp dụng migration bổ sung trên MySQL dev. 11/11 test I1 và H5.1 đạt, giữ chín mã ban đầu.                                                     |
+| 14/12/2026 | I1.1b · Điều phối `96480c0`                     | Codex           | 27/27 test API, 4/4 test web. Kiểm tra đội mới, quyền, tạm dừng và đọc lịch sử.                                                                  |
+| 14/12/2026 | I1.1c · API Super Admin `57c0c13`               | Codex           | 27/27 test API và typecheck đạt, gồm chặn sửa phân công cũ và quyền ngoài nhóm.                                                                  |
+| 14/12/2026 | I1.1d · `dedb57e` Admin → Danh mục → Ngành hàng | Codex           | Test giao diện tạo CN10, tạm dừng và phân công đạt. Đã kiểm tra API với MySQL dev. Chưa triển khai production.                                   |
+| 14/12/2026 | I1.2a · API ngành hàng                          | Codex           | 23/23 test trên Docker. Hai phiếu cùng ngành giữ CN01 và CN02 theo thời điểm tạo. Các bộ test danh mục, NCC chỉ dọn dữ liệu riêng của lượt chạy. |
+
+**I1.2** — Admin xem cả ngành đã ẩn và danh sách đội qua GET `/api/v1/admin/categories/manage`. POST `/api/v1/admin/categories` hỗ trợ `parentId`, `nameZh` và `cnTeamCode` tùy chọn. PUT `/api/v1/admin/categories/:id` nhận thêm `updatedAt` để phát hiện xung đột và `hidden` để ẩn/hiện qua trường xóa mềm hiện có. Ngành cha cần chuyển hoặc ẩn hết ngành con trước khi ẩn. Mỗi ngành có đội riêng, chưa gán thì điều phối viên cần chọn đội.
 
 API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sourcing-teams` để liệt kê và tạo đội. PATCH `/api/v1/admin/sourcing-teams/:code` cập nhật tên ba ngôn ngữ và trạng thái nhận phiếu. PUT `/api/v1/admin/sourcing-teams/members/:id` nhận `codes` và `updatedAt` của nhân viên CN_SOURCING đang hoạt động, trả 409 nếu phân công đã thay đổi.
 
