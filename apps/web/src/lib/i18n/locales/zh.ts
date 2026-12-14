@@ -27,6 +27,7 @@ export const zh: TranslationShape = {
     createInvite: '生成供应商一次性邀请链接',
     revokeInvite: '撤销链接',
     invitation: '双语邀请',
+    guestInvitationDelivery: '请复制下方邀请，并通过微信直接发送给供应商。',
     revoked: '链接已撤销。',
   },
   brand: {

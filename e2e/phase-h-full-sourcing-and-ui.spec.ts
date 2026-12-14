@@ -287,6 +287,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
       .getByRole('button', { name: 'Deal Room' })
       .click();
     await staff.getByRole('button', { name: 'Tạo link tham gia 1 lần cho Nhà cung cấp' }).click();
+    await expect(staff.getByText(/gửi trực tiếp cho nhà cung cấp qua WeChat/)).toBeVisible();
     const invitation = staff.getByRole('textbox', { name: 'Lời mời song ngữ' });
     await expect(invitation).toHaveValue(/\/guest\/deal\/[^\s]+\nPIN: \d{6}$/);
     const invitationLines = (await invitation.inputValue()).split('\n');

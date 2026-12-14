@@ -39,14 +39,17 @@ export function SupplierInvitation({ roomId }: { roomId: string }) {
         {t('dealRoom.revokeInvite')}
       </Button>
       {invitation && (
-        <textarea
-          aria-label={t('dealRoom.invitation')}
-          className="w-full"
-          readOnly
-          rows={4}
-          value={invitation}
-          onFocus={(e) => e.currentTarget.select()}
-        />
+        <>
+          <p className="text-sm text-muted">{t('dealRoom.guestInvitationDelivery')}</p>
+          <textarea
+            aria-label={t('dealRoom.invitation')}
+            className="w-full"
+            readOnly
+            rows={4}
+            value={invitation}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </>
       )}
       {(issue.error || revoke.error) && (
         <Notice variant="danger">{(issue.error || revoke.error)?.message}</Notice>

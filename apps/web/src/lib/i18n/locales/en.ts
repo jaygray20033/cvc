@@ -27,6 +27,8 @@ export const en: TranslationShape = {
     createInvite: 'Create a one-time supplier link',
     revokeInvite: 'Revoke link',
     invitation: 'Bilingual invitation',
+    guestInvitationDelivery:
+      'Copy the invitation below and send it directly to the supplier on WeChat.',
     revoked: 'Link revoked.',
   },
   brand: {

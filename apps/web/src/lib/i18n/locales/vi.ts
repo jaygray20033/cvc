@@ -25,6 +25,8 @@ export const vi = {
     createInvite: 'Tạo link tham gia 1 lần cho Nhà cung cấp',
     revokeInvite: 'Thu hồi link',
     invitation: 'Lời mời song ngữ',
+    guestInvitationDelivery:
+      'Sao chép lời mời bên dưới và gửi trực tiếp cho nhà cung cấp qua WeChat.',
     revoked: 'Đã thu hồi link.',
   },
   brand: {
