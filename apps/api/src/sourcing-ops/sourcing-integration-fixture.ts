@@ -42,6 +42,7 @@ export async function createSourcingFixture() {
   const users: string[] = [];
   const requestIds: string[] = [];
   const extraCategoryIds: string[] = [];
+  const extraSupplierIds: string[] = [];
 
   async function user(role: string, sourcingRole?: SourcingStaffRole) {
     const email = 'h7-' + randomUUID() + '@example.com';
@@ -178,7 +179,12 @@ export async function createSourcingFixture() {
       await prisma.warehouseSupplier.deleteMany({ where: { legalNameZh: { in: supplierNames } } });
       await prisma.supplier.deleteMany({
         where: {
-          id: { in: suppliers.flatMap(({ supplierId }) => (supplierId ? [supplierId] : [])) },
+          id: {
+            in: [
+              ...extraSupplierIds,
+              ...suppliers.flatMap(({ supplierId }) => (supplierId ? [supplierId] : [])),
+            ],
+          },
         },
       });
       await prisma.product.deleteMany({ where: { categoryId: category.id } });
@@ -209,6 +215,7 @@ export async function createSourcingFixture() {
     key,
     category,
     extraCategoryIds,
+    extraSupplierIds,
     privateContact,
     sheet,
     user,

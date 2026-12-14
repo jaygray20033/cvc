@@ -31,6 +31,16 @@ describeSourcingDb('H7 guest supplier session', () => {
         const { orderId, dealRoomId } = selected.body;
         const profile = '/api/v1/staff/sourcing-warehouse/suppliers/' + quote.warehouseSupplierId;
         const history = profile + '/cooperation';
+        const directory = '/api/v1/staff/sourcing-warehouse/suppliers?q=' + f.key;
+        expect(
+          (
+            await f.api
+              .get(directory + '&account=external')
+              .set(f.vn.auth)
+              .expect(200)
+          ).body.total,
+        ).toBe(1);
+        expect((await f.api.get(profile).set(f.vn.auth).expect(200)).body.account).toBe('external');
         await f.api.get(history).set(f.buyer.auth).expect(403);
         const opened = await f.api.get(history).set(f.cn.auth).expect(200);
         expect(opened.body).toMatchObject({
@@ -73,6 +83,86 @@ describeSourcingDb('H7 guest supplier session', () => {
           items: [{ status, guestJoinedAt: expect.any(String) }],
         });
         expect((await f.api.get(room).set(guest).expect(200)).body.readonly).toBe(true);
+        if (status === 'COMPLETED') {
+          const admin = await f.user('admin');
+          const official = await f.user('supplier');
+          const oldOrder = await f.prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+          f.extraSupplierIds.push(oldOrder.supplierId);
+          const code = 'CN' + f.key.toUpperCase();
+          await f.prisma.warehouseSupplier.update({
+            where: { id: quote.warehouseSupplierId },
+            data: { unifiedSocialCreditCode: code },
+          });
+          await f.api
+            .post(profile + '/contacts')
+            .set(f.vn.auth)
+            .send({ channel: 'WECHAT', summary: 'Follow up' })
+            .expect(201);
+          const company = await f.prisma.supplier.create({
+            data: {
+              name: f.supplierName,
+              taxId: code,
+              accounts: { create: { userId: official.id } },
+            },
+          });
+          f.extraSupplierIds.push(company.id);
+          const body = { companyId: company.id, creditCode: code };
+          const link = (auth: typeof admin.auth, payload = body) =>
+            f.api
+              .post(profile + '/link-account')
+              .set(auth)
+              .send(payload);
+          await link(f.vn.auth).expect(403);
+          await link(admin.auth).expect(403);
+          await f.prisma.userRole.create({ data: { userId: admin.id, role: 'admin_super' } });
+          await f.prisma.user.update({
+            where: { id: official.id },
+            data: { emailVerifiedAt: null },
+          });
+          await link(admin.auth).expect(409);
+          await f.prisma.user.update({
+            where: { id: official.id },
+            data: { emailVerifiedAt: new Date() },
+          });
+          await link(admin.auth, { ...body, creditCode: 'wrong' }).expect(409);
+          expect(
+            (await f.api.get(profile).set(admin.auth).expect(200)).body.candidate,
+          ).toMatchObject(body);
+          expect((await f.api.get(profile).set(f.vn.auth).expect(200)).body.candidate).toBeNull();
+          const attempts = await Promise.all([link(admin.auth), link(admin.auth)]);
+          expect(attempts.map((a) => a.status).sort()).toEqual([200, 409]);
+          expect((await f.api.get(profile).set(f.vn.auth).expect(200)).body).toMatchObject({
+            account: 'linked',
+            firstSourceChannel: '1688',
+            quoteCount: 1,
+            quotes: [{ id: quote.id }],
+          });
+          expect(
+            (
+              await f.api
+                .get(directory + '&account=linked')
+                .set(f.vn.auth)
+                .expect(200)
+            ).body.total,
+          ).toBe(1);
+          expect((await f.api.get(history).set(f.vn.auth).expect(200)).body.completed).toBe(1);
+          expect(
+            (
+              await f.api
+                .get(profile + '/contacts')
+                .set(f.vn.auth)
+                .expect(200)
+            ).body.items[0].summary,
+          ).toBe('Follow up');
+          await f.api.get(profile).set(official.auth).expect(403);
+          expect(await f.prisma.order.findUnique({ where: { id: orderId } })).toEqual(oldOrder);
+          expect(await f.prisma.supplierStore.count({ where: { supplierId: company.id } })).toBe(0);
+          expect(
+            await f.prisma.dealRoomMember.count({
+              where: { roomId: dealRoomId, userId: official.id },
+            }),
+          ).toBe(0);
+        }
         await f.api
           .post(room + '/messages')
           .set(guest)

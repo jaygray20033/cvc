@@ -2,6 +2,7 @@ import { Role } from '@cvc/shared';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
+import { AdminGroups } from '../common/decorators/admin-groups.decorator';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
@@ -9,6 +10,8 @@ import { FilesService } from '../files/files.service';
 import {
   documentParams,
   historyPage,
+  type LinkSupplierInput,
+  linkSupplierSchema,
   type SourcingWarehouseRequoteInput,
   sourcingWarehouseRequoteSchema,
   type SourcingWarehouseSearchInput,
@@ -51,6 +54,19 @@ export class SourcingWarehouseController {
     @Query(new ZodValidationPipe(supplierDirectorySchema)) query: SupplierDirectoryInput,
   ) {
     return this.warehouse.searchSuppliers(user, query);
+  }
+
+  @Post('suppliers/:supplierId/link-account')
+  @Roles(Role.Admin)
+  @AdminGroups('admin_super')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Xác nhận liên kết hồ sơ với công ty có tài khoản đã xác thực' })
+  linkAccount(
+    @CurrentUser() user: AccessPayload,
+    @Param(new ZodValidationPipe(supplierParams)) params: { supplierId: string },
+    @Body(new ZodValidationPipe(linkSupplierSchema)) body: LinkSupplierInput,
+  ) {
+    return this.warehouse.linkAccount(user, params.supplierId, body);
   }
 
   @Get('suppliers/:supplierId/cooperation')

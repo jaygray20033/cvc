@@ -3016,6 +3016,11 @@ export const zh: TranslationShape = {
     submittedQuotesHistoryTitle: '本任务已回传越南的供应商方案 ({{count}})',
   },
   supplierDirectory: {
+    match: '已验证账号的公司',
+    confirmCompany: '我已核对公司身份和信用代码。关联只适用于新交易。',
+    linkAccount: '确认关联',
+    noMatch: '请核对企业信息。需要唯一一家信用代码相符、未关联且拥有已验证邮箱的有效账号的企业。',
+    linkFailed: '无法关联，请刷新档案并核对企业信息。',
     cooperation: '合作记录',
     active: '进行中',
     completed: '已完成',

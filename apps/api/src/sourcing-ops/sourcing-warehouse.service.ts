@@ -1,6 +1,7 @@
 import { buildFastReQuoteTemplate, type NormalizedBilingualSpec } from '@cvc/shared';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -18,12 +19,83 @@ import {
   type StaffSourcingContext,
 } from './sourcing-data-separation.service';
 import type {
+  LinkSupplierInput,
   SourcingWarehouseRequoteInput,
   SourcingWarehouseSearchInput,
   SupplierContactInput,
   SupplierDirectoryInput,
 } from './sourcing-warehouse.dto';
 import { lockActiveTeam } from './team-registry';
+
+const accountCounts = { select: { _count: { select: { accounts: true } } } } as const;
+
+// A Deal Room may have created an order-only supplier. Never replace an actual account.
+async function linkCandidate(db: Prisma.TransactionClient, id: string) {
+  const row = await db.warehouseSupplier.findUnique({
+    where: { id },
+    select: {
+      identityReviewRequired: true,
+      legalVerificationStatus: true,
+      unifiedSocialCreditCode: true,
+      supplierId: true,
+      supplier: accountCounts,
+    },
+  });
+  const code = row?.unifiedSocialCreditCode?.trim().toUpperCase();
+  if (
+    !row ||
+    !code ||
+    row.identityReviewRequired ||
+    row.legalVerificationStatus === 'FLAGGED' ||
+    row.supplier?._count.accounts
+  )
+    return null;
+  if (row.supplierId) {
+    const guestOrder = await db.sourcingOptionProposal.findFirst({
+      where: {
+        warehouseSupplierId: id,
+        status: 'SELECTED',
+        request: { dealRoom: { order: { supplierId: row.supplierId } } },
+      },
+      select: { id: true },
+    });
+    if (!guestOrder) return null;
+  }
+  const companies = await db.supplier.findMany({
+    where: {
+      deletedAt: null,
+      status: 'ACTIVE',
+      country: 'CN',
+      warehouseSupplier: null,
+      OR: [{ businessRegNo: code }, { taxId: code }],
+      accounts: {
+        some: {
+          status: 'ACTIVE',
+          user: {
+            status: 'ACTIVE',
+            emailVerifiedAt: { not: null },
+            userRoles: { some: { role: 'supplier' } },
+          },
+        },
+      },
+    },
+    select: { id: true, name: true, businessRegNo: true, taxId: true },
+    take: 2,
+  });
+  const company = companies[0];
+  if (
+    companies.length !== 1 ||
+    !company ||
+    ![company.businessRegNo, company.taxId].some((v) => v?.trim().toUpperCase() === code)
+  )
+    return null;
+  return {
+    previousId: row.supplierId,
+    companyId: company.id,
+    name: company.name,
+    creditCode: code,
+  };
+}
 
 interface WarehouseSupplierView {
   firstSourceChannel: string | null;
@@ -270,7 +342,8 @@ export class SourcingWarehouseService {
     await this.requireWarehouseActor(actor);
     const where: Prisma.WarehouseSupplierWhereInput = { firstSourceChannel: q.source };
     if (q.review === 'true') where.identityReviewRequired = true;
-    if (q.account) where.supplierId = q.account === 'external' ? null : { not: null };
+    if (q.account === 'linked') where.supplier = { accounts: { some: {} } };
+    if (q.account === 'external') where.NOT = { supplier: { is: { accounts: { some: {} } } } };
     if (q.q)
       where.OR = [
         { legalNameZh: { contains: q.q } },
@@ -332,7 +405,7 @@ export class SourcingWarehouseService {
           city: true,
           industrialCluster: true,
           firstSourceChannel: true,
-          supplierId: true,
+          supplier: accountCounts,
           identityReviewRequired: true,
           legalVerificationStatus: true,
           _count: { select: { quoteHistories: { where: quote } } },
@@ -356,11 +429,11 @@ export class SourcingWarehouseService {
       page: q.page,
       limit: q.limit,
       total,
-      items: rows.map(({ supplierId, _count, quoteHistories, ...supplier }) => {
+      items: rows.map(({ supplier: company, _count, quoteHistories, ...supplier }) => {
         const latest = quoteHistories[0];
         return {
           ...supplier,
-          account: supplierId ? 'linked' : 'external',
+          account: company?._count.accounts ? 'linked' : 'external',
           quoteCount: _count.quoteHistories,
           latestQuote: latest ? { ...latest, unitPriceCny: latest.unitPriceCny.toString() } : null,
         };
@@ -500,6 +573,52 @@ export class SourcingWarehouseService {
     return fileId;
   }
 
+  async linkAccount(actor: AccessPayload, id: string, input: LinkSupplierInput) {
+    await this.requireSupplier(actor, id);
+    const conflict = () =>
+      new ConflictException({
+        code: 'SUPPLIER_LINK_CONFLICT',
+        message: 'Hồ sơ chưa đủ điều kiện hoặc liên kết đã thay đổi.',
+      });
+    const result = await this.prisma
+      .$transaction(
+        async (tx) => {
+          const candidate = await linkCandidate(tx, id);
+          if (
+            !candidate ||
+            candidate.companyId !== input.companyId ||
+            candidate.creditCode !== input.creditCode
+          )
+            throw conflict();
+          const linked = await tx.warehouseSupplier.updateMany({
+            where: { id, supplierId: candidate.previousId },
+            data: { supplierId: candidate.companyId },
+          });
+          if (linked.count !== 1) throw conflict();
+          return candidate;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      )
+      .catch((error: unknown) => {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          ['P2002', 'P2034'].includes(error.code)
+        )
+          throw conflict();
+        throw error;
+      });
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'sourcing.warehouse.supplier.link',
+      entityType: 'WarehouseSupplier',
+      entityId: id,
+      before: { supplierId: result.previousId },
+      after: { supplierId: result.companyId },
+    });
+    return { account: 'linked' };
+  }
+
   async supplierProfile(
     actor: AccessPayload,
     id: string,
@@ -511,7 +630,7 @@ export class SourcingWarehouseService {
       where: { id },
       select: {
         ...fields.warehouseSupplier.select,
-        supplierId: true,
+        supplier: accountCounts,
         establishedYear: true,
         factoryScale: true,
         certificationsSummary: true,
@@ -549,9 +668,22 @@ export class SourcingWarehouseService {
       entityType: 'WarehouseSupplier',
       entityId: id,
     });
+    const linked = !!row.supplier?._count.accounts;
+    const canLink =
+      !linked &&
+      actor.role === 'admin' &&
+      !!(await this.prisma.userRole.findUnique({
+        where: { userId_role: { userId: actor.sub, role: 'admin_super' } },
+        select: { id: true },
+      }));
+    const candidate = canLink ? await linkCandidate(this.prisma, id) : null;
     return assertNoCustomerPiiInCnPayload({
       ...mapSupplier(row),
-      account: row.supplierId ? 'linked' : 'external',
+      account: linked ? 'linked' : 'external',
+      canLink,
+      candidate: candidate
+        ? { companyId: candidate.companyId, name: candidate.name, creditCode: candidate.creditCode }
+        : null,
       establishedYear: row.establishedYear,
       factoryScale: row.factoryScale,
       certificationsSummary: row.certificationsSummary,

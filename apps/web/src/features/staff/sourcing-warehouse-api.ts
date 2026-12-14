@@ -191,6 +191,8 @@ type DirectoryRow = Pick<
   };
 };
 type SupplierProfile = Omit<SourcingWarehouseSupplier, 'latestQuote' | 'quotes'> & {
+  canLink: boolean;
+  candidate: { name: string; companyId: string; creditCode: string } | null;
   account: 'linked' | 'external';
   establishedYear: number | null;
   factoryScale: string | null;
@@ -215,6 +217,11 @@ type SupplierProfile = Omit<SourcingWarehouseSupplier, 'latestQuote' | 'quotes'>
   >;
 };
 export const sourcingWarehouseApi = {
+  linkAccount: (id: string, body: { companyId: string; creditCode: string }) =>
+    apiRequest(
+      `/api/v1/staff/sourcing-warehouse/suppliers/${encodeURIComponent(id)}/link-account`,
+      { method: 'POST', body },
+    ),
   supplier: (id: string, page: number, signal?: AbortSignal) =>
     apiRequest<SupplierProfile>(
       `/api/v1/staff/sourcing-warehouse/suppliers/${encodeURIComponent(id)}?page=${page}&limit=10`,

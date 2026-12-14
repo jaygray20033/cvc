@@ -1,10 +1,10 @@
 import { Currency } from '@cvc/shared';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
-import { AsyncStateView, Badge, Button, Modal } from '@/components/ui';
+import { AsyncStateView, Badge, Button, Checkbox, Modal } from '@/components/ui';
 import { formatMoney } from '@/lib/format';
 
 import { sourcingWarehouseApi } from '../sourcing-warehouse-api';
@@ -15,6 +15,19 @@ import { SupplierCooperation } from './SupplierCooperation';
 export function SupplierProfile({ id, onClose }: { id: string; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const [page, setPage] = useState(1);
+  const cache = useQueryClient();
+  const [confirmed, setConfirmed] = useState('');
+  const link = useMutation({
+    mutationFn: (body: { companyId: string; creditCode: string }) =>
+      sourcingWarehouseApi.linkAccount(id, body),
+    onSettled: async () => {
+      setConfirmed('');
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: ['warehouse-supplier', id] }),
+        cache.invalidateQueries({ queryKey: ['warehouse-suppliers'] }),
+      ]);
+    },
+  });
   const query = useQuery({
     queryKey: ['warehouse-supplier', id, page],
     queryFn: ({ signal }) => sourcingWarehouseApi.supplier(id, page, signal),
@@ -25,6 +38,8 @@ export function SupplierProfile({ id, onClose }: { id: string; onClose: () => vo
     onSuccess: ({ url }) => window.location.assign(url),
   });
   const s = query.data;
+  const candidate = s?.candidate;
+  const identity = JSON.stringify(candidate);
   return (
     <Modal open onClose={onClose} title={t('supplierDirectory.profile')} maxWidthClass="max-w-3xl">
       <AsyncStateView
@@ -83,6 +98,37 @@ export function SupplierProfile({ id, onClose }: { id: string; onClose: () => vo
               ))}
             </div>
             {download.isError && <p role="alert">{t('supplierDirectory.fileError')}</p>}
+            {s.canLink &&
+              (candidate ? (
+                <section className="space-y-2 rounded-lg border border-line p-3">
+                  <h3 className="font-semibold">{t('supplierDirectory.match')}</h3>
+                  <p>
+                    {candidate.name} · {candidate.creditCode}
+                  </p>
+                  <Checkbox
+                    label={t('supplierDirectory.confirmCompany')}
+                    checked={confirmed === identity}
+                    disabled={link.isPending}
+                    onChange={(e) => setConfirmed(e.target.checked ? identity : '')}
+                  />
+                  <Button
+                    size="sm"
+                    loading={link.isPending}
+                    disabled={confirmed !== identity || link.isPending}
+                    onClick={() =>
+                      link.mutate({
+                        companyId: candidate.companyId,
+                        creditCode: candidate.creditCode,
+                      })
+                    }
+                  >
+                    {t('supplierDirectory.linkAccount')}
+                  </Button>
+                  {link.isError && <p role="alert">{t('supplierDirectory.linkFailed')}</p>}
+                </section>
+              ) : (
+                <p className="text-muted">{t('supplierDirectory.noMatch')}</p>
+              ))}
             <SupplierCooperation id={id} />
             <SupplierContacts id={id} />
             <h3 className="font-semibold">

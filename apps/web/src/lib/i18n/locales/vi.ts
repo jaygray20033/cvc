@@ -3187,6 +3187,13 @@ export const vi = {
     submittedQuotesHistoryTitle: 'Các phương án NCC đã bàn giao về Việt Nam ({{count}})',
   },
   supplierDirectory: {
+    match: 'Công ty có tài khoản đã xác thực',
+    confirmCompany:
+      'Tôi đã đối chiếu pháp nhân và mã doanh nghiệp. Liên kết chỉ áp dụng cho giao dịch mới.',
+    linkAccount: 'Xác nhận liên kết',
+    noMatch:
+      'Cần đúng một công ty có tài khoản hoạt động đã xác thực email, trùng mã doanh nghiệp và chưa liên kết. Hãy kiểm tra cả trạng thái đối chiếu hồ sơ.',
+    linkFailed: 'Không thể liên kết. Tải lại hồ sơ và kiểm tra thông tin công ty.',
     cooperation: 'Lịch sử hợp tác',
     active: 'Đang giao dịch',
     completed: 'Hoàn tất',

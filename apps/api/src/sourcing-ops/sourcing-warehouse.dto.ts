@@ -18,6 +18,14 @@ export const supplierContactSchema = z
   .strict();
 export type SupplierContactInput = z.infer<typeof supplierContactSchema>;
 
+export const linkSupplierSchema = z
+  .object({
+    companyId: z.string().trim().min(1).max(64),
+    creditCode: z.string().trim().min(1).max(64),
+  })
+  .strict();
+export type LinkSupplierInput = z.infer<typeof linkSupplierSchema>;
+
 export type SourcingWarehouseSearchInput = z.infer<typeof sourcingWarehouseSearchSchema>;
 
 export const supplierParams = z.object({ supplierId: z.string().trim().min(1).max(64) });

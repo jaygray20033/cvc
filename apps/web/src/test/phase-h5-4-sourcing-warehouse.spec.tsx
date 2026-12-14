@@ -275,6 +275,7 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
   it('DoD: shows 3 historical suppliers + price timeline, then re-quotes 3 suppliers at a new quantity in one click without re-entering specs', async () => {
     const user = userEvent.setup();
     const notes: object[] = [];
+    let linked: unknown = null;
     const captured: {
       payload: {
         productId: string;
@@ -328,10 +329,18 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
             });
           return jsonResponse({ items: notes, hasNext: false });
         }
+        if (url.endsWith('/suppliers/supplier-1/link-account') && method === 'POST') {
+          linked = JSON.parse(String(init?.body));
+          return jsonResponse({ account: 'linked' });
+        }
         if (url.includes('/api/v1/staff/sourcing-warehouse/suppliers/supplier-1?')) {
           return jsonResponse({
             ...suppliers[0],
-            account: 'external',
+            account: linked ? 'linked' : 'external',
+            canLink: !linked,
+            candidate: linked
+              ? null
+              : { name: 'Quang Diệu', companyId: 'registered', creditCode: '91442000MA5100001A' },
             hasLicense: true,
             hasCard: false,
             page: 1,
@@ -464,6 +473,16 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
     expect(await screen.findByText('wx_guangyao')).toBeInTheDocument();
     expect(await screen.findByText('ORD-15 · Đã hoàn tất')).toBeInTheDocument();
     expect(screen.getByText(/Khách mời tham gia/)).toBeInTheDocument();
+    const confirm = screen.getByRole('button', { name: 'Xác nhận liên kết' });
+    expect(confirm).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: /Tôi đã đối chiếu/ }));
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(linked).toEqual({ companyId: 'registered', creditCode: '91442000MA5100001A' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Xác nhận liên kết' })).not.toBeInTheDocument(),
+    );
     await user.click(screen.getByRole('button', { name: 'Ghi liên hệ' }));
     expect(notes).toHaveLength(0);
     await user.type(screen.getByLabelText(/Nội dung trao đổi với NCC/), 'Gửi mẫu');

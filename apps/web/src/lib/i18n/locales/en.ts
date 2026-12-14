@@ -3197,6 +3197,13 @@ export const en: TranslationShape = {
     submittedQuotesHistoryTitle: 'Supplier Options Delivered to Vietnam ({{count}})',
   },
   supplierDirectory: {
+    match: 'Company with a verified account',
+    confirmCompany:
+      'I checked the legal identity and registration code. Linking applies only to new deals.',
+    linkAccount: 'Confirm link',
+    noMatch:
+      'Check the profile review status. Exactly one unlinked company must match the code and have an active account with verified email.',
+    linkFailed: 'Unable to link. Reload the profile and check company details.',
     cooperation: 'Cooperation history',
     active: 'In progress',
     completed: 'Completed',
