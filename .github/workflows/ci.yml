@@ -80,6 +80,8 @@ jobs:
           mysql -h 127.0.0.1 -uroot -proot -e "SET GLOBAL log_bin_trust_function_creators = 1; GRANT ALL PRIVILEGES ON *.* TO 'cvc'@'%'; FLUSH PRIVILEGES;"
       - run: pnpm --filter api prisma:generate
       - run: pnpm --filter api prisma:deploy
+      - name: Seed the integration test database
+        run: pnpm --filter api seed:dev
       - name: Frontend unit & accessibility tests (Vitest)
         run: pnpm --filter web test
       - name: Backend unit, integration & coverage gates (T11 >= 90% money/contracts/RBAC, >= 70% rest)

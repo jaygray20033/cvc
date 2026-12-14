@@ -323,30 +323,29 @@ export default function GuestSupplierDealRoomPage() {
                           </Button>
                         </form>
                       )}
-                    {!view.data?.readonly &&
-                      ['REQUESTED', 'REVISION_REQUESTED', 'UPLOADED'].includes(sample.status) && (
-                        <form
-                          className="grid gap-2"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            updateSample.mutate({
-                              id: sample.id,
-                              action: 'ship',
-                              form: new FormData(event.currentTarget),
-                            });
-                          }}
-                        >
-                          <label>
-                            承运商 <input name="carrier" required maxLength={100} />
-                          </label>
-                          <label>
-                            运单号 <input name="trackingNo" required maxLength={100} />
-                          </label>
-                          <Button type="submit" disabled={updateSample.isPending}>
-                            确认寄出样品
-                          </Button>
-                        </form>
-                      )}
+                    {!view.data?.readonly && sample.status === 'UPLOADED' && (
+                      <form
+                        className="grid gap-2"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          updateSample.mutate({
+                            id: sample.id,
+                            action: 'ship',
+                            form: new FormData(event.currentTarget),
+                          });
+                        }}
+                      >
+                        <label>
+                          承运商 <input name="carrier" required maxLength={100} />
+                        </label>
+                        <label>
+                          运单号 <input name="trackingNo" required maxLength={100} />
+                        </label>
+                        <Button type="submit" disabled={updateSample.isPending}>
+                          确认寄出样品
+                        </Button>
+                      </form>
+                    )}
                   </section>
                 ))}
               </Card>

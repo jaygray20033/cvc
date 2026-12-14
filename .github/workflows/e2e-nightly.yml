@@ -65,6 +65,7 @@ jobs:
       E2E_APP_URL: ${{ vars.STAGING_APP_URL || 'http://localhost:5180' }}
       E2E_API_URL: ${{ vars.STAGING_API_URL || 'http://localhost:3000' }}
       E2E_MAILPIT_URL: ${{ vars.STAGING_MAILPIT_URL || 'http://localhost:8026' }}
+      E2E_PHASE_H_FIXTURES: ${{ !vars.STAGING_APP_URL && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -84,7 +85,9 @@ jobs:
           pnpm --filter api prisma:deploy
           pnpm build
           pnpm --filter api seed:dev
+          node -e 'const url = process.env.API_URL; require("fs").writeFileSync("apps/web/dist/config.js", "window.__CVC_CONFIG__ = " + JSON.stringify({ apiUrl: url, wsUrl: url }) + ";");'
           NODE_ENV=development PORT=3000 node apps/api/dist/main.js &
+          NODE_ENV=development node apps/api/dist/worker.js &
           pnpm --filter web preview --host 127.0.0.1 --port 5180 &
           for i in $(seq 1 30); do curl -fsS http://localhost:3000/health && curl -fsS http://localhost:5180 && break || sleep 2; done
       - name: Run T6 Desktop Chromium & T7 Mobile 360px E2E Suites

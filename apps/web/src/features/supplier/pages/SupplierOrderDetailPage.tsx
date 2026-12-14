@@ -333,9 +333,7 @@ export default function SupplierOrderDetailPage() {
         order.samples.map((sample) => {
           const canUpload =
             canActOnSamples && ['REQUESTED', 'REVISION_REQUESTED'].includes(sample.status);
-          const canShip =
-            canActOnSamples &&
-            ['REQUESTED', 'UPLOADED', 'REVISION_REQUESTED'].includes(sample.status);
+          const canShip = canActOnSamples && sample.status === 'UPLOADED';
           const canAddStop =
             canActOnSamples && ['SENT', 'SHIPPED', 'IN_TRANSIT'].includes(sample.status);
 
