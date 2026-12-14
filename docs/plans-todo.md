@@ -107,6 +107,18 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 ### I5 – Nghiệm thu xuyên suốt
 
+#### I5.1e · Xác minh tên miền và phần chờ nghiệm thu, 15/12/2026
+
+- Chỉ đọc [trang chủ](https://muahobangium.com/), [đăng nhập](https://muahobangium.com/login), [danh mục](https://muahobangium.com/market) và [danh bạ](https://muahobangium.com/gian-hang). Trang chủ tải `/assets/index-CasBM36N.js`, khác `/assets/index-C8AK6gS_.js` của build Vite dev. Chưa xác định commit, vai trò staging hay production của tên miền. Không thay đổi dữ liệu hay triển khai.
+- [Kiểm tra Chromium chỉ đọc](../e2e/i51-public-zh.spec.ts) trên bản build dev đạt. Trên tên miền, cả bốn trang trả 200, hiển thị tiếng Trung ở 360 px khi chặn tài nguyên ngoài. Điều kiện không phụ thuộc bên ngoài **chưa đạt** do tham chiếu `fonts.googleapis.com` và `fonts.gstatic.com`. Tải trang chủ bình thường có yêu cầu đến cả hai. Mã nguồn dev dùng font tự lưu. Sau khi xác nhận bản triển khai và cập nhật HTML/cache, chạy lại riêng `pnpm exec playwright test e2e/i51-public-zh.spec.ts` với `E2E_APP_URL` trỏ đến môi trường cần thử. Không chạy bộ tạo đơn thử trên tên miền đang phục vụ khách.
+- Chưa có bằng chứng từ mạng Trung Quốc đại lục. Khi có môi trường thử được xác nhận, ghi mã build, thời gian, tỉnh/thành, nhà mạng, trình duyệt và kết quả đăng nhập, tải ảnh, gửi hồ sơ, nhận và trả phiếu. Ghi tên miền lỗi và thời gian phản hồi, tránh ghi cookie, mã mời hoặc thông tin khách hàng. Cần người song ngữ đối chiếu bản dịch thật với bản gốc sau khi chốt nhà cung cấp và điều kiện xử lý dữ liệu.
+
+#### I5.1d · Dịch và hiển thị, 15/12/2026
+
+- [Kịch bản API](../apps/api/src/catalog/i51-store-workflow.integration.spec.ts) đi từ tài khoản NCC đến khách Việt qua MySQL, Redis và BullMQ. Hồ sơ chờ duyệt chưa công khai, hết hạn mức vẫn giữ bản gốc, admin yêu cầu dịch lại thành công. Bản sửa của NCC không thay thế bài đang hiển thị cho tới khi được duyệt. Tìm tiếng Việt không dấu thấy bản mới và loại bản cũ. Đạt 7/7 test cùng các bộ kiểm tra hồ sơ, tệp, quyền và riêng tư với thời hạn 60 giây mỗi test. Lượt đầu có truy vấn thử vượt giới hạn 48 và ca sao lưu tệp vượt 5 giây.
+- [Playwright](../e2e/i43-catalog.spec.ts) thử giao diện với phản hồi mô phỏng ở 360 và 1440 px, chuyển Việt–Trung, giữ tùy chọn, hiện bản gốc khi chờ hoặc lỗi rồi khôi phục và xem bản gốc mới. Cùng H6 và H7 đạt 9/9 trên Chromium bằng Playwright 1.65.2 với Vite preview và API dev tại `c15d7c5`. H7 có khách, VN, TQ và khách mời thực hiện giao dịch thử trên Docker dev. Lượt dùng Vite dev server vượt ngưỡng 2 MiB do tải mã phát triển. Bản build qua đúng ngưỡng gốc.
+- Để dừng dịch, đặt `CATALOG_TRANSLATE_PROVIDER=off` và tạo lại cả API lẫn worker với cấu hình mới. Xác minh không thêm job mới, API dịch bù trả 409 cho admin toàn quyền và bài gốc vẫn đọc được. Tắt tác vụ không gỡ bản dịch đã lưu. Nếu cần ẩn một bản dịch sai, lưu bản sửa tay chờ duyệt và kiểm tra lại trang công khai. Khi bật lại, dùng dịch bù theo lô I4.2b. Hiện chỉ có bộ mô phỏng trong dev/test, chưa có dịch vụ dịch thật.
+
 #### I5.1c · Kiểm tra dữ liệu công khai, 15/12/2026
 
 - [Test hồi quy](../apps/api/src/catalog/i51-public-privacy.integration.spec.ts) tái hiện email và giá nhập trong phần văn bản gốc của gian hàng đã duyệt từ dữ liệu cũ. Đã lọc trước khi trả hồ sơ, danh bạ, chú thích, thông tin gian hàng trên thẻ sản phẩm và trước khi lưu cache. Đổi phiên bản khóa Redis để không dùng lại bản cũ. Tìm kiếm chỉ trả các khóa điều hướng cho sản phẩm và gian hàng, loại tiêu đề không an toàn kể cả chỉ mục cũ.
@@ -128,14 +140,14 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 - [ ] **I5.1 · Kiểm thử và bàn giao** — Chạy lint, typecheck, unit, integration MySQL và Playwright trong Docker. Ghi kết quả theo từng kịch bản dưới đây, kèm phiên bản build, môi trường, ngày, bằng chứng và lỗi còn mở. Kiểm tra migration bổ sung, sao lưu, phương án tắt dịch và quay lại bản ổn định. Chỉ ghi đã triển khai sau khi kiểm chứng đúng phiên bản trên môi trường đích.
 
-| Kịch bản                   | Điều kiện đạt                                                                                                                                   | Kết quả         |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| Admin → VN → TQ            | Thêm đội và ngành ngoài danh sách cũ, phân đúng người, giữ SLA và quyền                                                                         | Đạt dev · I5.1b |
-| TQ → VN → kho              | Một phiếu ba NCC khác nguồn, có NCC mới và cũ. Không chốt vẫn lưu, gửi lại không nhân đôi                                                       | Đạt dev · I5.1b |
-| Kho → hỏi lại → Deal Room  | Giá mới và cũ tra cứu được, liên kết tài khoản không mất nguồn đầu tiên, link khách mời hết quyền đúng lúc                                      | Đạt dev · I5.1b |
-| NCC Trung → khách Việt     | Đăng, duyệt, tìm bằng tiếng Việt, xem gốc, chỉnh sửa, dịch lỗi và dịch lại trên máy tính và màn hình 360px                                      | Chưa chạy       |
-| Bảo mật                    | Khách không nhận giá vốn, liên hệ riêng, nguồn nội bộ qua bản dịch, tìm kiếm, API, cache hoặc tệp                                               | Đạt dev · I5.1c |
-| Staging và mạng Trung Quốc | Người kiểm duyệt song ngữ xác nhận chất lượng dịch thật sau phê duyệt. Kiểm tra đăng nhập, tải ảnh, gửi bài và trả phiếu từ trình duyệt đại lục | Chưa chạy       |
+| Kịch bản                   | Điều kiện đạt                                                                                                                                   | Kết quả          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| Admin → VN → TQ            | Thêm đội và ngành ngoài danh sách cũ, phân đúng người, giữ SLA và quyền                                                                         | Đạt dev · I5.1b  |
+| TQ → VN → kho              | Một phiếu ba NCC khác nguồn, có NCC mới và cũ. Không chốt vẫn lưu, gửi lại không nhân đôi                                                       | Đạt dev · I5.1b  |
+| Kho → hỏi lại → Deal Room  | Giá mới và cũ tra cứu được, liên kết tài khoản không mất nguồn đầu tiên, link khách mời hết quyền đúng lúc                                      | Đạt dev · I5.1b  |
+| NCC Trung → khách Việt     | Đăng, duyệt, tìm bằng tiếng Việt, xem gốc, chỉnh sửa, dịch lỗi và dịch lại trên máy tính và màn hình 360px                                      | Đạt dev · I5.1d  |
+| Bảo mật                    | Khách không nhận giá vốn, liên hệ riêng, nguồn nội bộ qua bản dịch, tìm kiếm, API, cache hoặc tệp                                               | Đạt dev · I5.1c  |
+| Staging và mạng Trung Quốc | Người kiểm duyệt song ngữ xác nhận chất lượng dịch thật sau phê duyệt. Kiểm tra đăng nhập, tải ảnh, gửi bài và trả phiếu từ trình duyệt đại lục | Chưa đạt · I5.1e |
 
 ---
 
