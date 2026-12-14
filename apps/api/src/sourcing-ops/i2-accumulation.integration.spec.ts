@@ -1,6 +1,95 @@
 import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
 
 describeSourcingDb('I2.2 atomic accumulation', () => {
+  it('preserves original sources, price history and distinct legal identities', async () => {
+    const f = await createSourcingFixture();
+    try {
+      const { taskPath } = await f.prepareQuote();
+      const code = 'A' + f.key.toUpperCase();
+      const basic = {
+        legalNameZh: f.supplierName,
+        quantity: 200,
+        unitPriceCny: '17.9801',
+        leadTimeDays: 8,
+        moq: 20,
+        validUntil: '2027-01-31',
+        legalVerificationConfirmed: true,
+      };
+      const send = (path: string, options: object[]) =>
+        f.api
+          .post(path + '/submit-results')
+          .set(f.cn.auth)
+          .send({ sourcingChannelsUsed: ['1688', 'ALIBABA', 'INTERNAL_DB'], options });
+      await send(taskPath, [{ ...basic, sourceChannel: '1688', validUntil: '2027-02-30' }]).expect(
+        400,
+      );
+      await send(taskPath, [
+        { ...basic, sourceChannel: '1688', unifiedSocialCreditCode: code },
+        { ...basic, sourceChannel: 'ALIBABA', unifiedSocialCreditCode: 'B' + code },
+      ]).expect(200);
+      const original = await f.prisma.warehouseSupplier.findUniqueOrThrow({
+        where: { unifiedSocialCreditCode: code },
+      });
+      const other = await f.prisma.warehouseSupplier.findUniqueOrThrow({
+        where: { unifiedSocialCreditCode: 'B' + code },
+      });
+      expect(original.identityReviewRequired).toBe(false);
+      expect(other).toMatchObject({
+        identityReviewRequired: true,
+        legalVerificationStatus: 'PENDING',
+        firstSourceChannel: 'ALIBABA',
+      });
+      const next = await f.prepareQuote();
+      const linked = {
+        existingWarehouseSupplierId: original.id,
+        sourceChannel: 'INTERNAL_DB',
+        quantity: 300,
+        unitPriceCny: '16.0001',
+      };
+      await send(next.taskPath, [{ ...linked, unifiedSocialCreditCode: 'B' + code }]).expect(409);
+      await send(next.taskPath, [linked]).expect(200);
+      const last = await f.prepareQuote();
+      await send(last.taskPath, [
+        {
+          ...basic,
+          sourceChannel: 'ALIBABA',
+          unifiedSocialCreditCode: code.toLowerCase(),
+          unitPriceCny: '15.0001',
+        },
+      ]).expect(200);
+      const saved = await f.prisma.warehouseSupplier.findUniqueOrThrow({
+        where: { id: original.id },
+        include: { quoteHistories: { orderBy: { quotedAt: 'asc' } } },
+      });
+      expect(saved.firstSourceChannel).toBe('1688');
+      expect(saved.quoteHistories.map((q) => q.unitPriceCny.toString())).toEqual([
+        '17.9801',
+        '16.0001',
+        '15.0001',
+      ]);
+      expect(saved.quoteHistories[0]).toMatchObject({
+        currency: 'CNY',
+        validUntil: new Date('2027-01-31'),
+        moq: 20,
+        leadTimeDays: 8,
+      });
+      expect(new Set(saved.quoteHistories.map((q) => q.warehouseProductId)).size).toBe(1);
+      const queue = await f.api
+        .get('/api/v1/staff/sourcing-warehouse?review=true&q=' + f.key)
+        .set(f.vn.auth)
+        .expect(200);
+      expect(queue.body.total).toBe(1);
+      const detail = await f.api
+        .get('/api/v1/staff/sourcing-warehouse/' + queue.body.items[0].id)
+        .set(f.vn.auth)
+        .expect(200);
+      expect(detail.body.suppliers).toContainEqual(
+        expect.objectContaining({ id: other.id, identityReviewRequired: true }),
+      );
+    } finally {
+      await f.close();
+    }
+  }, 60000);
   it('rolls back partial submissions and accepts exactly one simultaneous retry', async () => {
     const f = await createSourcingFixture();
     try {

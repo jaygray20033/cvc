@@ -76,6 +76,7 @@ export const cnSupplierOptionSubmissionSchema = z
     legalVerificationConfirmed: z.boolean().default(false),
     sourceChannel: z.enum(CN_SOURCING_CHANNELS),
     sourceNote: z.string().trim().max(300).optional(),
+    validUntil: z.string().date().optional(),
     unitPriceCny: z
       .string()
       .trim()

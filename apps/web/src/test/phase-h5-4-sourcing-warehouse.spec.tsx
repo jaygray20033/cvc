@@ -131,6 +131,8 @@ const suppliers = [
     supplierContactPhone: '13800000003',
     supplierContactWechat: 'wx_hongda',
     legalVerificationStatus: 'PENDING',
+    firstSourceChannel: 'FAIR_WECHAT',
+    identityReviewRequired: true,
     quoteCount: 1,
     latestQuote: {
       id: 'q-c-1',
@@ -194,6 +196,7 @@ const detail = {
   priceHistory: [
     {
       quoteId: 'q-a-1',
+      validUntil: '2027-01-31',
       supplierId: 'sup-a',
       supplierNameZh: '中山市古镇光耀照明科技有限公司',
       supplierNameVi: 'Quang Diệu Lighting',
@@ -384,6 +387,9 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
     expect(screen.getAllByText('中山市古镇星辉照明电器有限公司').length).toBeGreaterThan(0);
     expect(screen.getAllByText('中山市古镇宏达光电制造厂').length).toBeGreaterThan(0);
     expect(screen.getByText('功率')).toBeInTheDocument();
+    expect(screen.getByText('Cần đối chiếu pháp nhân')).toBeInTheDocument();
+    expect(screen.getByText(/Nguồn 6 · Hội chợ/)).toBeInTheDocument();
+    expect(screen.getByText(/2027-01-31/)).toBeInTheDocument();
     expect(screen.getByText('防护等级')).toBeInTheDocument();
 
     // Change only today's quantity; specs/images are reused automatically.

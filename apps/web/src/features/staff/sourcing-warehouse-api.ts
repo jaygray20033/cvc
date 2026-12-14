@@ -44,6 +44,8 @@ export interface SourcingWarehouseProductListResponse {
 }
 
 export interface SourcingWarehouseQuote {
+  validUntil: string | null;
+  currency: 'CNY';
   id: string;
   quotedAt: string;
   quantity: number;
@@ -63,6 +65,8 @@ export interface SourcingWarehouseQuote {
 }
 
 export interface SourcingWarehouseSupplier {
+  firstSourceChannel: string | null;
+  identityReviewRequired: boolean;
   id: string;
   legalNameZh: string;
   displayNameVi: string | null;
@@ -82,6 +86,8 @@ export interface SourcingWarehouseSupplier {
 }
 
 export interface SourcingWarehouseHistoryPoint {
+  validUntil: string | null;
+  currency: 'CNY';
   quoteId: string;
   supplierId: string;
   supplierNameZh: string;
@@ -164,12 +170,19 @@ function buildQuery(params: Record<string, string | number | undefined>): string
 
 export const sourcingWarehouseApi = {
   searchProducts: (
-    params: { q?: string; categoryId?: string; page?: number; limit?: number } = {},
+    params: {
+      q?: string;
+      categoryId?: string;
+      page?: number;
+      limit?: number;
+      review?: boolean;
+    } = {},
     signal?: AbortSignal,
   ) =>
     apiRequest<SourcingWarehouseProductListResponse>(
       `/api/v1/staff/sourcing-warehouse${buildQuery({
         q: params.q,
+        review: params.review ? 'true' : undefined,
         categoryId: params.categoryId,
         page: params.page,
         limit: params.limit,

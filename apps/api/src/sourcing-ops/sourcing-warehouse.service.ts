@@ -24,6 +24,8 @@ import type {
 import { lockActiveTeam } from './team-registry';
 
 interface WarehouseSupplierView {
+  firstSourceChannel: string | null;
+  identityReviewRequired: boolean;
   id: string;
   legalNameZh: string;
   displayNameVi: string | null;
@@ -40,6 +42,8 @@ interface WarehouseSupplierView {
 }
 
 interface WarehouseQuoteView {
+  validUntil: string | null;
+  currency: string;
   id: string;
   quotedAt: Date;
   quantity: number;
@@ -97,9 +101,13 @@ const PRODUCT_DETAIL_SELECT = Prisma.validator<Prisma.WarehouseProductSpecSelect
       specDiffNotes: true,
       quoteAttachmentFileIds: true,
       sourceChannel: true,
+      currency: true,
+      validUntil: true,
       sourceNote: true,
       warehouseSupplier: {
         select: {
+          firstSourceChannel: true,
+          identityReviewRequired: true,
           id: true,
           legalNameZh: true,
           displayNameVi: true,
@@ -151,6 +159,8 @@ function parseNormalizedSpecs(raw: unknown): NormalizedBilingualSpec[] {
 }
 
 function mapSupplier(raw: {
+  firstSourceChannel: string | null;
+  identityReviewRequired: boolean;
   id: string;
   legalNameZh: string;
   displayNameVi: string | null;
@@ -170,6 +180,8 @@ function mapSupplier(raw: {
   return {
     id: raw.id,
     legalNameZh: raw.legalNameZh,
+    firstSourceChannel: raw.firstSourceChannel,
+    identityReviewRequired: raw.identityReviewRequired,
     displayNameVi: raw.displayNameVi,
     unifiedSocialCreditCode: raw.unifiedSocialCreditCode,
     province: raw.province,
@@ -185,6 +197,8 @@ function mapSupplier(raw: {
 }
 
 function mapQuote(raw: {
+  currency: string;
+  validUntil: Date | null;
   id: string;
   quotedAt: Date;
   quantity: number;
@@ -205,6 +219,8 @@ function mapQuote(raw: {
   return {
     id: raw.id,
     quotedAt: raw.quotedAt,
+    currency: raw.currency,
+    validUntil: raw.validUntil?.toISOString().slice(0, 10) ?? null,
     quantity: raw.quantity,
     unit: raw.unit,
     unitPriceCny: raw.unitPriceCny.toString(),
@@ -252,6 +268,8 @@ export class SourcingWarehouseService {
     await this.requireWarehouseActor(actor);
 
     const where: Prisma.WarehouseProductSpecWhereInput = {};
+    if (query.review === 'true')
+      where.quoteHistories = { some: { warehouseSupplier: { identityReviewRequired: true } } };
     if (query.categoryId) where.categoryId = query.categoryId;
     if (query.q) {
       const q = query.q;
@@ -404,6 +422,8 @@ export class SourcingWarehouseService {
         taxIncluded: quote.taxIncluded,
         tieredPrices: quote.tieredPrices,
         sourceChannel: quote.sourceChannel,
+        validUntil: quote.validUntil,
+        currency: quote.currency,
         sourceNote: quote.sourceNote,
       };
     });

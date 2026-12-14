@@ -56,13 +56,14 @@ function SourcingWarehouseList() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchDraft, setSearchDraft] = useState('');
+  const [review, setReview] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
   const query = useQuery({
-    queryKey: ['sourcing-warehouse', search, page],
+    queryKey: ['sourcing-warehouse', search, page, review],
     queryFn: ({ signal }) =>
-      sourcingWarehouseApi.searchProducts({ q: search, page, limit: 20 }, signal),
+      sourcingWarehouseApi.searchProducts({ q: search, page, limit: 20, review }, signal),
   });
 
   const items = query.data?.items ?? [];
@@ -183,6 +184,17 @@ function SourcingWarehouseList() {
             {t('sourcingWarehouse.searchAction')}
           </Button>
         </form>
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={review}
+            onChange={(e) => {
+              setReview(e.target.checked);
+              setPage(1);
+            }}
+          />
+          {t('cnSourcing.reviewOnly')}
+        </label>
       </Card>
 
       <AsyncStateView
@@ -572,6 +584,11 @@ function HistoryTable({
         <>
           {row.supplierNameZh}
           <QuoteSource channel={row.sourceChannel} note={row.sourceNote} />
+          {row.validUntil && (
+            <p>
+              {t('cnSourcing.validUntil')} {row.validUntil}
+            </p>
+          )}
         </>
       ),
       sortValue: (row) => row.supplierNameZh,
@@ -647,6 +664,13 @@ function SupplierCard({
         label={<span className="font-semibold text-ink">{supplier.legalNameZh}</span>}
         onChange={onToggle}
       />
+      {supplier.identityReviewRequired && (
+        <Badge tone="orange">{t('cnSourcing.reviewIdentity')}</Badge>
+      )}
+      <div className="text-xs">
+        {t('cnSourcing.firstSource')}
+        <QuoteSource channel={supplier.firstSourceChannel} />
+      </div>
       {supplier.displayNameVi ? (
         <div className="text-[11px] text-muted">{supplier.displayNameVi}</div>
       ) : null}

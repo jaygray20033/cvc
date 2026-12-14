@@ -64,6 +64,7 @@ interface OptionDraftState {
   industrialCluster: string;
   sourceChannel: CnSourcingChannel | '';
   sourceNote: string;
+  validUntil: string;
   source1688Url: string;
   websiteUrl: string;
   contactName: string;
@@ -104,6 +105,7 @@ function createEmptyOptionDraft(
     industrialCluster: '',
     sourceChannel: '',
     sourceNote: '',
+    validUntil: '',
     source1688Url: '',
     websiteUrl: '',
     contactName: '',
@@ -803,6 +805,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           industrialCluster: opt.industrialCluster.trim() || undefined,
           sourceChannel: opt.sourceChannel,
           sourceNote: opt.sourceNote.trim() || undefined,
+          validUntil: opt.validUntil || undefined,
           source1688Url: opt.source1688Url.trim() || undefined,
           websiteUrl: opt.websiteUrl.trim() || undefined,
           contactName: opt.contactName.trim() || undefined,
@@ -1223,6 +1226,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       </Badge>
                     </div>
                     <QuoteSource channel={sq.sourceChannel} note={sq.sourceNote} />
+                    {sq.validUntil && (
+                      <p>
+                        {t('cnSourcing.validUntil')} {sq.validUntil}
+                      </p>
+                    )}
                     <div className="mt-2 font-mono text-base font-bold text-teal">
                       ¥{sq.unitPriceCny} / {sq.unit}
                     </div>
@@ -1970,6 +1978,19 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                               )}
                             </FormField>
 
+                            <FormField label={t('cnSourcing.validUntil')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  type="date"
+                                  value={opt.validUntil}
+                                  disabled={!canEdit}
+                                  onChange={(e) =>
+                                    updateOption(idx, { validUntil: e.target.value })
+                                  }
+                                />
+                              )}
+                            </FormField>
                             <FormField label={t('cnSourcing.leadTimeDaysLabel')}>
                               {(props) => (
                                 <Input

@@ -515,6 +515,7 @@ export class CnSourcingService {
             ? q.quoteAttachmentFileIds
             : [],
           sourceChannel: q.sourceChannel,
+          validUntil: q.validUntil?.toISOString().slice(0, 10) ?? null,
           sourceNote: q.sourceNote,
           supplier: q.warehouseSupplier,
         })),
@@ -896,9 +897,11 @@ export class CnSourcingService {
       // 1. Upsert/find canonical WarehouseProductSpec for this normalized product
       let productSpec = await tx.warehouseProductSpec.findFirst({
         where: {
-          ...(taskMeta.intakeSheet.confirmedCategoryId
-            ? { categoryId: taskMeta.intakeSheet.confirmedCategoryId }
-            : {}),
+          categoryId: taskMeta.intakeSheet.confirmedCategoryId,
+          canonicalSpecs: {
+            equals: (taskMeta.intakeSheet.normalizedSpecs ?? []) as Prisma.InputJsonValue,
+          },
+          defaultUnit,
           OR: [{ nameVi: productNameVi }, ...(productNameZh ? [{ nameZh: productNameZh }] : [])],
         },
         select: { id: true, imageFileIds: true },
@@ -938,11 +941,17 @@ export class CnSourcingService {
       // 2. Upsert/deduplicate WarehouseSupplier & append WarehouseQuoteHistory for each option (1..N)
       for (const opt of input.options) {
         let supplierId: string;
+        const creditCode = opt.unifiedSocialCreditCode?.trim().toUpperCase() || null;
 
         if (opt.existingWarehouseSupplierId) {
           const existingSup = await tx.warehouseSupplier.findUnique({
             where: { id: opt.existingWarehouseSupplierId },
-            select: { id: true, legalVerificationStatus: true },
+            select: {
+              id: true,
+              legalVerificationStatus: true,
+              unifiedSocialCreditCode: true,
+              identityReviewRequired: true,
+            },
           });
           if (!existingSup) {
             throw new NotFoundException(
@@ -950,13 +959,14 @@ export class CnSourcingService {
             );
           }
           supplierId = existingSup.id;
+          if (creditCode && existingSup.unifiedSocialCreditCode?.toUpperCase() !== creditCode)
+            throw new ConflictException(
+              'Mã doanh nghiệp không khớp hồ sơ đã chọn. Vui lòng đối chiếu pháp nhân.',
+            );
 
           await tx.warehouseSupplier.update({
             where: { id: supplierId },
             data: {
-              ...(opt.unifiedSocialCreditCode
-                ? { unifiedSocialCreditCode: opt.unifiedSocialCreditCode }
-                : {}),
               ...(opt.province ? { province: opt.province } : {}),
               ...(opt.city ? { city: opt.city } : {}),
               ...(opt.industrialCluster ? { industrialCluster: opt.industrialCluster } : {}),
@@ -972,6 +982,7 @@ export class CnSourcingService {
                 ? { businessCardFileId: opt.businessCardFileId }
                 : {}),
               ...(opt.legalVerificationConfirmed &&
+              !existingSup.identityReviewRequired &&
               existingSup.legalVerificationStatus !== 'VERIFIED'
                 ? {
                     legalVerificationStatus: 'VERIFIED',
@@ -983,27 +994,32 @@ export class CnSourcingService {
           });
         } else {
           const legalNameZh = (opt.legalNameZh ?? '').trim();
-          const creditCode = opt.unifiedSocialCreditCode?.trim() || null;
           const source1688Url = opt.source1688Url?.trim() || null;
 
-          // Deduplicate by Unified Social Credit Code, exact Chinese legal name, then 1688 store URL.
-          const dedupFound = await tx.warehouseSupplier.findFirst({
-            where: {
-              OR: [
-                ...(creditCode ? [{ unifiedSocialCreditCode: creditCode }] : []),
-                ...(legalNameZh ? [{ legalNameZh }] : []),
-                ...(source1688Url ? [{ source1688Url }] : []),
-              ],
-            },
-            select: { id: true, legalVerificationStatus: true },
-          });
+          // A matching name or storefront is a review hint, never proof of legal identity.
+          const dedupFound = creditCode
+            ? await tx.warehouseSupplier.findUnique({
+                where: { unifiedSocialCreditCode: creditCode },
+                select: { id: true, legalVerificationStatus: true, identityReviewRequired: true },
+              })
+            : null;
+          const possibleMatch =
+            !dedupFound &&
+            (await tx.warehouseSupplier.findFirst({
+              where: {
+                OR: [
+                  ...(legalNameZh ? [{ legalNameZh }] : []),
+                  ...(source1688Url ? [{ source1688Url }] : []),
+                ],
+              },
+              select: { id: true, legalVerificationStatus: true },
+            }));
 
           if (dedupFound) {
             supplierId = dedupFound.id;
             await tx.warehouseSupplier.update({
               where: { id: supplierId },
               data: {
-                ...(creditCode ? { unifiedSocialCreditCode: creditCode } : {}),
                 ...(opt.displayNameVi ? { displayNameVi: opt.displayNameVi } : {}),
                 ...(opt.province ? { province: opt.province } : {}),
                 ...(opt.city ? { city: opt.city } : {}),
@@ -1020,6 +1036,7 @@ export class CnSourcingService {
                   ? { businessCardFileId: opt.businessCardFileId }
                   : {}),
                 ...(opt.legalVerificationConfirmed &&
+                !dedupFound.identityReviewRequired &&
                 dedupFound.legalVerificationStatus !== 'VERIFIED'
                   ? {
                       legalVerificationStatus: 'VERIFIED',
@@ -1030,9 +1047,12 @@ export class CnSourcingService {
               },
             });
           } else {
+            const verified = opt.legalVerificationConfirmed && !possibleMatch;
             const createdSup = await tx.warehouseSupplier.create({
               data: {
                 legalNameZh,
+                firstSourceChannel: opt.sourceChannel,
+                identityReviewRequired: !!possibleMatch,
                 displayNameVi: opt.displayNameVi ?? null,
                 unifiedSocialCreditCode: creditCode,
                 province: opt.province ?? null,
@@ -1045,9 +1065,9 @@ export class CnSourcingService {
                 contactWechat: opt.contactWechat ?? null,
                 businessLicenseFileId: opt.businessLicenseFileId ?? null,
                 businessCardFileId: opt.businessCardFileId ?? null,
-                legalVerificationStatus: opt.legalVerificationConfirmed ? 'VERIFIED' : 'PENDING',
-                legalVerifiedById: opt.legalVerificationConfirmed ? actor.sub : null,
-                legalVerifiedAt: opt.legalVerificationConfirmed ? now : null,
+                legalVerificationStatus: verified ? 'VERIFIED' : 'PENDING',
+                legalVerifiedById: verified ? actor.sub : null,
+                legalVerifiedAt: verified ? now : null,
               },
               select: { id: true },
             });
@@ -1066,6 +1086,8 @@ export class CnSourcingService {
             quantity: opt.quantity,
             unit: opt.unit,
             unitPriceCny: new Prisma.Decimal(opt.unitPriceCny),
+            currency: 'CNY',
+            validUntil: opt.validUntil ? new Date(opt.validUntil + 'T00:00:00.000Z') : null,
             tieredPrices:
               opt.tieredPrices && opt.tieredPrices.length > 0
                 ? (opt.tieredPrices as unknown as Prisma.InputJsonValue)

@@ -1256,6 +1256,8 @@ export class VnIntakeService {
         warrantyTerms: true,
         specDiffNotes: true,
         sourceChannel: true,
+        validUntil: true,
+        currency: true,
         sourceNote: true,
         quotedAt: true,
         quotedByUserId: true,

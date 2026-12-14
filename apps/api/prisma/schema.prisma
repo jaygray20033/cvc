@@ -5149,6 +5149,8 @@ model CnSourcingClarification {
 }
 
 model WarehouseSupplier {
+  firstSourceChannel      String?                     @db.VarChar(32)
+  identityReviewRequired  Boolean                     @default(false)
   guestInvites DealRoomGuestInvite[]
   id                      String                      @id @default(cuid())
   // Linked to Supplier if the factory has registered an account on CVC.
@@ -5185,6 +5187,7 @@ model WarehouseSupplier {
   optionProposals SourcingOptionProposal[]
 
   @@index([legalNameZh])
+  @@index([identityReviewRequired, createdAt])
   @@index([province, industrialCluster])
   @@index([legalVerificationStatus])
   @@map("warehouse_suppliers")
@@ -5214,6 +5217,8 @@ model WarehouseProductSpec {
 }
 
 model WarehouseQuoteHistory {
+  currency               String               @default("CNY") @db.VarChar(3)
+  validUntil             DateTime?            @db.Date
   id                     String               @id @default(cuid())
   warehouseSupplierId    String
   warehouseSupplier      WarehouseSupplier    @relation(fields: [warehouseSupplierId], references: [id], onDelete: Restrict)

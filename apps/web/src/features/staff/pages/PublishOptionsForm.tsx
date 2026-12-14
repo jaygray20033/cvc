@@ -22,6 +22,7 @@ interface Candidate {
   warehouseSupplier: { legalNameZh: string };
   sourceChannel: string | null;
   sourceNote: string | null;
+  validUntil: string | null;
   quotedByUser: { profile: { displayName: string } | null } | null;
   quotedAt: string;
   quoteAttachmentFileIds: string[] | null;
@@ -107,6 +108,11 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                 {q.incoterms}
               </label>
               <QuoteSource channel={q.sourceChannel} note={q.sourceNote} />
+              {q.validUntil && (
+                <p>
+                  {t('cnSourcing.validUntil')} {q.validUntil.slice(0, 10)}
+                </p>
+              )}
               <p className="text-xs text-muted">
                 {[
                   q.quotedByUser?.profile?.displayName,

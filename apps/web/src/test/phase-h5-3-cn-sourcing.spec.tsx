@@ -10,7 +10,7 @@ import {
   getClustersForCnTeam,
 } from '@cvc/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -412,6 +412,9 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     await user.selectOptions(sources[1], '1688');
     await user.selectOptions(sources[2], 'INDUSTRIAL_CLUSTER');
     await user.type(screen.getAllByLabelText(/渠道详情/)[2], '古镇');
+    fireEvent.change(screen.getAllByLabelText(/报价有效期至/)[2], {
+      target: { value: '2027-01-31' },
+    });
     await user.click(submitBtn);
 
     await waitFor(() => expect(submittedPayloadCapture).not.toBeNull());
@@ -426,6 +429,7 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
       'INDUSTRIAL_CLUSTER',
     ]);
     expect(submitted?.options[2]?.sourceNote).toBe('古镇');
+    expect(submitted?.options[2]?.validUntil).toBe('2027-01-31');
     expect(submitted?.sourcingChannelsUsed).toEqual(['INTERNAL_DB', '1688', 'INDUSTRIAL_CLUSTER']);
 
     // Accessibility check (axe-core) in Simplified Chinese UI

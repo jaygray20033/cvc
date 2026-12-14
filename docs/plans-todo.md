@@ -5,7 +5,7 @@
 | Phạm vi                             | Tiến độ                                                  | Việc tiếp theo                                                    |
 | ----------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------- |
 | Phase H · Nền tảng hiện có          | H1–H6 đã triển khai trong mã nguồn, H7.2 đang nghiệm thu | [Đối chiếu các mục còn mở của H](#phase-h-dod) trước khi bàn giao |
-| Phase I · Nâng cấp theo yêu cầu TTH | 3/10 công việc đạt kiểm thử dev                          | I2.2 · Tích lũy hồ sơ và kiểm soát trùng lặp                      |
+| Phase I · Nâng cấp theo yêu cầu TTH | 4/10 công việc đạt kiểm thử dev                          | I3.1 · Hồ sơ NCC và nhà máy                                       |
 
 **Cách cập nhật** — Mỗi ID là một công việc và một commit riêng. Khi bắt đầu, ghi người phụ trách, ngày và trạng thái vào nhật ký. Khi hoàn tất, đính kèm kết quả kiểm thử, mã commit, đánh dấu ô của ID và cập nhật tổng số trên bảng. Theo dõi nghiệm thu staging và triển khai thực tế riêng.
 
@@ -46,7 +46,8 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 ### I2 – Nguồn tìm kiếm và tự động tích lũy
 
-- 14/12/2026 · I2.2a · Codex · 15/15 test API trên Docker. Gửi đồng thời cùng một nhiệm vụ trả 200 và 409, kho chỉ có một báo giá. Nếu phương án sau lỗi, cả giao dịch được hoàn tác và có thể gửi lại.
+- 14/12/2026 · I2.2a (`7c8130e`) · Codex · 15/15 test API trên Docker. Gửi đồng thời cùng một nhiệm vụ trả 200 và 409, kho chỉ có một báo giá. Nếu phương án sau lỗi, cả giao dịch được hoàn tác và có thể gửi lại.
+- 14/12/2026 · I2.2b · Codex · 16/16 test API và 5/5 test web trong Docker. Kho giữ nguồn ban đầu và lịch sử giá CNY kèm ngày hết hiệu lực tùy chọn (`validUntil`, YYYY-MM-DD). Chỉ bổ sung nguồn cũ khi có kênh bên ngoài đã ghi nhận. Hồ sơ chỉ trùng tên hoặc gian hàng được lưu riêng để đối chiếu. Dùng `GET /api/v1/staff/sourcing-warehouse?review=true` để lọc sản phẩm liên quan.
 
 - 14/12/2026 · I2.1a · Codex · `1e94106` API và migration trên MySQL dev, 24/24 test đạt. Một phiếu thử có sáu NCC thuộc đủ sáu nguồn. Đã kiểm tra thiếu nguồn, sai kênh, thiếu liên kết nội bộ, tệp không hợp lệ và phân quyền.
 - 14/12/2026 · I2.1b · Codex · 5/5 test giao diện, TypeScript và build web đạt. Playwright H7 trên Chromium chạy thành công với API mới và bản build trong Docker dev. Đội VN nhận đúng hai nguồn 1688 và Alibaba cùng ghi chú riêng, trang so sánh của khách không hiện ghi chú. Khi triển khai cần kiểm tra API đang chạy đã nạp cột mới, vì phiên cũ vẫn ghi nguồn vào ghi chú. Chưa triển khai production.
@@ -62,7 +63,7 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 | FAIR_WECHAT        | Hội chợ, hiệp hội ngành hàng, mạng lưới quan hệ | Sự kiện, hiệp hội hoặc đầu mối giới thiệu          |
 
 - [x] **I2.1 · Ghi nhận nguồn** — Bỏ mặc định 1688 ở cả web và API. Cho tích nhiều kênh đã tra cứu, bắt buộc một nguồn thực tế cho mỗi phương án gửi về, đối chiếu với các kênh đã tích. Tự ghi người tìm, thời điểm, phiếu và tài liệu kèm theo. Hiện nguồn từng NCC trên màn hình VN. Lưu mã nguồn riêng với ghi chú, giữ dữ liệu cũ không xác định ở trạng thái chưa xác minh. Kiểm thử đủ sáu nguồn, trường hợp bỏ trống và một phiếu nhiều NCC khác nguồn.
-- [ ] **I2.2 · Lưu hồ sơ khi gửi thành công** — Kế thừa giao dịch lưu kho hiện có. Lưu NCC, nhà máy, sản phẩm, thông số, tệp, giá gốc, tiền tệ, MOQ, hiệu lực, thời gian giao và lịch sử theo phiếu ngay khi TQ gửi VN, kể cả khách không mua. Giữ nguồn phát hiện đầu tiên khi hỏi lại từ kho. Ưu tiên mã doanh nghiệp và liên kết đã xác nhận, đưa trường hợp trùng tên nhưng khác pháp nhân vào hàng chờ đối chiếu. Thử gửi lại đồng thời không nhân đôi, lỗi giữa chừng không lưu dở, lần báo giá mới giữ được giá cũ.
+- [x] **I2.2 · Lưu hồ sơ khi gửi thành công** — Kế thừa giao dịch lưu kho hiện có. Lưu NCC, nhà máy, sản phẩm, thông số, tệp, giá gốc, tiền tệ, MOQ, hiệu lực, thời gian giao và lịch sử theo phiếu ngay khi TQ gửi VN, kể cả khách không mua. Giữ nguồn phát hiện đầu tiên khi hỏi lại từ kho. Ưu tiên mã doanh nghiệp và liên kết đã xác nhận, đưa trường hợp trùng tên nhưng khác pháp nhân vào hàng chờ đối chiếu. Thử gửi lại đồng thời không nhân đôi, lỗi giữa chừng không lưu dở, lần báo giá mới giữ được giá cũ.
 
 ### I3 – Trung tâm dữ liệu nội bộ
 

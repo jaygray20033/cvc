@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 // H5.4 — Sourcing Warehouse ("Kho dữ liệu Nguồn hàng & Báo giá") query & re-quote DTOs.
 export const sourcingWarehouseSearchSchema = z.object({
+  review: z.enum(['true', 'false']).optional(),
   q: z.string().trim().max(120).optional(),
   categoryId: z.string().trim().max(64).optional(),
   page: z.coerce.number().int().min(1).default(1),
