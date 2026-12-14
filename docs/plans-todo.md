@@ -31,7 +31,10 @@
 | Ngày | Bước I1.1 | Người thực hiện | Kết quả |
 |---|---|---|---|
 | 14/12/2026 | I1.1a · Bảng đội `4f9f5a6` | Codex | Đã áp dụng migration bổ sung trên MySQL dev. 11/11 test I1 và H5.1 đạt, giữ chín mã ban đầu. |
-| 14/12/2026 | I1.1b · Điều phối | Codex | 27/27 test API, 4/4 test web. Kiểm tra đội mới, quyền, tạm dừng và đọc lịch sử. |
+| 14/12/2026 | I1.1b · Điều phối `96480c0` | Codex | 27/27 test API, 4/4 test web. Kiểm tra đội mới, quyền, tạm dừng và đọc lịch sử. |
+| 14/12/2026 | I1.1c · API Super Admin | Codex | 27/27 test API và typecheck đạt, gồm chặn sửa phân công cũ và quyền ngoài nhóm. |
+
+API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sourcing-teams` để liệt kê và tạo đội. PATCH `/api/v1/admin/sourcing-teams/:code` cập nhật tên ba ngôn ngữ và trạng thái nhận phiếu. PUT `/api/v1/admin/sourcing-teams/members/:id` nhận `codes` và `updatedAt` của nhân viên CN_SOURCING đang hoạt động, trả 409 nếu phân công đã thay đổi.
 
 - [ ] **I1.1 · Quản lý đội động** — Thêm danh sách đội trong DB qua migration mới, giữ nguyên mã và liên kết CN01–CN09. Super Admin thêm, sửa, ngừng nhận phiếu, gán nhân viên và phân quyền. Thay danh sách cố định trong kiểm tra đầu vào, bộ lọc và giao diện VN/TQ. Nghiệm thu bằng cách tạo CN10, kiểm tra nhân viên ngoài đội không thấy phiếu và phiếu cũ vẫn tra cứu được khi đội ngừng hoạt động.
 - [ ] **I1.2 · Quản lý ngành hàng** — Hoàn thiện thêm, sửa, ẩn, ngành cha/con, tên Việt–Trung và chọn đội phụ trách trên giao diện Admin. Chặn vòng lặp ngành và cảnh báo khi chưa gán đội. Thử tạo ngành mới, gửi RFQ đến đúng đội, đổi đội cho phiếu mới và kiểm tra lịch sử phiếu cũ. Giữ SLA 48 giờ, khóa nhận phiếu, checklist và ẩn thông tin khách.

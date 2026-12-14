@@ -11,15 +11,44 @@ describeSourcingDb('I1.1 team registry', () => {
   it('routes new team codes, rejects outsiders and keeps history after pause', async () => {
     const f = await createSourcingFixture();
     const code = 'CN' + (100000 + (Number.parseInt(f.key.slice(0, 5), 16) % 900000));
-    const team = await f.prisma.cnSourcingTeam.create({
-      data: { code, nameVi: f.key, nameZh: f.key, nameEn: f.key },
-    });
+    const url = '/api/v1/admin/sourcing-teams';
+    let created = false;
     try {
+      const admin = await f.user('admin');
+      const fields = { nameVi: f.key, nameZh: f.key, nameEn: f.key, isActive: true };
+      await f.api
+        .post(url)
+        .set(admin.auth)
+        .send({ ...fields, code })
+        .expect(403);
+      await f.prisma.userRole.create({ data: { userId: admin.id, role: 'admin_super' } });
+      await f.api
+        .post(url)
+        .set(admin.auth)
+        .send({ ...fields, code })
+        .expect(201);
+      created = true;
+      await f.api
+        .post(url)
+        .set(admin.auth)
+        .send({ ...fields, code })
+        .expect(409);
       const member = await f.user('sales', 'CN_SOURCING');
-      await f.prisma.sourcingStaffProfile.update({
-        where: { userId: member.id },
-        data: { cnTeamCodes: [code] },
-      });
+      const registry = await f.api.get(url).set(admin.auth).expect(200);
+      const staff = registry.body.staff as { id: string; updatedAt: string }[];
+      const assignment = {
+        updatedAt: staff.find((row) => row.id === member.id)?.updatedAt,
+        codes: [code],
+      };
+      const assign = url + '/members/' + member.id;
+      await f.api.put(assign).set(f.cn.auth).send(assignment).expect(403);
+      await f.api
+        .put(assign)
+        .set(admin.auth)
+        .send({ ...assignment, codes: ['CN00'] })
+        .expect(400);
+      await f.api.put(assign).set(admin.auth).send(assignment).expect(200);
+      await f.api.put(assign).set(admin.auth).send(assignment).expect(409);
       async function prepare() {
         const path = f.vnPath(await f.createRequest());
         await f.api
@@ -41,11 +70,15 @@ describeSourcingDb('I1.1 team registry', () => {
       const path = f.cnPath(dispatched.body.dispatchedTask.id);
       await f.api.get(path).set(f.cn.auth).expect(403);
       const pending = await prepare();
-      await f.prisma.cnSourcingTeam.update({ where: { code }, data: { isActive: false } });
+      await f.api
+        .patch(url + '/' + code)
+        .set(admin.auth)
+        .send({ ...fields, isActive: false })
+        .expect(200);
       await f.api.post(pending).set(f.vn.auth).send({}).expect(422);
       await f.api.get(path).set(member.auth).expect(200);
     } finally {
-      await f.prisma.cnSourcingTeam.delete({ where: { code: team.code } });
+      if (created) await f.prisma.cnSourcingTeam.delete({ where: { code } });
       await f.close();
     }
   }, 60000);

@@ -84,7 +84,7 @@ export class SourcingDataSeparationService {
       userId: actor.sub,
       platformRole: actor.role,
       sourcingRole: activeProfileRole,
-      cnTeamCodes: normalizeAssignedCnTeams(profile?.cnTeamCodes),
+      cnTeamCodes: normalizeAssignedCnTeams(profile?.isActive ? profile.cnTeamCodes : null),
       isVnSide,
       isVnLead,
       isCnSide,
