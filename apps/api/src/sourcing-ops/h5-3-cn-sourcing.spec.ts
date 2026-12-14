@@ -264,6 +264,9 @@ function buildCnSourcingHarness() {
   });
 
   const prismaMock: Record<string, unknown> = {
+    fileObject: {
+      count: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.length,
+    },
     cnSourcingTeam: {
       findMany: async () => CN_SOURCING_TEAMS,
       findUnique: async ({ where }: { where: { code: string } }) => ({
@@ -872,6 +875,11 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
     expect(submitted.task.completedAt?.toISOString()).toBe('2026-12-12T14:20:00.000Z');
     expect(submitted.task.submittedQuotes).toHaveLength(3);
     expect(quoteHistories).toHaveLength(3);
+    expect(submitted.task.submittedQuotes.map((q) => q.sourceChannel).sort()).toEqual([
+      '1688',
+      'INDUSTRIAL_CLUSTER',
+      'INTERNAL_DB',
+    ]);
     // 1 pre-existing + 2 newly created warehouse suppliers
     expect(warehouseSuppliers).toHaveLength(3);
     expect(notificationsMock.emit).toHaveBeenCalledWith(

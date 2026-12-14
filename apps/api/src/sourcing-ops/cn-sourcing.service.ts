@@ -514,7 +514,8 @@ export class CnSourcingService {
           quoteAttachmentFileIds: Array.isArray(q.quoteAttachmentFileIds)
             ? q.quoteAttachmentFileIds
             : [],
-          sourceChannel: q.sourceNote,
+          sourceChannel: q.sourceChannel,
+          sourceNote: q.sourceNote,
           supplier: q.warehouseSupplier,
         })),
       },
@@ -854,6 +855,29 @@ export class CnSourcingService {
         ...new Set(input.options.flatMap((opt) => opt.quoteAttachmentFileIds)),
       ];
 
+      const evidence = [
+        ...new Set([
+          ...quoteAttachmentFileIds,
+          ...input.options
+            .flatMap((o) => [o.businessLicenseFileId, o.businessCardFileId])
+            .filter((id): id is string => !!id),
+        ]),
+      ];
+      if (evidence.length) {
+        const count = await tx.fileObject.count({
+          where: {
+            id: { in: evidence },
+            ownerId: actor.sub,
+            purpose: 'general',
+            status: 'READY',
+            scanStatus: { notIn: ['INFECTED', 'ERROR'] },
+            declaredMime: { in: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
+          },
+        });
+        if (count !== evidence.length)
+          throw new UnprocessableEntityException('Tệp đính kèm không hợp lệ.');
+      }
+
       // 1. Upsert/find canonical WarehouseProductSpec for this normalized product
       let productSpec = await tx.warehouseProductSpec.findFirst({
         where: {
@@ -1042,7 +1066,8 @@ export class CnSourcingService {
               opt.quoteAttachmentFileIds.length > 0
                 ? (opt.quoteAttachmentFileIds as unknown as Prisma.InputJsonValue)
                 : undefined,
-            sourceNote: opt.sourceChannel,
+            sourceChannel: opt.sourceChannel,
+            sourceNote: opt.sourceNote || null,
           },
         });
       }

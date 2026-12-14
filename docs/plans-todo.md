@@ -46,6 +46,9 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 ### I2 – Nguồn tìm kiếm và tự động tích lũy
 
+- 14/12/2026 · I2.1a · Codex · API và migration trên MySQL dev, 24/24 test đạt. Một phiếu thử có sáu NCC thuộc đủ sáu nguồn. Đã kiểm tra thiếu nguồn, sai kênh, thiếu liên kết nội bộ, tệp không hợp lệ và phân quyền.
+- POST `/api/v1/staff/cn-sourcing/:taskId/submit-results` yêu cầu `options[].sourceChannel` thuộc `sourcingChannelsUsed`. Nguồn nội bộ cần `existingWarehouseSupplierId`. Ghi chú riêng `sourceNote` tối đa 300 ký tự. GET `/api/v1/staff/vn-intake/:requestId/proposal-candidates` trả nguồn, ghi chú, nhân viên, thời điểm và mã tệp cho điều phối VN. Mã nguồn cũ chưa xác minh để trống. Khi triển khai, áp dụng migration trước và cập nhật web cùng API để tránh form cũ gửi mặc định 1688.
+
 | Mã hiện có         | Lựa chọn của nhân viên TQ                       | Chi tiết có thể bổ sung                            |
 | ------------------ | ----------------------------------------------- | -------------------------------------------------- |
 | INTERNAL_DB        | Kho TTH                                         | Liên kết hồ sơ đã có, hiển thị trạng thái tham gia |

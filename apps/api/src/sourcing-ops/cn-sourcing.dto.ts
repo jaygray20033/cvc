@@ -74,7 +74,8 @@ export const cnSupplierOptionSubmissionSchema = z
     businessLicenseFileId: z.string().trim().max(64).nullable().optional(),
     businessCardFileId: z.string().trim().max(64).nullable().optional(),
     legalVerificationConfirmed: z.boolean().default(false),
-    sourceChannel: z.enum(CN_SOURCING_CHANNELS).default('1688'),
+    sourceChannel: z.enum(CN_SOURCING_CHANNELS),
+    sourceNote: z.string().trim().max(300).optional(),
     unitPriceCny: z
       .string()
       .trim()
@@ -118,10 +119,27 @@ export const cnSupplierOptionSubmissionSchema = z
 
 export type CnSupplierOptionSubmissionInput = z.infer<typeof cnSupplierOptionSubmissionSchema>;
 
-export const cnSubmitResultsSchema = z.object({
-  sourcingChannelsUsed: z.array(z.enum(CN_SOURCING_CHANNELS)).min(1).max(6),
-  cnResultNotes: z.string().trim().max(4000).nullable().optional(),
-  options: z.array(cnSupplierOptionSubmissionSchema).min(1).max(10),
-});
+export const cnSubmitResultsSchema = z
+  .object({
+    sourcingChannelsUsed: z.array(z.enum(CN_SOURCING_CHANNELS)).min(1).max(6),
+    cnResultNotes: z.string().trim().max(4000).nullable().optional(),
+    options: z.array(cnSupplierOptionSubmissionSchema).min(1).max(10),
+  })
+  .superRefine(({ options, sourcingChannelsUsed }, ctx) => {
+    options.forEach((opt, index) => {
+      if (!sourcingChannelsUsed.includes(opt.sourceChannel))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['options', index, 'sourceChannel'],
+          message: 'Chọn nguồn đã tra cứu cho từng nhà cung cấp.',
+        });
+      if (opt.sourceChannel === 'INTERNAL_DB' && !opt.existingWarehouseSupplierId)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['options', index, 'existingWarehouseSupplierId'],
+          message: 'Nguồn nội bộ cần liên kết nhà cung cấp có trong kho.',
+        });
+    });
+  });
 
 export type CnSubmitResultsInput = z.infer<typeof cnSubmitResultsSchema>;

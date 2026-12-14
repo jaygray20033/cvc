@@ -54,6 +54,7 @@ interface WarehouseQuoteView {
   specMatchStatus: string;
   specDiffNotes: string | null;
   quoteAttachmentFileIds: string[];
+  sourceChannel: string | null;
   sourceNote: string | null;
 }
 
@@ -95,6 +96,7 @@ const PRODUCT_DETAIL_SELECT = Prisma.validator<Prisma.WarehouseProductSpecSelect
       specMatchStatus: true,
       specDiffNotes: true,
       quoteAttachmentFileIds: true,
+      sourceChannel: true,
       sourceNote: true,
       warehouseSupplier: {
         select: {
@@ -197,6 +199,7 @@ function mapQuote(raw: {
   specMatchStatus: string;
   specDiffNotes: string | null;
   quoteAttachmentFileIds: unknown;
+  sourceChannel: string | null;
   sourceNote: string | null;
 }): WarehouseQuoteView {
   return {
@@ -214,6 +217,7 @@ function mapQuote(raw: {
     specMatchStatus: raw.specMatchStatus,
     specDiffNotes: raw.specDiffNotes,
     quoteAttachmentFileIds: parseStringArray(raw.quoteAttachmentFileIds),
+    sourceChannel: raw.sourceChannel ?? null,
     sourceNote: raw.sourceNote,
   };
 }
@@ -399,6 +403,7 @@ export class SourcingWarehouseService {
         incoterms: quote.incoterms,
         taxIncluded: quote.taxIncluded,
         tieredPrices: quote.tieredPrices,
+        sourceChannel: quote.sourceChannel,
         sourceNote: quote.sourceNote,
       };
     });

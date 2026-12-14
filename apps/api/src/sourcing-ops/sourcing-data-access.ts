@@ -125,6 +125,7 @@ export const CN_SOURCING_TASK_SELECT = Prisma.validator<Prisma.CnSourcingTaskSel
       specMatchStatus: true,
       specDiffNotes: true,
       quoteAttachmentFileIds: true,
+      sourceChannel: true,
       sourceNote: true,
       warehouseSupplier: {
         select: {

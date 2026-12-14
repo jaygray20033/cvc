@@ -33,6 +33,7 @@ export async function createSourcingFixture() {
   const productName = 'H7 LED ' + key;
   const productNameZh = '测试灯 ' + key;
   const supplierName = '测试供应商 ' + key;
+  const supplierNames = [supplierName];
   const privateContact = {
     contactPhone: '0908127456',
     contactZalo: 'zalo-' + key,
@@ -110,7 +111,7 @@ export async function createSourcingFixture() {
     normalizedUnit: '个',
   };
 
-  async function quote(price: string) {
+  async function prepareQuote() {
     const id = await createRequest();
     await api
       .post(vnPath(id) + '/claim')
@@ -131,6 +132,11 @@ export async function createSourcingFixture() {
       .post(taskPath + '/accept')
       .set(cn.auth)
       .expect(200);
+    return { id, taskPath };
+  }
+
+  async function quote(price: string) {
+    const { id, taskPath } = await prepareQuote();
     await api
       .post(taskPath + '/submit-results')
       .set(cn.auth)
@@ -138,6 +144,7 @@ export async function createSourcingFixture() {
         sourcingChannelsUsed: ['1688'],
         options: [
           {
+            sourceChannel: '1688',
             legalNameZh: supplierName,
             contactPhone: '13801057719',
             contactWechat: 'wx-' + key,
@@ -158,17 +165,17 @@ export async function createSourcingFixture() {
         select: { guestUserId: true },
       });
       const suppliers = await prisma.warehouseSupplier.findMany({
-        where: { legalNameZh: supplierName },
+        where: { legalNameZh: { in: supplierNames } },
         select: { supplierId: true },
       });
       await prisma.dealRoom.deleteMany({ where: roomWhere });
       await prisma.order.deleteMany({ where: roomWhere });
       await prisma.sourcingRequest.deleteMany({ where: { id: { in: requestIds } } });
       await prisma.warehouseQuoteHistory.deleteMany({
-        where: { warehouseSupplier: { legalNameZh: supplierName } },
+        where: { warehouseSupplier: { legalNameZh: { in: supplierNames } } },
       });
       await prisma.warehouseProductSpec.deleteMany({ where: { categoryId: category.id } });
-      await prisma.warehouseSupplier.deleteMany({ where: { legalNameZh: supplierName } });
+      await prisma.warehouseSupplier.deleteMany({ where: { legalNameZh: { in: supplierNames } } });
       await prisma.supplier.deleteMany({
         where: {
           id: { in: suppliers.flatMap(({ supplierId }) => (supplierId ? [supplierId] : [])) },
@@ -209,6 +216,9 @@ export async function createSourcingFixture() {
     vnPath,
     cnPath,
     quote,
+    prepareQuote,
+    supplierName,
+    supplierNames,
     close,
   };
 }

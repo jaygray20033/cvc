@@ -5239,6 +5239,7 @@ model WarehouseQuoteHistory {
   specDiffNotes          String?              @db.Text
   quoteAttachmentFileIds Json?
   exchangeRateVnd        Decimal?             @db.Decimal(18, 2)
+  sourceChannel          String?              @db.VarChar(32)
   sourceNote             String?              @db.VarChar(300)
   createdAt              DateTime             @default(now())
 

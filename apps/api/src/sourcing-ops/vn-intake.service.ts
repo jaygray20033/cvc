@@ -1255,6 +1255,13 @@ export class VnIntakeService {
         leadTimeDays: true,
         warrantyTerms: true,
         specDiffNotes: true,
+        sourceChannel: true,
+        sourceNote: true,
+        quotedAt: true,
+        quotedByUserId: true,
+        cnTaskId: true,
+        quoteAttachmentFileIds: true,
+        quotedByUser: { select: { profile: { select: { displayName: true } } } },
         warehouseSupplier: { select: { legalNameZh: true } },
       },
     });
