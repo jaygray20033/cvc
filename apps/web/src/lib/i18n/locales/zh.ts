@@ -2138,6 +2138,20 @@ export const zh: TranslationShape = {
     },
   },
   admin: {
+    teams: {
+      title: '中国寻源组',
+      code: '组编号',
+      nameVi: '越南语名称',
+      nameZh: '中文名称',
+      nameEn: '英语名称',
+      isActive: '接收新任务',
+      paused: '已暂停',
+      staff: '分配员工',
+      select: '选择员工',
+      saved: '已保存',
+      error: '保存失败，请检查数据或重新加载。',
+      format: '编号范围 CN01 至 CN999999，例如 CN10',
+    },
     dashboard: {
       title: 'CVC 管理驾驶舱',
       subtitle: '各项指标直接与总账及业务报表对齐；点击任意预警卡片即可直达处理队列。',

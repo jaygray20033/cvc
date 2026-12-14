@@ -2285,6 +2285,20 @@ export const en: TranslationShape = {
     },
   },
   admin: {
+    teams: {
+      title: 'China sourcing teams',
+      code: 'Team code',
+      nameVi: 'Vietnamese name',
+      nameZh: 'Chinese name',
+      nameEn: 'English name',
+      isActive: 'Accept new requests',
+      paused: 'Paused',
+      staff: 'Staff assignments',
+      select: 'Select staff',
+      saved: 'Changes saved',
+      error: 'Unable to save. Check the data or reload.',
+      format: 'Use CN01 to CN999999, for example CN10',
+    },
     dashboard: {
       title: 'CVC Executive Admin Dashboard',
       subtitle:

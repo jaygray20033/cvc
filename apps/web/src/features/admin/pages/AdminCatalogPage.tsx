@@ -31,6 +31,7 @@ import {
   type AdminImportDryRunResponse,
   type AdminImportEntity,
 } from '../api';
+import { SourcingTeamsPanel } from '../components/SourcingTeamsPanel';
 import { StoreProfileDiff } from '../components/StoreProfileDiff';
 
 export default function AdminCatalogPage() {
@@ -689,6 +690,7 @@ export default function AdminCatalogPage() {
 
   const categoriesPanel = (
     <div className="space-y-6">
+      <SourcingTeamsPanel />
       <Card className="space-y-4">
         <CardHeader title={t('admin.catalog.createCategoryAction')} />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

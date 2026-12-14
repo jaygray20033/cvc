@@ -2274,6 +2274,20 @@ export const vi = {
     },
   },
   admin: {
+    teams: {
+      title: 'Đội tìm nguồn Trung Quốc',
+      code: 'Mã đội',
+      nameVi: 'Tên tiếng Việt',
+      nameZh: 'Tên tiếng Trung',
+      nameEn: 'Tên tiếng Anh',
+      isActive: 'Nhận phiếu mới',
+      paused: 'Tạm dừng',
+      staff: 'Phân công nhân viên',
+      select: 'Chọn nhân viên',
+      saved: 'Đã lưu thay đổi',
+      error: 'Không thể lưu. Kiểm tra dữ liệu hoặc tải lại.',
+      format: 'Mã đội từ CN01 đến CN999999, ví dụ CN10',
+    },
     dashboard: {
       title: 'Bảng điều khiển Quản trị CVC',
       subtitle:

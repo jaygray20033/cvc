@@ -52,3 +52,6 @@ Thumbs.db
 
 docs
 docs/
+!/docs/
+/docs/*
+!/docs/plans-todo.md
