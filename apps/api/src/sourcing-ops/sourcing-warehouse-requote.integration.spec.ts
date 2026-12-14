@@ -5,7 +5,12 @@ describeSourcingDb('H7 warehouse quotes and public data', () => {
     const f = await createSourcingFixture();
     try {
       const first = await f.quote('13.24');
-      const second = await f.quote('11.73');
+      // I2.2 requires explicit identity. A repeated company name alone is not a match.
+      const existing = await f.prisma.warehouseQuoteHistory.findFirstOrThrow({
+        where: { rfqId: first },
+        select: { warehouseSupplierId: true },
+      });
+      const second = await f.quote('11.73', existing.warehouseSupplierId);
       const history = await f.prisma.warehouseQuoteHistory.findMany({
         where: { rfqId: { in: [first, second] } },
         orderBy: { quotedAt: 'asc' },
@@ -33,7 +38,7 @@ describeSourcingDb('H7 warehouse quotes and public data', () => {
           categoryId: f.category.id,
           sku: 'H7-' + f.key,
           name: f.sheet.normalizedProductNameVi,
-          costPriceCny: 54321.67,
+          costPriceCny: '54321.67',
           status: 'PUBLISHED',
           publishedAt: new Date(),
         },
@@ -76,6 +81,7 @@ describeSourcingDb('H7 warehouse quotes and public data', () => {
       expect(options.body).toHaveLength(1);
       expect(visible).not.toMatch(/13801057719|11\.73|contactWechat|contactPhone/);
       expect(visible).not.toContain('wx-' + f.key);
+      expect(visible).not.toMatch(/sourceChannel|sourceNote|warehouseSupplierId|quotedByUserId/);
     } finally {
       await f.close();
     }

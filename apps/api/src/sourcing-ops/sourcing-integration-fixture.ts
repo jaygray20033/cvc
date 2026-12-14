@@ -139,7 +139,7 @@ export async function createSourcingFixture(
     return { id, taskPath };
   }
 
-  async function quote(price: string) {
+  async function quote(price: string, existingWarehouseSupplierId?: string) {
     const { id, taskPath } = await prepareQuote();
     await api
       .post(taskPath + '/submit-results')
@@ -149,7 +149,9 @@ export async function createSourcingFixture(
         options: [
           {
             sourceChannel: '1688',
-            legalNameZh: supplierName,
+            ...(existingWarehouseSupplierId
+              ? { existingWarehouseSupplierId }
+              : { legalNameZh: supplierName }),
             contactPhone: '13801057719',
             contactWechat: 'wx-' + key,
             unitPriceCny: price,
@@ -178,7 +180,9 @@ export async function createSourcingFixture(
       await prisma.warehouseQuoteHistory.deleteMany({
         where: { warehouseSupplier: { legalNameZh: { in: supplierNames } } },
       });
-      await prisma.warehouseProductSpec.deleteMany({ where: { categoryId: category.id } });
+      await prisma.warehouseProductSpec.deleteMany({
+        where: { categoryId: { in: [category.id, ...extraCategoryIds] } },
+      });
       await prisma.warehouseSupplier.deleteMany({ where: { legalNameZh: { in: supplierNames } } });
       await prisma.supplier.deleteMany({
         where: {

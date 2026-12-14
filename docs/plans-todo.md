@@ -107,6 +107,13 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 ### I5 – Nghiệm thu xuyên suốt
 
+#### I5.1b · Điều phối và kho, 15/12/2026
+
+- Trên Docker dev từ `dc82cf4`, Jest chạy nối tiếp với MySQL và Redis. Lần đầu đạt 74/75. Ca Re-quote cũ dùng tên trùng thay cho định danh NCC. Đã sửa dữ liệu thử để lần tiếp theo chọn đúng hồ sơ cũ theo ID, giữ quy tắc I2.2 không gộp trùng tên. Chạy lại đạt 75/75 trong 25 bộ test, TypeScript API đạt.
+- [Kịch bản chuyển phiếu](../apps/api/src/sourcing-ops/i51-handoff.integration.spec.ts) tạo đội và ngành mới qua API, gán nhân viên, chuyển theo ngành, kiểm tra hạn chính xác 48 giờ từ khi khách tạo phiếu. Người ngoài đội nhận 403, nhân viên TQ không thấy ba trường liên hệ khách. Gửi ba phương án từ kho, 1688 và Alibaba. Gửi lại nhận 409, VN thấy ba báo giá thuộc ba NCC, chưa mở Deal Room. NCC cũ giữ nguồn hội chợ.
+- [Hỏi lại giá](../apps/api/src/sourcing-ops/sourcing-warehouse-requote.integration.spec.ts) giữ lịch sử 13,24 và 11,73 CNY, dùng lại thông số 200W. [Khách mời và liên kết](../apps/api/src/deal-rooms/guest-supplier-deal-room.integration.spec.ts) kiểm tra xác minh tài khoản, liên kết đồng thời, giữ nguồn đầu tiên và lịch sử hợp tác, thu hồi quyền khách mời khi hoàn tất.
+- Lệnh Jest trong container API tại `/work` là `pnpm --filter api exec jest --runInBand sourcing-ops/ i4 catalog-text catalog.integration public-catalog-detail search.integration suppliers.integration guest-supplier-deal-room`. Jest báo force exit sau khi hoàn tất. Chưa xác định handle còn mở.
+
 #### I5.1a · Sao lưu và phục hồi thử, 15/12/2026
 
 - Prisma 5.22 báo MySQL dev đã áp dụng đủ 64 migration, gồm 6 migration Phase I từ `20261214180000_i1_1_cn_sourcing_teams` đến `20261214235900_i41_catalog_translations`. Không chạy migration hay reset trên production.
@@ -116,14 +123,14 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 - [ ] **I5.1 · Kiểm thử và bàn giao** — Chạy lint, typecheck, unit, integration MySQL và Playwright trong Docker. Ghi kết quả theo từng kịch bản dưới đây, kèm phiên bản build, môi trường, ngày, bằng chứng và lỗi còn mở. Kiểm tra migration bổ sung, sao lưu, phương án tắt dịch và quay lại bản ổn định. Chỉ ghi đã triển khai sau khi kiểm chứng đúng phiên bản trên môi trường đích.
 
-| Kịch bản                   | Điều kiện đạt                                                                                                                                   | Kết quả   |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| Admin → VN → TQ            | Thêm đội và ngành ngoài danh sách cũ, phân đúng người, giữ SLA và quyền                                                                         | Chưa chạy |
-| TQ → VN → kho              | Một phiếu ba NCC khác nguồn, có NCC mới và cũ. Không chốt vẫn lưu, gửi lại không nhân đôi                                                       | Chưa chạy |
-| Kho → hỏi lại → Deal Room  | Giá mới và cũ tra cứu được, liên kết tài khoản không mất nguồn đầu tiên, link khách mời hết quyền đúng lúc                                      | Chưa chạy |
-| NCC Trung → khách Việt     | Đăng, duyệt, tìm bằng tiếng Việt, xem gốc, chỉnh sửa, dịch lỗi và dịch lại trên máy tính và màn hình 360px                                      | Chưa chạy |
-| Bảo mật                    | Khách không nhận giá vốn, liên hệ riêng, nguồn nội bộ qua bản dịch, tìm kiếm, API, cache hoặc tệp                                               | Chưa chạy |
-| Staging và mạng Trung Quốc | Người kiểm duyệt song ngữ xác nhận chất lượng dịch thật sau phê duyệt. Kiểm tra đăng nhập, tải ảnh, gửi bài và trả phiếu từ trình duyệt đại lục | Chưa chạy |
+| Kịch bản                   | Điều kiện đạt                                                                                                                                   | Kết quả         |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| Admin → VN → TQ            | Thêm đội và ngành ngoài danh sách cũ, phân đúng người, giữ SLA và quyền                                                                         | Đạt dev · I5.1b |
+| TQ → VN → kho              | Một phiếu ba NCC khác nguồn, có NCC mới và cũ. Không chốt vẫn lưu, gửi lại không nhân đôi                                                       | Đạt dev · I5.1b |
+| Kho → hỏi lại → Deal Room  | Giá mới và cũ tra cứu được, liên kết tài khoản không mất nguồn đầu tiên, link khách mời hết quyền đúng lúc                                      | Đạt dev · I5.1b |
+| NCC Trung → khách Việt     | Đăng, duyệt, tìm bằng tiếng Việt, xem gốc, chỉnh sửa, dịch lỗi và dịch lại trên máy tính và màn hình 360px                                      | Chưa chạy       |
+| Bảo mật                    | Khách không nhận giá vốn, liên hệ riêng, nguồn nội bộ qua bản dịch, tìm kiếm, API, cache hoặc tệp                                               | Chưa chạy       |
+| Staging và mạng Trung Quốc | Người kiểm duyệt song ngữ xác nhận chất lượng dịch thật sau phê duyệt. Kiểm tra đăng nhập, tải ảnh, gửi bài và trả phiếu từ trình duyệt đại lục | Chưa chạy       |
 
 ---
 
