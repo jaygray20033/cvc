@@ -152,8 +152,8 @@ export function AppLayout() {
       </a>
 
       <header className="sticky top-0 z-30 border-b border-line bg-surface">
-        <div className="flex h-[68px] items-center justify-between gap-3 px-4 lg:px-6">
-          <div className="flex items-center gap-3">
+        <div className="flex min-h-[68px] flex-wrap items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-4 lg:h-[68px] lg:flex-nowrap lg:px-6 lg:py-0">
+          <div className="flex items-center gap-1.5 sm:gap-3">
             <IconButton
               icon="menu"
               aria-label={t('nav.openMenu')}
@@ -166,16 +166,16 @@ export function AppLayout() {
               <Link
                 to="/"
                 data-testid="back-to-storefront"
-                className="inline-flex items-center gap-1.5 rounded-md border border-teal/40 bg-mint px-2.5 py-1.5 text-xs font-bold text-teal transition-colors hover:bg-teal hover:text-white"
+                className="inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-md border border-teal/40 bg-mint text-xs font-bold text-teal transition-colors hover:bg-teal hover:text-white sm:h-auto sm:w-auto sm:px-2.5 sm:py-1.5"
               >
                 <Icon name="arrowLeft" size={14} />
                 <span className="hidden sm:inline">{t('nav.backToStore')}</span>
-                <span className="sm:hidden">{t('nav.home')}</span>
+                <span className="sr-only sm:hidden">{t('nav.home')}</span>
               </Link>
             ) : null}
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
             {!isOnline ? (
               <Badge tone="orange">
                 <Icon name="wifiOff" size={13} />

@@ -303,8 +303,8 @@ export default function ParticipantSlotDetailPage() {
           <div className="space-y-6">
             <Card className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h1 className="text-xl font-extrabold text-ink">
+                <div className="min-w-0 max-w-full">
+                  <h1 className="text-xl font-extrabold text-ink [overflow-wrap:anywhere]">
                     {slot.campaign?.name ?? slot.campaignName ?? slot.id}
                   </h1>
                   <p className="mt-1 text-xs text-muted">

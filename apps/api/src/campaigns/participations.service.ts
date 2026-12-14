@@ -953,6 +953,7 @@ export class ParticipationsService {
     const payable = this.payableAmount(participation);
     return {
       ...this.participationView(participation, payable),
+      campaignName: participation.campaign.name,
       contract,
       isOwner: participation.userId === actor.sub,
       payments: payments.map((payment) => this.paymentView(payment)),

@@ -232,6 +232,93 @@ export async function mountBrowserSession(page: Page, session: AuthSession): Pro
   }
 }
 
+export async function createOpenCampaign(token: string, label: string) {
+  const products = await apiFetch<{ items: Array<{ id: string }> }>(
+    '/api/v1/public/products?limit=1',
+  );
+  expect(products.ok, JSON.stringify(products.body)).toBe(true);
+  const productId = products.body.items[0]?.id;
+  if (!productId) throw new Error('Thiếu sản phẩm đã xuất bản để tạo lô kiểm thử.');
+
+  const capacity = 2;
+  const unitPrice = 100_000;
+  const campaign = await apiFetch<{ id: string }>('/api/v1/admin/campaigns', {
+    method: 'POST',
+    token,
+    body: {
+      name: `${label} ${randomUUID().slice(0, 8)}`,
+      capacity,
+      costPrice: unitPrice,
+      retailPrice: 130_000,
+      currency: 'VND',
+      participantShareRate: 0.2,
+      retailerShareRate: 0.1,
+      cvcFeeRate: 0.1,
+      depositRate: 1,
+      returnAfterDays: 45,
+      returnBonusRate: 0.03,
+      deadline: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+      lines: [{ productId, plannedQty: capacity, unitPrice }],
+    },
+  });
+  expect(campaign.ok, JSON.stringify(campaign.body)).toBe(true);
+  const published = await apiFetch(`/api/v1/admin/campaigns/${campaign.body.id}/publish`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  expect(published.ok, JSON.stringify(published.body)).toBe(true);
+  return { id: campaign.body.id, capacity, unitPrice };
+}
+
+export async function signParticipationManually(
+  token: string,
+  participationId: string,
+): Promise<void> {
+  const contract = await apiFetch<{ id: string; parties: Array<{ id: string }> }>(
+    '/api/v1/admin/contracts/from-owner',
+    { method: 'POST', token, body: { ownerType: 'participation', ownerId: participationId } },
+  );
+  expect(contract.ok, JSON.stringify(contract.body)).toBe(true);
+  expect(contract.body.parties.length).toBeGreaterThan(0);
+  const contractPath = '/api/v1/admin/contracts/' + contract.body.id;
+  const pdf = Buffer.from(
+    `%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n% pt-${randomUUID()}\n%%EOF\n`,
+    'utf8',
+  );
+  const slot = await apiFetch<{ fileId: string; uploadUrl: string }>('/api/v1/files/presign', {
+    method: 'POST',
+    token,
+    body: {
+      purpose: 'general',
+      filename: 'signed-participation.pdf',
+      mime: 'application/pdf',
+      sizeBytes: pdf.length,
+    },
+  });
+  expect(slot.ok, JSON.stringify(slot.body)).toBe(true);
+  const uploadStatus = await putPresignedS3(slot.body.uploadUrl, pdf, 'application/pdf');
+  expect(uploadStatus).toBeGreaterThanOrEqual(200);
+  expect(uploadStatus).toBeLessThan(300);
+
+  for (const [path, body] of [
+    ['/api/v1/files/' + slot.body.fileId + '/confirm', {}],
+    [contractPath + '/send', {}],
+    [contractPath + '/signed-file', { fileId: slot.body.fileId, note: 'Thỏa thuận đã ký E2E' }],
+  ] as const) {
+    const result = await apiFetch(path, { method: 'POST', token, body });
+    expect(result.ok, JSON.stringify(result.body)).toBe(true);
+  }
+  for (const party of contract.body.parties) {
+    const result = await apiFetch(contractPath + '/parties/' + party.id + '/confirm', {
+      method: 'POST',
+      token,
+      body: { note: 'Đã kiểm tra chữ ký' },
+    });
+    expect(result.ok, JSON.stringify(result.body)).toBe(true);
+  }
+}
+
 /**
  * Generates a unique, valid 420x420 RGB PNG buffer whose pixel data encodes `tag`
  * so `sharp` validation (minWidth/minHeight) and post-compression SHA-256 uniqueness always pass.

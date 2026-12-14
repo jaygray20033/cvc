@@ -3,8 +3,10 @@ import { expect, test } from '@playwright/test';
 import {
   apiFetch,
   assertNoHorizontalOverflow360px,
+  createOpenCampaign,
   loginApi,
   mountBrowserSession,
+  signParticipationManually,
   uploadReadyPng,
 } from './helpers';
 
@@ -139,93 +141,62 @@ test.describe('T7 — Mobile E2E at strict 360px viewport', () => {
     const participant = await loginApi('participant@cvc.dev');
     const admin = await loginApi('admin@cvc.dev');
 
-    // Find an active REGISTRATION campaign and create a fresh slot to test contract + VietQR on mobile
-    const campaignsRes = await apiFetch<{
-      items?: Array<{ id: string; stage: string; status: string; costPrice: string | number }>;
-    }>('/api/v1/campaigns?limit=10', { token: participant.accessToken });
-    const openCampaign = (campaignsRes.body.items ?? []).find(
-      (c) => c.status === 'ACTIVE' && c.stage === 'REGISTRATION',
-    );
+    const openCampaign = await createOpenCampaign(admin.accessToken, 'E2E T7 Mua hộ trên mobile');
 
     await mountBrowserSession(page, participant);
     await page.goto('/app/participant/campaigns');
     await expect(page.locator('main')).toBeVisible();
     await assertNoHorizontalOverflow360px(page, 'Participant Campaigns /app/participant/campaigns');
 
-    if (openCampaign) {
-      await page.goto(`/app/participant/campaigns/${openCampaign.id}`);
-      await expect(page.locator('main')).toBeVisible();
-      await assertNoHorizontalOverflow360px(
-        page,
-        'Participant Campaign Detail /app/participant/campaigns/:id',
-      );
+    await page.goto(`/app/participant/campaigns/${openCampaign.id}`);
+    await expect(page.locator('main')).toBeVisible();
+    await assertNoHorizontalOverflow360px(page, 'Participant Campaign Detail');
 
-      // Join 1 unit -> sign -> initiate VietQR payment -> upload proof -> render slot detail at 360px
-      const unitCost = Number(openCampaign.costPrice) || 100_000;
-      const joined = await apiFetch<{ id?: string; participationId?: string }>(
-        `/api/v1/campaigns/${openCampaign.id}/participations`,
-        {
-          method: 'POST',
-          token: participant.accessToken,
-          idempotencyKey: `t7-join-${Date.now()}`,
-          body: { amount: unitCost },
-        },
-      );
-      const mobileSlotId = joined.body.participationId ?? joined.body.id;
-      if (joined.ok && mobileSlotId) {
-        const slotId = mobileSlotId;
-        await page.goto(`/app/participant/participations/${slotId}`);
-        await expect(page.locator('main')).toBeVisible();
-        await assertNoHorizontalOverflow360px(
-          page,
-          'Mobile Contract Signing /app/participant/participations/:id',
-        );
+    const joined = await apiFetch<{ id?: string; participationId?: string }>(
+      `/api/v1/campaigns/${openCampaign.id}/participations`,
+      {
+        method: 'POST',
+        token: participant.accessToken,
+        idempotencyKey: `t7-join-${Date.now()}`,
+        body: { amount: openCampaign.capacity * openCampaign.unitPrice },
+      },
+    );
+    expect(joined.ok, JSON.stringify(joined.body)).toBe(true);
+    const slotId = joined.body.participationId ?? joined.body.id;
+    if (!slotId) throw new Error('Thiếu mã lượt tham gia lô.');
+    await page.goto(`/app/participant/participations/${slotId}`);
+    await expect(page.getByRole('heading', { name: /^E2E T7 Mua hộ trên mobile / })).toBeVisible();
+    await assertNoHorizontalOverflow360px(page, 'Mobile Contract Signing');
 
-        const signed = await apiFetch(`/api/v1/participations/${slotId}/sign`, {
-          method: 'POST',
-          token: participant.accessToken,
-          idempotencyKey: `t7-sign-${Date.now()}`,
-          body: { method: 'OTP', agreed: true },
-        });
-        expect(signed.ok).toBe(true);
+    await signParticipationManually(admin.accessToken, slotId);
+    const payInit = await apiFetch<{ payment: { amount: string | number } }>(
+      `/api/v1/participations/${slotId}/pay`,
+      {
+        method: 'POST',
+        token: participant.accessToken,
+        idempotencyKey: `t7-pay-${Date.now()}`,
+        body: {},
+      },
+    );
+    expect(payInit.ok, JSON.stringify(payInit.body)).toBe(true);
+    await page.reload();
+    await expect(page.getByRole('img', { name: /^VietQR / })).toBeVisible();
+    await assertNoHorizontalOverflow360px(page, 'Mobile VietQR Payment Card');
 
-        const payInit = await apiFetch<{ paymentId?: string; id?: string; qrPayload?: string }>(
-          `/api/v1/participations/${slotId}/pay`,
-          {
-            method: 'POST',
-            token: participant.accessToken,
-            idempotencyKey: `t7-pay-${Date.now()}`,
-            body: {},
-          },
-        );
-        if (payInit.ok) {
-          // Reload slot page at 360px while VietQR is active to verify QR card never overflows 360px
-          await page.reload();
-          await assertNoHorizontalOverflow360px(
-            page,
-            'Mobile VietQR Payment Card /app/participant/participations/:id',
-          );
-
-          const proof = await uploadReadyPng(participant.accessToken, 'payment_proof');
-          const proofRes = await apiFetch(`/api/v1/participations/${slotId}/proof`, {
-            method: 'POST',
-            token: participant.accessToken,
-            idempotencyKey: `t7-proof-${Date.now()}`,
-            body: {
-              fileObjectId: proof.fileObjectId,
-              amount: unitCost,
-              senderBank: 'Vietcombank',
-              transactionRef: `T7QR${Date.now()}`,
-              transferredAt: new Date().toISOString(),
-            },
-          });
-          expect(proofRes.ok).toBe(true);
-
-          // Cancel/clean up or approve cleanly so capacity isn't left dangling if needed
-          void admin;
-        }
-      }
-    }
+    const proof = await uploadReadyPng(participant.accessToken, 'payment_proof');
+    const proofRes = await apiFetch(`/api/v1/participations/${slotId}/proof`, {
+      method: 'POST',
+      token: participant.accessToken,
+      idempotencyKey: `t7-proof-${Date.now()}`,
+      body: {
+        fileObjectId: proof.fileObjectId,
+        amount: Number(payInit.body.payment.amount),
+        senderBank: 'Vietcombank',
+        transactionRef: `T7QR${Date.now()}`,
+        transferredAt: new Date().toISOString(),
+      },
+    });
+    expect(proofRes.ok, JSON.stringify(proofRes.body)).toBe(true);
 
     // Also verify Buyer Orders & Account KYC / Security at 360px
     const buyer = await loginApi('buyer@cvc.dev');

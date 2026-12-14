@@ -433,7 +433,10 @@ export function Breadcrumb({ items }: { items: BreadcrumbItem[] }) {
         {items.map((item, idx) => {
           const isLast = idx === items.length - 1;
           return (
-            <li key={`${item.label}-${idx}`} className="inline-flex items-center gap-1.5">
+            <li
+              key={`${item.label}-${idx}`}
+              className="inline-flex max-w-full items-center gap-1.5 [overflow-wrap:anywhere]"
+            >
               {idx > 0 ? <Icon name="chevronRight" size={13} /> : null}
               {item.to && !isLast ? (
                 <Link to={item.to} className="hover:text-teal hover:underline">

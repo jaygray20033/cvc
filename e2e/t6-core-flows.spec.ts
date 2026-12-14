@@ -4,10 +4,12 @@ import { expect, test } from '@playwright/test';
 
 import {
   apiFetch,
+  createOpenCampaign,
   loginApi,
   makeUniquePngBuffer,
   mountBrowserSession,
   putPresignedS3,
+  signParticipationManually,
   uploadReadyPng,
 } from './helpers';
 
@@ -557,41 +559,7 @@ test.describe('T6 — Full-Stack Chromium E2E Core Flows (6 Scenarios)', () => {
     const p1 = await loginApi('participant@cvc.dev');
     const buyerAsP2 = await loginApi('buyer@cvc.dev');
 
-    // Fetch a published product to attach to the campaign
-    const prodRes = await apiFetch<{ items?: Array<{ id: string }> }>(
-      '/api/v1/public/products?limit=1',
-    );
-    const productId = prodRes.body.items?.[0]?.id;
-    expect(productId).toBeTruthy();
-
-    // A) Create & publish a tight-capacity Campaign (capacity = 2 units @ 100,000 VND) for race test
-    const campRes = await apiFetch<{ id: string }>('/api/v1/admin/campaigns', {
-      method: 'POST',
-      token: admin.accessToken,
-      body: {
-        name: `E2E T6 Lô Tranh Hạn Mức ${Date.now()}`,
-        capacity: 2,
-        costPrice: 100_000,
-        retailPrice: 130_000,
-        currency: 'VND',
-        participantShareRate: 0.2,
-        retailerShareRate: 0.1,
-        cvcFeeRate: 0.1,
-        depositRate: 1,
-        returnAfterDays: 45,
-        returnBonusRate: 0.03,
-        deadline: new Date(Date.now() + 5 * 86_400_000).toISOString(),
-        lines: [{ productId, plannedQty: 2, unitPrice: 100_000 }],
-      },
-    });
-    expect(campRes.ok).toBe(true);
-    const campId = campRes.body.id;
-
-    await apiFetch(`/api/v1/admin/campaigns/${campId}/publish`, {
-      method: 'POST',
-      token: admin.accessToken,
-      body: {},
-    });
+    const { id: campId } = await createOpenCampaign(admin.accessToken, 'E2E T6 Lô Tranh Hạn Mức');
 
     // Both p1 and buyerAsP2 race simultaneously for all 2 units (200,000 VND each -> total 4 > capacity 2!)
     const [joinA, joinB] = await Promise.all([
@@ -625,70 +593,7 @@ test.describe('T6 — Full-Stack Chromium E2E Core Flows (6 Scenarios)', () => {
     const slotId = (winners[0]!.body.participationId ?? winners[0]!.body.id ?? '') as string;
     expect(slotId).toBeTruthy();
 
-    // Sign participation contract via real ContractProvider (`manual` driver per Phase 5B B4)
-    const ptContract = await apiFetch<{ id: string; parties: Array<{ id: string }> }>(
-      '/api/v1/admin/contracts/from-owner',
-      {
-        method: 'POST',
-        token: admin.accessToken,
-        body: { ownerType: 'participation', ownerId: slotId },
-      },
-    );
-    expect(ptContract.ok, JSON.stringify(ptContract.body)).toBe(true);
-    const ptContractId = ptContract.body.id;
-
-    const ptPdfBytes = Buffer.from(
-      `%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n% pt-${randomUUID()}\n%%EOF\n`,
-      'utf8',
-    );
-    const ptPdfPresign = await apiFetch<{ fileId?: string; id?: string; uploadUrl: string }>(
-      '/api/v1/files/presign',
-      {
-        method: 'POST',
-        token: admin.accessToken,
-        body: {
-          purpose: 'general',
-          filename: 'signed-participation.pdf',
-          mime: 'application/pdf',
-          sizeBytes: ptPdfBytes.length,
-        },
-      },
-    );
-    const ptPdfFileId = ptPdfPresign.body.fileId ?? ptPdfPresign.body.id ?? '';
-    const ptPutStatus = await putPresignedS3(
-      ptPdfPresign.body.uploadUrl,
-      ptPdfBytes,
-      'application/pdf',
-    );
-    expect(ptPutStatus).toBeGreaterThanOrEqual(200);
-    expect(ptPutStatus).toBeLessThan(300);
-    await apiFetch(`/api/v1/files/${ptPdfFileId}/confirm`, {
-      method: 'POST',
-      token: admin.accessToken,
-      body: {},
-    });
-
-    await apiFetch(`/api/v1/admin/contracts/${ptContractId}/send`, {
-      method: 'POST',
-      token: admin.accessToken,
-      body: {},
-    });
-    await apiFetch(`/api/v1/admin/contracts/${ptContractId}/signed-file`, {
-      method: 'POST',
-      token: admin.accessToken,
-      body: { fileId: ptPdfFileId, note: 'Thỏa thuận tham gia lô đã ký E2E T6' },
-    });
-    for (const party of ptContract.body.parties ?? []) {
-      const confParty = await apiFetch(
-        `/api/v1/admin/contracts/${ptContractId}/parties/${party.id}/confirm`,
-        {
-          method: 'POST',
-          token: admin.accessToken,
-          body: { note: 'Đã kiểm tra chữ ký người tham gia' },
-        },
-      );
-      expect(confParty.ok).toBe(true);
-    }
+    await signParticipationManually(admin.accessToken, slotId);
 
     const paySlotRes = await apiFetch<{ payment?: { id: string; amount: string | number } }>(
       `/api/v1/participations/${slotId}/pay`,
