@@ -85,7 +85,11 @@ jobs:
       - name: Frontend unit & accessibility tests (Vitest)
         run: pnpm --filter web test
       - name: Backend unit, integration & coverage gates (T11 >= 90% money/contracts/RBAC, >= 70% rest)
-        run: pnpm test:cov
+        run: |
+          (cd apps/api && exec node -r ts-node/register/transpile-only src/worker.ts) &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+          NODE_OPTIONS=--max-old-space-size=4608 pnpm test:cov
       - name: Upload coverage report artifact
         if: always()
         uses: actions/upload-artifact@v4

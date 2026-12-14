@@ -205,18 +205,23 @@ describeDb('Schema P3.4-P3.8 (integration)', () => {
   // ---- P3.5 contracts ----
 
   it('ContractTemplate unique per (type, version); contract versions append-only', async () => {
+    const existing = await prisma.contractTemplate.aggregate({
+      where: { type: 'SOURCING' },
+      _max: { version: true },
+    });
+    const version = (existing._max.version ?? 0) + 1;
     const template = await prisma.contractTemplate.create({
       data: {
         type: 'SOURCING',
-        version: 1,
-        title: 'HD tìm nguồn v1',
+        version,
+        title: 'HD tìm nguồn',
         content: 'Bên A {{buyer}}...',
       },
     });
     ids.templateIds.push(template.id);
     await expect(
       prisma.contractTemplate.create({
-        data: { type: 'SOURCING', version: 1, title: 'dup', content: 'x' },
+        data: { type: 'SOURCING', version, title: 'dup', content: 'x' },
       }),
     ).rejects.toMatchObject({ code: 'P2002' });
 
@@ -225,7 +230,7 @@ describeDb('Schema P3.4-P3.8 (integration)', () => {
         ownerType: 'sourcing_order',
         ownerId: (await createOrder()).id,
         templateId: template.id,
-        templateVersion: 1,
+        templateVersion: version,
       },
     });
     ids.contractIds.push(contract.id);

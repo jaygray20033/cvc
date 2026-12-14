@@ -145,9 +145,19 @@ describeDb('Manual P2P payments (P4.19 A)', () => {
       },
     });
     receivingAccountId = receiving.id;
+
+    // Exercise account selection against this suite's fixture without changing seeded accounts.
+    const accounts = prisma.receivingAccount;
+    const findFirst = accounts.findFirst.bind(accounts);
+    jest
+      .spyOn(accounts, 'findFirst')
+      .mockImplementation((args) =>
+        findFirst({ ...args, where: { ...args?.where, id: receivingAccountId } }),
+      );
   }, 90_000);
 
   afterAll(async () => {
+    jest.restoreAllMocks();
     await cleanup();
     await app.close();
   });

@@ -72,6 +72,8 @@ async function createUser(roles: string[]): Promise<TestUser> {
 }
 
 describeDb('Network/CRM contacts, activities and pipeline (P4.49)', () => {
+  let existingContacts: Array<{ stage: string; type: string }> = [];
+
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = module.createNestApplication();
@@ -79,6 +81,10 @@ describeDb('Network/CRM contacts, activities and pipeline (P4.49)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     tokens = app.get(TokenService);
+    existingContacts = await prisma.crmContact.findMany({
+      where: { deletedAt: null },
+      select: { stage: true, type: true },
+    });
 
     admin = await createUser(['admin', 'admin_super']);
     sales1 = await createUser(['sales']);
@@ -211,7 +217,11 @@ describeDb('Network/CRM contacts, activities and pipeline (P4.49)', () => {
     expect(other.body.total).toBe(1);
     expect(other.body.items[0].id).toBe(contactWon);
 
-    const all = await api().get('/api/v1/admin/crm/contacts').set(auth(admin)).expect(200);
+    const all = await api()
+      .get('/api/v1/admin/crm/contacts')
+      .query({ q: RUN })
+      .set(auth(admin))
+      .expect(200);
     expect(all.body.total).toBe(4);
     expect(all.body.items.some((row: { id: string }) => row.id === contactUnassigned)).toBe(true);
   });
@@ -356,14 +366,21 @@ describeDb('Network/CRM contacts, activities and pipeline (P4.49)', () => {
 
     const all = await api().get('/api/v1/admin/crm/pipeline').set(auth(admin)).expect(200);
     expect(all.body.scope.seesAll).toBe(true);
-    expect(all.body.totals).toMatchObject({ contacts: 4, active: 3, won: 1, lost: 0 });
+    const won = existingContacts.filter((contact) => contact.stage === 'WON').length;
+    const lost = existingContacts.filter((contact) => contact.stage === 'LOST').length;
+    expect(all.body.totals).toMatchObject({
+      contacts: existingContacts.length + 4,
+      active: existingContacts.length - won - lost + 3,
+      won: won + 1,
+      lost,
+    });
     expect(all.body.kpis.byType).toEqual(
-      expect.arrayContaining([
-        { type: 'buyer', count: 1 },
-        { type: 'supplier', count: 1 },
-        { type: 'prospect', count: 1 },
-        { type: 'retailer', count: 1 },
-      ]),
+      expect.arrayContaining(
+        ['buyer', 'supplier', 'prospect', 'retailer'].map((type) => ({
+          type,
+          count: existingContacts.filter((contact) => contact.type === type).length + 1,
+        })),
+      ),
     );
   });
 
