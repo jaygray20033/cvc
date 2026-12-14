@@ -107,6 +107,10 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 ### I5 – Nghiệm thu xuyên suốt
 
+#### I5.2 · Dịch danh mục qua dịch vụ bên ngoài (bổ sung ngày 15/12/2026)
+
+- [x] **I5.2a · Kết nối ở backend** — Codex đã thêm `@vitalets/google-translate-api@9.2.1`, [Gemini qua API tương thích OpenAI](https://ai.google.dev/gemini-api/docs/openai) và [OpenRouter Free](https://openrouter.ai/docs/guides/routing/routers/free-router). Gửi văn bản đã thay thông số bằng ký hiệu, khóa chỉ ở header, không chuyển hướng, timeout 12 giây, bỏ kết quả thiếu hoặc chứa thông tin riêng tư. Docker dev build lại image API, 12/12 test mô phỏng và typecheck đạt. Chưa gọi dịch vụ thật.
+
 #### Biên bản kiểm thử dev ngày 15/12/2026
 
 Phạm vi là Phase I và các luồng liên quan. Mã ứng dụng tại `c15d7c5` cùng bộ test `52ee3d0` và ca tắt dịch bên dưới. Không cộng trùng các lần chạy lại ở từng mục. Các lệnh pnpm chạy từ `/work` trong Docker.
