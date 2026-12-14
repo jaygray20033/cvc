@@ -21,6 +21,7 @@ import type {
   SourcingWarehouseRequoteInput,
   SourcingWarehouseSearchInput,
 } from './sourcing-warehouse.dto';
+import { lockActiveTeam } from './team-registry';
 
 interface WarehouseSupplierView {
   id: string;
@@ -530,17 +531,25 @@ export class SourcingWarehouseService {
           message: 'Không tìm thấy phiếu tiếp nhận cho RFQ này. / 未找到该需求单的越南接单表。',
         });
       }
-      const teamCode = sheet.targetCnTeamCode ?? sheet.confirmedCategory?.cnTeamCode ?? 'CN01';
-      const task = await this.prisma.cnSourcingTask.create({
-        data: {
-          intakeSheetId: sheet.id,
-          requestId: sheet.requestId,
-          teamCode,
-          taskKind: 'REQUOTE_FAST_TRACK',
-          dispatchedByVnUserId: actor.sub,
-          cnResultNotes: input.note ?? null,
-        },
-        select: { id: true, teamCode: true },
+      const teamCode = sheet.targetCnTeamCode ?? sheet.confirmedCategory?.cnTeamCode;
+      if (!teamCode)
+        throw new BadRequestException({
+          code: 'CN_TEAM_REQUIRED',
+          message: 'Vui lòng chọn đội tìm nguồn.',
+        });
+      const task = await this.prisma.$transaction(async (tx) => {
+        await lockActiveTeam(tx, teamCode);
+        return tx.cnSourcingTask.create({
+          data: {
+            intakeSheetId: sheet.id,
+            requestId: sheet.requestId,
+            teamCode,
+            taskKind: 'REQUOTE_FAST_TRACK',
+            dispatchedByVnUserId: actor.sub,
+            cnResultNotes: input.note ?? null,
+          },
+          select: { id: true, teamCode: true },
+        });
       });
       dispatchedTaskId = task.id;
       dispatchedTeamCode = task.teamCode;

@@ -1,4 +1,4 @@
-import { CN_TASK_KINDS, CN_TEAM_CODES } from '@cvc/shared';
+import { CN_TASK_KINDS, isCnTeamCode } from '@cvc/shared';
 import { z } from 'zod';
 
 const positiveAmount = (digits: number, scale: number) =>
@@ -72,7 +72,7 @@ export const vnIntakeQueueQuerySchema = z.object({
     ])
     .optional(),
   slaFilter: z.enum(VN_INTAKE_SLA_FILTERS).default('ALL'),
-  teamCode: z.enum(CN_TEAM_CODES).optional(),
+  teamCode: z.string().refine(isCnTeamCode).optional(),
   claimedBy: z.string().trim().max(64).optional(),
   q: z.string().trim().max(120).optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -108,7 +108,7 @@ export const updateVnIntakeSheetSchema = z.object({
   normalizedProductNameVi: z.string().trim().max(200).nullable().optional(),
   normalizedProductNameZh: z.string().trim().max(200).nullable().optional(),
   confirmedCategoryId: z.string().trim().max(64).nullable().optional(),
-  targetCnTeamCode: z.enum(CN_TEAM_CODES).nullable().optional(),
+  targetCnTeamCode: z.string().refine(isCnTeamCode).nullable().optional(),
   normalizedSpecs: z.array(normalizedBilingualSpecSchema).max(40).optional(),
   normalizedQuantity: z.number().int().min(1).max(100_000_000).nullable().optional(),
   normalizedUnit: z.string().trim().min(1).max(32).nullable().optional(),
@@ -129,7 +129,7 @@ export const addCustomerContactLogSchema = z.object({
 export type AddCustomerContactLogInput = z.infer<typeof addCustomerContactLogSchema>;
 
 export const dispatchToCnSchema = z.object({
-  targetCnTeamCode: z.enum(CN_TEAM_CODES).optional(),
+  targetCnTeamCode: z.string().refine(isCnTeamCode).optional(),
   taskKind: z.enum(CN_TASK_KINDS).default('FULL_SOURCING'),
   internalNotesForCn: z.string().trim().max(4000).nullable().optional(),
 });

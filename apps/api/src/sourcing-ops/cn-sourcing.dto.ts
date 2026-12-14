@@ -1,6 +1,6 @@
 import {
   CN_SOURCING_CHANNELS,
-  CN_TEAM_CODES,
+  isCnTeamCode,
   SOURCING_INCOTERMS,
   SPEC_MATCH_STATUSES,
 } from '@cvc/shared';
@@ -16,7 +16,7 @@ export const CN_QUEUE_STAGE_FILTERS = [
 export type CnQueueStageFilter = (typeof CN_QUEUE_STAGE_FILTERS)[number];
 
 export const cnSourcingQueueQuerySchema = z.object({
-  teamCode: z.enum(CN_TEAM_CODES).optional(),
+  teamCode: z.string().refine(isCnTeamCode).optional(),
   stage: z.enum(CN_QUEUE_STAGE_FILTERS).default('ALL'),
   mineOnly: z.coerce.boolean().default(false),
   q: z.string().trim().max(120).optional(),

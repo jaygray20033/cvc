@@ -3,6 +3,7 @@ import {
   buildSuggestedChineseKeywords,
   CN_INDUSTRIAL_CLUSTERS,
   CN_PROVINCES,
+  CN_SOURCING_TEAMS,
   CN_TEAM_CODES,
   FORBIDDEN_CUSTOMER_PII_KEYS_FOR_CN,
   getClustersForCnTeam,
@@ -263,6 +264,15 @@ function buildCnSourcingHarness() {
   });
 
   const prismaMock: Record<string, unknown> = {
+    cnSourcingTeam: {
+      findMany: async () => CN_SOURCING_TEAMS,
+      findUnique: async ({ where }: { where: { code: string } }) => ({
+        ...CN_SOURCING_TEAMS.find((t) => t.code === where.code),
+        isActive: true,
+      }),
+    },
+    $queryRaw: async () => [{ isActive: true }],
+
     sourcingStaffProfile: {
       findUnique: jest.fn(async ({ where }: { where: { userId: string } }) => {
         const u = users[where.userId];

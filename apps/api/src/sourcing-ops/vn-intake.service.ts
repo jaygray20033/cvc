@@ -1,5 +1,4 @@
 import {
-  CN_SOURCING_TEAMS,
   type CnTeamCode,
   computeInitialSlaDueAt,
   computeSourcingSlaState,
@@ -40,6 +39,7 @@ import {
   SourcingDataSeparationService,
   type StaffSourcingContext,
 } from './sourcing-data-separation.service';
+import { lockActiveTeam } from './team-registry';
 import type {
   AddCustomerContactLogInput,
   DispatchToCnInput,
@@ -232,7 +232,7 @@ export class VnIntakeService {
     });
     return {
       categories,
-      cnTeams: CN_SOURCING_TEAMS,
+      cnTeams: await this.prisma.cnSourcingTeam.findMany({ orderBy: { code: 'asc' } }),
     };
   }
 
@@ -678,7 +678,7 @@ export class VnIntakeService {
       }));
   }
 
-  private buildBilingualHandoffPreview(sheet: {
+  private async buildBilingualHandoffPreview(sheet: {
     requestId: string;
     requestNo: string;
     targetCnTeamCode: string | null;
@@ -706,7 +706,9 @@ export class VnIntakeService {
     slaDueAt: Date;
     dispatchedToCnAt: Date | null;
   }) {
-    const teamDef = CN_SOURCING_TEAMS.find((team) => team.code === sheet.targetCnTeamCode) ?? null;
+    const teamDef = sheet.targetCnTeamCode
+      ? await this.prisma.cnSourcingTeam.findUnique({ where: { code: sheet.targetCnTeamCode } })
+      : null;
 
     // Strictly technical, bilingual & 100% free of customer PII keys/values.
     return assertNoCustomerPiiInCnPayload({
@@ -881,7 +883,7 @@ export class VnIntakeService {
         sizeBytes: att.fileObject.sizeBytes,
       }));
 
-    const bilingualHandoffPreview = this.buildBilingualHandoffPreview({
+    const bilingualHandoffPreview = await this.buildBilingualHandoffPreview({
       requestId: sheet.requestId,
       requestNo: sheet.request.requestNo,
       targetCnTeamCode: sheet.targetCnTeamCode,
@@ -1541,6 +1543,15 @@ export class VnIntakeService {
       }
     }
 
+    if (
+      nextTargetTeam &&
+      nextTargetTeam !== sheet.targetCnTeamCode &&
+      !(await this.prisma.cnSourcingTeam.findUnique({ where: { code: nextTargetTeam } }))?.isActive
+    )
+      throw new UnprocessableEntityException({
+        code: 'CN_TEAM_UNAVAILABLE',
+        message: 'Đội không nhận phiếu mới.',
+      });
     const nextChecklist: IntakeChecklistState =
       input.checklistState !== undefined
         ? normalizeIntakeChecklist(input.checklistState)
@@ -1764,7 +1775,7 @@ export class VnIntakeService {
     if (!isCnTeamCode(targetTeam)) {
       throw new UnprocessableEntityException({
         code: 'CN_TEAM_REQUIRED',
-        message: 'Vui lòng chọn đội ngành hàng Trung Quốc (CN01–CN09) trước khi gửi phiếu.',
+        message: 'Vui lòng chọn đội ngành hàng Trung Quốc trước khi gửi phiếu.',
       });
     }
 
@@ -1845,6 +1856,7 @@ export class VnIntakeService {
     );
 
     const createdTask = await this.prisma.$transaction(async (tx) => {
+      await lockActiveTeam(tx, targetTeam);
       await tx.sourcingIntakeSheet.update({
         where: { id: sheet.id },
         data: {

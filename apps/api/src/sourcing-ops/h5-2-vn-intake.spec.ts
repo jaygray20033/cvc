@@ -1,4 +1,9 @@
-import { EMPTY_INTAKE_CHECKLIST, FORBIDDEN_CUSTOMER_PII_KEYS_FOR_CN, Role } from '@cvc/shared';
+import {
+  CN_SOURCING_TEAMS,
+  EMPTY_INTAKE_CHECKLIST,
+  FORBIDDEN_CUSTOMER_PII_KEYS_FOR_CN,
+  Role,
+} from '@cvc/shared';
 import {
   ConflictException,
   ForbiddenException,
@@ -278,6 +283,15 @@ function buildStatefulVnIntakeHarness() {
   };
 
   const prismaMock: Record<string, unknown> = {
+    cnSourcingTeam: {
+      findMany: async () => CN_SOURCING_TEAMS,
+      findUnique: async ({ where }: { where: { code: string } }) => ({
+        ...CN_SOURCING_TEAMS.find((t) => t.code === where.code),
+        isActive: true,
+      }),
+    },
+    $queryRaw: async () => [{ isActive: true }],
+
     sourcingStaffProfile: {
       findUnique: jest.fn(async ({ where }: { where: { userId: string } }) => {
         const u = users[where.userId];

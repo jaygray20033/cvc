@@ -256,7 +256,7 @@ export function sourcingIntakeTransition(
     return {
       ok: false,
       code: 'CN_TEAM_REQUIRED',
-      message: 'Cần chọn đúng đội tìm nguồn Trung Quốc (CN01–CN09) trước khi gửi phiếu.',
+      message: 'Cần chọn đúng đội tìm nguồn Trung Quốc trước khi gửi phiếu.',
     };
   }
   return { ok: true, from, to };

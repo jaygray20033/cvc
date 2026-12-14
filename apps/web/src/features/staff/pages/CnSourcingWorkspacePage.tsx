@@ -1,6 +1,5 @@
 import {
   CN_SOURCING_CHANNELS,
-  CN_SOURCING_TEAMS,
   type CnMacroRegion,
   type CnSourcingChannel,
   getProvincesForCnTeam,
@@ -310,11 +309,9 @@ function CnSourcingQueueDashboard() {
   const isZh = i18n.language === 'zh';
   const assignedTeams = viewer?.assignedTeams ?? [];
 
-  const allowedTeamDefs = useMemo(() => {
-    if (viewer?.isLeadOrAdmin) return CN_SOURCING_TEAMS;
-    const set = new Set<string>(assignedTeams);
-    return CN_SOURCING_TEAMS.filter((team) => set.has(team.code));
-  }, [assignedTeams, viewer?.isLeadOrAdmin]);
+  const allowedTeamDefs = (queueQuery.data?.teams ?? []).filter(
+    (team) => viewer?.isLeadOrAdmin || assignedTeams.includes(team.code),
+  );
 
   const totalPages = Math.max(
     1,
@@ -531,7 +528,7 @@ function CnSourcingQueueDashboard() {
                 </thead>
                 <tbody className="divide-y divide-line">
                   {queueQuery.data?.items.map((item) => {
-                    const teamDef = CN_SOURCING_TEAMS.find((tm) => tm.code === item.teamCode);
+                    const teamDef = allowedTeamDefs.find((tm) => tm.code === item.teamCode);
                     return (
                       <tr key={item.id} className="hover:bg-surface-alt/60">
                         <td className="px-3 py-3 align-top">

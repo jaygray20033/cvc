@@ -47,13 +47,14 @@ export const CN_TEAM_CODES = [
   'CN09',
 ] as const;
 
-export type CnTeamCode = (typeof CN_TEAM_CODES)[number];
+export type CnTeamCode = `CN${number}`;
 
 export interface CnSourcingTeamDefinition {
   code: CnTeamCode;
   nameVi: string;
   nameZh: string;
   nameEn: string;
+  isActive?: boolean;
 }
 
 export const CN_SOURCING_TEAMS: readonly CnSourcingTeamDefinition[] = [
@@ -114,7 +115,7 @@ export const CN_SOURCING_TEAMS: readonly CnSourcingTeamDefinition[] = [
 ] as const;
 
 export function isCnTeamCode(value: unknown): value is CnTeamCode {
-  return typeof value === 'string' && (CN_TEAM_CODES as readonly string[]).includes(value);
+  return typeof value === 'string' && /^CN(?:0[1-9]|[1-9][0-9]{1,5})$/.test(value);
 }
 
 // 6 sourcing channels tracked by the CN team (PDF CN workflow).

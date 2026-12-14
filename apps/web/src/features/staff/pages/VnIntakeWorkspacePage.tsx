@@ -1,5 +1,4 @@
 import {
-  CN_SOURCING_TEAMS,
   type CnTeamCode,
   EMPTY_INTAKE_CHECKLIST,
   type IntakeChecklistState,
@@ -313,9 +312,13 @@ function VnIntakeQueueDashboard() {
     })),
   ];
 
+  const teamsQuery = useQuery({
+    queryKey: ['staff', 'vn-intake', 'categories'],
+    queryFn: ({ signal }) => vnIntakeApi.listCategoriesAndTeams(signal),
+  });
   const teamOptions = [
     { value: '', label: t('vnIntake.filterAllTeams') },
-    ...CN_SOURCING_TEAMS.map((team) => ({
+    ...(teamsQuery.data?.cnTeams ?? []).map((team) => ({
       value: team.code,
       label: `${team.code} · ${i18n.language === 'zh' ? team.nameZh : team.nameVi}`,
     })),
@@ -788,7 +791,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   }, [sheetSyncKey]);
 
   const categories = catalogQuery.data?.categories ?? [];
-  const cnTeams = catalogQuery.data?.cnTeams ?? CN_SOURCING_TEAMS;
+  const cnTeams = (catalogQuery.data?.cnTeams ?? []).filter((team) => team.isActive !== false);
 
   const handleCategoryChange = (nextCatId: string) => {
     setConfirmedCategoryId(nextCatId);
@@ -802,7 +805,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
 
   const checklistCheckedCount = Object.values(checklist).filter(Boolean).length;
   const isAllChecklistComplete = isIntakeChecklistComplete(checklist);
-  const hasValidCnTeam = isCnTeamCode(targetCnTeamCode);
+  const hasValidCnTeam = cnTeams.some((team) => team.code === targetCnTeamCode);
 
   const buildUpdatePayload = (
     overrideStatus?: 'IN_REVIEW' | 'WAITING_CUSTOMER_INFO' | 'READY_FOR_CN',

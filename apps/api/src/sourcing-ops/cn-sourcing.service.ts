@@ -2,7 +2,6 @@ import {
   buildFactoryInquiryTemplate,
   buildSuggestedChineseKeywords,
   CN_PROVINCES,
-  CN_SOURCING_TEAMS,
   computeSourcingSlaState,
   getClustersForCnTeam,
   isCnTeamCode,
@@ -121,6 +120,7 @@ export class CnSourcingService {
       this.assertTeamAllowed(ctx, query.teamCode);
     }
 
+    const teams = await this.prisma.cnSourcingTeam.findMany({ orderBy: { code: 'asc' } });
     if (!isLeadOrAdmin && ctx.cnTeamCodes.length === 0) {
       return {
         viewerContext: {
@@ -135,7 +135,7 @@ export class CnSourcingService {
           completedCount: 0,
           clarificationCount: 0,
         },
-        teams: CN_SOURCING_TEAMS,
+        teams,
         items: [],
         total: 0,
         page: query.page,
@@ -260,7 +260,7 @@ export class CnSourcingService {
       viewerContext: {
         userId: actor.sub,
         sourcingRole: ctx.sourcingRole,
-        assignedTeams: isLeadOrAdmin ? CN_SOURCING_TEAMS.map((t) => t.code) : ctx.cnTeamCodes,
+        assignedTeams: isLeadOrAdmin ? teams.map((t) => t.code) : ctx.cnTeamCodes,
         isLeadOrAdmin,
       },
       kpis: {
@@ -269,7 +269,7 @@ export class CnSourcingService {
         completedCount,
         clarificationCount,
       },
-      teams: CN_SOURCING_TEAMS,
+      teams,
       items,
       total,
       page: query.page,
@@ -429,7 +429,9 @@ export class CnSourcingService {
       now,
     );
 
-    const teamDefinition = CN_SOURCING_TEAMS.find((team) => team.code === task.teamCode) ?? null;
+    const teamDefinition = await this.prisma.cnSourcingTeam.findUnique({
+      where: { code: task.teamCode },
+    });
 
     return assertNoCustomerPiiInCnPayload({
       viewerContext: {

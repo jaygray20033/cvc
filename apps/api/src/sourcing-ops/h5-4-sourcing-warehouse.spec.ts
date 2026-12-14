@@ -197,6 +197,8 @@ function buildWarehouseHarness() {
   const createdTasks: Array<Record<string, unknown>> = [];
 
   const prismaMock: Record<string, unknown> = {
+    $queryRaw: async () => [{ isActive: true }],
+    $transaction: async (fn: (tx: unknown) => unknown) => fn(prismaMock),
     sourcingStaffProfile: {
       findUnique: jest.fn(async ({ where }: { where: { userId: string } }) => {
         const user = users[where.userId];
