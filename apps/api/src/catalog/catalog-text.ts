@@ -47,6 +47,10 @@ export function isCatalogTextSafe(text: string) {
   );
 }
 
+export function safePublicText(value: string | null | undefined) {
+  return value && isCatalogTextSafe(value) ? value : null;
+}
+
 // Context is part of the version: a value such as "白色" can move to another option.
 export interface CatalogField {
   path: string;

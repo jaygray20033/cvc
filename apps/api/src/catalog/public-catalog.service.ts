@@ -8,9 +8,9 @@ import { SearchService } from '../search/search.service';
 import type { ProductQueryInput } from './catalog.dto';
 import { normalizeProductOptions } from './catalog-format';
 import { bilingualProducts } from './catalog-public-text';
-import { isCatalogTextSafe } from './catalog-text';
+import { isCatalogTextSafe, safePublicText } from './catalog-text';
 
-const CACHE_PREFIX = 'catalog:public:v3:zh+vi:';
+const CACHE_PREFIX = 'catalog:public:v4:zh+vi:';
 const CACHE_TTL_MS = 30_000;
 
 const PUBLIC_PRODUCT_MEDIA_INCLUDE = {
@@ -323,7 +323,7 @@ export class PublicCatalogService {
       store: linkedStore
         ? {
             slug: linkedStore.slug,
-            name: linkedStore.name,
+            name: safePublicText(linkedStore.name) ?? '',
             verifiedBadge: linkedStore.verifiedBadge,
           }
         : null,
@@ -331,7 +331,7 @@ export class PublicCatalogService {
         id: image.id,
         fileObjectId: image.fileObjectId ?? null,
         s3Key: image.fileObject?.s3Key ?? image.sourceUrl ?? null,
-        alt: image.alt,
+        alt: safePublicText(image.alt),
         sortIndex: image.sortIndex,
       })),
       specs: product.specs

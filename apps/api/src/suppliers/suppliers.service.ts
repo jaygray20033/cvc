@@ -24,7 +24,7 @@ import { Prisma, ProductStatus } from '@prisma/client';
 
 import { AUTH_LIMITS } from '../auth/auth.constants';
 import { bilingual, bilingualProducts, variants } from '../catalog/catalog-public-text';
-import { isCatalogTextSafe } from '../catalog/catalog-text';
+import { isCatalogTextSafe, safePublicText } from '../catalog/catalog-text';
 import { CatalogTranslationsService } from '../catalog/catalog-translations.service';
 import { PublicCatalogService } from '../catalog/public-catalog.service';
 import { detectStorefrontContactViolation } from '../catalog/public-contact';
@@ -69,7 +69,7 @@ import type {
 const MAX_IMAGES_PER_PRODUCT = 20;
 const MAX_STORE_GALLERY_MEDIA = 20;
 const MAX_STORE_CERTIFICATE_MEDIA = 5;
-const PUBLIC_STORE_CACHE_PREFIX = 'store:public:zh+vi:';
+const PUBLIC_STORE_CACHE_PREFIX = 'store:public:v2:zh+vi:';
 const PUBLIC_STORE_CACHE_TTL_MS = 30_000;
 
 export interface StoreDraftSnapshot {
@@ -1687,9 +1687,9 @@ export class SuppliersService {
           {
             id: row.id,
             slug: row.slug,
-            name: row.name,
-            tagline: row.tagline,
-            introText: (row.description ?? '').slice(0, 220) || null,
+            name: safePublicText(row.name) ?? '',
+            tagline: safePublicText(row.tagline),
+            introText: safePublicText(row.description)?.slice(0, 220) || null,
             logoS3Key: row.logoFile?.s3Key ?? null,
             bannerS3Key: row.bannerFile?.s3Key ?? null,
             coverS3Key: cover?.fileObject?.s3Key ?? null,
@@ -1709,16 +1709,18 @@ export class SuppliersService {
                 previewTexts.get(sp.product.id),
               ),
             ),
-            province: row.province,
-            country: row.country,
+            province: safePublicText(row.province),
+            country: safePublicText(row.country),
             establishedYear: row.establishedYear,
-            factoryScale: row.factoryScale,
-            moqSummary: row.moqSummary,
-            leadTimeSummary: row.leadTimeSummary,
-            industrySummary: row.industrySummary,
+            factoryScale: safePublicText(row.factoryScale),
+            moqSummary: safePublicText(row.moqSummary),
+            leadTimeSummary: safePublicText(row.leadTimeSummary),
+            industrySummary: safePublicText(row.industrySummary),
             verifiedBadge: row.verifiedBadge,
             isSponsored: sponsored,
-            sponsoredLabel: sponsored ? (row.sponsoredLabel ?? 'Đối tác tài trợ') : null,
+            sponsoredLabel: sponsored
+              ? (safePublicText(row.sponsoredLabel) ?? 'Đối tác tài trợ')
+              : null,
             productCount: row.supplier._count.supplierProducts,
             publishedAt: row.publishedAt,
           },
@@ -1800,11 +1802,11 @@ export class SuppliersService {
       const profileGroups = publicGroups
         .map((group) => ({
           key: group.key ?? null,
-          title: group.title,
+          title: safePublicText(group.title) ?? '',
           fields: group.fields.map((field) => ({
             key: field.key ?? null,
-            label: field.label,
-            value: field.value,
+            label: safePublicText(field.label) ?? '',
+            value: isCatalogTextSafe(field.label + ':') ? (safePublicText(field.value) ?? '') : '',
           })),
           attachments: group.attachmentFileIds
             .map((id) => attachmentMap.get(id))
@@ -1816,26 +1818,28 @@ export class SuppliersService {
         {
           id: store.id,
           slug: store.slug,
-          name: store.name,
-          tagline: store.tagline,
-          description: store.description,
+          name: safePublicText(store.name) ?? '',
+          tagline: safePublicText(store.tagline),
+          description: safePublicText(store.description),
           capabilities: normalizeCompanyCapabilities(store.capabilities),
           profileGroups,
           videoUrl: safeHttpsLink(store.videoUrl),
           tour360Url: safeHttpsLink(store.tour360Url),
           logoS3Key: store.logoFile?.s3Key ?? null,
           bannerS3Key: store.bannerFile?.s3Key ?? null,
-          province: store.province,
-          country: store.country,
+          province: safePublicText(store.province),
+          country: safePublicText(store.country),
           establishedYear: store.establishedYear,
-          factoryScale: store.factoryScale,
-          moqSummary: store.moqSummary,
-          leadTimeSummary: store.leadTimeSummary,
-          industrySummary: store.industrySummary,
-          certificatesSummary: store.certificatesSummary,
+          factoryScale: safePublicText(store.factoryScale),
+          moqSummary: safePublicText(store.moqSummary),
+          leadTimeSummary: safePublicText(store.leadTimeSummary),
+          industrySummary: safePublicText(store.industrySummary),
+          certificatesSummary: safePublicText(store.certificatesSummary),
           verifiedBadge: store.verifiedBadge,
           isSponsored: sponsored,
-          sponsoredLabel: sponsored ? (store.sponsoredLabel ?? 'Đối tác tài trợ') : null,
+          sponsoredLabel: sponsored
+            ? (safePublicText(store.sponsoredLabel) ?? 'Đối tác tài trợ')
+            : null,
           publishedAt: store.publishedAt,
           productCount: store.supplier.supplierProducts.length,
           categories: [...categoryMap.values()],
@@ -1845,7 +1849,7 @@ export class SuppliersService {
             fileObjectId: m.fileObject?.id ?? null,
             s3Key: m.fileObject?.s3Key ?? null,
             videoUrl: m.videoUrl,
-            caption: m.caption,
+            caption: safePublicText(m.caption),
             sortOrder: m.sortOrder,
           })),
         },
@@ -1943,7 +1947,7 @@ export class SuppliersService {
           ...this.publicCatalog.mapProduct(row),
           store: {
             slug: store.slug,
-            name: store.name,
+            name: safePublicText(store.name) ?? '',
             verifiedBadge: store.verifiedBadge,
           },
         })),

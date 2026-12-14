@@ -107,6 +107,11 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 ### I5 – Nghiệm thu xuyên suốt
 
+#### I5.1c · Kiểm tra dữ liệu công khai, 15/12/2026
+
+- [Test hồi quy](../apps/api/src/catalog/i51-public-privacy.integration.spec.ts) tái hiện email và giá nhập trong phần văn bản gốc của gian hàng đã duyệt từ dữ liệu cũ. Đã lọc trước khi trả hồ sơ, danh bạ, chú thích, thông tin gian hàng trên thẻ sản phẩm và trước khi lưu cache. Đổi phiên bản khóa Redis để không dùng lại bản cũ. Tìm kiếm chỉ trả các khóa điều hướng cho sản phẩm và gian hàng, loại tiêu đề không an toàn kể cả chỉ mục cũ.
+- Sau sửa, 29/29 test Docker đạt ở 9 bộ liên quan, gồm đọc lặp cùng URL, tìm kiếm, bản dịch, sản phẩm, gian hàng. Các test ở I5.1b kiểm tra thêm quyền xem tệp, từ chối tệp chưa quét, chặn khách đọc kho, ẩn nguồn nội bộ khi xuất bản và giới hạn cột Excel theo quyền. Đây là phạm vi mẫu đã thử. Cần duyệt nội dung và ảnh thủ công trước khi đăng.
+
 #### I5.1b · Điều phối và kho, 15/12/2026
 
 - Trên Docker dev từ `dc82cf4`, Jest chạy nối tiếp với MySQL và Redis. Lần đầu đạt 74/75. Ca Re-quote cũ dùng tên trùng thay cho định danh NCC. Đã sửa dữ liệu thử để lần tiếp theo chọn đúng hồ sơ cũ theo ID, giữ quy tắc I2.2 không gộp trùng tên. Chạy lại đạt 75/75 trong 25 bộ test, TypeScript API đạt.
@@ -129,7 +134,7 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 | TQ → VN → kho              | Một phiếu ba NCC khác nguồn, có NCC mới và cũ. Không chốt vẫn lưu, gửi lại không nhân đôi                                                       | Đạt dev · I5.1b |
 | Kho → hỏi lại → Deal Room  | Giá mới và cũ tra cứu được, liên kết tài khoản không mất nguồn đầu tiên, link khách mời hết quyền đúng lúc                                      | Đạt dev · I5.1b |
 | NCC Trung → khách Việt     | Đăng, duyệt, tìm bằng tiếng Việt, xem gốc, chỉnh sửa, dịch lỗi và dịch lại trên máy tính và màn hình 360px                                      | Chưa chạy       |
-| Bảo mật                    | Khách không nhận giá vốn, liên hệ riêng, nguồn nội bộ qua bản dịch, tìm kiếm, API, cache hoặc tệp                                               | Chưa chạy       |
+| Bảo mật                    | Khách không nhận giá vốn, liên hệ riêng, nguồn nội bộ qua bản dịch, tìm kiếm, API, cache hoặc tệp                                               | Đạt dev · I5.1c |
 | Staging và mạng Trung Quốc | Người kiểm duyệt song ngữ xác nhận chất lượng dịch thật sau phê duyệt. Kiểm tra đăng nhập, tải ảnh, gửi bài và trả phiếu từ trình duyệt đại lục | Chưa chạy       |
 
 ---

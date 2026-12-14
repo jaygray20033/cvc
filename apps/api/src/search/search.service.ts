@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { translatedMatches } from '../catalog/catalog-public-text';
+import { isCatalogTextSafe } from '../catalog/catalog-text';
 import { PrismaService } from '../prisma/prisma.service';
 import { searchNormalize } from './search-text';
 
@@ -21,6 +22,19 @@ export interface SearchHit {
   score: number;
 }
 
+// Legacy index JSON may contain internal import or sourcing metadata.
+function publicData(row: SearchRow) {
+  if (row.entityType !== 'product' && row.entityType !== 'store') return row.data;
+  if (!row.data || typeof row.data !== 'object') return null;
+  const entries = Object.entries(row.data).filter(
+    ([key, value]) =>
+      ['sku', 'categorySlug', 'slug'].includes(key) &&
+      typeof value === 'string' &&
+      isCatalogTextSafe(value),
+  );
+  return entries.length ? Object.fromEntries(entries) : null;
+}
+
 // MySQL FULLTEXT search (P2.23) over search_documents with the ngram parser
 // (added by raw SQL in the migration). Domain modules keep rows fresh via
 // upsert/remove when their own tables land (P3/P4).
@@ -29,7 +43,18 @@ export class SearchService {
   constructor(private readonly prisma: PrismaService) {}
 
   async upsert(entityType: string, entityId: string, input: SearchIndexInput): Promise<void> {
-    const text = searchNormalize([input.title, ...(input.keywords ?? [])].join(' ')).slice(0, 500);
+    const catalog = entityType === 'product' || entityType === 'store';
+    if (catalog && !isCatalogTextSafe(input.title)) {
+      await this.prisma.searchDocument.updateMany({
+        where: { entityType, entityId },
+        data: { status: 'unpublished' },
+      });
+      return;
+    }
+    const keywords = input.keywords ?? [];
+    const text = searchNormalize(
+      [input.title, ...(catalog ? keywords.filter(isCatalogTextSafe) : keywords)].join(' '),
+    ).slice(0, 500);
     if (!text) return;
     await this.prisma.searchDocument.upsert({
       where: { entityType_entityId: { entityType, entityId } },
@@ -118,7 +143,10 @@ export class SearchService {
         for (const doc of docs) if (!known.has(doc.id)) matched.push({ ...doc, score: 1 });
       }
     }
-    const pageRows = matched.slice(offset, offset + limit);
+    const visible = matched.filter(
+      (row) => !['product', 'store'].includes(row.entityType) || isCatalogTextSafe(row.title),
+    );
+    const pageRows = visible.slice(offset, offset + limit);
 
     return {
       items: pageRows.map((row) => ({
@@ -126,10 +154,10 @@ export class SearchService {
         entityType: row.entityType,
         entityId: row.entityId,
         title: row.title,
-        data: row.data,
+        data: publicData(row),
         score: Number(row.score),
       })),
-      total: matched.length,
+      total: visible.length,
       tookMs: Date.now() - startedAt,
     };
   }
