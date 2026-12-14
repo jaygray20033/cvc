@@ -5,14 +5,14 @@
 | Phạm vi                             | Tiến độ                                                  | Việc tiếp theo                                                    |
 | ----------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------- |
 | Phase H · Nền tảng hiện có          | H1–H6 đã triển khai trong mã nguồn, H7.2 đang nghiệm thu | [Đối chiếu các mục còn mở của H](#phase-h-dod) trước khi bàn giao |
-| Phase I · Nâng cấp theo yêu cầu TTH | 9/10 công việc đạt kiểm thử dev                          | I5.1 · Kiểm thử và bàn giao                                       |
+| Phase I · Nâng cấp theo yêu cầu TTH | 9/10 công việc, 5/6 kịch bản I5.1 đạt trên dev           | I5.1 · Chờ xác nhận bản triển khai, dịch thật và mạng đại lục     |
 
 **Cách cập nhật** — Mỗi ID là một công việc và một commit riêng. Khi bắt đầu, ghi người phụ trách, ngày và trạng thái vào nhật ký. Khi hoàn tất, đính kèm kết quả kiểm thử, mã commit, đánh dấu ô của ID và cập nhật tổng số trên bảng. Theo dõi nghiệm thu staging và triển khai thực tế riêng.
 
-| Ngày       | ID   | Trạng thái      | Người thực hiện | Bằng chứng hoặc điều còn vướng                                                                                              |
-| ---------- | ---- | --------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 14/12/2026 | I    | Đã khảo sát     | Codex           | Đã đối chiếu mã nguồn. Cần chốt dịch vụ dịch, chính sách duyệt và quyền xuất dữ liệu trước khi bật các tính năng tương ứng. |
-| 15/12/2026 | I5.1 | Đang nghiệm thu | Codex           | Docker dev từ `dc82cf4`. Theo dõi riêng bằng chứng staging và mạng Trung Quốc đại lục.                                      |
+| Ngày       | ID   | Trạng thái             | Người thực hiện | Bằng chứng hoặc điều còn vướng                                                                                                                                   |
+| ---------- | ---- | ---------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 14/12/2026 | I    | Đã khảo sát            | Codex           | Đã đối chiếu mã nguồn. Cần chốt dịch vụ dịch, chính sách duyệt và quyền xuất dữ liệu trước khi bật các tính năng tương ứng.                                      |
+| 15/12/2026 | I5.1 | Chờ nghiệm thu thực tế | Codex           | Docker dev từ `dc82cf4`, sao lưu `29b9193`, điều phối `655e689`, bảo mật `c15d7c5`, kiểm thử giao diện và dịch `52ee3d0`. Xem I5.1e về chênh lệch trên tên miền. |
 
 ## Phase I – Trung tâm dữ liệu TTH và dịch nội dung nhà cung cấp
 
@@ -107,6 +107,20 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 ### I5 – Nghiệm thu xuyên suốt
 
+#### Biên bản kiểm thử dev ngày 15/12/2026
+
+Phạm vi là Phase I và các luồng liên quan. Mã ứng dụng tại `c15d7c5` cùng bộ test `52ee3d0` và ca tắt dịch bên dưới. Không cộng trùng các lần chạy lại ở từng mục. Các lệnh pnpm chạy từ `/work` trong Docker.
+
+| Hạng mục                                                                    | Bằng chứng                                                                                                                                                                                                                                                | Kết quả                                                               |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| API, MySQL 8.4, Redis, BullMQ, lưu trữ dev                                  | `pnpm --filter api exec jest --runInBand --testTimeout=60000 i51- phase-g-and-6c sourcing-ops/ i4 catalog-text catalog.integration public-catalog-detail search.integration suppliers.integration guest-supplier-deal-room` trước khi bổ sung ca tắt dịch | 81/81, 28 bộ                                                          |
+| [Tắt dịch](../apps/api/src/catalog/i51-translation-off.integration.spec.ts) | `pnpm --filter api exec jest --runInBand i51-translation-off --forceExit=false --detectOpenHandles`                                                                                                                                                       | 1/1, vẫn đăng và sửa được, không xếp hàng, hai thao tác admin trả 409 |
+| Web                                                                         | `pnpm --filter web exec vitest run --maxWorkers=1 --minWorkers=1 i1- i32- i43- phase-h public-pages-p6a2`                                                                                                                                                 | 33/33, 12 bộ                                                          |
+| Chromium, bản build web với Vite preview, tài khoản thử dev                 | `e2e/h6-comparison.spec.ts`, `e2e/i43-catalog.spec.ts`, `e2e/phase-h-full-sourcing-and-ui.spec.ts` với `E2E_PHASE_H_FIXTURES=1`, thêm `e2e/i51-public-zh.spec.ts` chạy riêng                                                                              | 9/9 và 1/1                                                            |
+| Kiểm tra mã                                                                 | ESLint API, web, shared, e2e và kiểm tra trước commit. TypeScript API, web, shared và hai file Playwright đã thay đổi. Vite build thành công                                                                                                              | Đạt                                                                   |
+
+Sau khi nạp lại API dev và worker, `/health`, `/ready`, danh sách sản phẩm và gian hàng trả 200. Truy cập danh sách kiểm duyệt không có phiên đăng nhập trả 401. Chưa ký nghiệm thu toàn bộ I5.1. Điều kiện chưa đạt trên tên miền được theo dõi riêng bên dưới.
+
 #### I5.1e · Xác minh tên miền và phần chờ nghiệm thu, 15/12/2026
 
 - Chỉ đọc [trang chủ](https://muahobangium.com/), [đăng nhập](https://muahobangium.com/login), [danh mục](https://muahobangium.com/market) và [danh bạ](https://muahobangium.com/gian-hang). Trang chủ tải `/assets/index-CasBM36N.js`, khác `/assets/index-C8AK6gS_.js` của build Vite dev. Chưa xác định commit, vai trò staging hay production của tên miền. Không thay đổi dữ liệu hay triển khai.
@@ -129,7 +143,7 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 - Trên Docker dev từ `dc82cf4`, Jest chạy nối tiếp với MySQL và Redis. Lần đầu đạt 74/75. Ca Re-quote cũ dùng tên trùng thay cho định danh NCC. Đã sửa dữ liệu thử để lần tiếp theo chọn đúng hồ sơ cũ theo ID, giữ quy tắc I2.2 không gộp trùng tên. Chạy lại đạt 75/75 trong 25 bộ test, TypeScript API đạt.
 - [Kịch bản chuyển phiếu](../apps/api/src/sourcing-ops/i51-handoff.integration.spec.ts) tạo đội và ngành mới qua API, gán nhân viên, chuyển theo ngành, kiểm tra hạn chính xác 48 giờ từ khi khách tạo phiếu. Người ngoài đội nhận 403, nhân viên TQ không thấy ba trường liên hệ khách. Gửi ba phương án từ kho, 1688 và Alibaba. Gửi lại nhận 409, VN thấy ba báo giá thuộc ba NCC, chưa mở Deal Room. NCC cũ giữ nguồn hội chợ.
 - [Hỏi lại giá](../apps/api/src/sourcing-ops/sourcing-warehouse-requote.integration.spec.ts) giữ lịch sử 13,24 và 11,73 CNY, dùng lại thông số 200W. [Khách mời và liên kết](../apps/api/src/deal-rooms/guest-supplier-deal-room.integration.spec.ts) kiểm tra xác minh tài khoản, liên kết đồng thời, giữ nguồn đầu tiên và lịch sử hợp tác, thu hồi quyền khách mời khi hoàn tất.
-- Lệnh Jest trong container API tại `/work` là `pnpm --filter api exec jest --runInBand sourcing-ops/ i4 catalog-text catalog.integration public-catalog-detail search.integration suppliers.integration guest-supplier-deal-room`. Jest báo force exit sau khi hoàn tất. Chưa xác định handle còn mở.
+- Lệnh Jest trong container API tại `/work` là `pnpm --filter api exec jest --runInBand sourcing-ops/ i4 catalog-text catalog.integration public-catalog-detail search.integration suppliers.integration guest-supplier-deal-room`. Jest dùng `forceExit: true` theo cấu hình dự án. Ca tắt dịch chạy riêng khi bỏ cấu hình này và kết thúc bình thường.
 
 #### I5.1a · Sao lưu và phục hồi thử, 15/12/2026
 
