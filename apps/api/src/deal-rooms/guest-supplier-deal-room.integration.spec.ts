@@ -29,6 +29,18 @@ describeSourcingDb('H7 guest supplier session', () => {
           .set(f.buyer.auth)
           .expect(200);
         const { orderId, dealRoomId } = selected.body;
+        const profile = '/api/v1/staff/sourcing-warehouse/suppliers/' + quote.warehouseSupplierId;
+        const history = profile + '/cooperation';
+        await f.api.get(history).set(f.buyer.auth).expect(403);
+        const opened = await f.api.get(history).set(f.cn.auth).expect(200);
+        expect(opened.body).toMatchObject({
+          total: 1,
+          active: 1,
+          completed: 0,
+          cancelled: 0,
+          items: [{ status: 'NEGOTIATING', guestJoinedAt: null }],
+        });
+        expect(opened.body.items[0]).not.toHaveProperty('buyerId');
         const invitation = await f.api
           .post('/api/v1/deal-rooms/' + dealRoomId + '/guest-invite')
           .set(f.vn.auth)
@@ -52,6 +64,14 @@ describeSourcingDb('H7 guest supplier session', () => {
           .send({ body: '样品准备好了' })
           .expect(201);
         await f.prisma.order.update({ where: { id: orderId }, data: { status } });
+        const closed = await f.api.get(history).set(f.vn.auth).expect(200);
+        expect(closed.body).toMatchObject({
+          total: 1,
+          active: 0,
+          completed: status === 'COMPLETED' ? 1 : 0,
+          cancelled: status === 'CANCELLED' ? 1 : 0,
+          items: [{ status, guestJoinedAt: expect.any(String) }],
+        });
         expect((await f.api.get(room).set(guest).expect(200)).body.readonly).toBe(true);
         await f.api
           .post(room + '/messages')

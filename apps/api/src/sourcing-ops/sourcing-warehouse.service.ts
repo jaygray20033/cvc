@@ -389,6 +389,70 @@ export class SourcingWarehouseService {
     });
   }
 
+  async cooperation(
+    actor: AccessPayload,
+    id: string,
+    { page, limit }: { page: number; limit: number },
+  ) {
+    await this.requireSupplier(actor, id);
+    // The selected proposal survives a guest factory linking its registered company.
+    const selected: Prisma.SourcingOptionProposalWhereInput = {
+      warehouseSupplierId: id,
+      status: 'SELECTED',
+    };
+    const where: Prisma.OrderWhereInput = {
+      dealRoom: { sourcingRequest: { optionProposals: { some: selected } } },
+    };
+    const [orders, completed, cancelled, total] = await this.prisma.$transaction([
+      this.prisma.order.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          orderNo: true,
+          createdAt: true,
+          status: true,
+          dealRoom: {
+            select: {
+              guestInvite: { select: { firstJoinedAt: true } },
+              sourcingRequest: {
+                select: {
+                  optionProposals: {
+                    where: selected,
+                    take: 1,
+                    select: {
+                      quoteHistory: {
+                        select: { warehouseProduct: { select: { nameVi: true, nameZh: true } } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.order.count({ where: { ...where, status: 'COMPLETED' } }),
+      this.prisma.order.count({ where: { ...where, status: 'CANCELLED' } }),
+      this.prisma.order.count({ where }),
+    ]);
+    return {
+      completed,
+      cancelled,
+      active: total - completed - cancelled,
+      total,
+      items: orders.map(({ orderNo, createdAt, status, dealRoom }) => ({
+        orderNo,
+        createdAt,
+        status,
+        guestJoinedAt: dealRoom?.guestInvite?.firstJoinedAt ?? null,
+        product:
+          dealRoom?.sourcingRequest?.optionProposals[0]?.quoteHistory?.warehouseProduct ?? null,
+      })),
+    };
+  }
+
   async contacts(
     actor: AccessPayload,
     supplierId: string,
@@ -411,12 +475,10 @@ export class SourcingWarehouseService {
     });
     return {
       hasNext: rows.length > limit,
-      items: rows
-        .slice(0, limit)
-        .map(({ author, authorId, ...entry }) => ({
-          ...entry,
-          staff: author.profile?.displayName || authorId,
-        })),
+      items: rows.slice(0, limit).map(({ author, authorId, ...entry }) => ({
+        ...entry,
+        staff: author.profile?.displayName || authorId,
+      })),
     };
   }
 

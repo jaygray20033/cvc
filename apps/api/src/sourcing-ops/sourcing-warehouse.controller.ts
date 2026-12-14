@@ -53,6 +53,16 @@ export class SourcingWarehouseController {
     return this.warehouse.searchSuppliers(user, query);
   }
 
+  @Get('suppliers/:supplierId/cooperation')
+  @ApiOperation({ summary: 'Lịch sử hợp tác theo phương án khách đã chọn' })
+  cooperation(
+    @CurrentUser() user: AccessPayload,
+    @Param(new ZodValidationPipe(supplierParams)) params: { supplierId: string },
+    @Query(new ZodValidationPipe(historyPage)) query: { page: number; limit: number },
+  ) {
+    return this.warehouse.cooperation(user, params.supplierId, query);
+  }
+
   @Get('suppliers/:supplierId/contacts')
   @ApiOperation({ summary: 'Nhật ký liên hệ nhà cung cấp' })
   contacts(

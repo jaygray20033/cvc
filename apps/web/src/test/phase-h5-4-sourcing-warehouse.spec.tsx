@@ -303,6 +303,21 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
         if (url.includes('/api/v1/notifications')) {
           return jsonResponse({ items: [], unreadCount: 0, total: 0 });
         }
+        if (url.includes('/suppliers/supplier-1/cooperation'))
+          return jsonResponse({
+            active: 0,
+            total: 1,
+            completed: 1,
+            cancelled: 0,
+            items: [
+              {
+                orderNo: 'ORD-15',
+                status: 'COMPLETED',
+                createdAt: '2026-12-01T00:00:00Z',
+                guestJoinedAt: '2026-12-02T00:00:00Z',
+              },
+            ],
+          });
         if (url.includes('/suppliers/supplier-1/contacts')) {
           if (method === 'POST')
             notes.push({
@@ -447,6 +462,8 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
     );
     await user.click(screen.getByRole('button', { name: 'Xem hồ sơ' }));
     expect(await screen.findByText('wx_guangyao')).toBeInTheDocument();
+    expect(await screen.findByText('ORD-15 · Đã hoàn tất')).toBeInTheDocument();
+    expect(screen.getByText(/Khách mời tham gia/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ghi liên hệ' }));
     expect(notes).toHaveLength(0);
     await user.type(screen.getByLabelText(/Nội dung trao đổi với NCC/), 'Gửi mẫu');
