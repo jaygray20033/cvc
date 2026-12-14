@@ -23,6 +23,7 @@ import type {
   UpdateProductInput,
   VisibilityInput,
 } from './catalog.dto';
+import { CatalogTranslationsService } from './catalog-translations.service';
 import { normalizeProductOptions, PublicCatalogService } from './public-catalog.service';
 
 const MAX_IMAGES_PER_PRODUCT = 20;
@@ -77,6 +78,7 @@ export class ProductsService {
     private readonly search: SearchService,
     private readonly redis: RedisService,
     private readonly publicCatalog: PublicCatalogService,
+    private readonly translations: CatalogTranslationsService,
   ) {}
 
   // ------------------------------------------------------------------ create
@@ -310,6 +312,7 @@ export class ProductsService {
       where: { id },
       data: { deletedAt: new Date(), status: 'ARCHIVED' },
     });
+    await this.translations.capture({ productId: id });
     await this.search.remove('product', id);
     await this.publicCatalog.bustCache();
     return { message: 'Đã xóa sản phẩm.' };
@@ -520,6 +523,7 @@ export class ProductsService {
   // Search index for a product: title + category name + spec text. Drafts are
   // indexed as 'unpublished' so public search skips them.
   private async indexProduct(id: string) {
+    await this.translations.capture({ productId: id });
     const product = await this.prisma.product.findFirst({
       where: { id },
       select: {

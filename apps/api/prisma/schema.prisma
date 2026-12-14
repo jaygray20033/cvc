@@ -189,6 +189,8 @@ model User {
   productionReportsMade            ProductionReport[]              @relation("ProductionReportAuthor")
   // P5.20 / P5.22 — manual invoices, exemptions & manual Deal Room translations.
   manualTranslations               Translation[]                   @relation("ManualTranslationAuthor")
+  catalogEdits CatalogTranslation[] @relation("CatalogEditor")
+  catalogReviews CatalogTranslation[] @relation("CatalogReviewer")
   invoicesCreated                  Invoice[]                       @relation("InvoiceCreator")
   invoiceExemptionsMarked          InvoiceExemption[]              @relation("InvoiceExemptionMarker")
   // H5.1 — VN <-> CN sourcing coordination & reusable supplier/quote warehouse.
@@ -816,6 +818,7 @@ enum ProductStatus {
 }
 
 model Product {
+  catalogTranslations CatalogTranslation[]
   id                String        @id @default(cuid())
   categoryId        String
   category          Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
@@ -1023,6 +1026,7 @@ enum SupplierStoreMediaType {
 // once `publishedAt` is set (until `SUSPENDED`), while supplier edits stage in
 // `draftData` (`draftStatus`) awaiting admin moderation.
 model SupplierStore {
+  catalogTranslations CatalogTranslation[]
   id                  String              @id @default(cuid())
   supplierId          String              @unique
   supplier            Supplier            @relation(fields: [supplierId], references: [id], onDelete: Cascade)
@@ -2068,6 +2072,44 @@ model Translation {
   @@unique([messageId, lang])
   @@index([authorId])
   @@map("translations")
+}
+
+enum CatalogTranslationStatus {
+  PENDING
+  MACHINE
+  MANUAL
+  APPROVED
+  FAILED
+}
+
+model CatalogTranslation {
+  id String @id @default(cuid())
+  productId String?
+  product Product? @relation(fields:[productId],references:[id],onDelete:Cascade)
+  storeId String?
+  store SupplierStore? @relation(fields:[storeId],references:[id],onDelete:Cascade)
+  path String @db.VarChar(255)
+  sourceLang String @db.VarChar(8)
+  targetLang String @db.VarChar(8)
+  version Int
+  sourceHash String @db.Char(64)
+  original String @db.LongText
+  protectedTerms Json
+  translated String? @db.LongText
+  status CatalogTranslationStatus @default(PENDING)
+  editorId String?
+  editor User? @relation("CatalogEditor",fields:[editorId],references:[id],onDelete:SetNull)
+  reviewerId String?
+  reviewer User? @relation("CatalogReviewer",fields:[reviewerId],references:[id],onDelete:SetNull)
+  approvedAt DateTime?
+  retiredAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([productId,path,targetLang,version],map:"catalog_product_version")
+  @@unique([storeId,path,targetLang,version],map:"catalog_store_version")
+  @@index([status,retiredAt,updatedAt],map:"catalog_pending")
+  @@map("catalog_translations")
 }
 
 enum OfferStatus {

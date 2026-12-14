@@ -23,6 +23,7 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma, ProductStatus } from '@prisma/client';
 
 import { AUTH_LIMITS } from '../auth/auth.constants';
+import { CatalogTranslationsService } from '../catalog/catalog-translations.service';
 import { PublicCatalogService } from '../catalog/public-catalog.service';
 import { detectStorefrontContactViolation } from '../catalog/public-contact';
 import { AuditService } from '../common/audit/audit.service';
@@ -189,6 +190,7 @@ export class SuppliersService {
     private readonly prisma: PrismaService,
     private readonly search: SearchService,
     private readonly publicCatalog: PublicCatalogService,
+    private readonly translations: CatalogTranslationsService,
     private readonly redis: RedisService,
     private readonly mail: MailService,
     private readonly config: ConfigService,
@@ -865,6 +867,7 @@ export class SuppliersService {
       data: { caption },
     });
     if (store.status === 'APPROVED' && store.publishedAt !== null) {
+      await this.translations.capture({ storeId: store.id });
       await this.bustPublicStoreCache();
     }
     return this.getOwnStore(actor.sub);
@@ -896,6 +899,7 @@ export class SuppliersService {
       ),
     );
     if (store.status === 'APPROVED' && store.publishedAt !== null) {
+      await this.translations.capture({ storeId: store.id });
       await this.bustPublicStoreCache();
     }
     return this.getOwnStore(actor.sub);
@@ -908,6 +912,7 @@ export class SuppliersService {
     if (!found) throw new NotFoundException('Tư liệu gian hàng không tồn tại.');
     await this.prisma.supplierStoreMedia.delete({ where: { id: mediaId } });
     if (store.status === 'APPROVED' && store.publishedAt !== null) {
+      await this.translations.capture({ storeId: store.id });
       await this.bustPublicStoreCache();
     }
     return this.getOwnStore(actor.sub);
@@ -2809,6 +2814,7 @@ export class SuppliersService {
   }
 
   async indexStore(storeId: string): Promise<void> {
+    await this.translations.capture({ storeId });
     const store = await this.prisma.supplierStore.findUnique({
       where: { id: storeId },
       select: {
@@ -2872,6 +2878,7 @@ export class SuppliersService {
 
   // Search index: drafts/unapproved listings are indexed as unpublished.
   private async indexProduct(productId: string) {
+    await this.translations.capture({ productId });
     const product = await this.prisma.product.findFirst({
       where: { id: productId },
       select: {
