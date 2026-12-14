@@ -1,3 +1,5 @@
+import ExcelJS from 'exceljs';
+
 import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
 
 describeSourcingDb('I3.2 warehouse reports', () => {
@@ -84,6 +86,43 @@ describeSourcingDb('I3.2 warehouse reports', () => {
         expect(masked.body.prices).toEqual([]);
         expect(JSON.stringify(masked.body)).not.toContain('12.3456');
       }
+      const download = url.replace('/summary', '/export');
+      await f.api.get(download).query(range).set(f.buyer.auth).expect(403);
+      await f.api.get(download).query(range).set(f.vn.auth).expect(403);
+      const admin = await f.user('admin');
+      await f.prisma.userRole.create({ data: { userId: admin.id, role: 'admin_super' } });
+      for (const costs of [false, true]) {
+        await f.prisma.warehouseAccess.update({
+          where: { userId: f.cn.id },
+          data: { costs, exportExcel: true },
+        });
+        const file = await f.api
+          .get(download)
+          .query(range)
+          .set(f.cn.auth)
+          .buffer(true)
+          .parse((res, cb) => {
+            const parts: Buffer[] = [];
+            res.on('data', (chunk) => parts.push(Buffer.from(chunk)));
+            res.on('end', () => cb(null, Buffer.concat(parts)));
+          })
+          .expect(200);
+        const book = new ExcelJS.Workbook();
+        await book.xlsx.load(file.body);
+        const sheet = book.worksheets[0]!;
+        expect(sheet.getCell('G3').value).toBe(1);
+        expect(sheet.getCell('I3').value).toBe(costs ? '12.3456' : null);
+        const all = JSON.stringify(sheet.getSheetValues());
+        expect(all).not.toContain('wx-' + f.key);
+        expect(all).not.toContain(f.supplierName);
+        expect(all.includes('11.1111')).toBe(costs);
+      }
+      await f.api.get(download).query(range).set(admin.auth).expect(200);
+      expect(
+        await f.prisma.auditLog.count({
+          where: { actorId: f.cn.id, action: 'warehouse.report.export' },
+        }),
+      ).toBe(2);
     } finally {
       await f.close();
     }

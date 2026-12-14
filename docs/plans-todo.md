@@ -5,7 +5,7 @@
 | Phạm vi                             | Tiến độ                                                  | Việc tiếp theo                                                    |
 | ----------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------- |
 | Phase H · Nền tảng hiện có          | H1–H6 đã triển khai trong mã nguồn, H7.2 đang nghiệm thu | [Đối chiếu các mục còn mở của H](#phase-h-dod) trước khi bàn giao |
-| Phase I · Nâng cấp theo yêu cầu TTH | 5/10 công việc đạt kiểm thử dev                          | I3.2 · Báo cáo và quyền dữ liệu                                   |
+| Phase I · Nâng cấp theo yêu cầu TTH | 6/10 công việc đạt kiểm thử dev                          | I4.1 · Dữ liệu và quy tắc dịch                                    |
 
 **Cách cập nhật** — Mỗi ID là một công việc và một commit riêng. Khi bắt đầu, ghi người phụ trách, ngày và trạng thái vào nhật ký. Khi hoàn tất, đính kèm kết quả kiểm thử, mã commit, đánh dấu ô của ID và cập nhật tổng số trên bảng. Theo dõi nghiệm thu staging và triển khai thực tế riêng.
 
@@ -74,10 +74,11 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
   - [x] **I3.1d · Nhật ký liên hệ** — `GET/POST /api/v1/staff/sourcing-warehouse/suppliers/:supplierId/contacts` cho nhân sự kho VN/TQ và admin. Ghi kênh liên hệ, nội dung, người thao tác và thời điểm máy chủ. Xem theo trang, mới nhất trước. Cần migration `20261214233000_i3_supplier_contacts`.
   - [x] **I3.1e · Lịch sử hợp tác** — `GET /api/v1/staff/sourcing-warehouse/suppliers/:supplierId/cooperation` tổng hợp các đơn có phương án được chọn từ kho, tách đang giao dịch, hoàn tất và hủy. Hiện sản phẩm, trạng thái, thời điểm mở đơn và khách mời tham gia, không trả danh tính khách mua.
   - [x] **I3.1f · Xác nhận liên kết tài khoản** — Trong hồ sơ, `admin_super` đối chiếu công ty và xác nhận `POST /api/v1/staff/sourcing-warehouse/suppliers/:supplierId/link-account` với `companyId`, `creditCode`. Cần đúng một công ty Trung Quốc chưa liên kết, còn hoạt động, có mã đăng ký hoặc mã thuế trùng và tài khoản NCC hoạt động đã xác thực email. Hồ sơ bị gắn cờ hoặc chờ đối chiếu không thể liên kết. Không cấp quyền vào phòng cũ và không tự tạo gian hàng. Bản ghi công ty dùng để mở đơn khách mời chưa được tính là có tài khoản. Test Docker kiểm tra liên kết đồng thời, lịch sử đơn, báo giá, liên hệ, nguồn ban đầu và quyền khách mời.
-- [ ] **I3.2 · Báo cáo và quyền dữ liệu** — Thống kê NCC mới theo thời gian, ngành, nguồn, nhân viên, tỷ lệ chốt và biến động giá. Tách số NCC duy nhất khỏi lượt báo giá. Chốt cách tính tỷ lệ chốt với TTH. Phân quyền riêng xem liên hệ, giá vốn và xuất Excel. Ghi nhật ký xem, sửa, gộp, xuất và kiểm tra phục hồi bản sao lưu trên môi trường thử. Kiểm thử người không có quyền qua cả API, tệp và giao diện.
+- [x] **I3.2 · Báo cáo và quyền dữ liệu** — Thống kê NCC mới theo thời gian, ngành, nguồn, nhân viên, tỷ lệ chốt và biến động giá. Tách số NCC duy nhất khỏi lượt báo giá. Chốt cách tính tỷ lệ chốt với TTH. Phân quyền riêng xem liên hệ, giá vốn và xuất Excel. Ghi nhật ký xem, sửa, gộp, xuất và kiểm tra phục hồi bản sao lưu trên môi trường thử. Kiểm thử người không có quyền qua cả API, tệp và giao diện.
   - [x] **I3.2a · Phục hồi thử MySQL** — 14/12/2026, chạy `./infra/scripts/check-warehouse-restore.ps1` từ PowerShell 7 với Docker dev. Khôi phục bản sao MySQL 8.4 trong container không kết nối mạng, kiểm tra checksum 6 bảng và danh sách trigger. Nếu gặp lỗi 1064 tại `inventory_movements_no_update`, dùng bước chuẩn hóa dấu chấm phẩy của trigger SIGNAL trong script trên bản sao, giữ nguyên bản gốc. Chưa thử phục hồi tệp S3. TTH đã chốt cách tính theo phiếu và nguồn báo giá, giữ quyền xem hiện tại, chỉ xuất tổng hợp khi được cấp quyền.
   - [x] **I3.2b · Quyền kho** — `admin_super` quản lý từng nhân viên qua `GET /api/v1/admin/sourcing-teams/warehouse-access` và `PUT /api/v1/admin/sourcing-teams/warehouse-access/:id`. Mặc định nhân sự kho VN/TQ xem được liên hệ và giá vốn, không xuất Excel. Chặn lọc giá khi thiếu quyền, chặn tài liệu và nhật ký khi mất quyền liên hệ. Hỏi lại giá cần cả hai quyền. Ghi nhật ký thay đổi quyền và cập nhật hồ sơ theo mã doanh nghiệp. Migration `20261214235500_i32_warehouse_access`.
   - [x] **I3.2c · Báo cáo kho** — `GET /api/v1/staff/sourcing-warehouse/reports/summary?from=YYYY-MM-DD&to=YYYY-MM-DD&group=source` theo ngày báo giá UTC, tối đa 366 ngày và 50.000 báo giá. Nhóm theo `source`, `month`, `category`, `staff`. Đếm riêng lượt báo giá, NCC duy nhất và NCC tạo trong kỳ có báo giá (quy về nhóm báo giá đầu tiên). Tỷ lệ chốt bằng số phiếu có phương án được chọn chia số phiếu có báo giá. Mỗi nhóm đếm phiếu một lần, chỉ nhóm chứa báo giá được chọn nhận lượt chốt. Giá đầu và cuối kỳ so theo cùng NCC, sản phẩm, lượng, đơn vị, điều kiện giao hàng và thuế.
+  - [x] **I3.2d · Excel và nghiệm thu dev** — `GET /api/v1/staff/sourcing-warehouse/reports/export` nhận cùng bộ lọc với báo cáo. Chỉ `admin_super` và nhân viên có quyền xuất. Tệp chỉ gồm tổng hợp theo nhóm, dùng mã nhân viên, loại liên hệ, thêm giá thấp nhất và cao nhất CNY khi có quyền giá vốn. Ghi nhật ký xem và xuất. 17/17 test API và 6/6 web đạt. Phục hồi MySQL sau migration khớp 7 bảng bao gồm `warehouse_access` và danh sách trigger.
 
 ### I4 – Tự động dịch sản phẩm và gian hàng Trung → Việt
 
@@ -89,11 +90,11 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 **Các quyết định cần ghi vào `docs/decisions.md` khi được duyệt**
 
-| Nội dung                                                                 | Thời điểm cần quyết định                       |
-| ------------------------------------------------------------------------ | ---------------------------------------------- |
-| Dịch vụ dịch thật, ngân sách, điều kiện xử lý dữ liệu và bộ thuật ngữ    | Trước khi gửi văn bản đến nhà cung cấp dịch vụ |
-| Tự công bố bản dịch hay cần nhân sự duyệt, ai có quyền sửa và duyệt      | Trước khi bật hiển thị bản dịch thật           |
-| Ai được xuất Excel, trường được xuất và cách ghi nhận hiệu quả mỗi nguồn | Trước khi mở báo cáo và xuất dữ liệu           |
+| Nội dung                                                              | Thời điểm cần quyết định                       |
+| --------------------------------------------------------------------- | ---------------------------------------------- |
+| Dịch vụ dịch thật, ngân sách, điều kiện xử lý dữ liệu và bộ thuật ngữ | Trước khi gửi văn bản đến nhà cung cấp dịch vụ |
+| Tự công bố bản dịch hay cần nhân sự duyệt, ai có quyền sửa và duyệt   | Trước khi bật hiển thị bản dịch thật           |
+| Quyền xuất Excel, trường xuất và cách ghi nhận hiệu quả mỗi nguồn     | Đã chốt ngày 14/12/2026 ở I3.2b–I3.2d          |
 
 ### I5 – Nghiệm thu xuyên suốt
 

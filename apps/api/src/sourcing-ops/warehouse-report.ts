@@ -22,6 +22,8 @@ function groupStats(label: string) {
     requests: new Set<string>(),
     won: new Set<string>(),
     quotes: 0,
+    low: null as Prisma.Decimal | null,
+    high: null as Prisma.Decimal | null,
   };
 }
 type Stats = ReturnType<typeof groupStats>;
@@ -31,6 +33,7 @@ function summarize(s: Stats) {
     suppliers: s.suppliers.size,
     added: s.added.size,
     quotes: s.quotes,
+    ...(s.low && s.high ? { low: s.low.toString(), high: s.high.toString() } : {}),
     requests: s.requests.size,
     won: s.won.size,
     rate: s.requests.size ? Math.round((10000 * s.won.size) / s.requests.size) / 100 : null,
@@ -103,6 +106,10 @@ export async function warehouseReport(db: PrismaService, query: ReportQuery, cos
     const first = !total.suppliers.has(q.warehouseSupplierId);
     for (const stat of [group, total]) {
       stat.quotes++;
+      if (costs) {
+        if (!stat.low || q.unitPriceCny.lt(stat.low)) stat.low = q.unitPriceCny;
+        if (!stat.high || q.unitPriceCny.gt(stat.high)) stat.high = q.unitPriceCny;
+      }
       stat.suppliers.add(q.warehouseSupplierId);
       if (first && q.warehouseSupplier.createdAt >= from && q.warehouseSupplier.createdAt <= end)
         stat.added.add(q.warehouseSupplierId);

@@ -8,9 +8,11 @@ import {
   Param,
   Post,
   Query,
+  Res,
   UseInterceptors,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 
 import { AdminGroups } from '../common/decorators/admin-groups.decorator';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
@@ -47,6 +49,27 @@ export class SourcingWarehouseController {
     private readonly warehouse: SourcingWarehouseService,
     private readonly files: FilesService,
   ) {}
+
+  @RequireWarehouse('exportExcel')
+  @Get('reports/export')
+  @ApiOperation({ summary: 'Xuất Excel báo cáo tổng hợp kho NCC theo quyền' })
+  async exportReport(
+    @CurrentUser() user: AccessPayload,
+    @Query(new ZodValidationPipe(reportSchema)) query: ReportQuery,
+    @Res() res: Response,
+  ) {
+    const bytes = await this.warehouse.exportReport(user, query);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="cvc-${query.group}-${query.from}-${query.to}.xlsx"`,
+    );
+    res.send(bytes);
+  }
 
   @WarehouseView()
   @Get('reports/summary')

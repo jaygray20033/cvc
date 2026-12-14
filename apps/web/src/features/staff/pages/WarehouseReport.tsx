@@ -1,13 +1,13 @@
 import { Currency } from '@cvc/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
 import { AsyncStateView, Button, Card, Input, Select } from '@/components/ui';
-import { apiRequest } from '@/lib/api-client';
+import { apiDownloadBlob, apiRequest } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 
 import type { WarehouseRights } from '../sourcing-warehouse-api';
@@ -59,6 +59,18 @@ export function WarehouseReport() {
       apiRequest<Report>('/api/v1/staff/sourcing-warehouse/reports/summary?' + params, { signal }),
   });
   const data = query.data;
+  const download = useMutation({
+    mutationFn: () => apiDownloadBlob('/api/v1/staff/sourcing-warehouse/reports/export?' + params),
+    onSuccess: ({ blob, filename }) => {
+      const href = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = filename;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+    },
+    onError: () => void query.refetch(),
+  });
   const money = (value: string) => formatMoney(value, Currency.CNY, i18n.language);
   return (
     <section className="min-w-0 space-y-4">
@@ -82,7 +94,19 @@ export function WarehouseReport() {
           <Button type="submit" disabled={query.isFetching}>
             {t('supplierDirectory.show')}
           </Button>
+          {data?.rights.exportExcel && (
+            <Button
+              type="button"
+              variant="secondary"
+              loading={download.isPending}
+              disabled={query.isFetching || !data.groups.length}
+              onClick={() => download.mutate()}
+            >
+              {t('supplierDirectory.excelRight')}
+            </Button>
+          )}
         </form>
+        {download.isError && <p role="alert">{t('supplierDirectory.fileError')}</p>}
         {Object.keys(errors).length > 0 && <p role="alert">{t('supplierDirectory.rangeHint')}</p>}
       </Card>
       <AsyncStateView
