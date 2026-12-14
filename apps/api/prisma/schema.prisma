@@ -5014,12 +5014,24 @@ enum SourcingProposalStatus {
   SUPERSEDED
 }
 
+model CnSourcingTeam {
+  code      String   @id @db.VarChar(8)
+  nameVi    String   @db.VarChar(191)
+  nameZh    String   @db.VarChar(191)
+  nameEn    String   @db.VarChar(191)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("cn_sourcing_teams")
+}
+
 model SourcingStaffProfile {
   id           String            @id @default(cuid())
   userId       String            @unique
   user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   sourcingRole SourcingStaffRole
-  // JSON string[]: subset of CN01..CN09 assigned to CN_SOURCING staff.
+  // JSON string[]: team codes assigned to CN_SOURCING staff.
   cnTeamCodes  Json?
   isActive     Boolean           @default(true)
   createdAt    DateTime          @default(now())

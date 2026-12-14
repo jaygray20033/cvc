@@ -1,0 +1,533 @@
+# CVC · Kế hoạch triển khai và theo dõi tiến độ Phase H & I
+
+## Bảng theo dõi chung · 14/12/2026
+
+| Phạm vi | Tiến độ | Việc tiếp theo |
+|---|---|---|
+| Phase H · Nền tảng hiện có | H1–H6 đã triển khai trong mã nguồn, H7.2 đang nghiệm thu | [Đối chiếu các mục còn mở của H](#phase-h-dod) trước khi bàn giao |
+| Phase I · Nâng cấp theo yêu cầu TTH | 0/10 công việc nghiệm thu, đang làm I1.1 | Kết nối danh sách đội với điều phối và quản trị |
+
+**Cách cập nhật** — Mỗi ID là một công việc và một commit riêng. Khi bắt đầu, ghi người phụ trách, ngày và trạng thái vào nhật ký. Khi hoàn tất, đính kèm kết quả kiểm thử, mã commit, đánh dấu ô của ID và cập nhật tổng số trên bảng. Theo dõi nghiệm thu staging và triển khai thực tế riêng.
+
+| Ngày | ID | Trạng thái | Người thực hiện | Bằng chứng hoặc điều còn vướng |
+|---|---|---|---|---|
+| 14/12/2026 | I | Đã khảo sát | Codex | Đã đối chiếu mã nguồn. Cần chốt dịch vụ dịch, chính sách duyệt và quyền xuất dữ liệu trước khi bật các tính năng tương ứng. |
+
+## Phase I – Trung tâm dữ liệu TTH và dịch nội dung nhà cung cấp
+
+**Mục tiêu** — Đội Trung Quốc gửi kết quả một lần, đội Việt Nam nhận được phương án và kho nội bộ lưu lại hồ sơ để dùng tiếp. Nhà cung cấp (NCC) nhập nội dung công khai bằng tiếng Trung một lần, người xem tiếng Việt tự thấy bản dịch khi bản đó sẵn sàng và được phép công bố.
+
+### Những gì có thể kế thừa
+
+| Đã xác minh trong mã nguồn | Phần còn thiếu |
+|---|---|
+| Admin có thể tạo ngành hàng ở `AdminCatalogPage.tsx`. API quản lý danh mục đã có. | Đội CN01–CN09 còn cố định trong `packages/shared/src/sourcing-ops.ts`. Form tạo ngành chưa gán đội. |
+| `CnSourcingWorkspacePage.tsx` cho tích nhiều kênh đã tìm và chọn nguồn từng phương án. | Giao diện và API đang mặc định 1688. Cần ghi nhận nguồn thực tế và hiển thị cho đội VN. |
+| `cn-sourcing.service.ts` lưu NCC, thông số và báo giá khi trả kết quả. Kho hỗ trợ hỏi lại giá. | Cần quản lý theo NCC, tách nguồn ban đầu với nguồn từng lần và xác nhận liên kết tài khoản. |
+| `company-profile-ui.ts` dịch nhãn chuẩn. Nội dung tự nhập vẫn giữ nguyên. Deal Room có dịch thủ công, dịch tự động mặc định tắt và đang dùng `StubTranslationProvider`. | Chưa có máy dịch thật cho nội dung sản phẩm, gian hàng. Cấu hình chat riêng, không tính bản mô phỏng là bản dịch. |
+
+### I1 – Ngành hàng và đội phụ trách
+
+| Ngày | Bước I1.1 | Người thực hiện | Kết quả |
+|---|---|---|---|
+| 14/12/2026 | I1.1a · Bảng đội | Codex | Đã áp dụng migration bổ sung trên MySQL dev. 11/11 test I1 và H5.1 đạt, giữ chín mã ban đầu. |
+
+- [ ] **I1.1 · Quản lý đội động** — Thêm danh sách đội trong DB qua migration mới, giữ nguyên mã và liên kết CN01–CN09. Super Admin thêm, sửa, ngừng nhận phiếu, gán nhân viên và phân quyền. Thay danh sách cố định trong kiểm tra đầu vào, bộ lọc và giao diện VN/TQ. Nghiệm thu bằng cách tạo CN10, kiểm tra nhân viên ngoài đội không thấy phiếu và phiếu cũ vẫn tra cứu được khi đội ngừng hoạt động.
+- [ ] **I1.2 · Quản lý ngành hàng** — Hoàn thiện thêm, sửa, ẩn, ngành cha/con, tên Việt–Trung và chọn đội phụ trách trên giao diện Admin. Chặn vòng lặp ngành và cảnh báo khi chưa gán đội. Thử tạo ngành mới, gửi RFQ đến đúng đội, đổi đội cho phiếu mới và kiểm tra lịch sử phiếu cũ. Giữ SLA 48 giờ, khóa nhận phiếu, checklist và ẩn thông tin khách.
+
+### I2 – Nguồn tìm kiếm và tự động tích lũy
+
+| Mã hiện có | Lựa chọn của nhân viên TQ | Chi tiết có thể bổ sung |
+|---|---|---|
+| INTERNAL_DB | Kho TTH | Liên kết hồ sơ đã có, hiển thị trạng thái tham gia |
+| 1688 | 1688.com | Link gian hàng hoặc sản phẩm |
+| ALIBABA | Alibaba.com | Link gian hàng hoặc sản phẩm |
+| OTHER_B2B | Nền tảng B2B khác | Tên nền tảng và đường dẫn |
+| INDUSTRIAL_CLUSTER | Chợ sỉ, trung tâm thương mại, cụm nhà máy | Địa điểm khảo sát, danh thiếp |
+| FAIR_WECHAT | Hội chợ, hiệp hội ngành hàng, mạng lưới quan hệ | Sự kiện, hiệp hội hoặc đầu mối giới thiệu |
+
+- [ ] **I2.1 · Ghi nhận nguồn** — Bỏ mặc định 1688 ở cả web và API. Cho tích nhiều kênh đã tra cứu, bắt buộc một nguồn thực tế cho mỗi phương án gửi về, đối chiếu với các kênh đã tích. Tự ghi người tìm, thời điểm, phiếu và tài liệu kèm theo. Hiện nguồn từng NCC trên màn hình VN. Lưu mã nguồn riêng với ghi chú, giữ dữ liệu cũ không xác định ở trạng thái chưa xác minh. Kiểm thử đủ sáu nguồn, trường hợp bỏ trống và một phiếu nhiều NCC khác nguồn.
+- [ ] **I2.2 · Lưu hồ sơ khi gửi thành công** — Kế thừa giao dịch lưu kho hiện có. Lưu NCC, nhà máy, sản phẩm, thông số, tệp, giá gốc, tiền tệ, MOQ, hiệu lực, thời gian giao và lịch sử theo phiếu ngay khi TQ gửi VN, kể cả khách không mua. Giữ nguồn phát hiện đầu tiên khi hỏi lại từ kho. Ưu tiên mã doanh nghiệp và liên kết đã xác nhận, đưa trường hợp trùng tên nhưng khác pháp nhân vào hàng chờ đối chiếu. Thử gửi lại đồng thời không nhân đôi, lỗi giữa chừng không lưu dở, lần báo giá mới giữ được giá cũ.
+
+### I3 – Trung tâm dữ liệu nội bộ
+
+- [ ] **I3.1 · Hồ sơ NCC và nhà máy** — Tạo danh sách, trang chi tiết và bộ lọc theo ngành, sản phẩm, thông số, địa phương, nguồn, người phụ trách, giá, MOQ và ngày báo giá. Hiện liên hệ, WeChat, năng lực, giấy phép, chứng nhận, danh thiếp, lịch sử liên hệ, hợp tác, báo giá và nút hỏi lại giá. Phân biệt trạng thái tài khoản với trạng thái xác minh và hợp tác. Thử mời NCC ngoài hệ thống, dùng link khách mời rồi liên kết tài khoản đã xác thực mà không mất lịch sử hoặc tự công khai hồ sơ.
+- [ ] **I3.2 · Báo cáo và quyền dữ liệu** — Thống kê NCC mới theo thời gian, ngành, nguồn, nhân viên, tỷ lệ chốt và biến động giá. Tách số NCC duy nhất khỏi lượt báo giá. Chốt cách tính tỷ lệ chốt với TTH. Phân quyền riêng xem liên hệ, giá vốn và xuất Excel. Ghi nhật ký xem, sửa, gộp, xuất và kiểm tra phục hồi bản sao lưu trên môi trường thử. Kiểm thử người không có quyền qua cả API, tệp và giao diện.
+
+### I4 – Tự động dịch sản phẩm và gian hàng Trung → Việt
+
+**Ví dụ nghiệm thu** — NCC đăng “不锈钢保温杯 500ml” và phần giới thiệu xưởng bằng tiếng Trung. Khi bản dịch được công bố, khách dùng giao diện Việt thấy “Bình giữ nhiệt inox 500ml” trên thẻ sản phẩm, kết quả tìm kiếm và trang chi tiết. Người xem có thể mở bản gốc. NCC sửa dung tích thành 750ml thì bản dịch 500ml không được gắn với phiên bản mới.
+
+- [ ] **I4.1 · Dữ liệu và quy tắc dịch** — Lập danh sách trường công khai được dịch từ sản phẩm NCC đến sản phẩm hiển thị, gồm tên, mô tả, biến thể, thông số dạng chữ, giới thiệu gian hàng, năng lực, tiêu đề mục và trường tự thêm của hồ sơ. Lưu bản gốc, ngôn ngữ, phiên bản, bản dịch, trạng thái, người sửa và duyệt. Giữ nguyên thương hiệu, tên pháp nhân, SKU, model, số, đơn vị, tiền tệ và mã chứng nhận. Chuẩn bị bộ mẫu song ngữ. Chữ trong ảnh, PDF và video nằm ngoài phạm vi dịch văn bản đợt này.
+- [ ] **I4.2 · Tác vụ dịch nền** — Khi NCC gửi hoặc cập nhật nội dung, máy chủ đưa phần thay đổi vào hàng đợi BullMQ. Dùng adapter riêng với cấu hình độc lập cho danh mục, mô phỏng trong dev/test. Lọc dữ liệu riêng tư và giá vốn trước khi dịch và trước khi công khai. Chống dịch trùng, bỏ kết quả cũ đến muộn, giới hạn chi phí, thử lại khi lỗi và cho dịch bù dữ liệu cũ theo lô. Không gọi dịch vụ dịch từ trình duyệt TQ. Kiểm tra lỗi dịch không làm mất bài đăng.
+- [ ] **I4.3 · Hiển thị, duyệt và tìm kiếm** — Giao diện Việt tự chọn bản dịch đúng phiên bản, có nhãn dịch máy và nút xem gốc. Giao diện Trung giữ nguyên bản gốc. Khi chưa có bản dịch hợp lệ, hiển thị bản gốc được phép công khai và trạng thái phù hợp. Admin xem song song, sửa, duyệt, yêu cầu dịch lại. Không ghi đè bản sửa tay hoặc vượt qua duyệt gian hàng. Đồng bộ tìm kiếm tiếng Việt, cache theo ngôn ngữ, trang chủ, danh bạ, gian hàng, chi tiết và các thẻ sản phẩm dùng chung trên mobile. Thử đổi ngôn ngữ, sửa bài, lỗi dịch và khôi phục.
+
+**Các quyết định cần ghi vào `docs/decisions.md` khi được duyệt**
+
+| Nội dung | Thời điểm cần quyết định |
+|---|---|
+| Dịch vụ dịch thật, ngân sách, điều kiện xử lý dữ liệu và bộ thuật ngữ | Trước khi gửi văn bản đến nhà cung cấp dịch vụ |
+| Tự công bố bản dịch hay cần nhân sự duyệt, ai có quyền sửa và duyệt | Trước khi bật hiển thị bản dịch thật |
+| Ai được xuất Excel, trường được xuất và cách ghi nhận hiệu quả mỗi nguồn | Trước khi mở báo cáo và xuất dữ liệu |
+
+### I5 – Nghiệm thu xuyên suốt
+
+- [ ] **I5.1 · Kiểm thử và bàn giao** — Chạy lint, typecheck, unit, integration MySQL và Playwright trong Docker. Ghi kết quả theo từng kịch bản dưới đây, kèm phiên bản build, môi trường, ngày, bằng chứng và lỗi còn mở. Kiểm tra migration bổ sung, sao lưu, phương án tắt dịch và quay lại bản ổn định. Chỉ ghi đã triển khai sau khi kiểm chứng đúng phiên bản trên môi trường đích.
+
+| Kịch bản | Điều kiện đạt | Kết quả |
+|---|---|---|
+| Admin → VN → TQ | Thêm đội và ngành ngoài danh sách cũ, phân đúng người, giữ SLA và quyền | Chưa chạy |
+| TQ → VN → kho | Một phiếu ba NCC khác nguồn, có NCC mới và cũ. Không chốt vẫn lưu, gửi lại không nhân đôi | Chưa chạy |
+| Kho → hỏi lại → Deal Room | Giá mới và cũ tra cứu được, liên kết tài khoản không mất nguồn đầu tiên, link khách mời hết quyền đúng lúc | Chưa chạy |
+| NCC Trung → khách Việt | Đăng, duyệt, tìm bằng tiếng Việt, xem gốc, chỉnh sửa, dịch lỗi và dịch lại trên máy tính và màn hình 360px | Chưa chạy |
+| Bảo mật | Khách không nhận giá vốn, liên hệ riêng, nguồn nội bộ qua bản dịch, tìm kiếm, API, cache hoặc tệp | Chưa chạy |
+| Staging và mạng Trung Quốc | Người kiểm duyệt song ngữ xác nhận chất lượng dịch thật sau phê duyệt. Kiểm tra đăng nhập, tải ảnh, gửi bài và trả phiếu từ trình duyệt đại lục | Chưa chạy |
+
+---
+
+## Phase H – Kế hoạch gốc và lịch sử nghiệm thu
+
+> **Ngày lập kế hoạch:** 10/12/2026
+> **Trạng thái:** Đã triển khai `H1`–`H6`. Đang nghiệm thu `H7.2` trên Docker và kiểm chứng bản triển khai trước khi bàn giao.
+> **Mục đích:** Tài liệu kế hoạch độc lập, đầy đủ ngữ cảnh kỹ thuật và nghiệp vụ để triển khai nối tiếp toàn bộ yêu cầu chỉnh sửa giao diện của khách, nạp dữ liệu từ file Excel thực tế, cập nhật phiếu yêu cầu tìm nguồn mới và xây dựng hệ thống điều phối tìm nguồn Việt Nam ↔ Trung Quốc (SLA 48h) + Kho dữ liệu báo giá tái sử dụng + So sánh phương án + Deal Room 3 bên có link khách mời 1 lần cho nhà cung cấp.
+> **Liên kết với lộ trình gốc:** Xem thêm [docs/todo.md](file:///E:/MuaHo-BanGium/docs/todo.md) (các Phase `0–8` và `10` phần kỹ thuật đã hoàn thành; toàn bộ thay đổi ở tài liệu này mở rộng bằng migration và module cộng thêm, **không phá vỡ** sổ cái tiền, máy trạng thái hay bộ test hiện có).
+
+---
+
+## 0. Tài liệu nguồn & Hiện trạng khảo sát
+
+### 0.1 Danh mục tài liệu khách bàn giao trong `docs/`
+1. **Bản mẫu giao diện đã chỉnh sửa:**
+   - File nén gốc: [docs/giao diện đã được chỉnh sửa.zip](file:///E:/MuaHo-BanGium/docs/giao%20diện%20đã%20được%20chỉnh%20sửa.zip)
+   - Đã giải nén sẵn tại (nằm trong `.gitignore`): [legacy/client-ui-2026-12-10/](file:///E:/MuaHo-BanGium/legacy/client-ui-2026-12-10/)
+   - Ghi chú bàn giao trong bản mẫu: [DOC-TRUOC.md](file:///E:/MuaHo-BanGium/legacy/client-ui-2026-12-10/DOC-TRUOC.md)
+   - Mã nguồn tham chiếu giao diện mới:
+     - [company-profiles.js](file:///E:/MuaHo-BanGium/legacy/client-ui-2026-12-10/Ma-nguon/dist/company-profiles.js) — cấu trúc 7 mục chuẩn + mục/trường động của hồ sơ công ty NCC.
+     - [company-ui.js](file:///E:/MuaHo-BanGium/legacy/client-ui-2026-12-10/Ma-nguon/dist/company-ui.js) & [company.css](file:///E:/MuaHo-BanGium/legacy/client-ui-2026-12-10/Ma-nguon/dist/company.css) — trang chủ 2 tab (`Nguồn hàng` / `Nhà cung cấp`), thanh tìm kiếm lớn `1120px × 82px`, cột ngành hàng cuộn dọc cạnh khối `Đã xem gần đây / Sản phẩm nổi bật`, lưới 6 cột, danh bạ nhà cung cấp, hồ sơ công ty công khai và trình soạn thảo hồ sơ động (`+ Thêm thông tin`, `+ Thêm mục mới`).
+     - [sourcing-ui.js](file:///E:/MuaHo-BanGium/legacy/client-ui-2026-12-10/Ma-nguon/dist/sourcing-ui.js) & [sourcing.css](file:///E:/MuaHo-BanGium/legacy/client-ui-2026-12-10/Ma-nguon/dist/sourcing.css) — trang chi tiết sản phẩm kiểu Alibaba (bộ ảnh dọc + phóng to, thông số nổi bật, chọn tùy chọn cấu hình, bảng thông số kỹ thuật, đóng gói/giao nhận/chứng nhận, hộp sticky bên phải *"Trao đổi nhu cầu với CVC"*).
+     - [service-banners.js](file:///E:/MuaHo-BanGium/legacy/client-ui-2026-12-10/Ma-nguon/dist/service-banners.js) & [service-banners.css](file:///E:/MuaHo-BanGium/legacy/client-ui-2026-12-10/Ma-nguon/dist/service-banners.css) — banner trình chiếu 3 dịch vụ ở đầu trang chủ.
+2. **Tài liệu mô tả 9 điểm chỉnh sửa giao diện:** [docs/các phần chỉnh sửa giao diện.pdf](file:///E:/MuaHo-BanGium/docs/các%20phần%20chỉnh%20sửa%20giao%20diện.pdf) *(9 trang — xác nhận khôi phục nhận diện thương hiệu **CVC / CVC↗**, bỏ nhãn DEMO ở bản thật)*.
+3. **Dữ liệu sản phẩm thực tế để tạo Seed Data:** [docs/demo sản phẩm mua hộ bán giùm.xlsx](file:///E:/MuaHo-BanGium/docs/demo%20sản%20phẩm%20mua%20hộ%20bán%20giùm.xlsx)
+   - Kết quả khảo sát cấu trúc file (`.xlsx` ~9.0 MB):
+     - Gồm **41 trang tính (sheets)**: Sheet `01: Ngành hàng` định nghĩa **40 ngành hàng chuẩn**; các Sheet `02..41` tương ứng 40 ngành hàng (*Đèn thành phẩm* [28 dòng], *Linh kiện đèn* [4], *Đồ điện* [13], *Pin, ắc quy & năng lượng* [90], 35 ngành tiếp theo mỗi ngành 6 dòng, *Khác* [7 dòng]) — tổng cộng **~272–312 dòng dữ liệu sản phẩm**.
+     - Gồm **69 ảnh sản phẩm nhúng trực tiếp** trong `xl/media/image*` neo theo ô qua `xl/drawings/drawing*.xml`.
+     - Các cột chính: `Tên sản phẩm`, `Hình ảnh`, `Giá vốn (NDT)` (`CNY`), `Nhà cung cấp`, `Thông số kỹ thuật`...
+4. **Biểu mẫu yêu cầu tìm nguồn mới:** [docs/mẫu phiếu yêu cầu tìm nguồn hàng.pdf](file:///E:/MuaHo-BanGium/docs/mẫu%20phiếu%20yêu%20cầu%20tìm%20nguồn%20hàng.pdf) *(4 trang — 4 phần: Sản phẩm & gợi ý ngành hàng thông minh; Thông số kỹ thuật động hoặc tải file spec; Nhu cầu mua hàng có tích "chưa xác định số lượng" & tiền tệ VND/CNY/USD; Thông tin liên hệ Cá nhân/Doanh nghiệp & kênh nhận phản hồi Điện thoại/Zalo/Email/Chat web)*.
+5. **Bộ 3 tài liệu quy trình nghiệp vụ tìm nguồn VN ↔ TQ (SLA 48h):**
+   - [docs/Quy trình xử lý yêu cầu mỗi ngày.pdf](file:///E:/MuaHo-BanGium/docs/Quy%20trình%20xử%20lý%20yêu%20cầu%20mỗi%20ngày.pdf) *(1 trang — nhịp vận hành hằng ngày, phân ca, kiểm soát tồn đọng & SLA 48h)*.
+   - [docs/Quy trình tiếp nhận yêu cầu tìm nguồn hàng bộ phận Việt Nam.pdf](file:///E:/MuaHo-BanGium/docs/Quy%20trình%20tiếp%20nhận%20yêu%20cầu%20tìm%20nguồn%20hàng%20bộ%20phận%20Việt%20Nam.pdf) *(13 trang — 5 trạng thái tiếp nhận, khóa phiếu 1 người xử lý, giữ nguyên phiếu gốc của khách + lập phiếu chuẩn hóa nội bộ, checklist 4 mục bắt buộc, phiếu song ngữ chuyển TQ ẩn thông tin liên hệ khách)*.
+   - [docs/Quy trình bộ phận trung quốc tiếp nhận tìm nguồn hàng.pdf](file:///E:/MuaHo-BanGium/docs/Quy%20trình%20bộ%20phận%20trung%20quốc%20tiếp%20nhận%20tìm%20nguồn%20hàng.pdf) *(16 trang — 9 đội tìm nguồn chuyên môn hóa theo ngành hàng `CN01–CN09`, tra cứu 31 tỉnh/thành & cụm công nghiệp Trung Quốc, 6 kênh tìm nguồn, thẩm định pháp lý NCC `营业执照`, trả nhiều phương án báo giá về VN)*.
+
+### 0.2 Nguyên tắc kiến trúc đã chốt với khách
+- **Không tách app rời:** Toàn bộ cổng Tiếp nhận VN, cổng Tìm nguồn TQ, Kho dữ liệu báo giá và Deal Room chạy chung trên cùng hệ thống web monorepo (`apps/api` + `apps/web`), phân quyền chặt theo RBAC.
+- **Tương thích mạng nội địa Trung Quốc (Great Firewall):** Gỡ bỏ 100% tài nguyên Google/bên thứ ba bị chặn tại Trung Quốc (đặc biệt `fonts.googleapis.com` / `fonts.gstatic.com` hiện có trong [apps/web/index.html](file:///E:/MuaHo-BanGium/apps/web/index.html)); tự host font `.woff2` nội bộ + hỗ trợ giao diện tiếng Trung giản thể (`zh`) và email nội địa TQ (`qq.com`, `163.com`, `126.com`, tên miền doanh nghiệp).
+- **Bảo mật vai trò trung gian CVC:**
+  - Danh mục công khai **Tìm nguồn hàng** tuyệt đối không lộ `Giá vốn (NDT/VND)` và không lộ thông tin liên hệ trực tiếp của NCC.
+  - Đội Trung Quốc (`CN_SOURCING`) chỉ thấy thông số kỹ thuật sản phẩm/số lượng trên phiếu chuyển tìm nguồn, **không thấy** SĐT/Zalo/Email/tên doanh nghiệp của khách hàng Việt Nam.
+  - Khách hàng Việt Nam khi so sánh phương án báo giá chỉ thấy hồ sơ năng lực/pháp lý đã chuẩn hóa của các phương án NCC, **không thấy** SĐT/WeChat/link 1688 gốc để tránh lách trung gian trước khi vào Deal Room.
+
+---
+
+## Thứ tự thực thi khuyến nghị
+
+```mermaid
+flowchart LR
+  H1["Phase H1: Giao diện Trang chủ, Chi tiết SP, Redirect sau Login & GFW Fonts"] --> H2["Phase H2: Danh bạ NCC & Hồ sơ Công ty động (+ Thêm trường/mục)"]
+  H2 --> H3["Phase H3: Trích xuất ảnh & Seed Data từ file Excel 41 sheets"]
+  H3 --> H4["Phase H4: Phiếu Yêu cầu Tìm nguồn hàng mẫu mới (4 phần)"]
+  H4 --> H5["Phase H5: Điều phối VN <-> TQ (SLA 48h, 9 đội CN) & Kho dữ liệu Re-quote"]
+  H5 --> H6["Phase H6: So sánh Phương án NCC & Deal Room 3 bên + Link NCC 1 lần"]
+  H6 --> H7["Phase H7: Kiểm thử Unit, Integration, E2E Desktop/Mobile & Build Prod"]
+```
+
+---
+
+## Phase H1 – Đại tu Giao diện Công khai, Trang chủ kiểu Alibaba, Chi tiết Sản phẩm, Hành vi Đăng nhập & Tương thích Mạng Trung Quốc
+
+### [x] H1.1 Gỡ phụ thuộc Google Fonts & đảm bảo truy cập từ Trung Quốc (GFW-safe)
+- **Tệp tác động:** [apps/web/index.html](file:///E:/MuaHo-BanGium/apps/web/index.html), `apps/web/public/fonts/`, `apps/web/src/styles/` (hoặc cấu hình Tailwind/CSS global), [infra/nginx/proxy.conf](file:///E:/MuaHo-BanGium/infra/nginx/proxy.conf).
+- **Việc làm:**
+  - Xóa các thẻ `<link rel="preconnect" href="https://fonts.googleapis.com">`, `fonts.gstatic.com` và stylesheet Google Fonts trong `apps/web/index.html` (nguyên nhân gây treo trắng trang 20–30 giây khi mở từ Trung Quốc đại lục).
+  - Đóng gói font `.woff2` tự host (`Be Vietnam Pro` / `Inter` hỗ trợ đầy đủ dấu tiếng Việt + fallback font hệ thống CJK chuẩn cho tiếng Trung: `'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif`).
+  - Rà soát CSP header và toàn bộ bundle frontend: đảm bảo **0 request** gọi ra domain `*.google.com`, `*.googleapis.com`, `*.gstatic.com`, `*.firebaseio.com`, `recaptcha.net` trên các luồng đăng nhập, cổng nhân viên TQ và Deal Room khách mời.
+- **DoD:** Mở DevTools Network khi tải trang chủ, trang đăng nhập và Deal Room chỉ tải tài nguyên từ chính domain của hệ thống (`self`); thời gian FCP không bị nghẽn khi chặn toàn bộ domain Google.
+
+### [x] H1.2 Đổi hành vi sau khi Đăng nhập / Đăng ký (giữ khách ở Trang chủ / Trang đang xem như Alibaba, Taobao, Shopee)
+- **Tệp tác động:** Trang `LoginPage`, `RegisterPage`, auth guard / redirect helper trong `apps/web/src/features/auth/`, header công khai & `AppLayout.tsx`.
+- **Việc làm:**
+  - Khi người dùng có vai trò khách hàng (`BUYER`, `PARTICIPANT`, `RETAILER`) đăng nhập thành công:
+    - Nếu URL có `returnTo` hợp lệ (ví dụ khách đang ở trang chi tiết sản phẩm `/san-pham/:slug` hoặc đang bấm gửi phiếu tìm nguồn), chuyển đúng về `returnTo`.
+    - Nếu đăng nhập bình thường từ nút "Đăng nhập" trên header (không có `returnTo` sâu trong `/app/*`), **chuyển về Trang chủ `/`** thay vì đẩy thẳng vào `/app/buyer/overview`.
+  - Cập nhật Header trên mọi trang công khai (`/`, `/market`, `/san-pham/:slug`, `/gian-hang`, `/campaigns`, `/retail-catalog`...):
+    - Khi đã đăng nhập, hiển thị menu/nút tài khoản rõ ràng ở góc phải: **Avatar + Tên khách**, nút nhanh **"Đơn hàng của tôi"**, **"Yêu cầu của tôi"**, chuông thông báo chưa đọc và menu **"Tổng quan tài khoản (`/app/<role>/overview`)"** để khi nào khách muốn vào quản lý tài khoản thì tự bấm.
+  - Cập nhật `AppLayout.tsx` (bên trong `/app/*`):
+    - Logo `CVC↗` ở góc trái trên cùng luôn dẫn thẳng về Trang chủ `/` để xem tiếp sản phẩm.
+    - Thêm nút nổi bật trên thanh topbar của khách: **"← Quay về Trang chủ / Xem nguồn hàng"**.
+  - Với tài khoản nội bộ (`ADMIN`, `SALES` / `VN_INTAKE`, `CN_SOURCING`, `INSPECTOR`) và `SUPPLIER`: giữ lối tắt vào thẳng bàn làm việc hoặc có nút chuyển nhanh giữa Trang chủ và Bàn làm việc.
+- **DoD:** Khách `buyer` đăng nhập xong nằm ngay ở Trang chủ `/`, lướt tiếp sản phẩm mượt mà, bấm nút Tài khoản mới vào `overview`, và từ `overview` có nút 1 chạm quay lại Trang chủ.
+
+### [x] H1.3 Chỉnh sửa Trang chủ (`/`) theo bản thiết kế 9 trang & mã nguồn ZIP
+- **Đối chiếu:** Trang 1, 2, 3, 4, 9 của [các phần chỉnh sửa giao diện.pdf](file:///E:/MuaHo-BanGium/docs/các%20phần%20chỉnh%20sửa%20giao%20diện.pdf) + `company-ui.js` / `service-banners.js`.
+- **Tệp tác động:** `apps/web/src/features/public/HomePage.tsx`, `CatalogPage.tsx`, các component con trong `apps/web/src/features/public/components/`.
+- **Việc làm:**
+  1. **Nhận diện & Đầu trang (Trang 1 PDF):** Khôi phục logo chuẩn **`CVC`** (`CVC↗`), tuyệt đối không còn chữ `DEMO`. Ngay đầu trang là **Banner trình chiếu 3 dịch vụ** (*Tìm nguồn hàng*, *Mua hộ*, *Bán giùm*) có nút điều hướng, chỉ báo vị trí, tạm dừng khi tương tác/bàn phím và CTA rõ cho từng dịch vụ.
+  2. **Khối Tìm kiếm trung tâm 2 Tab cỡ lớn (Trang 2 PDF):**
+     - Đặt ngay dưới banner 3 dịch vụ.
+     - Phía trên ô nhập có 2 tab chuyển phạm vi rõ ràng: **`Nguồn hàng`** (mặc định — placeholder *"Tìm sản phẩm CVC đã làm"*) và **`Nhà cung cấp`** (placeholder *"Tìm tên công ty, ngành hàng hoặc sản phẩm"*).
+     - Kích thước desktop rộng nổi bật (`max-width: 1120px`, khối tìm kiếm `min-height: 82px`), kèm thanh tìm kiếm thu gọn bám dính (`sticky`) khi cuộn xuống sâu.
+  3. **Hàng Khám phá: Cột Ngành hàng cuộn dọc + Thẻ Đã xem gần đây / Nổi bật (Trang 3 PDF):**
+     - Khi ở tab `Nguồn hàng`: chia 2 khối cạnh nhau bên dưới thanh tìm kiếm:
+       - Bên trái: cột **`Ngành hàng`** cuộn dọc độc lập trên desktop (`Tất cả ngành hàng` + danh sách 40 ngành hàng), **giữ nguyên vị trí thanh cuộn (`scrollTop`)** sau khi người dùng bấm chọn ngành.
+       - Bên phải: khối **`Đã xem gần đây`** (lưu tối đa 8 sản phẩm vừa mở vào `localStorage` `cvc-recent-sourcing-products`, hiển thị 3 thẻ ảnh lớn; nếu khách mới chưa xem sản phẩm nào thì tự động hiện **`Sản phẩm nổi bật`**).
+  4. **Lưới Sản phẩm CVC đã tìm nguồn trải rộng toàn khung 6 cột (Trang 4 PDF):**
+     - Đưa lưới *"Sản phẩm CVC đã tìm nguồn"* xuống bên dưới hàng Ngành hàng/Khám phá để trải hết chiều ngang container: **6 cột trên màn hình desktop rộng (`≥ 1280px`)**, 4 cột trên laptop vừa, **2 cột trên điện thoại (`≤ 640px`)**.
+     - Thẻ sản phẩm gọn sạch theo mẫu mới: ảnh tỷ lệ vuông/4:3 sắc nét, nút tim lưu hồ sơ, tên sản phẩm, dòng thông số tóm tắt, nhãn xác thực *"Hồ sơ sản phẩm CVC đã làm"*, nút *"Xem hồ sơ"* & *"Nhờ CVC tìm tương tự"* (**ẩn hoàn toàn giá mua & tên nhà cung cấp gốc**), nút *"Xem thêm"* và liên kết *"Đến trang Tìm nguồn hàng"*.
+  5. **Banner Quảng cáo Đối tác:** Đặt khối trình chiếu *Đối tác nhà cung cấp / Đối tác vận chuyển* bên dưới lưới sản phẩm trang chủ.
+- **DoD:** Giao diện desktop `1440px` và mobile `390px` khớp bố cục, tỷ lệ và luồng tương tác của 9 trang PDF; tìm kiếm bỏ dấu tiếng Việt ("ao mua", "den pha") chạy tức thì.
+
+### [x] H1.4 Nâng cấp Trang Chi tiết Sản phẩm (`/san-pham/:slug`) & Hộp Sticky "Trao đổi nhu cầu với CVC"
+- **Đối chiếu:** Trang 7, 8, 9 của [các phần chỉnh sửa giao diện.pdf](file:///E:/MuaHo-BanGium/docs/các%20phần%20chỉnh%20sửa%20giao%20diện.pdf) + `sourcing-ui.js`.
+- **Tệp tác động:** [ProductDetailPage.tsx](file:///E:/MuaHo-BanGium/apps/web/src/features/public/ProductDetailPage.tsx), schema `Product` / `SupplierProduct` (bổ sung trường JSON `options`, `packagingInfo`, `deliveryInfo`, `certificationInfo`, `videoUrl` nếu chưa đủ).
+- **Việc làm:**
+  - **Cột trái / Nội dung chính:**
+    - Breadcrumb rõ nguồn gốc (`Sản phẩm CVC đã làm › <Ngành hàng>` hoặc `<Tên gian hàng NCC> › <Ngành hàng>`).
+    - Bộ ảnh kiểu Alibaba: dải thumbnail dọc bên trái + khung ảnh chính lớn + mũi tên chuyển ảnh + bộ đếm `1 / N` + nút phóng to toàn màn hình (`Lightbox`) hỗ trợ phím `← / →` và vuốt cảm ứng trên mobile + nút mở video sản phẩm (`https://`) nếu có.
+    - Khối thông tin đầu trang: nhãn ngành hàng, tên sản phẩm `H1`, huy hiệu *"CVC đã tìm nguồn & kết nối"* (hoặc liên kết gian hàng nếu là sản phẩm giới thiệu của gian hàng đã duyệt), đoạn mô tả tổng quan, danh sách **Thông số nổi bật** (4 thuộc tính quan trọng nhất), bộ chọn **Tùy chọn cấu hình** động khi sản phẩm có `options` (ví dụ `Dung tích: 500 ml / 700 ml / 850 ml / 1000 ml`, `Công suất: 50W / 100W / 200W`), và nút **Lưu hồ sơ**.
+    - Thanh nhảy mục nội bộ (`Thông số` · `Mô tả & hình ảnh` · `Đóng gói & giao nhận` · `Sản phẩm liên quan`).
+    - Bảng **Thông số kỹ thuật** 2 cột (`<th>` / `<td>`), khu vực **Mô tả và hình ảnh chi tiết**, mục **Đóng gói, giao nhận và chứng nhận**, và lưới 6 **Sản phẩm liên quan**.
+  - **Cột phải Sticky trên Desktop & Thanh đáy cố định trên Mobile (Trang 8 & 9 PDF):**
+    - Hộp **"Trao đổi nhu cầu với CVC"** bám dính bên phải khi cuộn:
+      - Ô nhập **`Số lượng cần tìm`** + ô **`Ghi chú`** (*Mẫu, đóng gói, logo…*).
+      - Nút chính **`Gửi yêu cầu tìm hàng`** (hoặc **`Gửi yêu cầu qua CVC`** nếu từ sản phẩm gian hàng NCC) → chuyển sang biểu mẫu Yêu cầu tìm nguồn (Phase H4) với toàn bộ dữ liệu đã điền sẵn (tên sản phẩm, ngành hàng, tùy chọn đã chọn như `700 ml`, số lượng, ghi chú, mã sản phẩm/gian hàng tham chiếu).
+    - Trên điện thoại (`≤ 768px`): thanh hành động cố định dưới đáy màn hình hiển thị nút **`Gửi yêu cầu tìm hàng`** thuận tiện thao tác 1 ngón tay.
+- **DoD:** Không lộ giá gốc/liên hệ NCC; chọn tùy chọn + nhập số lượng + ghi chú rồi bấm gửi sẽ đổ chính xác sang form RFQ.
+
+---
+
+## Phase H2 – Danh bạ Nhà cung cấp & Trình soạn Hồ sơ Công ty Động (`+ Thêm thông tin` / `+ Thêm mục mới`) + Admin Duyệt
+
+### [x] H2.1 Mở rộng Schema & API Hồ sơ Công ty Động (tương thích ngược với Phase G)
+- **Đối chiếu:** Trang 5, 6 của [các phần chỉnh sửa giao diện.pdf](file:///E:/MuaHo-BanGium/docs/các%20phần%20chỉnh%20sửa%20giao%20diện.pdf) + `company-profiles.js`.
+- **Tệp tác động:** [schema.prisma](file:///E:/MuaHo-BanGium/apps/api/prisma/schema.prisma) (migration mới), [suppliers.service.ts](file:///E:/MuaHo-BanGium/apps/api/src/suppliers/suppliers.service.ts), [suppliers.dto.ts](file:///E:/MuaHo-BanGium/apps/api/src/suppliers/suppliers.dto.ts), [public-stores.controller.ts](file:///E:/MuaHo-BanGium/apps/api/src/suppliers/public-stores.controller.ts).
+- **Việc làm:**
+  - Mở rộng `SupplierStore` bằng các cột cấu trúc hóa linh hoạt (lưu song song bản `live` và bản nháp `draftData`):
+    - `capabilities` (JSON string array — ví dụ `["Làm mẫu", "Theo bản vẽ", "In logo / nhãn riêng", "OEM / ODM"]`, hỗ trợ lọc trên danh bạ công khai).
+    - `profileGroups` (JSON array các mục hồ sơ công ty: `[{ id, title, isStandard, fields: [{ label, value }], attachmentFileIds: [...] }]`). Khởi tạo sẵn 7 mục tiêu chuẩn như bản mẫu của khách:
+      1. *Giới thiệu công ty* (*Mô tả, Năm thành lập, Quy mô nhân sự, Ngôn ngữ làm việc*)
+      2. *Nhà xưởng và máy móc* (*Diện tích nhà xưởng, Số dây chuyền, Thiết bị chính*)
+      3. *Năng lực sản xuất* (*Công suất, Thời gian sản xuất*)
+      4. *Kiểm soát chất lượng* (*Quy trình kiểm tra, Truy xuất nguyên liệu*)
+      5. *Chứng nhận* (*Tên và phạm vi chứng nhận, Đơn vị cấp, Thời hạn*)
+      6. *Kinh nghiệm xuất khẩu* (*Thị trường chính, Số năm xuất khẩu*)
+      7. *Gia công theo yêu cầu* (*Làm mẫu, Theo bản vẽ, In logo / nhãn riêng, Nghiên cứu và phát triển*)
+    - `videoUrl` (link HTTPS video nhà xưởng) và `tour360Url` (link HTTPS tham quan nhà xưởng 360°).
+  - Mở rộng `SupplierProduct` (sản phẩm giới thiệu trên hồ sơ công ty): bổ sung `options` (JSON `[{ label, values }]`), `packagingInfo`, `deliveryInfo`, `certificationInfo`, `videoUrl`.
+  - Áp dụng bộ quét chống lộ thông tin liên hệ trực tiếp (`detectStorefrontContactViolation`: SĐT, email, Zalo, WeChat, QQ, WhatsApp, domain riêng) trên **mọi** trường động `{ label, value }` và tên mục mới trước khi lưu/gửi duyệt; khử EXIF ảnh và giới hạn tối đa 5 tệp đính kèm (JPG/PNG/WebP/PDF) cho mỗi mục.
+  - Quy tắc hiển thị công khai: **tự động ẩn hoàn toàn** mọi trường có `value` rỗng và mọi mục không có trường hay tệp đính kèm nào.
+- **DoD:** Migration chạy sạch; API công khai chỉ trả các mục/trường có dữ liệu của hồ sơ đã duyệt (`APPROVED`), ẩn 100% trường trống và thông tin nhạy cảm.
+
+### [x] H2.2 Giao diện Danh bạ Nhà cung cấp & Trang Hồ sơ Công ty Công khai
+- **Tệp tác động:** [PublicStoresListPage.tsx](file:///E:/MuaHo-BanGium/apps/web/src/features/public/PublicStoresListPage.tsx), [PublicStoreDetailPage.tsx](file:///E:/MuaHo-BanGium/apps/web/src/features/public/PublicStoreDetailPage.tsx), [SupplierStoresExplorer.tsx](file:///E:/MuaHo-BanGium/apps/web/src/features/public/components/SupplierStoresExplorer.tsx).
+- **Việc làm:**
+  - **Danh bạ nhà cung cấp** (hiển thị ngay tại Tab `Nhà cung cấp` ở Trang chủ `/` lẫn trang `/gian-hang` / `/nha-cung-cap`):
+    - Cột lọc bên trái theo **Ngành hàng** + dropdown lọc **Năng lực** (*Tất cả năng lực*, *Làm mẫu*, *Theo bản vẽ*, *In logo / nhãn riêng*...) + ô tìm kiếm tên công ty/ngành/sản phẩm.
+    - Thẻ ngang giàu thông tin đúng mẫu Trang 5 PDF: Logo/chữ viết tắt + Tên công ty + `Tỉnh/Khu vực · Ngành hàng` + đoạn mô tả ngắn + chip năng lực + **3 ảnh sản phẩm giới thiệu thu nhỏ** + **ảnh đại diện nhà xưởng** + 2 nút `Xem hồ sơ` & `Gửi yêu cầu qua CVC`.
+  - **Trang Hồ sơ Công ty (`/gian-hang/:slug`):**
+    - Khối Hero 2 cột: bên trái là định danh công ty, mô tả, chip năng lực; bên phải là bộ ảnh nhà xưởng kèm dải thumbnail chọn ảnh + liên kết `Xem video ↗` và `Tham quan 360° ↗` (chỉ hiện khi có URL HTTPS hợp lệ).
+    - Khối **Sản phẩm nổi bật** (tối đa 6 sản phẩm giới thiệu, có nút *"Hỏi CVC về sản phẩm"* trên từng thẻ) + thanh điều hướng nhảy tới `Hồ sơ công ty` · `Đánh giá` · `Sản phẩm`.
+    - Khối **Hồ sơ công ty** render toàn bộ `profileGroups` không rỗng dưới dạng bảng định nghĩa `<dl><dt>...</dt><dd>...</dd></dl>` kèm danh sách tệp/ảnh chứng nhận đính kèm của từng mục.
+    - Khối **Đánh giá**, khối **Sản phẩm** (có lọc theo nhóm sản phẩm nội bộ của NCC & nút *Xem thêm*), và hộp liên hệ bám dính bên phải **"Trao đổi qua CVC → Gửi yêu cầu qua CVC"** (mời đích danh gian hàng này qua trung gian CVC).
+- **DoD:** Khớp giao diện Trang 5 PDF trên cả desktop và điện thoại; mục/trường trống tự ẩn sạch sẽ.
+
+### [x] H2.3 Trình soạn thảo Hồ sơ Công ty Động của Nhà cung cấp & Màn Duyệt Diff của Admin
+- **Đối chiếu:** Trang 6 của [các phần chỉnh sửa giao diện.pdf](file:///E:/MuaHo-BanGium/docs/các%20phần%20chỉnh%20sửa%20giao%20diện.pdf).
+- **Tệp tác động:** [SupplierStorefrontPage.tsx](file:///E:/MuaHo-BanGium/apps/web/src/features/supplier/pages/SupplierStorefrontPage.tsx), [AdminCatalogPage.tsx](file:///E:/MuaHo-BanGium/apps/web/src/features/admin/pages/AdminCatalogPage.tsx).
+- **Việc làm:**
+  - Trên `SupplierStorefrontPage.tsx`:
+    - Cho phép sửa 7 mục chuẩn, bấm **`+ Thêm thông tin`** bên trong bất kỳ mục nào để thêm cặp `Tên thông tin` + `Nội dung` tùy chỉnh (có nút `Xóa thông tin` cho trường tự thêm) và đính kèm tối đa 5 ảnh/PDF cho mục đó.
+    - Nút **`+ Thêm mục mới`** ở cuối hồ sơ để tạo không giới hạn các mục bổ sung riêng của nhà máy (ví dụ: *Phòng thí nghiệm nội bộ*, *Tiêu chuẩn ESG*, *Đối tác tiêu biểu*...).
+    - Khu vực quản lý sản phẩm giới thiệu ngay trên hồ sơ (hỗ trợ nhập tùy chọn cấu hình dạng `Dung tích: 500 ml | 700 ml`, đóng gói, giao nhận, chứng nhận, ảnh/video).
+    - Chế độ **Xem trước đúng như công khai**, **Lưu nháp** và **Gửi CVC duyệt**.
+  - Trên `AdminCatalogPage.tsx` (`/admin/stores`):
+    - Cập nhật khung so sánh `Bản đang hiển thị (Live) vs Bản nháp mới gửi (Draft)` để hiển thị rõ cả các mục/trường tự thêm mới và tệp đính kèm theo từng mục trước khi bấm **Duyệt công bố** hoặc **Yêu cầu chỉnh sửa / Từ chối**.
+- **DoD:** Nhà cung cấp thêm trường mới + mục mới → lưu nháp → xem trước (trường trống tự ẩn) → gửi duyệt → Admin thấy bản diff và duyệt công bố lên danh bạ công khai thành công.
+
+---
+
+## Phase H3 – Trích xuất Ảnh & Seed Data từ `demo sản phẩm mua hộ bán giùm.xlsx`
+
+### [x] H3.1 Bộ Parser & Trích xuất Ảnh nhúng từ Excel 41 Sheets
+- **Nguồn dữ liệu:** [docs/demo sản phẩm mua hộ bán giùm.xlsx](file:///E:/MuaHo-BanGium/docs/demo%20sản%20phẩm%20mua%20hộ%20bán%20giùm.xlsx) *(1 sheet `Ngành hàng` gồm 40 ngành + 40 sheet sản phẩm gồm ~272–312 dòng dữ liệu + 69 ảnh nhúng `xl/media/*`)*.
+- **Tệp tạo mới / cập nhật:** `apps/api/scripts/extract-excel-seed.ts` (hoặc tích hợp trực tiếp vào pipeline seed & Admin Excel Importer), `apps/api/prisma/seed-data/excel-catalog.json`, thư mục ảnh public seed / upload lên bucket `cvc-public`.
+- **Việc làm:**
+  - Viết bộ đọc `.xlsx` (giải nén XML chuẩn OOXML / ExcelJS):
+    1. Đọc Sheet `01: Ngành hàng` để chuẩn hóa cây **40 ngành hàng gốc** (slug không dấu, tên tiếng Việt, tên tiếng Trung/Anh đối ứng, từ khóa gợi ý cho Phase H4 và mã đội tìm nguồn Trung Quốc `CN01–CN09` cho Phase H5).
+    2. Đọc `xl/drawings/drawing*.xml` + `xl/drawings/_rels/drawing*.xml.rels` + `xl/worksheets/_rels/sheet*.xml.rels` để ánh xạ chính xác từng ảnh trong `xl/media/image*` vào đúng `(sheetName, rowIndex)`.
+    3. Chuẩn hóa & nén 69 ảnh thực tế sang WebP/JPEG tối ưu kích thước (tạo bản chuẩn + thumbnail, xóa EXIF), đưa vào storage `cvc-public` (và thư mục static fallback khi chạy dev nhanh); với các dòng chưa có ảnh nhúng riêng, gán bộ ảnh minh họa sạch theo đúng nhóm ngành hàng (không bao giờ để thẻ sản phẩm lỗi ảnh `broken image`).
+    4. Đọc toàn bộ các dòng sản phẩm ở 40 sheet: trích xuất `Tên sản phẩm`, `Ngành hàng` (tên sheet), `Giá vốn (NDT)` (`costPriceCny`), `Nhà cung cấp`, `Thông số kỹ thuật` (tách thành mảng thuộc tính `{ label, value }` và tùy chọn `options` khi có nhiều mức công suất/dung tích/kích thước).
+- **DoD:** Script chạy độc lập, idempotent, xuất báo cáo kiểm kê rõ số ngành hàng (40), số sản phẩm, số nhà cung cấp và số ảnh trích xuất thành công (69/69 ảnh).
+
+### [x] H3.2 Nạp Seed Data vào cả 3 Dịch vụ (Tìm nguồn hàng, Mua hộ, Bán giùm) & Kho dữ liệu Nội bộ
+- **Tệp tác động:** [apps/api/prisma/seed.ts](file:///E:/MuaHo-BanGium/apps/api/prisma/seed.ts), [admin-import.service.ts](file:///E:/MuaHo-BanGium/apps/api/src/admin/admin-import.service.ts).
+- **Việc làm:**
+  - Chỉ chạy nạp dữ liệu mẫu từ Excel trong `seed:dev` / `seed:staging` (giữ nguyên chốt chặn an toàn của `seed:prod` không nạp dữ liệu demo vào production trừ khi admin chủ động import qua công cụ quản trị):
+    1. **Danh mục 40 Ngành hàng & Sản phẩm Tìm nguồn hàng (`Product` + `ProductImage`):** Nạp toàn bộ danh mục sản phẩm từ file Excel để khách hàng lướt xem trên Trang chủ 6 cột & trang `/market`. **Ràng buộc bắt buộc:** lưu `costPriceCny` ở bảng/cột nội bộ, API công khai `/api/v1/public/products*` tuyệt đối không trả `costPriceCny`, `costPrice` hay thông tin liên hệ `Supplier`.
+    2. **Kho dữ liệu Nhà cung cấp & Lịch sử Giá vốn NDT (`Supplier` + `SupplierStore` + `WarehouseQuoteHistory`):** Tạo hồ sơ các nhà cung cấp từ cột `Nhà cung cấp` trong Excel (kèm 6–8 gian hàng công ty đã duyệt có đủ mục hồ sơ & sản phẩm giới thiệu) và ghi nhận mức `Giá vốn (NDT)` ban đầu vào Kho dữ liệu nội bộ để nhân viên VN/TQ thử ngay tính năng **Hỏi lại giá nhanh (`Re-quote`)**.
+    3. **Lô Mua hộ (`Campaign`) & Hàng Bán giùm (`RetailProduct`):** Tuyển chọn các mặt hàng chủ lực có ảnh thật & thông số đầy đủ từ file Excel (ví dụ: *Đèn pha/đèn năng lượng mặt trời*, *Pin & trạm điện*, *Đồ điện & gia dụng*...), quy đổi `Giá vốn (NDT)` theo tỷ giá cấu hình hệ thống sang cấu trúc chi phí lô Mua hộ và danh mục Bán giùm (giữ đúng nhãn *"Lợi nhuận dự kiến / Không cam kết lợi nhuận"* và điều kiện hoàn 45 ngày + 3%).
+    4. Cập nhật chỉ mục tìm kiếm không dấu (`SearchIndex`) cho toàn bộ sản phẩm và gian hàng vừa seed.
+- **DoD:** Chạy `pnpm --filter @cvc/api prisma:seed` thành công 100%; lên web thấy đủ 40 ngành hàng, hàng trăm sản phẩm thật từ file Excel kèm ảnh sắc nét ở cả Tìm nguồn hàng, Mua hộ, Bán giùm; kiểm tra response JSON của API công khai 0 lộ giá vốn NDT.
+
+---
+
+## Phase H4 – Biểu mẫu Phiếu Yêu cầu Tìm nguồn hàng Mới (`mẫu phiếu yêu cầu tìm nguồn hàng.pdf`)
+
+### [x] H4.1 Mở rộng Schema & API Yêu cầu Tìm nguồn (`SourcingRequest`)
+- **Đối chiếu:** 4 trang của [docs/mẫu phiếu yêu cầu tìm nguồn hàng.pdf](file:///E:/MuaHo-BanGium/docs/mẫu%20phiếu%20yêu%20cầu%20tìm%20nguồn%20hàng.pdf).
+- **Tệp tác động:** [schema.prisma](file:///E:/MuaHo-BanGium/apps/api/prisma/schema.prisma), [sourcing-requests.dto.ts](file:///E:/MuaHo-BanGium/apps/api/src/sourcing/sourcing-requests.dto.ts), [sourcing-requests.service.ts](file:///E:/MuaHo-BanGium/apps/api/src/sourcing/sourcing-requests.service.ts), `packages/shared/src/`.
+- **Việc làm:**
+  - Mở rộng `SourcingRequest` (migration cộng thêm, giữ tương thích các phiếu cũ):
+    - **Phần 1 (Sản phẩm & Ngành hàng):** `productName`, `categoryId` (cho phép `null` khi khách tích *"Tôi không biết – Nhờ CVC hỗ trợ"*), `categoryUnknownByCustomer` (`Boolean`), `categoryBreadcrumbSnapshot` (`String?`).
+    - **Phần 2 (Thông số & Tệp kỹ thuật):**
+      - `specFilesProvided` (`Boolean`) + danh sách tệp tài liệu kỹ thuật đính kèm (`PDF, DOCX, XLSX, catalogue, bản vẽ` qua `FileObject`).
+      - `structuredSpecs` (JSON `[{ key, label, value, unit? }]` — lưu thông số theo ngành hàng hoặc thông số khách nhập).
+      - `additionalRequirements` (`Text` — yêu cầu khác / ghi chú bổ sung, in logo, bao bì...).
+      - `mediaFileIds` (ảnh/video sản phẩm mẫu `JPG, PNG, WEBP, MP4`) + `referenceLinks` (JSON array các link tham khảo 1688/Alibaba/website).
+    - **Phần 3 (Nhu cầu mua hàng):**
+      - `quantityUndetermined` (`Boolean` — *"Tôi chưa xác định số lượng"*); khi `true` thì `quantity` được phép `null`.
+      - `quantity` (`Int?`) + `quantityUnit` (`String`, mặc định `'Cái'`, hỗ trợ `Cái, Bộ, Chiếc, Hộp, Thùng, Kg, Tấn, Mét, Cuộn...`).
+      - `targetUnitPrice` (`Decimal?`) + `targetCurrency` (`enum: VND | CNY | USD`, mặc định `VND`).
+    - **Phần 4 (Thông tin người gửi & Kênh nhận phản hồi):**
+      - `contactFullName` (`String`), `customerEntityType` (`INDIVIDUAL | BUSINESS`), `companyName` (`String?`).
+      - `preferredReplyChannels` (JSON array: `['PHONE', 'ZALO', 'EMAIL', 'WEB_CHAT']`), `contactPhone` (`String?`), `contactZalo` (`String?`), `contactEmail` (`String?`).
+    - **Bảo toàn bản gốc bất biến (`customerOriginalPayload` JSON):** Ngay giây phút khách bấm gửi, chụp snapshot bất biến toàn bộ dữ liệu gốc khách nhập vào `customerOriginalPayload` để nhân viên Việt Nam luôn đối chiếu được *"Phiếu khách gửi"* vs *"Phiếu xử lý nội bộ"* (quy định bắt buộc trong PDF quy trình VN).
+- **DoD:** Validate chặt bằng Zod/class-validator (ví dụ: không cần nhập thông số tay nếu đã tải file spec lên; không bắt nhập số lượng nếu đã tích *"Tôi chưa xác định số lượng"*; chọn kênh phản hồi nào thì bắt buộc điền thông tin liên hệ kênh đó).
+
+### [x] H4.2 Giao diện Biểu mẫu Phiếu Yêu cầu Tìm nguồn 4 Phần & Gợi ý Ngành hàng Thông minh
+- **Tệp tác động:** [BuyerCreateRfqPage.tsx](file:///E:/MuaHo-BanGium/apps/web/src/features/buyer/pages/BuyerCreateRfqPage.tsx), route công khai/khách `/yeu-cau-tim-nguon` & `/app/buyer/rfqs/new`.
+- **Việc làm:**
+  - Thiết kế lại giao diện form sạch, trực quan đúng 4 khối của `mẫu phiếu yêu cầu tìm nguồn hàng.pdf`:
+    1. **Phần 1 — Sản phẩm cần tìm:**
+       - Khi khách gõ `Tên sản phẩm *` (ví dụ *"Đèn pha LED 200W ngoài trời"*), hệ thống tự động phân tích từ khóa và hiển thị ngay các thẻ **`Ngành hàng gợi ý – bấm chọn ngành phù hợp *`** dạng đường dẫn phân cấp (*Đèn thành phẩm › Đèn ngoài trời › Đèn pha LED*), kèm nút *"Xem danh sách 40 ngành hàng"* và nút lựa chọn **`"Tôi không biết – Nhờ CVC hỗ trợ phân loại"`**.
+    2. **Phần 2 — Thông số sản phẩm:**
+       - Khung kéo-thả tải tài liệu thông số (`PDF, Word, Excel, catalogue, bản vẽ kỹ thuật`) kèm thông báo rõ: *"Đã có file thông số/bản vẽ? Bạn chỉ cần tải lên tại đây, không bắt buộc nhập lại từng ô thông số bên dưới."*
+       - Bộ ô nhập **Thông số kỹ thuật động theo ngành hàng đã chọn** (ví dụ chọn ngành *Đèn*: tự hiện *Công suất, Điện áp, Nhiệt độ màu, Quang thông/Độ sáng, Cấp chống nước/bụi (IP), Góc chiếu sáng, Chất liệu vỏ, Thời gian bảo hành*; chọn *Gia dụng/Bao bì*: hiện *Chất liệu, Dung tích/Kích thước, Màu sắc, Định lượng, Quy cách đóng gói*...; luôn có nút `+ Thêm thông số khác`) + ô *Yêu cầu khác / Ghi chú bổ sung*.
+       - Khung tải **Ảnh / Video sản phẩm mẫu** (`JPG, PNG, WEBP, MP4`) + ô dán **Link sản phẩm tham khảo (nếu có)**.
+    3. **Phần 3 — Nhu cầu mua hàng:**
+       - Ô *Số lượng dự kiến* + dropdown *Đơn vị tính* + checkbox **`"Tôi chưa xác định số lượng"`** (bấm vào sẽ khóa mềm ô số lượng).
+       - Ô *Giá mong muốn trên một đơn vị (nếu có)* + bộ chọn tiền tệ **`VND` / `CNY (NDT)` / `USD`**.
+    4. **Phần 4 — Thông tin của bạn:**
+       - Tự điền sẵn từ tài khoản nếu khách đã đăng nhập; chọn **`Cá nhân`** hoặc **`Doanh nghiệp`** (hiện ô *Tên doanh nghiệp* khi chọn *Doanh nghiệp*).
+       - Nhóm chọn **`Bạn muốn nhận phản hồi qua đâu? *`** (*Gọi điện thoại*, *Zalo*, *Email*, *Chat trên web*) — tích kênh nào hiện ngay ô xác nhận SĐT / Zalo / Email của kênh đó.
+  - Nhận dữ liệu pre-fill mượt mà khi khách bấm từ hộp Sticky *"Trao đổi nhu cầu với CVC"* ở trang chi tiết sản phẩm hoặc từ nút *"Gửi yêu cầu qua CVC"* ở hồ sơ công ty nhà cung cấp; hỗ trợ Lưu nháp và Xem trước trước khi gửi.
+- **DoD:** Điền thử cả kịch bản khách rành kỹ thuật (tải PDF/nhập đủ thông số) lẫn khách chưa rõ ngành hàng/chưa chốt số lượng đều mượt mà trên desktop và mobile `390px`; gửi xong dẫn thẳng tới màn theo dõi tiến độ 5 bước của yêu cầu.
+
+---
+
+## Phase H5 – Hệ thống Điều phối Tìm nguồn Nội bộ Việt Nam ↔ Trung Quốc (SLA 48h, 9 Đội Ngành hàng) & Kho Dữ liệu Báo giá Tái sử dụng (`Re-quote`)
+
+### [x] H5.1 Mô hình dữ liệu Điều phối VN ↔ TQ & Kho Dữ liệu Tích lũy
+- **Đối chiếu:** 3 file PDF quy trình VN/TQ/hằng ngày + yêu cầu tái sử dụng kho dữ liệu của khách.
+- **Tệp tác động:** [schema.prisma](file:///E:/MuaHo-BanGium/apps/api/prisma/schema.prisma) (migration mới), `packages/shared/src/rfq-state-machine.ts`.
+- **Việc làm:**
+  - Bổ sung vai trò/nhóm chuyên trách (hoặc sub-role/team trên nhân sự nội bộ):
+    - Bộ phận Việt Nam: `VN_INTAKE` (Nhân viên tiếp nhận & CSKH VN), `VN_INTAKE_LEAD` (Trưởng nhóm tiếp nhận VN — có quyền xem toàn bộ tồn đọng, phân công/chuyển người phụ trách).
+    - Bộ phận Trung Quốc: `CN_SOURCING` (Nhân viên tìm nguồn TQ, gắn với một hoặc nhiều mã đội ngành hàng `CN01..CN09`), `CN_SOURCING_LEAD` (Điều phối viên đầu TQ).
+  - Bảng **`SourcingIntakeSheet` (1–1 với `SourcingRequest` — tách bạch phiếu nội bộ với phiếu gốc khách gửi):**
+    - Trạng thái tiếp nhận VN 5 bước chuẩn PDF: `NEW` (*Yêu cầu mới*) → `IN_REVIEW` (*Đang xử lý*) → `WAITING_CUSTOMER_INFO` (*Chờ khách bổ sung*) → `READY_FOR_CN` (*Chờ chuyển tìm nguồn*) → `SENT_TO_CN` (*Đã chuyển tìm nguồn*) → nối tiếp `CN_ACCEPTED` → `CN_QUOTED` → `PROPOSALS_PUBLISHED` → `DEAL_ROOM_OPENED`.
+    - Cơ chế **Claim Lock & SLA 48h**: `claimedByVnUserId`, `claimedAt`, `slaDueAt` (`createdAt + 48h`), `slaPausedAt`, `slaBreached` (`Boolean`).
+    - Nội dung chuẩn hóa nội bộ: `normalizedProductNameVi`, `normalizedProductNameZh` (*Tên sản phẩm tiếng Trung*), `confirmedCategoryId`, `targetCnTeamCode` (`CN01`..`CN09`), `normalizedSpecs` (JSON song ngữ Việt–Trung), `normalizedQuantity`, `normalizedUnit`, `internalNotesForCn` (**chỉ chứa yêu cầu kỹ thuật/đóng gói, không chứa PII khách hàng**).
+    - **Checklist kiểm tra phiếu 4 mục bắt buộc (`checklistState` JSON):**
+      1. `hasClearProductAndCategory`: Đã rõ tên sản phẩm & phân loại đúng ngành hàng/đội TQ.
+      2. `hasSufficientSpecsOrSample`: Đã đủ thông số kỹ thuật cốt lõi hoặc có file bản vẽ/ảnh mẫu rõ ràng.
+      3. `hasConfirmedPurchaseDemand`: Đã xác nhận quy mô số lượng/đơn vị (hoặc mức MOQ thử nghiệm với khách).
+      4. `hasVerifiedCustomerContact`: Đã xác minh thông tin khách hàng & kênh liên hệ phản hồi.
+    - Nhật ký liên hệ khách hàng (`SourcingCustomerContactLog`: kênh `PHONE | ZALO | EMAIL | WEB_CHAT`, người liên hệ, thời điểm, nội dung khách bổ sung).
+  - Bảng **`CnSourcingTask` & `CnSourcingClarification` (Đầu việc đội Trung Quốc `CN01–CN09`):**
+    - `teamCode` (`CN01`..`CN09`), `dispatchedAt` (thời điểm VN gửi sang), `acceptedByCnUserId`, `acceptedAt` (thời điểm nhân viên TQ bấm nhận việc — tách biệt rõ với `dispatchedAt` theo đúng yêu cầu PDF quy trình TQ), `sourcingChannelsUsed` (JSON từ 6 kênh: `INTERNAL_DB`, `1688`, `ALIBABA`, `OTHER_B2B`, `INDUSTRIAL_CLUSTER`, `FAIR_WECHAT`), `completedAt`.
+    - Luồng hỏi lại nội bộ `CnSourcingClarification` giữa nhân viên TQ ↔ nhân viên VN khi cần làm rõ thông số (tuyệt đối không sửa đè phiếu gốc khách gửi).
+  - Bảng **`WarehouseSupplier`, `WarehouseProductSpec`, `WarehouseQuoteHistory` (Kho Dữ liệu Nguồn hàng & Lịch sử Giá theo Thời điểm):**
+    - `WarehouseSupplier`: hồ sơ nhà cung cấp trong kho nội bộ (liên kết `Supplier` nếu đã có tài khoản trên web; lưu tên pháp lý tiếng Trung `公司全称`, mã số tín dụng xã hội thống nhất `统一社会信用代码`, tỉnh/cụm công nghiệp, link 1688/website gốc, danh thiếp/WeChat nội bộ chỉ nhân viên thấy, tệp ảnh giấy phép kinh doanh `营业执照`, trạng thái thẩm định pháp lý `VERIFIED | PENDING | FLAGGED`).
+    - `WarehouseProductSpec`: hồ sơ sản phẩm chuẩn hóa (tên Việt, tên Trung, `categoryId`, bộ thông số kỹ thuật chuẩn JSON, bộ ảnh sản phẩm, từ khóa tìm kiếm).
+    - `WarehouseQuoteHistory`: bảng chuỗi thời gian (`time-series`) lưu **mọi lần báo giá** của một `WarehouseSupplier` cho một `WarehouseProductSpec`: `quotedAt`, `rfqId`, `quotedByUserId`, `quantity`, `unit`, `unitPriceCny` (`Decimal`), `tieredPrices` (JSON theo mốc số lượng), `moq`, `incoterms` (`EXW | FOB | CIF | DDP`), `taxIncluded` (`Boolean` — 含税 / 不含税), `leadTimeDays`, `warrantyTerms`, `specMatchStatus` (`EXACT_MATCH | MINOR_DIFF | ALTERNATIVE`), `specDiffNotes`, `quoteAttachmentFileIds`.
+  - Bảng **`SourcingOptionProposal` (Phương án gửi khách hàng so sánh ở Phase H6):**
+    - Liên kết `SourcingRequest` với các bản ghi báo giá đã được bộ phận VN kiểm duyệt để hiển thị cho khách (có mã phương án `Phương án A / B / C`, giá hiển thị cho khách, điều kiện giao hàng, thông số đối chiếu, tóm tắt năng lực nhà máy đã ẩn liên hệ trực tiếp).
+- **DoD:** Schema migrate sạch; phân tách dữ liệu rõ ràng: truy vấn của `CN_SOURCING` không bao giờ join/trả các cột PII của khách hàng Việt Nam; truy vấn của `BUYER` không bao giờ trả WeChat/SĐT/link 1688 nội bộ của `WarehouseSupplier`.
+
+### [x] H5.2 Cổng Nhân viên Tiếp nhận Việt Nam (`/app/staff/vn-intake`) & Đồng hồ SLA 48h
+- **Tệp tác động:** Module backend `apps/api/src/sourcing-ops/` (mới), giao diện `apps/web/src/features/staff/pages/VnIntakeWorkspacePage.tsx` & chi tiết xử lý phiếu.
+- **Việc làm:**
+  - **Bảng điều khiển hằng ngày & Hàng đợi SLA 48h (theo `Quy trình xử lý yêu cầu mỗi ngày.pdf`):**
+    - Thẻ thống kê đầu ca: *Yêu cầu mới chưa ai nhận*, *Đang xử lý*, *Chờ khách bổ sung*, *Sắp chạm hạn 48h (`< 12h`)*, *Quá hạn 48h*, *Đội TQ vừa trả kết quả chờ gửi khách*.
+    - Nút **"Nhận xử lý phiếu (`Claim`)"** khóa nguyên tử (atomic) cho 1 nhân viên phụ trách chính; màn Trưởng nhóm có bộ lọc tồn đọng theo nhân viên và nút **"Phân công / Chuyển người phụ trách"**.
+  - **Màn hình Xử lý Phiếu 2 Cột song song:**
+    - **Cột trái (Chỉ đọc — `Phiếu gốc khách gửi`):** hiển thị nguyên vẹn 100% nội dung, file đính kèm, ảnh và kênh liên hệ khách đã chọn (kèm khung ghi **Nhật ký liên hệ hỗ trợ khách bổ sung thông tin** qua Điện thoại / Zalo / Email / Chat web và nút chuyển trạng thái `Chờ khách bổ sung`).
+    - **Cột phải (`Phiếu chuẩn hóa nội bộ & Checklist 4 mục`):**
+      - Chuẩn hóa tên sản phẩm, nhập/gợi ý tên tiếng Trung, chốt ngành hàng → hệ thống **tự động ánh xạ sang đúng 1 trong 9 đội ngành hàng bên Trung Quốc (`CN01–CN09`)** (cho phép chọn lại nếu sản phẩm giao thoa).
+      - Khung **Gợi ý từ Kho Dữ liệu Tích lũy** ngay trên màn hình: nếu kho đã từng tìm sản phẩm tương tự, hiện ngay danh sách NCC & mức giá NDT gần nhất!
+      - **Checklist 4 mục kiểm tra bắt buộc**: chỉ khi tích đủ 4/4 mục thì nút **`"Xuất phiếu song ngữ & Gửi sang Đội Trung Quốc"`** mới mở khóa.
+- **DoD:** 2 nhân viên bấm nhận cùng 1 phiếu lúc cao điểm chỉ 1 người nhận được (`409 Conflict` rõ ràng cho người thứ 2); chưa tích đủ 4 mục checklist không thể gửi phiếu sang TQ; phiếu gửi sang TQ tự động ẩn toàn bộ SĐT/Zalo/Email/tên công ty khách.
+
+### [x] H5.3 Cổng Đội Tìm nguồn Trung Quốc 9 Ngành hàng (`/app/staff/cn-sourcing`, Giao diện Song ngữ `zh` / `vi`)
+- **Đối chiếu:** 16 trang của [docs/Quy trình bộ phận trung quốc tiếp nhận tìm nguồn hàng.pdf](file:///E:/MuaHo-BanGium/docs/Quy%20trình%20bộ%20phận%20trung%20quốc%20tiếp%20nhận%20tìm%20nguồn%20hàng.pdf).
+- **Tệp tác động:** `apps/web/src/features/staff/pages/CnSourcingWorkspacePage.tsx`, từ điển `apps/web/src/lib/i18n/locales/zh.ts` & `vi.ts`, dữ liệu danh mục cụm công nghiệp `packages/shared/src/cn-industrial-clusters.ts`.
+- **Việc làm:**
+  - Cấu hình sẵn **9 Đội Tìm nguồn theo Ngành hàng (`CN01–CN09`)** khớp hoàn toàn 40 ngành hàng của công ty:
+    - `CN01`: Chiếu sáng, Linh kiện đèn & Thiết bị điện (*照明与电气组*)
+    - `CN02`: Pin/Năng lượng, Điện tử, Điện thoại/Máy tính, Âm thanh & Nhà thông minh (*新能源与电子科技组*)
+    - `CN03`: Điện gia dụng, Đồ dùng nhà bếp & Nội thất trang trí (*家电家居与厨具组*)
+    - `CN04`: Vật liệu xây dựng, Cửa kính, Thiết bị vệ sinh, Bơm van, Điện lạnh & Kim khí (*建材五金与暖通卫浴组*)
+    - `CN05`: Máy móc công nghiệp, Tự động hóa & Thiết bị kho vận nâng hạ (*工业机械与仓储物流设备组*)
+    - `CN06`: Nguyên vật liệu sản xuất, Bao bì in ấn, Bảo hộ lao động/PCCC & Vệ sinh CN (*原材料、包装与劳保环卫组*)
+    - `CN07`: Ô tô/Xe máy/Xe điện, Nông nghiệp & Thực phẩm/Thiết bị Nhà hàng Khách sạn (*汽摩农资与餐饮设备组*)
+    - `CN08`: Dệt may phụ liệu, Thời trang giày túi & Mẹ và bé (*纺织服装箱包与母婴组*)
+    - `CN09`: Mỹ phẩm, Y tế, Đồ chơi, Văn phòng phẩm, Thể thao, Thú cưng, Quà tặng, Quảng cáo & Trang sức (*美妆医疗文体礼品与综合组*)
+  - Nhân viên TQ đăng nhập mặc định hiển thị tiếng Trung giản thể (`zh`) (hoặc chuyển `zh ↔ vi` 1 chạm), chỉ thấy hàng đợi của đội ngành hàng mình phụ trách (`CN01..CN09`).
+  - Nút **`"Nhận xử lý yêu cầu / 接单处理"`** ghi nhận thời điểm bắt đầu làm việc độc lập với thời điểm VN chuyển phiếu; khung **`"Hỏi lại bộ phận VN / 向越南团队提问"`** realtime/bất đồng bộ khi thông số chưa rõ.
+  - Bộ công cụ hỗ trợ tìm nguồn tích hợp sẵn trên màn xử lý phiếu:
+    1. **Tra cứu 31 Tỉnh/Thành & Cụm công nghiệp chủ lực Trung Quốc** theo ngành của phiếu (ví dụ phiếu *Đèn* tự gợi ý *Cổ Trấn – Trung Sơn (Quảng Đông), Thường Châu (Giang Tô), Ninh Ba (Chiết Giang)* kèm từ khóa tiếng Trung & mẫu câu hỏi nhà máy 1 chạm để copy sang WeChat/1688).
+    2. Đánh dấu các kênh đã rà soát trong 6 kênh chuẩn (*Kho dữ liệu nội bộ, 1688, Alibaba, Sàn B2B khác, Cụm xưởng/Chợ đầu mối, Hội chợ/WeChat*).
+    3. **Biểu mẫu Nhập Phương án Nhà cung cấp & Báo giá (1..N phương án cho mỗi phiếu):**
+       - Chọn NCC có sẵn trong kho hoặc thêm NCC mới (Tên pháp lý công ty TQ, mã số tín dụng xã hội, khu vực, đính kèm ảnh giấy phép kinh doanh `营业执照` & danh thiếp, tích xác nhận thẩm định pháp lý).
+       - Nhập đơn giá `CNY (¥)` (hỗ trợ bậc giá theo số lượng), MOQ, `EXW / FOB`, đã gồm thuế `含税` hay chưa, thời gian sản xuất (ngày), chế độ bảo hành, đánh dấu khớp thông số (`Đúng 100%` hoặc ghi rõ điểm khác biệt từng thông số), tải ảnh thật/bảng báo giá gốc → bấm **`"Gửi kết quả về Việt Nam / 提交寻源结果"`**.
+- **DoD:** Toàn bộ giao diện đội TQ hiển thị chuẩn tiếng Trung giản thể, không tải bất kỳ tài nguyên bị chặn tại TQ nào; nộp được 3 phương án NCC đầy đủ hồ sơ pháp lý + báo giá về cho đội VN trong cùng 1 phiếu.
+
+### [x] H5.4 Tự động Tích lũy Kho Dữ liệu & Tính năng "Hỏi lại Giá Nhanh theo Thời điểm (`1-Click Re-quote`)"
+- **Tệp tác động:** `apps/api/src/sourcing-ops/sourcing-warehouse.service.ts`, màn `Kho dữ liệu Nguồn hàng & Báo giá` cho VN/TQ/Admin.
+- **Việc làm:**
+  - **Tự động lưu kho:** Ngay khi đội TQ nộp kết quả tìm nguồn (và khi Deal Room chốt giá cuối cùng), hệ thống tự động `upsert` hồ sơ `WarehouseSupplier` (chống trùng theo Mã số tín dụng xã hội / Tên pháp lý TQ / URL 1688), `WarehouseProductSpec` và thêm một bản ghi mới vào `WarehouseQuoteHistory` (giữ nguyên toàn bộ lịch sử giá các lần hỏi trước, không ghi đè mất lịch sử).
+  - **Tối ưu cho sản phẩm đã từng hỏi trước đó (`Re-quote theo thời điểm`):**
+    - Khi có phiếu yêu cầu mới trùng hoặc tương tự sản phẩm trong kho (hoặc nhân viên tìm trực tiếp trong màn **Kho dữ liệu Nguồn hàng**):
+      - Hiển thị toàn bộ các NCC đã từng báo giá cho sản phẩm đó + **biểu đồ/bảng lịch sử biến động giá theo thời điểm & số lượng** (ví dụ: *Lần 1 ngày 15/10: 500 cái → ¥38.0; Lần 2 ngày 20/11: 1.000 cái → ¥35.5*).
+      - Nút **`"Hỏi lại giá nhanh theo thời điểm (快速重新询价)"`**:
+        1. Giữ nguyên 100% bộ thông số kỹ thuật tiếng Trung, hình ảnh mẫu và mã sản phẩm đã chuẩn hóa từ lần trước (nhân viên không cần dịch hay nhập lại thông số!).
+        2. Tự động sinh sẵn tin nhắn tiếng Trung gửi NCC trên WeChat/1688 kèm thông số cũ + số lượng mới cần hỏi giá hôm nay, hoặc đẩy thẳng thành tác vụ `REQUOTE_FAST_TRACK` cho đúng nhân viên TQ phụ trách chỉ cần điền `Đơn giá CNY mới hôm nay + Thời gian giao hàng hiện tại` trong 30 giây.
+- **DoD:** Sản phẩm đã có trong kho có thể tạo lượt hỏi lại giá mới cho 3 NCC cũ chỉ bằng 1 cú bấm mà không phải nhập lại thông số; lịch sử giá lưu đủ từng thời điểm độc lập.
+
+---
+
+## Phase H6 – Giao diện Khách hàng So sánh Phương án NCC & Deal Room 3 Bên có Link Khách mời 1 Lần (`One-Time Guest Supplier Link`)
+
+### [x] H6.1 Thanh Tiến độ 5 Bước cho Khách hàng & Bảng So sánh Phương án Nhà cung cấp / Báo giá
+- **Đối chiếu:** Sơ đồ 5 bước phía khách hàng trong PDF quy trình VN + yêu cầu so sánh phương án trước khi mở Deal Room của khách.
+- **Tệp tác động:** Trang chi tiết yêu cầu của khách `apps/web/src/features/buyer/pages/BuyerRfqDetailPage.tsx` (và màn kiểm duyệt/xuất bản phương án phía nhân viên VN).
+- **Việc làm:**
+  - [x] **Thanh tiến độ 5 bước trực quan dễ hiểu cho khách hàng:**
+    1. *Đã gửi yêu cầu* → 2. *Đã tiếp nhận* → 3. *Đang tìm nguồn hàng* → 4. *Nhận kết quả tìm nguồn hàng* → 5. *Lựa chọn NCC & trao đổi (Deal Room)* *(ẩn sự phức tạp nội bộ VN↔TQ khỏi mắt khách hàng, đồng thời hiển thị cam kết phản hồi trong 48h)*.
+  - [x] **Bước nhân viên VN xuất bản phương án cho khách:**
+    - Nhân viên VN xem các phương án đội TQ gửi về, kiểm tra lần cuối, chọn 1..N phương án tốt nhất, cấu hình đơn giá hiển thị (CNY kèm quy đổi ước tính VND rõ ràng) và ghi chú tư vấn của CVC → bấm **`"Gửi bảng phương án cho khách hàng"`** (gửi thông báo In-App + Email, kèm nhắc nhân viên báo qua Zalo/SĐT nếu khách đăng ký kênh đó ở Phần 4).
+  - **Bảng So sánh Phương án Trực quan (`Side-by-Side Comparison Matrix`):**
+    - Khách mở phiếu yêu cầu thấy bảng đặt các phương án (`Phương án NCC 01`, `Phương án NCC 02`, `Phương án NCC 03`...) cạnh nhau theo cột:
+      - [x] Hình ảnh thực tế hiển thị trong bảng, tài liệu PDF mở theo quyền truy cập của chủ phiếu.
+      - [x] Đơn giá, MOQ, tổng chi phí hàng ước tính theo số lượng khách cần, điều kiện giao (`EXW / FOB`), thời gian sản xuất, chính sách bảo hành.
+      - [x] **Đối chiếu từng dòng Thông số kỹ thuật:** dòng nào khớp 100% hiện tích xanh `✅ Đúng yêu cầu`; dòng nào NCC đề xuất thông số thay thế hiện nhãn vàng nổi bật `⚠️ Khác biệt: <chi tiết>` để khách so sánh cực nhanh.
+      - [x] **Hồ sơ năng lực & pháp lý tóm tắt của NCC** (*Khu vực tỉnh/thành, năm hoạt động, quy mô nhà máy, chứng nhận chất lượng, huy hiệu "Đã thẩm định giấy phép kinh doanh tại TQ"* — ẩn tên pháp lý/liên hệ trực tiếp cho đến khi chốt hợp đồng theo quy chế trung gian).
+    - [x] Nút hành động trên từng cột phương án: **`"Chọn phương án này & Mở Deal Room"`** (có hộp thoại xác nhận trước khi khởi tạo Deal Room).
+- **Đã kiểm tra:** 3 unit test xuất bản trong `h6-publish.spec.ts`, 10 test phân tách dữ liệu H5.1, typecheck API/web. Integration test H6 trên MySQL xác nhận mở phòng đúng 3 thành viên và chọn lại chỉ có 1 đơn. Đã kiểm thử Chrome desktop/360 px; SMTP đã kiểm tra qua Mailpit và thông báo mời phòng gửi in-app/email.
+- **DoD:** Khách hàng so sánh được từ 2–4 phương án cạnh nhau trên cả màn hình lớn và điện thoại (cuộn ngang cố định cột tiêu chí đầu tiên), thấy rõ điểm khác biệt thông số/giá và bấm chọn mở Deal Room thành công.
+
+### [x] H6.2 Quy trình Mở Deal Room 3 Bên & Link Khách mời 1 Lần cho Nhà cung cấp Chưa có Tài khoản (`One-Time Guest Link`)
+- **Đối chiếu:** Yêu cầu của khách về Deal Room 3 bên (*Khách tìm hàng* + *Nhà cung cấp* + *Nhân viên hỗ trợ CVC*) cho cả NCC đã có tài khoản và NCC chưa có tài khoản tại web.
+- **Tệp tác động:** [schema.prisma](file:///E:/MuaHo-BanGium/apps/api/prisma/schema.prisma) (`DealRoomGuestInvite` / `DealRoomParticipant`), `apps/api/src/deal-rooms/`, `apps/web/src/features/deal-room/`, route mới `/guest/deal/:token`.
+- **Việc làm:**
+  - **Thành phần 3 bên bắt buộc trong mọi Deal Room tìm nguồn:**
+    1. **Khách tìm hàng (`BUYER`)**
+    2. **Nhân viên hỗ trợ của công ty (`CVC_SUPPORT` — nhân viên VN/phiên dịch viên được phân công điều phối phòng)**
+    3. **Nhà cung cấp (`SUPPLIER` chính thức hoặc `GUEST_SUPPLIER` dùng link 1 lần)**
+  - **Trường hợp 1 — Nhà cung cấp ĐÃ có tài khoản trên hệ thống:**
+    - Khi khách chọn phương án (hoặc nhân viên CVC xác nhận mở phòng), hệ thống tự động gắn tài khoản `Supplier` đó vào Deal Room, gửi thông báo In-App + Email mời vào phòng ngay lập tức.
+  - **Trường hợp 2 — Nhà cung cấp CHƯA có tài khoản trên hệ thống (`Link khách mời dùng 1 lần cho 1 Deal`):**
+    - Thêm bảng **`DealRoomGuestInvite`**:
+      - `dealRoomId`, `warehouseSupplierId`, `tokenHash` (SHA-256 của chuỗi token ngẫu nhiên 256-bit, không lưu raw token trong DB), `accessPinHash` (mã PIN 6 số tùy chọn để tăng bảo mật khi gửi qua WeChat/Email), `supplierDisplayName`, `preferredLocale` (mặc định `'zh'`), `status` (`ACTIVE | CLAIMED | DEAL_CLOSED_READONLY | REVOKED`), `firstJoinedAt`, `lastSeenAt`, `expiresAt`, `createdByUserId`.
+    - Trên giao diện Deal Room của nhân viên CVC: nút **`"Tạo link tham gia 1 lần cho Nhà cung cấp"`** → sinh đường dẫn `/guest/deal/<token>` kèm mẫu lời mời song ngữ Trung–Anh/Việt (và mã PIN nếu bật) để nhân viên gửi qua WeChat/1688/Email cho NCC.
+    - Khi NCC mở link `/guest/deal/<token>` (giao diện mặc định tiếng Trung giản thể `zh`, chạy mượt từ Trung Quốc không cần VPN):
+      - Xác nhận tên người đại diện trao đổi (+ nhập PIN nếu có) → hệ thống cấp JWT phiên khách mời **`DEAL_GUEST`** bị khóa cứng phạm vi (`scope = dealRoomId` duy nhất đó).
+      - Guard bảo mật: token `DEAL_GUEST` chỉ gọi được các API thuộc đúng `dealRoomId` đó (chat, gửi ảnh/file/báo giá cập nhật, xem điều khoản hợp đồng của deal đó); mọi truy cập sang URL hay API khác đều bị chặn `403`.
+      - **Tự động kết thúc vòng đời sau 1 Deal:** Ngay khi Deal Room chuyển sang `COMPLETED` hoặc `CANCELLED` (hoặc nhân viên bấm Thu hồi link), phiên khách mời tự động khóa gửi tin/thao tác mới (chỉ còn xem lại biên bản giao dịch của deal đó hoặc hết hạn hoàn toàn); đồng thời có nút tùy chọn *"Mời đăng ký tài khoản Nhà cung cấp chính thức"* nếu hai bên muốn hợp tác lâu dài.
+- **DoD:** NCC chưa có tài khoản mở link 1 lần vào thẳng đúng Deal Room 3 bên bằng giao diện tiếng Trung, chat & gửi báo giá realtime với khách + nhân viên CVC; khi deal kết thúc link tự khóa, không truy cập được bất kỳ tài nguyên nào khác.
+
+### [x] H6.3 Hoàn thiện Nghiệp vụ trong Deal Room 3 Bên: Phiên dịch, Đàm phán Báo giá, Hợp đồng Mẫu điền sẵn Thông số & Đặt cọc/Thanh toán
+- **Tệp tác động:** `apps/api/src/deal-rooms/`, `apps/api/src/contracts/`, giao diện Deal Room (`BuyerDealRoomPage`, `SupplierDealRoomPage`, `StaffDealRoomPage`, `GuestSupplierDealRoomPage` dùng chung core component `ThreePartyDealRoomView`).
+- **Việc làm:**
+  1. **Trao đổi 3 bên & Phiên dịch (`Chat & Translation`):**
+     - Khung chat realtime hiển thị rõ nhãn vai trò 3 bên (`Khách hàng`, `Nhà cung cấp`, `Hỗ trợ CVC`), trạng thái đã xem, gửi ảnh/video/tài liệu kỹ thuật.
+     - Công cụ **Phiên dịch ngay trên từng tin nhắn (`VN ↔ ZH`)**: nhân viên hỗ trợ CVC có nút *"Dịch / Nhập bản dịch cho tin nhắn này"* ngay dưới mỗi bong bóng chat tiếng Trung của NCC hoặc tiếng Việt của khách (hoặc bật gợi ý dịch nhanh để nhân viên duyệt trước khi đăng) → khách đọc tiếng Việt, NCC đọc tiếng Trung rõ ràng ngay dưới bản gốc.
+  2. **Đàm phán & Cập nhật Báo giá (`Offer / Counter-Offer → Chốt thông số`):**
+     - Cho phép cả NCC (kể cả `GUEST_SUPPLIER`), khách hàng và nhân viên hỗ trợ CVC tạo/cập nhật bảng **Đề nghị giá & Thông số mới** sau khi đàm phán (đơn giá mới, số lượng chốt, bảng thông số kỹ thuật cuối cùng, quy cách đóng gói/in logo, lịch giao mẫu & giao hàng, tỷ lệ cọc `%`).
+     - Khi hai bên bấm đồng ý phương án cuối → khóa thành **`LockedTerms`** (đồng thời tự động cập nhật mức giá chốt thực tế này vào `WarehouseQuoteHistory` để làm dữ liệu chuẩn cho kho!).
+  3. **Hợp đồng Mẫu có sẵn các mục tự động điền thông số (`Pre-built Fillable Contract Template`):**
+     - Xây dựng biểu mẫu **Soạn & Điền Hợp đồng Mẫu Tìm nguồn hàng** ngay trong tab `Hợp đồng` của Deal Room (song ngữ `Việt – Trung` / `Việt – Anh`):
+       - Tự động đổ toàn bộ dữ liệu từ `LockedTerms` vào các trường có cấu trúc của hợp đồng mẫu: *Thông tin Bên Mua, Thông tin Bên Bán / Trung gian CVC, Bảng danh mục & thông số kỹ thuật sản phẩm đã chốt, Số lượng & Đơn vị, Đơn giá & Tổng giá trị hợp đồng, Tỷ lệ & Số tiền Đặt cọc + Thanh toán đợt cuối, Thời hạn sản xuất & Địa điểm/Điều kiện giao nhận, Tiêu chuẩn kiểm hàng (QC) & Xử lý khiếu nại*.
+       - Cho phép nhân viên CVC & hai bên rà soát, điền bổ sung các ô điều kiện đặc thù trên form hợp đồng mẫu rồi bấm **Chốt & Kết xuất PDF Hợp đồng chuẩn A4** để ký số (`vContract`) hoặc tải xuống ký đóng dấu & tải bản ký lên (`manual`).
+  4. **Đặt cọc & Thanh toán Giao dịch (`Deposit & Staged Payment`):**
+     - Kết nối liền mạch tab `Thanh toán` hiện có (chuyển khoản theo mã VietQR + nội dung bắt buộc + tải ảnh minh chứng + Admin duyệt ghi sổ cái cân bằng) cho cả giai đoạn **Đặt cọc** (sau khi chốt/ký hợp đồng) và **Thanh toán phần còn lại** (trước/khi giao hàng), hiển thị trạng thái minh bạch cho cả 3 bên trong Deal Room.
+- **Đã kiểm tra lại:** 36 test API qua trên MySQL dev. Luồng H6 bao gồm chọn phương án, dùng và cấp lại link khách mời, nhận sự kiện chat qua WebSocket và ngắt kết nối khi thu hồi, dịch tay, thương lượng, khóa điều khoản, ghi giá CNY vào kho, cập nhật và gửi mẫu, khách duyệt mẫu, rà soát hợp đồng VI–EN, xuất PDF và xác nhận ký tay. Kiểm thử đi qua cả cọc và thanh toán phần còn lại, kiểm tra VietQR, minh chứng, duyệt admin và bút toán cân bằng cho từng đợt.
+- **DoD:** Luồng tích hợp chạy từ chọn phương án qua sản xuất, QC và sang giao hàng. Phiên khách mời chuyển sang chỉ đọc khi đơn kết thúc và hết quyền khi thu hồi. Playwright kiểm tra bốn phương án, cột tiêu chí cố định và thao tác xác nhận chọn ở 1440 px và 360 px. SMTP thật, vContract, thiết bị di động thật và kiểm thử từ mạng Trung Quốc được theo dõi tại H7.
+
+---
+
+## Phase H7 – Kiểm thử Toàn diện, Kiểm chứng Hiệu năng / Tương thích TQ & Build Production
+
+### [x] H7.1 Unit Test & Integration Test cho Toàn bộ Nghiệp vụ Mới
+- **Tệp tạo mới:**
+  - `apps/api/src/sourcing-ops/vn-cn-workflow.integration.spec.ts`
+  - `apps/api/src/sourcing-ops/sourcing-warehouse-requote.integration.spec.ts`
+  - `apps/api/src/deal-rooms/guest-supplier-deal-room.integration.spec.ts`
+  - `apps/web/src/test/client-ui-and-rfq-v2.spec.tsx`
+- **Kịch bản bắt buộc:**
+  - Phân quyền & chống rò rỉ dữ liệu: `CN_SOURCING` không đọc được SĐT/Zalo/Email khách VN; `BUYER` không đọc được giá vốn NDT trên danh mục công khai và không đọc được SĐT/WeChat gốc của NCC trước Deal Room; `DEAL_GUEST` không gọi được sang bất kỳ Deal Room hay endpoint nào khác (`403`) và tự khóa ngay khi deal đóng.
+  - Concurrency: 2 nhân viên VN bấm `Claim` cùng 1 phiếu yêu cầu song song → đúng 1 người thành công, 1 người nhận `409`.
+  - Checklist 4 mục: thiếu bất kỳ 1 mục nào → chặn chuyển phiếu sang TQ (`422`).
+  - Kho dữ liệu & Re-quote: nộp báo giá lần 1 và lần 2 cho cùng 1 sản phẩm/NCC → lưu đủ 2 dòng lịch sử giá độc lập theo thời điểm, tính năng `Re-quote` dựng sẵn đúng thông số tiếng Trung.
+  - Giữ vững ngưỡng coverage toàn hệ thống (`Money ≥ 90%`, `Contracts ≥ 90%`, `RBAC ≥ 90%`, các module còn lại `≥ 70%`).
+- **Tiến độ:** Các bài tích hợp mới đạt trên MySQL dev và bài UI đạt. Đã sửa lỗi trả kết quả báo giá phía TQ khi kho có thông tin liên hệ NCC. Phần kiểm thử nghiệp vụ đã được đẩy lên Git ở commit `18c5c4e`.
+- **Kiểm thử Money:** Commit `8f9b262` bổ sung các tình huống duyệt tiền, chống trùng chứng từ, đối soát sao kê, thay đổi tài khoản nhận tiền, chi tiền, rút tiền, FX và VietQR. Lượt Money trong Docker đạt **262/262 bài** ở 26 suite, với **93,11% dòng và 80,27% nhánh**.
+- **Kết quả toàn backend:** Jest trong Docker đạt **1.043/1.043 bài** ở 135 suite. `scripts/check-coverage-thresholds.mjs` đạt cả bốn nhóm. Coverage dòng/nhánh là Money **93,67% / 81,04%**, Contracts **90,78% / 77,47%**, RBAC **95,82% / 80,97%** và các module còn lại **84,36% / 60,57%**. Lint và typecheck API đạt.
+
+### [ ] H7.2 Playwright E2E (Desktop `1440px` & Mobile `390px`/`360px`) & Kiểm chứng Build Production
+- **Tệp tạo mới:** `e2e/phase-h-full-sourcing-and-ui.spec.ts`.
+- **Kịch bản E2E trọn vòng:**
+  1. Khách mở Trang chủ `/` (kiểm tra logo `CVC`, banner 3 dịch vụ, 2 tab `Nguồn hàng` / `Nhà cung cấp`, lưới 6 cột sản phẩm seed từ Excel, 0 request tới `googleapis.com`/`gstatic.com`).
+  2. Khách đăng nhập → xác nhận **vẫn ở lại Trang chủ `/`** (không bị nhảy vào `overview`), mở 1 sản phẩm từ file Excel → xem ảnh phóng to, chọn tùy chọn, nhập số lượng & ghi chú ở hộp Sticky bên phải → bấm *Gửi yêu cầu tìm hàng*.
+  3. Hoàn tất biểu mẫu Yêu cầu tìm nguồn 4 phần mới → gửi thành công.
+  4. Nhân viên VN vào `/app/staff/vn-intake` → nhận phiếu (`Claim`), chuẩn hóa thông tin, tích đủ 4 mục checklist → chuyển sang đúng đội ngành hàng TQ (`CN01..CN09`).
+  5. Nhân viên TQ vào `/app/staff/cn-sourcing` (giao diện `zh`) → nhận việc, nhập 2 phương án NCC + báo giá NDT → gửi về VN (kiểm tra Kho dữ liệu tự động lưu lịch sử giá & sẵn sàng `Re-quote`).
+  6. Nhân viên VN xuất bản 2 phương án cho khách → khách mở bảng so sánh 2 phương án cạnh nhau → chọn Phương án 1 & Mở Deal Room.
+  7. Nhân viên CVC tạo **Link khách mời 1 lần** cho NCC → mở context trình duyệt riêng (không đăng nhập) vào `/guest/deal/:token` → chat 3 bên + phiên dịch Việt–Trung + chốt báo giá + tự động điền Hợp đồng mẫu PDF + ký & đặt cọc.
+  8. Kiểm tra responsive mobile `390px` & `360px` cho Trang chủ, Danh bạ NCC, Hồ sơ công ty động và Trang chi tiết sản phẩm.
+  9. Chạy `pnpm lint`, `pnpm typecheck`, `pnpm test`, `node scripts/check-coverage-thresholds.mjs` và `pnpm build` (`api` + `web`) xanh 100%.
+- **Kết quả đã xác minh:** Playwright đạt 3/3 trên bản web build ở 1440, 390 và 360 px. Kịch bản desktop sử dụng dữ liệu Excel, kiểm tra tài nguyên tải ban đầu dưới 2 MiB và không ghi nhận yêu cầu tới các domain Google đã nêu. Luồng đi qua nhận phiếu, báo giá, Re-quote, chat, bản dịch, mẫu hàng, PDF, ký tay và duyệt cọc 10.500.000 ₫. Một số bước điều phối và tài chính gọi API thật trên dev để nối luồng trình duyệt. Lint, typecheck, build API/web và bộ Vitest 66/66 đều đạt.
+- **Chạy lại E2E:** Đặt `E2E_PHASE_H_FIXTURES=1` trên môi trường Docker đã seed và dùng ký tay. CI nightly đặt cờ này cho môi trường kiểm thử do job khởi tạo. Phần E2E và build đã được đẩy lên Git ở commit `55b7c14`.
+- **Kiểm tra qua giao diện nhân viên:** Commit `c4e1bea` chuyển các bước chuẩn hóa, chọn ngành tự gán CN02, tích checklist, gửi 2 báo giá CNY, xuất bản, tạo lời mời có PIN, dịch tay và khách mời chấp nhận báo giá sang thao tác trực tiếp trên trình duyệt. Playwright đạt lại 3/3. Bài audit hash chain đã được sửa fixture để chỉ ghi các hàng cần cập nhật và chạy lại đạt 4/4.
+- **Coverage:** Lượt toàn hệ thống phát hiện bộ P5.13 yêu cầu chi 60.000.000 ₫ sau khi đã hoàn 4.000.000 ₫. Kiểm thử đã sửa để xác nhận khoản vượt trần bị từ chối và khoản 56.000.000 ₫ cần đủ hai người duyệt. Chạy lại P5.13 đạt 3/3 và đã đẩy commit `21b826e`. Kết quả đầy đủ của coverage và kiểm chứng từ mạng Trung Quốc còn mở.
+- **Độ ổn định của bộ kiểm thử:** Đã cô lập dữ liệu và hạn mức email của các bài KYC, schema, thanh toán và CRM khi chạy trên database có seed. Chạy lại các bộ liên quan đạt lần lượt 11/11, 18/18 (schema và thanh toán) và 8/8. Thay đổi đã được đẩy lên Git ở commit `3e9a676`. Lượt Jest trước dừng do hết heap 2 GB. Lượt xác minh mới dùng heap 4.608 MiB và thư mục coverage riêng để tránh đọc nhầm báo cáo cũ.
+- **Mốc coverage toàn hệ thống:** Lượt 125 suite đạt 839/840. Bài audit bị timeout trong lượt này; bản sửa đã qua khi chạy riêng và trong lượt toàn hệ thống kế tiếp. Coverage dòng/nhánh của lượt 125 suite là Money 85,84%/64,83%, Contracts 90,78%/77,47%, RBAC 94,07%/74,74% và các module còn lại 84,46%/60,56%.
+- **Bổ sung sau báo cáo:** Commit `9a071b0` bổ sung các tình huống từ chối JWT, OTP, 2FA, quyền nhóm và thu hồi phiên. Chạy riêng đạt 64/64. Đã sửa mất độ chính xác khi nhập số tiền sao kê và xác minh 21/21 bài đối soát.
+- **FX và email:** Commit `aff90bd` kiểm tra tỷ giá trùng, từ chối chứng từ không thuộc người gửi, lọc danh sách và từ chối quyết toán trước khi ghi sổ. Bộ FX đạt 3/3. Lượt coverage kế tiếp ghi nhận bài thông báo chạm hạn mức Mailpit. Commit `24e9b5c` cô lập cấu hình hạn mức cho bài thông báo và KYC, chạy lại đạt 16/16.
+- **Coverage trước đợt bổ sung Money:** Jest chạy 128 suite, đạt 868/869 bài. Bài thông báo đã chạy lại riêng cùng KYC sau khi cô lập hạn mức email và đạt 16/16. Coverage dòng và nhánh của lượt đó là Money 87,65% / 67,80%, Contracts 90,78% / 77,47%, RBAC 95,82% / 80,97% và các module còn lại 84,27% / 60,58%.
+- **Phạm vi nghiệm thu đã chốt:** Luồng VN–TQ dùng `CONTRACT_PROVIDER=manual`, tải PDF song ngữ để ký và tải bản đã ký lên. Nhân viên VN gửi link dùng một lần cho NCC khách mời qua WeChat. SMTP xác minh với hộp thư kiểm thử của khách hàng VN. NCC đã có tài khoản tiếp tục nhận lời mời theo tùy chọn thông báo hiện hành. UAT vContract chuyển sang P5.1–P5.3 và thực hiện trước khi bật adapter thật. [Hướng dẫn vContract](integrations/vcontract.md)
+- **Kiểm tra sau khi chốt phạm vi:** Playwright đạt 3/3 trên bản web build, bao gồm hướng dẫn gửi WeChat xuất hiện sau khi tạo link và khách mời mở link để vào phòng. Vitest đạt 66/66, lint các tệp sửa, typecheck và build web đều đạt.
+- **Rà soát lại trước bàn giao:** Đối chiếu 41 sheet thấy 40 ngành, 116 dòng có tên sản phẩm sau khi loại tiêu đề, và 69 ảnh nhúng. File nguồn hiện có đủ 116/116 dòng sản phẩm trong seed, chưa có thêm dữ liệu để đạt mốc khoảng 300. Kiểm tra dev thấy 40 ngành và 116 sản phẩm Excel công khai, 3 lô Mua hộ, 118 lượt đăng hàng Bán giùm và 115 bản ghi báo giá Excel trong kho. Một số dòng thông số và ghi chú chứa giá mua dù trường giá vốn riêng bị loại. Lớp trả danh mục công khai, sản phẩm gian hàng và ca tìm nguồn nay lọc cả giá mua trong các trường văn bản. Dữ liệu giá trong kho nội bộ vẫn dùng cho Re-quote.
+- **Giao diện và production:** Đã sửa thanh điều hướng tài khoản tràn ngang ở 360 px và cách hiển thị banner để bảo toàn chữ trong ảnh. Kiểm tra HTTPS trực tiếp vẫn thấy bản production nạp Google Fonts. API công khai production trả 9 ngành và 30 sản phẩm, còn sản phẩm Excel dùng trong E2E trả 404. Bản build hiện tại dùng font tự host. Việc nghiệm thu mạng trên bản mới cần thực hiện sau khi triển khai.
+- **Tài khoản NCC:** Lời mời đặt mật khẩu dùng loại email bảo mật bắt buộc, cùng quy tắc với email đặt lại mật khẩu. Hạn mức email tùy chọn không được làm hoãn lời mời đến sau khi token hết hạn. Lịch sử gửi mail không lưu nội dung chứa token.
+- **Mobile Mua hộ:** `GET /api/v1/participations/:id` bổ sung `campaignName` cho người đã có quyền xem lượt tham gia. Tiêu đề và breadcrumb xuống dòng với tên dài. Bài VietQR dùng lô riêng mỗi lượt và kiểm tra quy trình ký tay, mã QR hiển thị cùng bước nộp minh chứng.
+- **Chạy lại trên bản đã sửa:** Playwright đạt 15/15 trên Docker dev. Kịch bản khách mời nhập PIN, gửi ảnh thật qua trình duyệt, kiểm tra tệp đã quét và tải lại qua API. Không ghi nhận yêu cầu đến các domain Google hay Facebook được theo dõi ở các ngữ cảnh khách, nhân viên TQ và khách mời. Vitest web đạt 66/66 bài ở 19 suite. Lint, typecheck và biên dịch API/web đạt.
+- **Backend sau sửa:** 13/13 bài ở 5 suite chuyên biệt đạt, gồm hồ sơ công khai, mời và khóa tài khoản NCC, điều phối VN–TQ, Re-quote và quyền khách mời Deal Room. Typecheck cùng biên dịch API và seed đều đạt.
+- **Toàn backend sau khi chạy lại theo nhóm:** 1.044/1.044 bài ở 135 suite đạt. Đã cô lập tài khoản VietQR, giới hạn dọn fixture Orders vào dữ liệu kiểm thử và tìm lô vừa đóng theo thứ tự tạo để ca tranh hạn mức chạy được trên database nhiều dữ liệu. Hai lượt đo coverage toàn backend bị ngắt khi Docker Desktop mất kết nối. Lượt xác minh theo nhóm chạy Jest trên cùng bản mã nguồn và không thu coverage.
+- **Kiểm chứng còn lại trên môi trường thật**
+  - [ ] Xuất bản phương án cho tài khoản khách hàng VN trên staging và xác nhận email đến hộp thư kiểm thử qua SMTP thật. [Hướng dẫn SMTP](integrations/smtp-gmail.md)
+  - [ ] Mở các trang công khai và luồng khách mời trên thiết bị di động thật, kiểm tra cuộn bảng so sánh, nhập PIN và tải tệp.
+  - [ ] Chạy luồng khách mời từ mạng Trung Quốc đại lục, xác nhận tải được trang, chat và gửi tệp trên bản staging.
+    - Ngày 14/12/2026, Globalping đo `muahobangium.com` tại Thượng Hải, Bắc Kinh, Nam Xương và Đông Hoản. DNS trả cùng IPv4 tại cả bốn điểm. Trang chủ và đường dẫn khách mời kiểm tra không chứa token thật đều trả HTTPS 200 ở cả bốn điểm. Đường dẫn khách mời mất khoảng 1,6–10,2 giây tùy điểm đo. Còn kiểm tra link có PIN, chat và gửi tệp trên điện thoại thật qua WeChat. [DNS](https://api.globalping.io/v1/measurements/2c3uFDmAiPWVISF5500021gO3) · [Trang chủ](https://api.globalping.io/v1/measurements/2YHWPgUacOHjpnaEd00021gO3) · [Đường dẫn khách mời](https://api.globalping.io/v1/measurements/28VmediBNJqK8v8BR00021gO3)
+
+---
+
+<a id="phase-h-dod"></a>
+
+## Tổng kết Definition of Done (DoD) Đợt Cập nhật Phase H
+- [ ] Giao diện Trang chủ, Danh bạ & Hồ sơ công ty NCC động (`+ Thêm thông tin`, `+ Thêm mục mới`), Chi tiết sản phẩm và Mobile khớp bản thiết kế 9 trang PDF + mã nguồn ZIP ngày 10/12/2026; giữ thương hiệu **CVC**, không còn nhãn `DEMO`.
+- [x] Khách hàng đăng nhập xong ở lại Trang chủ `/` (hoặc trang sản phẩm đang xem) như Alibaba/Taobao/Shopee; chỉ vào `Overview` khi tự bấm menu tài khoản.
+- [ ] Seed data nạp đầy đủ 40 ngành hàng, ~300 sản phẩm và 69 ảnh nhúng từ `demo sản phẩm mua hộ bán giùm.xlsx` cho Tìm nguồn hàng, Mua hộ, Bán giùm & Kho nội bộ (ẩn tuyệt đối giá vốn NDT trên trang công khai).
+- [x] Biểu mẫu Phiếu yêu cầu tìm nguồn hàng 4 phần mới hoạt động đầy đủ (gợi ý ngành hàng, tải file spec hoặc nhập thông số theo ngành, tích chưa rõ số lượng, chọn tiền tệ & kênh nhận phản hồi).
+- [ ] Luồng điều phối nội bộ VN ↔ TQ (SLA 48h, khóa phiếu 1 người, checklist 4 mục, ẩn PII khách hàng, 9 đội ngành hàng TQ `CN01–CN09`, 0 tài nguyên bị chặn bởi GFW) chạy thông suốt.
+- [x] Kho dữ liệu tự động tích lũy NCC/sản phẩm/lịch sử báo giá theo thời điểm và hỗ trợ **Hỏi lại giá nhanh (`Re-quote`)** không cần nhập lại thông số.
+- [ ] Khách hàng có bảng so sánh trực quan nhiều phương án NCC/báo giá trước khi mở Deal Room; Deal Room 3 bên hỗ trợ cả NCC có tài khoản lẫn **Link khách mời 1 lần** tự khóa sau khi xong deal, tích hợp đủ phiên dịch, đàm phán giá, hợp đồng mẫu tự điền thông số và đặt cọc/thanh toán.
