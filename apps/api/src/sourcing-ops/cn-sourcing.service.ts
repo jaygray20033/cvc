@@ -851,6 +851,21 @@ export class CnSourcingService {
       taskMeta.intakeSheet.normalizedUnit ?? taskMeta.intakeSheet.request.quantityUnit ?? 'pcs';
 
     await this.prisma.$transaction(async (tx) => {
+      // The claim rolls back with the quotes if any supplier or file is invalid.
+      const claimed = await tx.cnSourcingTask.updateMany({
+        where: {
+          id: taskId,
+          completedAt: null,
+          acceptedByCnUserId: taskMeta.acceptedByCnUserId,
+          teamCode: taskMeta.teamCode,
+        },
+        data: { completedAt: now },
+      });
+      if (!claimed.count)
+        throw new ConflictException({
+          code: 'CN_SUBMISSION_CONFLICT',
+          message: 'Phiếu đã được gửi hoặc thay đổi người phụ trách.',
+        });
       const quoteAttachmentFileIds = [
         ...new Set(input.options.flatMap((opt) => opt.quoteAttachmentFileIds)),
       ];
@@ -1082,14 +1097,14 @@ export class CnSourcingService {
             input.sourcingChannelsUsed,
           ) as unknown as Prisma.InputJsonValue,
           cnResultNotes: input.cnResultNotes ?? null,
-          completedAt: now,
         },
       });
 
-      await tx.sourcingIntakeSheet.update({
-        where: { id: taskMeta.intakeSheetId },
+      const advanced = await tx.sourcingIntakeSheet.updateMany({
+        where: { id: taskMeta.intakeSheetId, status: currentIntakeStatus },
         data: { status: 'CN_QUOTED' },
       });
+      if (!advanced.count) throw new ConflictException('Trạng thái phiếu đã thay đổi.');
     });
 
     await this.audit.log({

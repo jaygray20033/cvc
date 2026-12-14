@@ -297,6 +297,10 @@ function buildCnSourcingHarness() {
       findMany: jest.fn(async () => []),
     },
     sourcingIntakeSheet: {
+      updateMany: jest.fn(async ({ data }: { data: { status: string } }) => {
+        intakeStatus = data.status;
+        return { count: 1 };
+      }),
       update: jest.fn(async ({ data }: { data: { status?: string } }) => {
         if (data.status) intakeStatus = data.status;
         return { id: 'sheet-101', status: intakeStatus };
@@ -435,9 +439,13 @@ function buildCnSourcingHarness() {
           data,
         }: {
           where: { id: string; acceptedByCnUserId: null };
-          data: { acceptedByCnUserId: string; acceptedAt: Date };
+          data: { acceptedByCnUserId: string; acceptedAt: Date; completedAt?: Date };
         }) => {
           const found = tasksState[where.id];
+          if (data.completedAt && found && !found.completedAt) {
+            found.completedAt = data.completedAt;
+            return { count: 1 };
+          }
           if (!found || found.acceptedByCnUserId !== null) return { count: 0 };
           found.acceptedByCnUserId = data.acceptedByCnUserId;
           found.acceptedAt = data.acceptedAt;

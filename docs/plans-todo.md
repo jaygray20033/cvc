@@ -46,6 +46,8 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 ### I2 – Nguồn tìm kiếm và tự động tích lũy
 
+- 14/12/2026 · I2.2a · Codex · 15/15 test API trên Docker. Gửi đồng thời cùng một nhiệm vụ trả 200 và 409, kho chỉ có một báo giá. Nếu phương án sau lỗi, cả giao dịch được hoàn tác và có thể gửi lại.
+
 - 14/12/2026 · I2.1a · Codex · `1e94106` API và migration trên MySQL dev, 24/24 test đạt. Một phiếu thử có sáu NCC thuộc đủ sáu nguồn. Đã kiểm tra thiếu nguồn, sai kênh, thiếu liên kết nội bộ, tệp không hợp lệ và phân quyền.
 - 14/12/2026 · I2.1b · Codex · 5/5 test giao diện, TypeScript và build web đạt. Playwright H7 trên Chromium chạy thành công với API mới và bản build trong Docker dev. Đội VN nhận đúng hai nguồn 1688 và Alibaba cùng ghi chú riêng, trang so sánh của khách không hiện ghi chú. Khi triển khai cần kiểm tra API đang chạy đã nạp cột mới, vì phiên cũ vẫn ghi nguồn vào ghi chú. Chưa triển khai production.
 - POST `/api/v1/staff/cn-sourcing/:taskId/submit-results` yêu cầu `options[].sourceChannel` thuộc `sourcingChannelsUsed`. Nguồn nội bộ cần `existingWarehouseSupplierId`. Ghi chú riêng `sourceNote` tối đa 300 ký tự. GET `/api/v1/staff/vn-intake/:requestId/proposal-candidates` trả nguồn, ghi chú, nhân viên, thời điểm và mã tệp cho điều phối VN. Mã nguồn cũ chưa xác minh để trống. Khi triển khai, áp dụng migration trước và cập nhật web cùng API để tránh form cũ gửi mặc định 1688.
