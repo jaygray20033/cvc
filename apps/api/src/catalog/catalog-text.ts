@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { normalizeCompanyProfileGroups, pruneCompanyProfileGroups } from '@cvc/shared';
 
-import { containsPurchasePrice, normalizeProductOptions } from './public-catalog.service';
+import { containsPurchasePrice, normalizeProductOptions } from './catalog-format';
 import { detectStorefrontContactViolation } from './public-contact';
 
 export const productTextKeys = [

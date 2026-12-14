@@ -10,75 +10,9 @@ import type { CatalogTranslationStatus, Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
-import {
-  isCatalogTextSafe,
-  productFields,
-  protectText,
-  restoreText,
-  storeFields,
-} from './catalog-text';
-
-type Target = { productId: string; storeId?: never } | { storeId: string; productId?: never };
-type Tx = Prisma.TransactionClient;
-
-// Serialize version changes for one entity, including concurrent publication and review.
-async function readSource(tx: Tx, target: Target) {
-  if (target.productId !== undefined) {
-    const id = target.productId;
-    await tx.$queryRaw`SELECT id FROM products WHERE id=${id} FOR UPDATE`;
-    const p = await tx.product.findFirst({
-      where: { id, status: 'PUBLISHED', deletedAt: null, category: { deletedAt: null } },
-      select: {
-        sku: true,
-        name: true,
-        spec: true,
-        description: true,
-        packagingInfo: true,
-        deliveryInfo: true,
-        certificationInfo: true,
-        options: true,
-        specs: {
-          orderBy: [{ sortIndex: 'asc' }, { id: 'asc' }],
-          select: { key: true, value: true },
-        },
-        supplierProducts: {
-          where: { approvedAt: { not: null }, supplier: { status: 'ACTIVE', deletedAt: null } },
-          select: { supplier: { select: { name: true, store: { select: { name: true } } } } },
-        },
-      },
-    });
-    if (!p) return [];
-    return productFields(
-      p,
-      p.supplierProducts.flatMap(({ supplier }) => [supplier.name, supplier.store?.name ?? '']),
-    );
-  }
-  const id = target.storeId;
-  await tx.$queryRaw`SELECT id FROM supplier_stores WHERE id=${id} FOR UPDATE`;
-  const store = await tx.supplierStore.findFirst({
-    where: {
-      id,
-      status: 'APPROVED',
-      publishedAt: { not: null },
-      supplier: { status: 'ACTIVE', deletedAt: null },
-    },
-    select: {
-      name: true,
-      tagline: true,
-      description: true,
-      industrySummary: true,
-      factoryScale: true,
-      moqSummary: true,
-      leadTimeSummary: true,
-      certificatesSummary: true,
-      profileGroups: true,
-      supplier: { select: { name: true } },
-      media: { where: { approvalStatus: 'APPROVED' }, select: { id: true, caption: true } },
-    },
-  });
-  return store ? storeFields(store, [store.supplier.name]) : [];
-}
-
+import { RedisService } from '../redis/redis.service';
+import { readSource, type Target } from './catalog-source';
+import { isCatalogTextSafe, protectText, restoreText } from './catalog-text';
 type Change =
   | { kind: 'retry' }
   | { kind: 'machine'; text: string }
@@ -99,6 +33,7 @@ export class CatalogTranslationsService {
   constructor(
     private readonly db: PrismaService,
     private readonly queues: QueueService,
+    private readonly redis: RedisService,
     private readonly config: ConfigService,
   ) {}
 
@@ -388,6 +323,9 @@ export class CatalogTranslationsService {
         },
       });
     });
+    await Promise.all(
+      ['catalog:public:*', 'store:public:*'].map((pattern) => this.redis.deleteByPattern(pattern)),
+    ).catch(() => this.logger.warn('Catalog cache invalidation failed'));
     if (change.kind === 'retry') await this.submit(target, true, saved.id);
     return saved;
   }

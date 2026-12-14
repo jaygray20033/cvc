@@ -6,39 +6,19 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { SearchService } from '../search/search.service';
 import type { ProductQueryInput } from './catalog.dto';
+import { normalizeProductOptions } from './catalog-format';
+import { bilingualProducts } from './catalog-public-text';
+import { isCatalogTextSafe } from './catalog-text';
 
-const CACHE_PREFIX = 'catalog:public:v2:';
+const CACHE_PREFIX = 'catalog:public:v3:zh+vi:';
 const CACHE_TTL_MS = 30_000;
 
 const PUBLIC_PRODUCT_MEDIA_INCLUDE = {
-  specs: { orderBy: { sortIndex: 'asc' as const } },
+  specs: { orderBy: [{ sortIndex: 'asc' as const }, { id: 'asc' as const }] },
   images: { orderBy: { sortIndex: 'asc' as const }, include: { fileObject: true } },
 };
 
-/**
- * H1.4 — Defensive reader for the `Product.options` JSON column. Anything that
- * is not `[{ label: string, values: string[] }]` is dropped so malformed rows can
- * never break the public product page.
- */
-export function normalizeProductOptions(
-  value: unknown,
-): Array<{ label: string; values: string[] }> {
-  if (!Array.isArray(value)) return [];
-  const result: Array<{ label: string; values: string[] }> = [];
-  for (const raw of value) {
-    if (!raw || typeof raw !== 'object') continue;
-    const label = (raw as { label?: unknown }).label;
-    const values = (raw as { values?: unknown }).values;
-    if (typeof label !== 'string' || !label.trim() || !Array.isArray(values)) continue;
-    const cleanValues = values
-      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-      .map((item) => item.trim())
-      .slice(0, 20);
-    if (cleanValues.length) result.push({ label: label.trim(), values: cleanValues });
-  }
-  return result.slice(0, 5);
-}
-
+export { containsPurchasePrice, normalizeProductOptions } from './catalog-format';
 function safeHttpsUrl(value: string | null | undefined): string | null {
   if (!value) return null;
   try {
@@ -49,18 +29,8 @@ function safeHttpsUrl(value: string | null | undefined): string | null {
   }
 }
 
-// Workbook specifications and notes can embed purchase prices in otherwise public text.
-const PURCHASE_PRICE_LABEL =
-  /^(?:giá\s*(?:[:：]|vốn|nhập|sỉ|xuất xưởng|chưa gồm|\d|bản\s)|đơn giá(?:\s|[:：]|$)|(?:purchase|cost) price(?:\s|[:：]|$)|(?:采购价|成本价))/iu;
-const CURRENCY_AMOUNT =
-  /(?:\d[\d.,]*\s*(?:CNY\b|RMB\b|NDT\b|VND\b|VNĐ|元|人民币)|(?:\bCNY|\bRMB|\bNDT|\bVND|\bVNĐ|人民币|[¥￥])\s*\d)/iu;
-
-export function containsPurchasePrice(value: string): boolean {
-  return PURCHASE_PRICE_LABEL.test(value.trim()) || CURRENCY_AMOUNT.test(value);
-}
-
 function publicProductText(value?: string | null, separator = '\n'): string | null {
-  const parts = value?.split(separator).filter((part) => !containsPurchasePrice(part));
+  const parts = value?.split(separator).filter((part) => isCatalogTextSafe(part));
   return parts?.join(separator).trim() || null;
 }
 
@@ -167,7 +137,15 @@ export class PublicCatalogService {
           },
         }),
       ]);
-      return { items: rows.map((row) => this.mapProduct(row)), page, limit, total };
+      return {
+        items: await bilingualProducts(
+          this.prisma,
+          rows.map((row) => this.mapProduct(row)),
+        ),
+        page,
+        limit,
+        total,
+      };
     });
   }
 
@@ -183,7 +161,7 @@ export class PublicCatalogService {
         },
       });
       if (!product) throw new NotFoundException('Sản phẩm không tồn tại.');
-      return this.mapProduct(product);
+      return (await bilingualProducts(this.prisma, [this.mapProduct(product)]))[0]!;
     });
   }
 
@@ -233,10 +211,13 @@ export class PublicCatalogService {
         }),
       ]);
       return {
-        items: rows.map((row) => ({
-          ...this.mapCaseProduct(row.caseProduct),
-          publishedAt: row.publishedAt,
-        })),
+        items: await bilingualProducts(
+          this.prisma,
+          rows.map((row) => ({
+            ...this.mapCaseProduct(row.caseProduct),
+            publishedAt: row.publishedAt,
+          })),
+        ),
         page,
         limit,
         total,
@@ -332,7 +313,7 @@ export class PublicCatalogService {
     return {
       id: product.id,
       sku: product.sku,
-      name: product.name,
+      name: isCatalogTextSafe(product.name) ? product.name : product.sku,
       spec: publicProductText(product.spec, ' • '),
       moq: product.moq,
       leadTimeDays: product.leadTimeDays,
@@ -354,17 +335,15 @@ export class PublicCatalogService {
         sortIndex: image.sortIndex,
       })),
       specs: product.specs
-        .filter(
-          ({ key, value }) => !containsPurchasePrice(`${key}:`) && !containsPurchasePrice(value),
-        )
+        .filter(({ key, value }) => isCatalogTextSafe(`${key}:`) && isCatalogTextSafe(value))
         .map(({ key, value }) => ({ key, value })),
       // H1.4 — detail-page content. Descriptive only: never price/cost/supplier.
       description: publicProductText(product.description),
       options: normalizeProductOptions(product.options)
-        .filter(({ label }) => !containsPurchasePrice(`${label}:`))
+        .filter(({ label }) => isCatalogTextSafe(`${label}:`))
         .map(({ label, values }) => ({
           label,
-          values: values.filter((value) => !containsPurchasePrice(value)),
+          values: values.filter((value) => isCatalogTextSafe(value)),
         }))
         .filter(({ values }) => values.length > 0),
       packagingInfo: publicProductText(product.packagingInfo),

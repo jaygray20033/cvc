@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
+import { translatedMatches } from '../catalog/catalog-public-text';
 import { PrismaService } from '../prisma/prisma.service';
 import { searchNormalize } from './search-text';
 
@@ -94,6 +95,29 @@ export class SearchService {
     // Guard against ngram 2-char substring false positives (e.g. "ta" in "ta em be"
     // matching "tai" in "tai nghe"): every normalized query token must match.
     const matched = rawRows.filter((row) => matchesNormalizedTokens(row.searchText, normalized));
+    // Resolve current translations at query time, so a retired revision cannot leave index hits.
+    const tokens = normalized.split(/[^a-z0-9]+/).filter(Boolean);
+    if (tokens.length && /[a-z]/.test(normalized)) {
+      for (const kind of ['product', 'store'] as const) {
+        if (opts.entityType && opts.entityType !== kind) continue;
+        const texts = await translatedMatches(this.prisma, kind, tokens);
+        const ids = [...texts]
+          .filter(([, fields]) =>
+            [...fields.values()].some(
+              (field) =>
+                field.text && matchesNormalizedTokens(searchNormalize(field.text), normalized),
+            ),
+          )
+          .map(([id]) => id);
+        if (!ids.length) continue;
+        const docs = await this.prisma.searchDocument.findMany({
+          where: { entityType: kind, entityId: { in: ids }, status: 'published' },
+          orderBy: { id: 'asc' },
+        });
+        const known = new Set(matched.map((row) => row.id));
+        for (const doc of docs) if (!known.has(doc.id)) matched.push({ ...doc, score: 1 });
+      }
+    }
     const pageRows = matched.slice(offset, offset + limit);
 
     return {
