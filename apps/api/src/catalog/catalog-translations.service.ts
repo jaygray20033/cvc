@@ -1,7 +1,9 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { QueueService } from '../queue/queue.service';
 import { isCatalogTextSafe, productFields, restoreText, storeFields } from './catalog-text';
 
 type Target = { productId: string; storeId?: never } | { storeId: string; productId?: never };
@@ -71,18 +73,110 @@ type Change =
   | { kind: 'approve'; reviewerId: string; expectedText: string }
   | { kind: 'failed' };
 
+export function catalogTranslationEnabled(config: ConfigService) {
+  return (
+    ['development', 'test'].includes(config.get<string>('app.nodeEnv', '')) &&
+    config.get('catalogTranslate.provider') === 'stub'
+  );
+}
+
 @Injectable()
 export class CatalogTranslationsService {
   private readonly logger = new Logger(CatalogTranslationsService.name);
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly queues: QueueService,
+    private readonly config: ConfigService,
+  ) {}
 
   // Publishing remains available if the snapshot needs a later backfill.
   async capture(target: Target) {
     try {
-      await this.sync(target);
+      const result = await this.sync(target);
+      if (result.created && catalogTranslationEnabled(this.config))
+        await this.submit(target, false);
     } catch {
-      this.logger.warn('Catalog translation snapshot needs backfill');
+      this.logger.warn('Catalog translation needs backfill');
     }
+  }
+
+  private async submit(target: Target, retryFailed: boolean) {
+    const rows = await this.db.catalogTranslation.findMany({
+      where: {
+        ...target,
+        retiredAt: null,
+        sourceLang: 'zh',
+        targetLang: 'vi',
+        status: retryFailed ? { in: ['PENDING', 'FAILED'] } : 'PENDING',
+      },
+      select: { id: true },
+    });
+    if (!rows.length) return 0;
+    const jobs = rows.map(({ id }) => ({
+      name: 'catalog.translate',
+      data: { id },
+      opts: {
+        jobId: 'catalog-' + id,
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 1000 },
+        removeOnComplete: true,
+        removeOnFail: true,
+      },
+    }));
+    // A disconnected Redis producer may wait indefinitely. Keep publication bounded.
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        this.queues.getQueue('catalog').addBulk(jobs),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('CATALOG_QUEUE_TIMEOUT')), 2000);
+        }),
+      ]);
+      return rows.length;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async backfill({
+    kind,
+    cursor,
+    limit,
+  }: {
+    kind: 'product' | 'store';
+    cursor?: string;
+    limit: number;
+  }) {
+    if (!catalogTranslationEnabled(this.config))
+      throw new ConflictException('CATALOG_TRANSLATION_DISABLED');
+    const page = { select: { id: true }, orderBy: { id: 'asc' as const }, take: limit + 1 };
+    const id = cursor ? { gt: cursor } : undefined;
+    const rows =
+      kind === 'product'
+        ? await this.db.product.findMany({
+            ...page,
+            where: { id, status: 'PUBLISHED', deletedAt: null, category: { deletedAt: null } },
+          })
+        : await this.db.supplierStore.findMany({
+            ...page,
+            where: {
+              id,
+              status: 'APPROVED',
+              publishedAt: { not: null },
+              supplier: { status: 'ACTIVE', deletedAt: null },
+            },
+          });
+    let submitted = 0;
+    for (const row of rows.slice(0, limit)) {
+      const target: Target = kind === 'product' ? { productId: row.id } : { storeId: row.id };
+      await this.sync(target);
+      submitted += await this.submit(target, true);
+    }
+    return {
+      scanned: Math.min(limit, rows.length),
+      submitted,
+      nextCursor: rows.length > limit ? rows[limit - 1]!.id : null,
+    };
   }
 
   async sync(target: Target) {

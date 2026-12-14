@@ -7,6 +7,8 @@ import Redis from 'ioredis';
 import { CampaignClosingService } from '../campaigns/campaign-closing.service';
 import { CampaignReturnsService } from '../campaigns/campaign-returns.service';
 import { ParticipationsService } from '../campaigns/participations.service';
+import { CatalogTranslationTask } from '../catalog/catalog-translation-task';
+import { catalogTranslationEnabled } from '../catalog/catalog-translations.service';
 import { ConservationService } from '../common/ledger/conservation.service';
 import { type MailQueueJobPayload, MailService } from '../common/mail/mail.service';
 import { ContractsService } from '../contracts/contracts.service';
@@ -62,7 +64,8 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly showroom: ShowroomService,
     private readonly reportHub: ReportHubService,
     private readonly withdrawals: WithdrawalsService,
-    config: ConfigService,
+    private readonly catalogTask: CatalogTranslationTask,
+    private readonly config: ConfigService,
   ) {
     this.connection = new Redis(config.get<string>('redis.url', 'redis://localhost:6379'), {
       maxRetriesPerRequest: null,
@@ -73,6 +76,14 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
   // whose business modules land in P4/P5.
   private handlers(queue: QueueName): Record<string, Handler> {
     switch (queue) {
+      case 'catalog':
+        return {
+          'catalog.translate': (data, job) => {
+            if (typeof data.id !== 'string' || !/^c[a-z0-9]{24}$/.test(data.id))
+              throw new Error('INVALID_TRANSLATION_ID');
+            return this.catalogTask.run(data.id, job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
+          },
+        };
       case 'mail':
         return {
           // P5.19: queued SMTP delivery with retry/backoff, daily quota & dead-letter.
@@ -178,6 +189,7 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     for (const name of QUEUE_NAMES) this.queues.getQueue(name);
 
     for (const name of QUEUE_NAMES) {
+      if (name === 'catalog' && !catalogTranslationEnabled(this.config)) continue;
       const worker = new Worker(
         name,
         async (job) => {

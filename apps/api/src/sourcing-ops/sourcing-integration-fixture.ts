@@ -21,10 +21,13 @@ const specs = [
   { key: 'power', labelVi: 'Công suất', labelZh: '功率', valueVi: '200W', valueZh: '200W' },
 ];
 
-export async function createSourcingFixture() {
+export async function createSourcingFixture(
+  beforeInit?: (app: import('@nestjs/common').INestApplication) => void,
+) {
   const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = module.createNestApplication();
   app.setGlobalPrefix('api/v1');
+  beforeInit?.(app);
   await app.init();
   const api = request(app.getHttpServer());
   const prisma = app.get(PrismaService);
@@ -207,6 +210,7 @@ export async function createSourcingFixture() {
   }
 
   return {
+    app,
     api,
     prisma,
     buyer,

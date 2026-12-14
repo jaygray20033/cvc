@@ -5,6 +5,8 @@ name: cvc-dev
 
 x-api-env: &api-env
   NODE_ENV: development
+  CATALOG_TRANSLATE_PROVIDER: ${CATALOG_TRANSLATE_PROVIDER:-off}
+  CATALOG_TRANSLATE_DAILY_CHARS: ${CATALOG_TRANSLATE_DAILY_CHARS:-100000}
   PORT: '3000'
   APP_URL: http://localhost:5180
   API_URL: http://localhost:3000

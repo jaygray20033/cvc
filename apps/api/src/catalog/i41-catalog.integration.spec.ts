@@ -8,7 +8,7 @@ describeSourcingDb('I4.1 versioned catalog text', () => {
   it('captures only published product fields, isolates edits and rejects old worker results', async () => {
     const f = await createSourcingFixture();
     const db = f.prisma;
-    const service = new CatalogTranslationsService(db);
+    const service = f.app.get(CatalogTranslationsService);
     const sku = 'I41-' + f.key;
     try {
       const editor = await f.user('admin');
@@ -120,7 +120,7 @@ describeSourcingDb('I4.1 versioned catalog text', () => {
           },
         },
       });
-      const service = new CatalogTranslationsService(db);
+      const service = f.app.get(CatalogTranslationsService);
       const target = { storeId: store.id };
       expect((await service.sync(target)).created).toBe(0);
       await db.supplierStore.update({

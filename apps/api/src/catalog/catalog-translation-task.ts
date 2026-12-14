@@ -3,7 +3,10 @@ import { ConfigService } from '@nestjs/config';
 
 import { RedisService } from '../redis/redis.service';
 import { protectText } from './catalog-text';
-import { CatalogTranslationsService } from './catalog-translations.service';
+import {
+  catalogTranslationEnabled,
+  CatalogTranslationsService,
+} from './catalog-translations.service';
 
 export abstract class CatalogTranslator {
   abstract translate(text: string): Promise<string>;
@@ -20,13 +23,6 @@ export class StubCatalogTranslator extends CatalogTranslator {
     if (/\p{Script=Han}/u.test(result)) throw new Error('CATALOG_STUB_UNSUPPORTED');
     return result;
   }
-}
-
-export function catalogTranslationEnabled(config: ConfigService) {
-  return (
-    ['development', 'test'].includes(config.get<string>('app.nodeEnv', '')) &&
-    config.get('catalogTranslate.provider') === 'stub'
-  );
 }
 
 @Injectable()

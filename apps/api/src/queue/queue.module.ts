@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 
 import { CampaignsModule } from '../campaigns/campaigns.module';
+import { CatalogModule } from '../catalog/catalog.module';
 import { LedgerModule } from '../common/ledger/ledger.module';
 import { ContractsModule } from '../contracts/contracts.module';
 import { FilesModule } from '../files/files.module';
@@ -25,6 +26,7 @@ import { QueueService } from './queue.service';
 @Global()
 @Module({
   imports: [
+    CatalogModule,
     FilesModule,
     InvoicesModule,
     SourcingModule,

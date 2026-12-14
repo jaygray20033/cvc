@@ -2,6 +2,7 @@
 // it in-process; the dead-letter queue collects jobs that exhausted retries.
 export const QUEUE_NAMES = [
   'mail',
+  'catalog',
   'notifications',
   'payments',
   'reconcile',
