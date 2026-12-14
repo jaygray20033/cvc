@@ -95,6 +95,9 @@ export function SupplierDirectory() {
               {t(`supplierDirectory.${key}`)}
               <Input
                 {...register(key)}
+                readOnly={
+                  data?.rights?.costs === false && (key === 'minPrice' || key === 'maxPrice')
+                }
                 type={key === 'from' || key === 'to' ? 'date' : 'text'}
                 aria-invalid={!!errors[key]}
                 maxLength={120}
@@ -208,8 +211,9 @@ export function SupplierDirectory() {
                             last.warehouseProduct.nameVi}
                         </Link>
                         <p>
-                          {formatMoney(last.unitPriceCny, Currency.CNY, i18n.language)} /{' '}
-                          {last.unit} · MOQ {last.moq}
+                          {last.unitPriceCny != null &&
+                            formatMoney(last.unitPriceCny, Currency.CNY, i18n.language)}{' '}
+                          / {last.unit} · MOQ {last.moq}
                         </p>
                       </>
                     )}

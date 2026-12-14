@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Query,
+  UseInterceptors,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
@@ -32,10 +33,12 @@ import {
   vnReplyClarificationSchema,
 } from './vn-intake.dto';
 import { VnIntakeService } from './vn-intake.service';
+import { RequireWarehouse, WarehouseAccessInterceptor } from './warehouse-access';
 
 // H5.2 — Vietnam Intake Portal API (`/api/v1/staff/vn-intake`).
 // Restricted to Sales/VN Intake & Admin; CN-only staff are blocked by
 // `SourcingDataSeparationService.assertVnIntakeOrAdmin`.
+@UseInterceptors(WarehouseAccessInterceptor)
 @ApiTags('staff-vn-intake')
 @Roles(Role.Admin, Role.Sales)
 @Controller('staff/vn-intake')
@@ -78,6 +81,7 @@ export class VnIntakeController {
     return this.vnIntake.getSheetDetail(user, requestId);
   }
 
+  @RequireWarehouse('costs')
   @Get(':requestId/proposal-candidates')
   candidates(@CurrentUser() user: AccessPayload, @Param('requestId') requestId: string) {
     return this.vnIntake.proposalCandidates(user, requestId);

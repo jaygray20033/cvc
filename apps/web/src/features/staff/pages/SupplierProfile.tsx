@@ -74,9 +74,13 @@ export function SupplierProfile({ id, onClose }: { id: string; onClose: () => vo
                 [t('supplierDirectory.year'), s.establishedYear],
                 [t('supplierDirectory.scale'), s.factoryScale],
                 [t('supplierDirectory.certs'), s.certificationsSummary],
-                [t('sourcingWarehouse.supplierContact'), s.supplierContactName],
-                [t('cnSourcing.contactPhoneLabel'), s.supplierContactPhone],
-                [t('sourcingWarehouse.supplierWechat'), s.supplierContactWechat],
+                ...(s.rights?.contacts === false
+                  ? []
+                  : [
+                      [t('sourcingWarehouse.supplierContact'), s.supplierContactName],
+                      [t('cnSourcing.contactPhoneLabel'), s.supplierContactPhone],
+                      [t('sourcingWarehouse.supplierWechat'), s.supplierContactWechat],
+                    ]),
               ].map(([label, value]) => (
                 <div key={label}>
                   <dt className="text-xs text-muted">{label}</dt>
@@ -85,17 +89,20 @@ export function SupplierProfile({ id, onClose }: { id: string; onClose: () => vo
               ))}
             </dl>
             <div className="flex flex-wrap gap-2">
-              {(['license', 'card'] as const).map((kind) => (
-                <Button
-                  key={kind}
-                  size="sm"
-                  variant="secondary"
-                  disabled={download.isPending || !(kind === 'license' ? s.hasLicense : s.hasCard)}
-                  onClick={() => download.mutate(kind)}
-                >
-                  {t(`supplierDirectory.${kind}`)}
-                </Button>
-              ))}
+              {s.rights?.contacts !== false &&
+                (['license', 'card'] as const).map((kind) => (
+                  <Button
+                    key={kind}
+                    size="sm"
+                    variant="secondary"
+                    disabled={
+                      download.isPending || !(kind === 'license' ? s.hasLicense : s.hasCard)
+                    }
+                    onClick={() => download.mutate(kind)}
+                  >
+                    {t(`supplierDirectory.${kind}`)}
+                  </Button>
+                ))}
             </div>
             {download.isError && <p role="alert">{t('supplierDirectory.fileError')}</p>}
             {s.canLink &&
@@ -130,7 +137,7 @@ export function SupplierProfile({ id, onClose }: { id: string; onClose: () => vo
                 <p className="text-muted">{t('supplierDirectory.noMatch')}</p>
               ))}
             <SupplierCooperation id={id} />
-            <SupplierContacts id={id} />
+            {s.rights?.contacts !== false && <SupplierContacts id={id} />}
             <h3 className="font-semibold">
               {t('sourcingWarehouse.quoteCountBadge', { count: s.quoteCount })}
             </h3>
@@ -143,7 +150,10 @@ export function SupplierProfile({ id, onClose }: { id: string; onClose: () => vo
                 </h4>
                 <p>
                   {new Date(q.quotedAt).toLocaleString(i18n.language)} ·{' '}
-                  {formatMoney(q.unitPriceCny, Currency.CNY, i18n.language)} / {q.unit}
+                  {s.rights?.costs !== false &&
+                    q.unitPriceCny != null &&
+                    formatMoney(q.unitPriceCny, Currency.CNY, i18n.language)}{' '}
+                  / {q.unit}
                 </p>
                 <p>
                   {t('sourcingWarehouse.colQuantity')} {q.quantity} · MOQ {q.moq}
@@ -156,12 +166,14 @@ export function SupplierProfile({ id, onClose }: { id: string; onClose: () => vo
                   </p>
                 )}
                 <QuoteSource channel={q.sourceChannel} />
-                <Link
-                  className="inline-block py-2 font-semibold text-teal underline"
-                  to={`/app/staff/sourcing-warehouse/${encodeURIComponent(q.warehouseProduct.id)}?quote=${encodeURIComponent(q.id)}`}
-                >
-                  {t('supplierDirectory.requote')}
-                </Link>
+                {s.rights?.contacts !== false && s.rights?.costs !== false && (
+                  <Link
+                    className="inline-block py-2 font-semibold text-teal underline"
+                    to={`/app/staff/sourcing-warehouse/${encodeURIComponent(q.warehouseProduct.id)}?quote=${encodeURIComponent(q.id)}`}
+                  >
+                    {t('supplierDirectory.requote')}
+                  </Link>
+                )}
               </article>
             ))}
             {s.quoteCount > s.limit && (

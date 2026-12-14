@@ -22,6 +22,10 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PrismaService } from '../prisma/prisma.service';
 import { normalizeAssignedCnTeams } from './sourcing-data-access';
+import { defaults } from './warehouse-access';
+const accessSchema = z
+  .object({ contacts: z.boolean(), costs: z.boolean(), exportExcel: z.boolean() })
+  .strict();
 
 const codeSchema = z.string().refine(isCnTeamCode);
 const label = z.string().trim().min(1).max(191);
@@ -47,6 +51,55 @@ export class AdminTeamsController {
     private readonly db: PrismaService,
     private readonly audit: AuditService,
   ) {}
+
+  @Get('warehouse-access')
+  @ApiOperation({ summary: 'Quyền dữ liệu kho của nhân sự VN và TQ' })
+  async access() {
+    const users = await this.db.user.findMany({
+      where: { status: 'ACTIVE', userRoles: { some: { role: 'sales' } } },
+      orderBy: { email: 'asc' },
+      select: {
+        id: true,
+        email: true,
+        profile: { select: { displayName: true } },
+        warehouseAccess: { select: { contacts: true, costs: true, exportExcel: true } },
+      },
+    });
+    return users.map((u) => ({
+      id: u.id,
+      name: u.profile?.displayName || u.email,
+      rights: u.warehouseAccess ?? defaults,
+    }));
+  }
+
+  @Put('warehouse-access/:id')
+  @ApiOperation({ summary: 'Cấp hoặc thu hồi quyền kho của nhân viên' })
+  async updateAccess(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id', new ZodValidationPipe(label)) userId: string,
+    @Body(new ZodValidationPipe(accessSchema)) rights: z.infer<typeof accessSchema>,
+  ) {
+    const user = await this.db.user.findFirst({
+      where: { id: userId, status: 'ACTIVE', userRoles: { some: { role: 'sales' } } },
+      select: { warehouseAccess: { select: { contacts: true, costs: true, exportExcel: true } } },
+    });
+    if (!user) throw new NotFoundException();
+    await this.db.warehouseAccess.upsert({
+      where: { userId },
+      create: { userId, ...rights },
+      update: rights,
+    });
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'warehouse.access.updated',
+      entityType: 'User',
+      entityId: userId,
+      before: user.warehouseAccess ?? defaults,
+      after: rights,
+    });
+    return rights;
+  }
 
   @Get()
   @ApiOperation({ summary: 'Đội tìm nguồn và nhân viên Trung Quốc' })

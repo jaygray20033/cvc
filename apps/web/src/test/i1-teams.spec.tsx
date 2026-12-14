@@ -6,12 +6,31 @@ import { expect, it, vi } from 'vitest';
 
 import { ToastProvider } from '@/components/ui';
 import { SourcingTeamsPanel } from '@/features/admin/components/SourcingTeamsPanel';
+import { WarehouseAccessPanel } from '@/features/admin/components/WarehouseAccessPanel';
 import { apiRequest } from '@/lib/api-client';
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api-client')>()),
   apiRequest: vi.fn(),
 }));
+
+it('changes Excel permission independently', async () => {
+  const path = '/api/v1/admin/sourcing-teams/warehouse-access';
+  const rights = { contacts: false, costs: true, exportExcel: false };
+  const mock = vi.mocked(apiRequest).mockResolvedValue([{ id: 'u1', name: 'Chen', rights }]);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <WarehouseAccessPanel />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Xuất Excel' }));
+  await waitFor(() =>
+    expect(mock).toHaveBeenCalledWith(path + '/u1', {
+      method: 'PUT',
+      body: { ...rights, exportExcel: true },
+    }),
+  );
+});
 
 it('creates CN10, pauses a team and sends versioned staff changes', async () => {
   const team = { code: 'CN10', nameVi: 'Gốm', nameEn: 'Ceramics', nameZh: '陶瓷', isActive: true };

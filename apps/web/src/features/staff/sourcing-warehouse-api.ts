@@ -1,5 +1,6 @@
 import { apiRequest } from '@/lib/api-client';
 
+export type WarehouseRights = { contacts: boolean; costs: boolean; exportExcel: boolean };
 export interface SourcingWarehouseCategory {
   id: string;
   name: string;
@@ -105,6 +106,7 @@ export interface SourcingWarehouseHistoryPoint {
 }
 
 export interface SourcingWarehouseProductDetailResponse {
+  rights: WarehouseRights;
   viewer: { userId: string; canDispatchToCn: boolean };
   product: {
     id: string;
@@ -191,6 +193,7 @@ type DirectoryRow = Pick<
   };
 };
 type SupplierProfile = Omit<SourcingWarehouseSupplier, 'latestQuote' | 'quotes'> & {
+  rights: WarehouseRights;
   canLink: boolean;
   candidate: { name: string; companyId: string; creditCode: string } | null;
   account: 'linked' | 'external';
@@ -232,10 +235,13 @@ export const sourcingWarehouseApi = {
       `/api/v1/staff/sourcing-warehouse/suppliers/${encodeURIComponent(id)}/documents/${kind}`,
     ),
   suppliers: (params: Record<string, string | number>, signal?: AbortSignal) =>
-    apiRequest<{ items: DirectoryRow[]; total: number; page: number; limit: number }>(
-      `/api/v1/staff/sourcing-warehouse/suppliers${buildQuery(params)}`,
-      { signal },
-    ),
+    apiRequest<{
+      rights: WarehouseRights;
+      items: DirectoryRow[];
+      total: number;
+      page: number;
+      limit: number;
+    }>(`/api/v1/staff/sourcing-warehouse/suppliers${buildQuery(params)}`, { signal }),
   searchProducts: (
     params: {
       q?: string;

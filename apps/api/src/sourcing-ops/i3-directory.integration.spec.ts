@@ -175,6 +175,50 @@ describeSourcingDb('I3.1 supplier directory', () => {
           .set(f.vn.auth)
           .expect(200);
         expect(older.body.quotes).toMatchObject([{ unitPriceCny: '11.1234' }]);
+        const admin = await f.user('admin');
+        const acl = '/api/v1/admin/sourcing-teams/warehouse-access';
+        const change = (contacts: boolean, costs: boolean) =>
+          f.api
+            .put(acl + '/' + f.cn.id)
+            .set(admin.auth)
+            .send({ contacts, costs, exportExcel: false });
+        await change(false, false).expect(403);
+        await f.prisma.userRole.create({ data: { userId: admin.id, role: 'admin_super' } });
+        await f.api.get(acl).set(f.vn.auth).expect(403);
+        await change(false, true).expect(200);
+        const hidden = await f.api.get(profile).set(f.cn.auth).expect(200);
+        expect(hidden.body.supplierContactWechat).toBeNull();
+        expect(hidden.body.quotes[0].unitPriceCny).toBe('15.1');
+        await f.api.get(contacts).set(f.cn.auth).expect(403);
+        await f.prisma.fileObject.update({ where: { id: doc.id }, data: { scanStatus: 'CLEAN' } });
+        await f.api
+          .get(profile + '/documents/license')
+          .set(f.cn.auth)
+          .expect(403);
+        await f.api
+          .get('/api/v1/files/' + doc.id + '/download')
+          .set(f.cn.auth)
+          .expect(403);
+        await change(true, false).expect(200);
+        const noCost = await f.api.get(profile).set(f.cn.auth).expect(200);
+        expect(noCost.body.supplierContactWechat).toBe('private');
+        expect(noCost.body.quotes[0].unitPriceCny).toBeNull();
+        const product = await f.api
+          .get('/api/v1/staff/sourcing-warehouse/' + noCost.body.quotes[0].warehouseProduct.id)
+          .set(f.cn.auth)
+          .expect(200);
+        expect(JSON.stringify(product.body)).not.toContain('11.1234');
+        expect(product.body.summary.unitPriceRangeCny).toBeNull();
+        await f.api
+          .get(path + '?maxPrice=12')
+          .set(f.cn.auth)
+          .expect(403);
+        await f.api.get(contacts).set(f.cn.auth).expect(200);
+        await f.api
+          .post('/api/v1/staff/sourcing-warehouse/re-quote')
+          .set(f.cn.auth)
+          .send({})
+          .expect(403);
       } finally {
         await f.prisma.fileObject.delete({ where: { id: doc.id } });
       }

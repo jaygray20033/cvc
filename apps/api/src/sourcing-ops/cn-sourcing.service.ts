@@ -851,6 +851,7 @@ export class CnSourcingService {
     const defaultUnit =
       taskMeta.intakeSheet.normalizedUnit ?? taskMeta.intakeSheet.request.quantityUnit ?? 'pcs';
 
+    const changes = new Map<string, string>();
     await this.prisma.$transaction(async (tx) => {
       // The claim rolls back with the quotes if any supplier or file is invalid.
       const claimed = await tx.cnSourcingTask.updateMany({
@@ -967,6 +968,7 @@ export class CnSourcingService {
             );
           }
           supplierId = existingSup.id;
+          changes.set(supplierId, 'updated');
           if (creditCode && existingSup.unifiedSocialCreditCode?.toUpperCase() !== creditCode)
             throw new ConflictException(
               'Mã doanh nghiệp không khớp hồ sơ đã chọn. Vui lòng đối chiếu pháp nhân.',
@@ -1026,6 +1028,7 @@ export class CnSourcingService {
 
           if (dedupFound) {
             supplierId = dedupFound.id;
+            changes.set(supplierId, 'matched_by_code');
             await tx.warehouseSupplier.update({
               where: { id: supplierId },
               data: {
@@ -1083,6 +1086,7 @@ export class CnSourcingService {
               select: { id: true },
             });
             supplierId = createdSup.id;
+            changes.set(supplierId, 'created');
           }
         }
 
@@ -1140,6 +1144,15 @@ export class CnSourcingService {
       if (!advanced.count) throw new ConflictException('Trạng thái phiếu đã thay đổi.');
     });
 
+    for (const [entityId, kind] of changes)
+      await this.audit.log({
+        actorId: actor.sub,
+        actorRole: actor.role,
+        action: 'sourcing.warehouse.supplier.' + kind,
+        entityType: 'WarehouseSupplier',
+        entityId,
+        after: { taskId },
+      });
     await this.audit.log({
       actorId: actor.sub,
       actorRole: actor.role,

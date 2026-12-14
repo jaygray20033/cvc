@@ -1,5 +1,15 @@
 import { Role } from '@cvc/shared';
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+  UseInterceptors,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { AdminGroups } from '../common/decorators/admin-groups.decorator';
@@ -23,9 +33,11 @@ import {
   supplierParams,
 } from './sourcing-warehouse.dto';
 import { SourcingWarehouseService } from './sourcing-warehouse.service';
+import { RequireWarehouse, WarehouseAccessInterceptor, WarehouseView } from './warehouse-access';
 
 // H5.4 — "Kho dữ liệu Nguồn hàng & Báo giá" for VN, CN and Admin staff.
 // Suppliers & CNY history are internal-only (never exposed to buyers).
+@UseInterceptors(WarehouseAccessInterceptor)
 @ApiTags('staff-sourcing-warehouse')
 @Roles(Role.Admin, Role.Sales)
 @Controller('staff/sourcing-warehouse')
@@ -35,6 +47,7 @@ export class SourcingWarehouseController {
     private readonly files: FilesService,
   ) {}
 
+  @WarehouseView()
   @Get()
   @ApiOperation({
     summary: 'Tìm sản phẩm đã từng tìm nguồn trong kho dữ liệu / 数据仓历史产品检索',
@@ -47,6 +60,7 @@ export class SourcingWarehouseController {
     return this.warehouse.searchProducts(user, query);
   }
 
+  @WarehouseView()
   @Get('suppliers')
   @ApiOperation({ summary: 'Danh bạ nội bộ nhà cung cấp và nhà máy theo báo giá' })
   suppliers(
@@ -79,6 +93,7 @@ export class SourcingWarehouseController {
     return this.warehouse.cooperation(user, params.supplierId, query);
   }
 
+  @RequireWarehouse('contacts')
   @Get('suppliers/:supplierId/contacts')
   @ApiOperation({ summary: 'Nhật ký liên hệ nhà cung cấp' })
   contacts(
@@ -89,6 +104,7 @@ export class SourcingWarehouseController {
     return this.warehouse.contacts(user, params.supplierId, query);
   }
 
+  @RequireWarehouse('contacts')
   @Post('suppliers/:supplierId/contacts')
   @ApiOperation({ summary: 'Ghi nhận một lần liên hệ với nhà cung cấp' })
   recordContact(
@@ -99,6 +115,7 @@ export class SourcingWarehouseController {
     return this.warehouse.recordContact(user, params.supplierId, input);
   }
 
+  @WarehouseView()
   @Get('suppliers/:supplierId')
   @ApiOperation({ summary: 'Hồ sơ nội bộ và lịch sử báo giá của một nhà cung cấp' })
   profile(
@@ -109,6 +126,7 @@ export class SourcingWarehouseController {
     return this.warehouse.supplierProfile(user, params.supplierId, query);
   }
 
+  @RequireWarehouse('contacts')
   @Get('suppliers/:supplierId/documents/:kind')
   @ApiOperation({ summary: 'Tải giấy phép hoặc danh thiếp đã kiểm tra của nhà cung cấp' })
   async document(
@@ -120,6 +138,7 @@ export class SourcingWarehouseController {
     return this.files.presignAuthorized(user, id);
   }
 
+  @WarehouseView()
   @Get(':productId')
   @ApiOperation({
     summary: 'Chi tiết sản phẩm: toàn bộ NCC đã báo giá + biến động giá theo thời điểm & số lượng',
@@ -128,6 +147,7 @@ export class SourcingWarehouseController {
     return this.warehouse.getProductDetail(user, productId);
   }
 
+  @RequireWarehouse('contacts', 'costs')
   @Post('re-quote')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

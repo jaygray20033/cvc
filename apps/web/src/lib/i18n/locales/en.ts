@@ -3197,6 +3197,11 @@ export const en: TranslationShape = {
     submittedQuotesHistoryTitle: 'Supplier Options Delivered to Vietnam ({{count}})',
   },
   supplierDirectory: {
+    accessTitle: 'Supplier warehouse permissions',
+    contactsRight: 'View contacts',
+    costsRight: 'View costs',
+    excelRight: 'Export Excel',
+    noStaff: 'No staff',
     match: 'Company with a verified account',
     confirmCompany:
       'I checked the legal identity and registration code. Linking applies only to new deals.',

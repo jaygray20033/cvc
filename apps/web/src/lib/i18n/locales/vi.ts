@@ -3187,6 +3187,11 @@ export const vi = {
     submittedQuotesHistoryTitle: 'Các phương án NCC đã bàn giao về Việt Nam ({{count}})',
   },
   supplierDirectory: {
+    accessTitle: 'Phân quyền kho nhà cung cấp',
+    contactsRight: 'Xem liên hệ',
+    costsRight: 'Xem giá vốn',
+    excelRight: 'Xuất Excel',
+    noStaff: 'Chưa có nhân viên',
     match: 'Công ty có tài khoản đã xác thực',
     confirmCompany:
       'Tôi đã đối chiếu pháp nhân và mã doanh nghiệp. Liên kết chỉ áp dụng cho giao dịch mới.',

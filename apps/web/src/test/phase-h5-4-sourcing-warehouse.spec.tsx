@@ -275,6 +275,7 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
   it('DoD: shows 3 historical suppliers + price timeline, then re-quotes 3 suppliers at a new quantity in one click without re-entering specs', async () => {
     const user = userEvent.setup();
     const notes: object[] = [];
+    let visible = true;
     let linked: unknown = null;
     const captured: {
       payload: {
@@ -336,6 +337,7 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
         if (url.includes('/api/v1/staff/sourcing-warehouse/suppliers/supplier-1?')) {
           return jsonResponse({
             ...suppliers[0],
+            rights: { contacts: visible, costs: visible, exportExcel: false },
             account: linked ? 'linked' : 'external',
             canLink: !linked,
             candidate: linked
@@ -494,6 +496,14 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
       'href',
       '/app/staff/sourcing-warehouse/wh-prod-led?quote=q-a-1',
     );
+    await user.keyboard('{Escape}');
+    visible = false;
+    await user.click(screen.getByRole('button', { name: 'Xem hồ sơ' }));
+    await screen.findByText('ORD-15 · Đã hoàn tất');
+    expect(screen.queryByText('wx_guangyao')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Danh thiếp' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ghi liên hệ' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Hỏi lại giá' })).toBeNull();
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
     expect(await screen.findByText('Không tìm thấy nhà cung cấp')).toBeInTheDocument();

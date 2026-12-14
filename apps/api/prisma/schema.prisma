@@ -200,6 +200,7 @@ model User {
   cnClarificationsAuthored         CnSourcingClarification[]       @relation("CnClarificationAuthor")
   warehouseSuppliersVerified       WarehouseSupplier[]             @relation("WarehouseSupplierVerifier")
   supplierContacts WarehouseContact[]
+  warehouseAccess WarehouseAccess?
   warehouseQuotesEntered           WarehouseQuoteHistory[]         @relation("WarehouseQuoteAuthor")
   sourcingProposalsPublished       SourcingOptionProposal[]        @relation("SourcingProposalPublisher")
 
@@ -5193,6 +5194,16 @@ model WarehouseSupplier {
   @@index([province, industrialCluster])
   @@index([legalVerificationStatus])
   @@map("warehouse_suppliers")
+}
+
+model WarehouseAccess {
+  userId String @id
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  contacts Boolean
+  costs Boolean
+  exportExcel Boolean
+  updatedAt DateTime @updatedAt
+  @@map("warehouse_access")
 }
 
 model WarehouseContact {

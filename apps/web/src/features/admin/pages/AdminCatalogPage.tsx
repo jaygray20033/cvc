@@ -34,6 +34,7 @@ import {
 import { CategoryManager } from '../components/CategoryManager';
 import { SourcingTeamsPanel } from '../components/SourcingTeamsPanel';
 import { StoreProfileDiff } from '../components/StoreProfileDiff';
+import { WarehouseAccessPanel } from '../components/WarehouseAccessPanel';
 
 export default function AdminCatalogPage() {
   const { t } = useTranslation();
@@ -670,6 +671,7 @@ export default function AdminCatalogPage() {
     <div className="space-y-6">
       <CategoryManager />
       <SourcingTeamsPanel />
+      <WarehouseAccessPanel />
     </div>
   );
 

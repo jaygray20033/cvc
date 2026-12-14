@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Query,
+  UseInterceptors,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
@@ -28,10 +29,12 @@ import {
   cnWarehouseSupplierSearchSchema,
 } from './cn-sourcing.dto';
 import { CnSourcingService } from './cn-sourcing.service';
+import { WarehouseAccessInterceptor } from './warehouse-access';
 
 // H5.3 — China 9-Industry Sourcing Team Portal API (`/api/v1/staff/cn-sourcing`).
 // Strictly scoped to `CN_SOURCING` (own assigned CN01..CN09 teams), `CN_SOURCING_LEAD`
 // and `Admin`; returns zero customer PII (`CN_SOURCING_TASK_SELECT`).
+@UseInterceptors(WarehouseAccessInterceptor)
 @ApiTags('staff-cn-sourcing')
 @Roles(Role.Admin, Role.Sales)
 @Controller('staff/cn-sourcing')

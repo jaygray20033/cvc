@@ -18,6 +18,7 @@ import { S3Service } from '../common/storage/s3.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
+import { warehouseRights } from '../sourcing-ops/warehouse-access';
 import { isImageMime, type PresignFileInput } from './files.dto';
 import { detectMime } from './magic-bytes';
 import {
@@ -289,6 +290,7 @@ export class FilesService {
       throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Không tìm thấy tệp.' });
     }
     this.assertCanView(user, file.ownerId);
+    await this.checkWarehouseFile(user, file);
     const isCleanPublic = file.isPublic && file.status === 'READY' && file.scanStatus === 'CLEAN';
     return {
       id: file.id,
@@ -443,6 +445,27 @@ export class FilesService {
   }
 
   // READY + virus-scan gate shared by every presign route, then the audit row.
+  private async checkWarehouseFile(user: AccessPayload, file: FileObject) {
+    if (file.purpose !== 'general') return;
+    const rights = await warehouseRights(this.prisma, user);
+    if (
+      !rights.contacts &&
+      (await this.prisma.warehouseSupplier.findFirst({
+        where: { OR: [{ businessLicenseFileId: file.id }, { businessCardFileId: file.id }] },
+        select: { id: true },
+      }))
+    )
+      throw new ForbiddenException();
+    if (
+      (!rights.contacts || !rights.costs) &&
+      (await this.prisma.warehouseQuoteHistory.findFirst({
+        where: { quoteAttachmentFileIds: { array_contains: [file.id] } },
+        select: { id: true },
+      }))
+    )
+      throw new ForbiddenException();
+  }
+
   private async presignReadable(
     user: AccessPayload,
     file: FileObject,
@@ -468,6 +491,7 @@ export class FilesService {
       });
     }
     const key = variant === 'thumbnail' && file.thumbnailKey ? file.thumbnailKey : file.s3Key;
+    await this.checkWarehouseFile(user, file);
     const url = await this.s3.presignGet(file.bucket, key);
     await this.audit.log({
       actorId: user.sub,

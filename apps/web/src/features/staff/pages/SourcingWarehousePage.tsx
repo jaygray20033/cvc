@@ -146,7 +146,7 @@ function SourcingWarehouseList() {
       header: t('sourcingWarehouse.colLatestPrice'),
       align: 'right',
       render: (row) =>
-        row.latestQuote ? (
+        row.latestQuote?.unitPriceCny != null ? (
           <div className="space-y-0.5">
             <div className="font-semibold text-ink">
               {formatMoney(row.latestQuote.unitPriceCny, Currency.CNY, i18n.language)}
@@ -503,7 +503,9 @@ function SourcingWarehouseDetail({
                 title={t('sourcingWarehouse.historyTitle')}
                 subtitle={t('sourcingWarehouse.historySubtitle')}
               />
-              {detail.priceHistory.length === 0 ? (
+              {detail.rights?.costs === false ? (
+                '—'
+              ) : detail.priceHistory.length === 0 ? (
                 <p className="text-xs text-muted">{t('sourcingWarehouse.historyEmpty')}</p>
               ) : (
                 <div className="space-y-4">
@@ -540,68 +542,70 @@ function SourcingWarehouseDetail({
               </div>
             </Card>
 
-            <Card>
-              <CardHeader
-                title={t('sourcingWarehouse.requoteTitle')}
-                subtitle={t('sourcingWarehouse.requoteSubtitle')}
-              />
-              <form onSubmit={onRequote} className="space-y-4">
-                <div className="grid gap-4 md:grid-cols-2">
-                  <FormField
-                    label={t('sourcingWarehouse.requoteQuantityLabel')}
-                    hint={t('sourcingWarehouse.requoteQuantityHint')}
-                    required
-                  >
-                    {(control) => (
-                      <Input
-                        {...control}
-                        type="number"
-                        min={1}
-                        value={quantity}
-                        onChange={(event) => setQuantity(event.target.value)}
-                      />
-                    )}
-                  </FormField>
-                  <FormField
-                    label={t('sourcingWarehouse.requoteRequestLabel')}
-                    hint={t('sourcingWarehouse.requoteRequestHint')}
-                  >
-                    {(control) => (
-                      <Input
-                        {...control}
-                        value={requestId}
-                        placeholder={t('sourcingWarehouse.requoteRequestPlaceholder')}
-                        onChange={(event) => setRequestId(event.target.value)}
-                      />
-                    )}
-                  </FormField>
-                </div>
-
-                <Checkbox
-                  checked={dispatchToCn}
-                  label={t('sourcingWarehouse.requoteDispatchLabel')}
-                  onChange={(event) => setDispatchToCn(event.target.checked)}
+            {detail.rights?.contacts !== false && detail.rights?.costs !== false && (
+              <Card>
+                <CardHeader
+                  title={t('sourcingWarehouse.requoteTitle')}
+                  subtitle={t('sourcingWarehouse.requoteSubtitle')}
                 />
+                <form onSubmit={onRequote} className="space-y-4">
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <FormField
+                      label={t('sourcingWarehouse.requoteQuantityLabel')}
+                      hint={t('sourcingWarehouse.requoteQuantityHint')}
+                      required
+                    >
+                      {(control) => (
+                        <Input
+                          {...control}
+                          type="number"
+                          min={1}
+                          value={quantity}
+                          onChange={(event) => setQuantity(event.target.value)}
+                        />
+                      )}
+                    </FormField>
+                    <FormField
+                      label={t('sourcingWarehouse.requoteRequestLabel')}
+                      hint={t('sourcingWarehouse.requoteRequestHint')}
+                    >
+                      {(control) => (
+                        <Input
+                          {...control}
+                          value={requestId}
+                          placeholder={t('sourcingWarehouse.requoteRequestPlaceholder')}
+                          onChange={(event) => setRequestId(event.target.value)}
+                        />
+                      )}
+                    </FormField>
+                  </div>
 
-                <Notice variant="info" title={t('sourcingWarehouse.requoteReuseTitle')}>
-                  {t('sourcingWarehouse.requoteReuseBody', {
-                    specs: detail.product.specifications.length,
-                    images: detail.product.imageFileIds.length,
-                  })}
-                </Notice>
+                  <Checkbox
+                    checked={dispatchToCn}
+                    label={t('sourcingWarehouse.requoteDispatchLabel')}
+                    onChange={(event) => setDispatchToCn(event.target.checked)}
+                  />
 
-                <Button type="submit" icon="refresh" loading={reQuote.isPending}>
-                  {t('sourcingWarehouse.reQuoteAction')}
-                </Button>
-              </form>
+                  <Notice variant="info" title={t('sourcingWarehouse.requoteReuseTitle')}>
+                    {t('sourcingWarehouse.requoteReuseBody', {
+                      specs: detail.product.specifications.length,
+                      images: detail.product.imageFileIds.length,
+                    })}
+                  </Notice>
 
-              {reQuote.data ? (
-                <ReQuoteResult
-                  result={reQuote.data}
-                  onCopy={(message) => void copyMessage(message)}
-                />
-              ) : null}
-            </Card>
+                  <Button type="submit" icon="refresh" loading={reQuote.isPending}>
+                    {t('sourcingWarehouse.reQuoteAction')}
+                  </Button>
+                </form>
+
+                {reQuote.data ? (
+                  <ReQuoteResult
+                    result={reQuote.data}
+                    onCopy={(message) => void copyMessage(message)}
+                  />
+                ) : null}
+              </Card>
+            )}
           </div>
         ) : null}
       </AsyncStateView>
@@ -750,7 +754,9 @@ function SupplierCard({
         <div className="flex justify-between gap-3">
           <dt>{t('sourcingWarehouse.supplierLastQuote')}</dt>
           <dd className="text-ink">
-            {formatMoney(supplier.latestQuote.unitPriceCny, Currency.CNY, locale)}
+            {supplier.latestQuote.unitPriceCny == null
+              ? '—'
+              : formatMoney(supplier.latestQuote.unitPriceCny, Currency.CNY, locale)}
           </dd>
         </div>
       </dl>

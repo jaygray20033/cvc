@@ -3016,6 +3016,11 @@ export const zh: TranslationShape = {
     submittedQuotesHistoryTitle: '本任务已回传越南的供应商方案 ({{count}})',
   },
   supplierDirectory: {
+    accessTitle: '供应商库权限',
+    contactsRight: '查看联系方式',
+    costsRight: '查看成本',
+    excelRight: '导出 Excel',
+    noStaff: '暂无员工',
     match: '已验证账号的公司',
     confirmCompany: '我已核对公司身份和信用代码。关联只适用于新交易。',
     linkAccount: '确认关联',
