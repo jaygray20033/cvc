@@ -9,9 +9,10 @@
 
 **Cách cập nhật** — Mỗi ID là một công việc và một commit riêng. Khi bắt đầu, ghi người phụ trách, ngày và trạng thái vào nhật ký. Khi hoàn tất, đính kèm kết quả kiểm thử, mã commit, đánh dấu ô của ID và cập nhật tổng số trên bảng. Theo dõi nghiệm thu staging và triển khai thực tế riêng.
 
-| Ngày       | ID  | Trạng thái  | Người thực hiện | Bằng chứng hoặc điều còn vướng                                                                                              |
-| ---------- | --- | ----------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 14/12/2026 | I   | Đã khảo sát | Codex           | Đã đối chiếu mã nguồn. Cần chốt dịch vụ dịch, chính sách duyệt và quyền xuất dữ liệu trước khi bật các tính năng tương ứng. |
+| Ngày       | ID   | Trạng thái      | Người thực hiện | Bằng chứng hoặc điều còn vướng                                                                                              |
+| ---------- | ---- | --------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 14/12/2026 | I    | Đã khảo sát     | Codex           | Đã đối chiếu mã nguồn. Cần chốt dịch vụ dịch, chính sách duyệt và quyền xuất dữ liệu trước khi bật các tính năng tương ứng. |
+| 15/12/2026 | I5.1 | Đang nghiệm thu | Codex           | Docker dev từ `dc82cf4`. Theo dõi riêng bằng chứng staging và mạng Trung Quốc đại lục.                                      |
 
 ## Phase I – Trung tâm dữ liệu TTH và dịch nội dung nhà cung cấp
 
@@ -101,10 +102,17 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 | Nội dung                                                              | Thời điểm cần quyết định                       |
 | --------------------------------------------------------------------- | ---------------------------------------------- |
 | Dịch vụ dịch thật, ngân sách, điều kiện xử lý dữ liệu và bộ thuật ngữ | Trước khi gửi văn bản đến nhà cung cấp dịch vụ |
-| Tự công bố bản dịch hay cần nhân sự duyệt, ai có quyền sửa và duyệt   | Trước khi bật hiển thị bản dịch thật           |
+| Tự công bố bản dịch hay cần nhân sự duyệt, ai có quyền sửa và duyệt   | Đã chốt ngày 15/12/2026 ở I4.3a                |
 | Quyền xuất Excel, trường xuất và cách ghi nhận hiệu quả mỗi nguồn     | Đã chốt ngày 14/12/2026 ở I3.2b–I3.2d          |
 
 ### I5 – Nghiệm thu xuyên suốt
+
+#### I5.1a · Sao lưu và phục hồi thử, 15/12/2026
+
+- Prisma 5.22 báo MySQL dev đã áp dụng đủ 64 migration, gồm 6 migration Phase I từ `20261214180000_i1_1_cn_sourcing_teams` đến `20261214235900_i41_catalog_translations`. Không chạy migration hay reset trên production.
+- Khôi phục trực tiếp dump MySQL 8.4 ban đầu gặp lỗi 1064 tại trigger `inventory_movements_no_update`. Bộ tạo bản sao dùng chung `infra/scripts/mysql-snapshot.sh` xử lý dấu chấm phẩy thừa ở câu SIGNAL đơn. Chỉ công bố tệp nén sau khi kiểm tra gzip thành công.
+- Chạy `./infra/scripts/check-warehouse-restore.ps1` bằng PowerShell 7 khi dữ liệu dev ổn định. Docker tạo bản sao, giải nén và nạp trực tiếp vào MySQL 8.4 cách ly mạng trên tmpfs. Kết quả khớp checksum 14 bảng và tên 19 trigger. Không lưu dump lên máy hoặc Git. Với bản sao cũ cần thử khôi phục riêng trước khi dùng.
+- Khi triển khai, ghi lại tag và digest các image ổn định, chạy `infra/scripts/db-backup.sh` trước migrate và xác minh bản sao trong môi trường riêng. Kiểm tra riêng bản sao tệp SeaweedFS trước khi chuyển phiên bản. Nếu cần quay lui, dừng ghi, dùng lại các image tương thích với schema hiện tại, giữ cột và bảng bổ sung, kiểm tra `/health`, `/ready`, quyền truy cập và lịch sử giá trước khi mở ghi. Chỉ chuyển sang DB khôi phục sau khi đối chiếu phát sinh và có phê duyệt. Chưa diễn tập chuyển đổi production.
 
 - [ ] **I5.1 · Kiểm thử và bàn giao** — Chạy lint, typecheck, unit, integration MySQL và Playwright trong Docker. Ghi kết quả theo từng kịch bản dưới đây, kèm phiên bản build, môi trường, ngày, bằng chứng và lỗi còn mở. Kiểm tra migration bổ sung, sao lưu, phương án tắt dịch và quay lại bản ổn định. Chỉ ghi đã triển khai sau khi kiểm chứng đúng phiên bản trên môi trường đích.
 
