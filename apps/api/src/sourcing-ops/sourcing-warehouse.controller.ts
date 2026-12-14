@@ -34,6 +34,7 @@ import {
 } from './sourcing-warehouse.dto';
 import { SourcingWarehouseService } from './sourcing-warehouse.service';
 import { RequireWarehouse, WarehouseAccessInterceptor, WarehouseView } from './warehouse-access';
+import { type ReportQuery, reportSchema } from './warehouse-report';
 
 // H5.4 — "Kho dữ liệu Nguồn hàng & Báo giá" for VN, CN and Admin staff.
 // Suppliers & CNY history are internal-only (never exposed to buyers).
@@ -46,6 +47,16 @@ export class SourcingWarehouseController {
     private readonly warehouse: SourcingWarehouseService,
     private readonly files: FilesService,
   ) {}
+
+  @WarehouseView()
+  @Get('reports/summary')
+  @ApiOperation({ summary: 'Báo cáo kho NCC theo kỳ, nguồn, ngành và nhân viên' })
+  report(
+    @CurrentUser() user: AccessPayload,
+    @Query(new ZodValidationPipe(reportSchema)) query: ReportQuery,
+  ) {
+    return this.warehouse.report(user, query);
+  }
 
   @WarehouseView()
   @Get()

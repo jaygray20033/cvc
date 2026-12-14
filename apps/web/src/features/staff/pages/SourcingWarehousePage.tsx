@@ -33,6 +33,7 @@ import {
 } from '../sourcing-warehouse-api';
 import { QuoteSource } from './QuoteSource';
 import { SupplierDirectory } from './SupplierDirectory';
+import { WarehouseReport } from './WarehouseReport';
 
 function verificationTone(status: string): BadgeTone {
   if (status === 'VERIFIED') return 'teal';
@@ -49,7 +50,7 @@ function formatDateTime(value: string | Date | null | undefined, locale: string)
 
 export default function SourcingWarehousePage() {
   const { t } = useTranslation();
-  const [directory, setDirectory] = useState(false);
+  const [tab, setTab] = useState<'products' | 'directory' | 'report'>('products');
   const { productId } = useParams<{ productId?: string }>();
   const [params] = useSearchParams();
   const quoteId = params.get('quote');
@@ -65,21 +66,34 @@ export default function SourcingWarehousePage() {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
         <Button
-          aria-pressed={!directory}
-          variant={directory ? 'secondary' : 'primary'}
-          onClick={() => setDirectory(false)}
+          aria-pressed={tab === 'products'}
+          variant={tab === 'products' ? 'primary' : 'secondary'}
+          onClick={() => setTab('products')}
         >
           {t('supplierDirectory.products')}
         </Button>
         <Button
-          aria-pressed={directory}
-          variant={directory ? 'primary' : 'secondary'}
-          onClick={() => setDirectory(true)}
+          aria-pressed={tab === 'directory'}
+          variant={tab === 'directory' ? 'primary' : 'secondary'}
+          onClick={() => setTab('directory')}
         >
           {t('supplierDirectory.title')}
         </Button>
+        <Button
+          aria-pressed={tab === 'report'}
+          variant={tab === 'report' ? 'primary' : 'secondary'}
+          onClick={() => setTab('report')}
+        >
+          {t('supplierDirectory.report')}
+        </Button>
       </div>
-      {directory ? <SupplierDirectory /> : <SourcingWarehouseList />}
+      {tab === 'report' ? (
+        <WarehouseReport />
+      ) : tab === 'directory' ? (
+        <SupplierDirectory />
+      ) : (
+        <SourcingWarehouseList />
+      )}
     </div>
   );
 }

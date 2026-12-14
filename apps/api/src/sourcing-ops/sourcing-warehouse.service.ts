@@ -26,6 +26,8 @@ import type {
   SupplierDirectoryInput,
 } from './sourcing-warehouse.dto';
 import { lockActiveTeam } from './team-registry';
+import { warehouseRights } from './warehouse-access';
+import { type ReportQuery, warehouseReport } from './warehouse-report';
 
 const accountCounts = { select: { _count: { select: { accounts: true } } } } as const;
 
@@ -336,6 +338,20 @@ export class SourcingWarehouseService {
       message:
         'Kho dữ liệu nguồn hàng chỉ dành cho nhân sự VN/TQ hoặc Admin. / 数据仓仅限越南/中国团队或管理员访问。',
     });
+  }
+
+  async report(actor: AccessPayload, query: ReportQuery) {
+    await this.requireWarehouseActor(actor);
+    const rights = await warehouseRights(this.prisma, actor);
+    const result = await warehouseReport(this.prisma, query, rights.costs);
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'warehouse.report.view',
+      entityType: 'WarehouseReport',
+      after: { ...query, costs: rights.costs },
+    });
+    return result;
   }
 
   async searchSuppliers(actor: AccessPayload, q: SupplierDirectoryInput) {
