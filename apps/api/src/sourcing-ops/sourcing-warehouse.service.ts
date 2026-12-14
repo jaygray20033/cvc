@@ -20,6 +20,7 @@ import {
 import type {
   SourcingWarehouseRequoteInput,
   SourcingWarehouseSearchInput,
+  SupplierContactInput,
   SupplierDirectoryInput,
 } from './sourcing-warehouse.dto';
 import { lockActiveTeam } from './team-registry';
@@ -364,6 +365,58 @@ export class SourcingWarehouseService {
           latestQuote: latest ? { ...latest, unitPriceCny: latest.unitPriceCny.toString() } : null,
         };
       }),
+    };
+  }
+
+  private async requireSupplier(actor: AccessPayload, id: string) {
+    await this.requireWarehouseActor(actor);
+    const supplier = await this.prisma.warehouseSupplier.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!supplier)
+      throw new NotFoundException({
+        code: ErrorCode.NotFound,
+        message: 'Không tìm thấy nhà cung cấp.',
+      });
+  }
+
+  async recordContact(actor: AccessPayload, supplierId: string, input: SupplierContactInput) {
+    await this.requireSupplier(actor, supplierId);
+    return this.prisma.warehouseContact.create({
+      data: { supplierId, authorId: actor.sub, channel: input.channel, summary: input.summary },
+      select: { id: true },
+    });
+  }
+
+  async contacts(
+    actor: AccessPayload,
+    supplierId: string,
+    { page, limit }: { page: number; limit: number },
+  ) {
+    await this.requireSupplier(actor, supplierId);
+    const rows = await this.prisma.warehouseContact.findMany({
+      where: { supplierId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * limit,
+      take: limit + 1,
+      select: {
+        id: true,
+        createdAt: true,
+        channel: true,
+        summary: true,
+        authorId: true,
+        author: { select: { profile: { select: { displayName: true } } } },
+      },
+    });
+    return {
+      hasNext: rows.length > limit,
+      items: rows
+        .slice(0, limit)
+        .map(({ author, authorId, ...entry }) => ({
+          ...entry,
+          staff: author.profile?.displayName || authorId,
+        })),
     };
   }
 

@@ -274,6 +274,7 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
 
   it('DoD: shows 3 historical suppliers + price timeline, then re-quotes 3 suppliers at a new quantity in one click without re-entering specs', async () => {
     const user = userEvent.setup();
+    const notes: object[] = [];
     const captured: {
       payload: {
         productId: string;
@@ -301,6 +302,16 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
         }
         if (url.includes('/api/v1/notifications')) {
           return jsonResponse({ items: [], unreadCount: 0, total: 0 });
+        }
+        if (url.includes('/suppliers/supplier-1/contacts')) {
+          if (method === 'POST')
+            notes.push({
+              ...JSON.parse(String(init?.body)),
+              staff: 'CN01',
+              id: 'log',
+              createdAt: '2026-12-14T10:00:00Z',
+            });
+          return jsonResponse({ items: notes, hasNext: false });
         }
         if (url.includes('/api/v1/staff/sourcing-warehouse/suppliers/supplier-1?')) {
           return jsonResponse({
@@ -436,6 +447,12 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
     );
     await user.click(screen.getByRole('button', { name: 'Xem hồ sơ' }));
     expect(await screen.findByText('wx_guangyao')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ghi liên hệ' }));
+    expect(notes).toHaveLength(0);
+    await user.type(screen.getByLabelText(/Nội dung trao đổi với NCC/), 'Gửi mẫu');
+    await user.click(screen.getByRole('button', { name: 'Ghi liên hệ' }));
+    expect(await screen.findByText('Gửi mẫu', { selector: 'p' })).toBeInTheDocument();
+    expect(notes).toMatchObject([{ channel: 'WECHAT', summary: 'Gửi mẫu' }]);
     expect(screen.getByRole('button', { name: 'Danh thiếp' })).toBeDisabled();
     expect(screen.getByRole('link', { name: 'Hỏi lại giá' })).toHaveAttribute(
       'href',

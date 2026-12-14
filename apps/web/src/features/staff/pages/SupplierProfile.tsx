@@ -9,6 +9,7 @@ import { formatMoney } from '@/lib/format';
 
 import { sourcingWarehouseApi } from '../sourcing-warehouse-api';
 import { QuoteSource } from './QuoteSource';
+import { SupplierContacts } from './SupplierContacts';
 
 export function SupplierProfile({ id, onClose }: { id: string; onClose: () => void }) {
   const { t, i18n } = useTranslation();
@@ -81,6 +82,7 @@ export function SupplierProfile({ id, onClose }: { id: string; onClose: () => vo
               ))}
             </div>
             {download.isError && <p role="alert">{t('supplierDirectory.fileError')}</p>}
+            <SupplierContacts id={id} />
             <h3 className="font-semibold">
               {t('sourcingWarehouse.quoteCountBadge', { count: s.quoteCount })}
             </h3>

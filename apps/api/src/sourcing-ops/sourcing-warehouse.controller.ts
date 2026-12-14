@@ -13,6 +13,8 @@ import {
   sourcingWarehouseRequoteSchema,
   type SourcingWarehouseSearchInput,
   sourcingWarehouseSearchSchema,
+  type SupplierContactInput,
+  supplierContactSchema,
   type SupplierDirectoryInput,
   supplierDirectorySchema,
   supplierParams,
@@ -49,6 +51,26 @@ export class SourcingWarehouseController {
     @Query(new ZodValidationPipe(supplierDirectorySchema)) query: SupplierDirectoryInput,
   ) {
     return this.warehouse.searchSuppliers(user, query);
+  }
+
+  @Get('suppliers/:supplierId/contacts')
+  @ApiOperation({ summary: 'Nhật ký liên hệ nhà cung cấp' })
+  contacts(
+    @CurrentUser() user: AccessPayload,
+    @Param(new ZodValidationPipe(supplierParams)) params: { supplierId: string },
+    @Query(new ZodValidationPipe(historyPage)) query: { page: number; limit: number },
+  ) {
+    return this.warehouse.contacts(user, params.supplierId, query);
+  }
+
+  @Post('suppliers/:supplierId/contacts')
+  @ApiOperation({ summary: 'Ghi nhận một lần liên hệ với nhà cung cấp' })
+  recordContact(
+    @CurrentUser() user: AccessPayload,
+    @Param(new ZodValidationPipe(supplierParams)) params: { supplierId: string },
+    @Body(new ZodValidationPipe(supplierContactSchema)) input: SupplierContactInput,
+  ) {
+    return this.warehouse.recordContact(user, params.supplierId, input);
   }
 
   @Get('suppliers/:supplierId')

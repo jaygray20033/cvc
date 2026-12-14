@@ -199,6 +199,7 @@ model User {
   cnTasksAccepted                  CnSourcingTask[]                @relation("CnTaskAssignee")
   cnClarificationsAuthored         CnSourcingClarification[]       @relation("CnClarificationAuthor")
   warehouseSuppliersVerified       WarehouseSupplier[]             @relation("WarehouseSupplierVerifier")
+  supplierContacts WarehouseContact[]
   warehouseQuotesEntered           WarehouseQuoteHistory[]         @relation("WarehouseQuoteAuthor")
   sourcingProposalsPublished       SourcingOptionProposal[]        @relation("SourcingProposalPublisher")
 
@@ -5149,6 +5150,7 @@ model CnSourcingClarification {
 }
 
 model WarehouseSupplier {
+  contacts WarehouseContact[]
   firstSourceChannel      String?                     @db.VarChar(32)
   identityReviewRequired  Boolean                     @default(false)
   guestInvites DealRoomGuestInvite[]
@@ -5191,6 +5193,20 @@ model WarehouseSupplier {
   @@index([province, industrialCluster])
   @@index([legalVerificationStatus])
   @@map("warehouse_suppliers")
+}
+
+model WarehouseContact {
+  id String @id @default(cuid())
+  supplierId String
+  supplier WarehouseSupplier @relation(fields:[supplierId],references:[id],onDelete:Cascade)
+  authorId String
+  author User @relation(fields:[authorId],references:[id],onDelete:Restrict)
+  channel String @db.VarChar(16)
+  summary String @db.VarChar(1000)
+  createdAt DateTime @default(now())
+
+  @@index([supplierId,createdAt,id])
+  @@map("warehouse_contacts")
 }
 
 model WarehouseProductSpec {

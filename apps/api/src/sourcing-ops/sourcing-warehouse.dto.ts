@@ -10,6 +10,14 @@ export const sourcingWarehouseSearchSchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
+export const supplierContactSchema = z
+  .object({
+    channel: z.enum(['WECHAT', 'PHONE', 'EMAIL', 'VISIT', 'OTHER']),
+    summary: z.string().trim().min(1).max(1000),
+  })
+  .strict();
+export type SupplierContactInput = z.infer<typeof supplierContactSchema>;
+
 export type SourcingWarehouseSearchInput = z.infer<typeof sourcingWarehouseSearchSchema>;
 
 export const supplierParams = z.object({ supplierId: z.string().trim().min(1).max(64) });

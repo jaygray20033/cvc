@@ -73,6 +73,45 @@ describeSourcingDb('I3.1 supplier directory', () => {
       });
       expect(result.body.items[0]).not.toHaveProperty('contactWechat');
       const profile = path + '/' + result.body.items[0].id;
+      const contacts = profile + '/contacts';
+      const note = { channel: 'WECHAT', summary: '  Báo giá sau 2 ngày  ' };
+      await f.api.get(contacts).set(f.buyer.auth).expect(403);
+      await f.api.post(contacts).set(f.buyer.auth).send(note).expect(403);
+      await f.api
+        .post(contacts)
+        .set(f.vn.auth)
+        .send({ ...note, authorId: f.cn.id })
+        .expect(400);
+      await f.api
+        .post(contacts)
+        .set(f.vn.auth)
+        .send({ ...note, summary: ' ' })
+        .expect(400);
+      await f.api.post(contacts).set(f.cn.auth).send(note).expect(201);
+      await f.api
+        .post(contacts)
+        .set(f.vn.auth)
+        .send({ channel: 'PHONE', summary: 'Đã gọi lại' })
+        .expect(201);
+      expect(
+        (
+          await f.api
+            .get(contacts + '?limit=1')
+            .set(f.cn.auth)
+            .expect(200)
+        ).body,
+      ).toMatchObject({ hasNext: true, items: [{ staff: f.vn.id, channel: 'PHONE' }] });
+      expect(
+        (
+          await f.api
+            .get(contacts + '?page=2&limit=1')
+            .set(f.vn.auth)
+            .expect(200)
+        ).body,
+      ).toMatchObject({
+        hasNext: false,
+        items: [{ staff: f.cn.id, summary: note.summary.trim() }],
+      });
       await f.api.get(profile).set(f.buyer.auth).expect(403);
       await f.api
         .get(path + '/missing')
