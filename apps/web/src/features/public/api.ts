@@ -2,6 +2,8 @@ import { apiRequest } from '@/lib/api-client';
 import { runtimeConfig } from '@/runtime-config';
 
 export interface PublicCategoryItem {
+  nameZh?: string | null;
+  parentId?: string | null;
   id: string;
   name: string;
   slug: string;

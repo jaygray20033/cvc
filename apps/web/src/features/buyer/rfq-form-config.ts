@@ -241,17 +241,28 @@ const TRAIL_RULES: Record<string, Array<{ match: string[]; path: string[] }>> = 
 };
 
 export function buildCategoryTrail(
-  category: Pick<PublicCategoryItem, 'name' | 'slug'>,
+  category: Pick<PublicCategoryItem, 'name' | 'slug' | 'parentId'>,
   productName: string,
+  categories: ReadonlyArray<PublicCategoryItem> = [],
 ): string[] {
+  const trail = [category.name];
+  const seen = new Set<string>();
+  let parent = category.parentId;
+  while (parent && !seen.has(parent)) {
+    seen.add(parent);
+    const row = categories.find((item) => item.id === parent);
+    if (!row) break;
+    trail.unshift(row.name);
+    parent = row.parentId;
+  }
   const normalized = normalizeVi(productName);
   const rules = TRAIL_RULES[category.slug] ?? [];
   for (const rule of rules) {
     if (rule.match.some((term) => normalized.includes(term))) {
-      return [category.name, ...rule.path];
+      return [...trail, ...rule.path];
     }
   }
-  return [category.name];
+  return trail;
 }
 
 /**
@@ -280,7 +291,7 @@ export function suggestCategories(
     return {
       category,
       score,
-      trail: buildCategoryTrail(category, productName),
+      trail: buildCategoryTrail(category, productName, categories),
     };
   });
 

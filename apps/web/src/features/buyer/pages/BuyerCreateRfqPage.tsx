@@ -256,7 +256,8 @@ export default function BuyerCreateRfqPage() {
     setState((prev) => ({
       ...prev,
       categoryBreadcrumb:
-        prev.categoryBreadcrumb || buildCategoryTrail(category, prev.productName).join(' › '),
+        prev.categoryBreadcrumb ||
+        buildCategoryTrail(category, prev.productName, categories).join(' › '),
       specRows: applySpecTemplate(prev.specRows, getSpecFields(category)),
     }));
   }, [state.categoryId, categories]);
@@ -281,7 +282,7 @@ export default function BuyerCreateRfqPage() {
 
   const selectCategory = (category: PublicCategoryItem) => {
     clearError('category');
-    const trail = buildCategoryTrail(category, state.productName);
+    const trail = buildCategoryTrail(category, state.productName, categories);
     setState((prev) => ({
       ...prev,
       categoryId: category.id,
@@ -842,7 +843,7 @@ export default function BuyerCreateRfqPage() {
                             : 'text-ink hover:bg-surface-alt'
                         }`}
                       >
-                        {category.name}
+                        {buildCategoryTrail(category, '', categories).join(' › ')}
                       </button>
                     ))}
                   </div>

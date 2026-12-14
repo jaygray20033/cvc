@@ -293,6 +293,15 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
                 nameEn: 'Lighting',
                 cnTeamCode: 'CN01',
               },
+              {
+                id: 'cat-unassigned',
+                parentId: null,
+                name: 'New category',
+                slug: 'new',
+                nameZh: null,
+                nameEn: null,
+                cnTeamCode: null,
+              },
             ],
             cnTeams: CN_SOURCING_TEAMS,
           });
@@ -427,6 +436,10 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     const cnTeamSelect = screen.getByLabelText(
       /Đội tìm nguồn Trung Quốc nhận phiếu|Target China sourcing team/i,
     ) as HTMLSelectElement;
+    expect(cnTeamSelect.value).toBe('CN01');
+    await user.selectOptions(categorySelect, 'cat-unassigned');
+    expect(cnTeamSelect.value).toBe('');
+    await user.selectOptions(categorySelect, 'cat-lighting');
     expect(cnTeamSelect.value).toBe('CN01');
 
     // Check only 3/4 items -> dispatch button still disabled

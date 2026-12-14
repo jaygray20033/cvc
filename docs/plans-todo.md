@@ -5,7 +5,7 @@
 | Phạm vi                             | Tiến độ                                                  | Việc tiếp theo                                                    |
 | ----------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------- |
 | Phase H · Nền tảng hiện có          | H1–H6 đã triển khai trong mã nguồn, H7.2 đang nghiệm thu | [Đối chiếu các mục còn mở của H](#phase-h-dod) trước khi bàn giao |
-| Phase I · Nâng cấp theo yêu cầu TTH | 1/10 công việc đạt kiểm thử dev                          | I1.2 · Gán ngành hàng cho đội và kiểm tra điều phối               |
+| Phase I · Nâng cấp theo yêu cầu TTH | 2/10 công việc đạt kiểm thử dev                          | I2.1 · Ghi nhận nguồn tìm kiếm từng nhà cung cấp                  |
 
 **Cách cập nhật** — Mỗi ID là một công việc và một commit riêng. Khi bắt đầu, ghi người phụ trách, ngày và trạng thái vào nhật ký. Khi hoàn tất, đính kèm kết quả kiểm thử, mã commit, đánh dấu ô của ID và cập nhật tổng số trên bảng. Theo dõi nghiệm thu staging và triển khai thực tế riêng.
 
@@ -21,27 +21,28 @@
 
 | Đã xác minh trong mã nguồn                                                                                                                                              | Phần còn thiếu                                                                                                    |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Admin có thể tạo ngành hàng ở `AdminCatalogPage.tsx`. API quản lý danh mục đã có.                                                                                       | I1.1 đã chuyển danh sách đội sang MySQL. Form tạo ngành chưa gán đội.                                             |
+| Admin có thể tạo ngành hàng ở `AdminCatalogPage.tsx`. API quản lý danh mục đã có.                                                                                       | I1.1 đã chuyển danh sách đội sang MySQL. I1.2 đã thêm chọn đội khi tạo và sửa ngành.                              |
 | `CnSourcingWorkspacePage.tsx` cho tích nhiều kênh đã tìm và chọn nguồn từng phương án.                                                                                  | Giao diện và API đang mặc định 1688. Cần ghi nhận nguồn thực tế và hiển thị cho đội VN.                           |
 | `cn-sourcing.service.ts` lưu NCC, thông số và báo giá khi trả kết quả. Kho hỗ trợ hỏi lại giá.                                                                          | Cần quản lý theo NCC, tách nguồn ban đầu với nguồn từng lần và xác nhận liên kết tài khoản.                       |
 | `company-profile-ui.ts` dịch nhãn chuẩn. Nội dung tự nhập vẫn giữ nguyên. Deal Room có dịch thủ công, dịch tự động mặc định tắt và đang dùng `StubTranslationProvider`. | Chưa có máy dịch thật cho nội dung sản phẩm, gian hàng. Cấu hình chat riêng, không tính bản mô phỏng là bản dịch. |
 
 ### I1 – Ngành hàng và đội phụ trách
 
-| Ngày       | Bước I1.1                                       | Người thực hiện | Kết quả                                                                                                                                          |
-| ---------- | ----------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 14/12/2026 | I1.1a · Bảng đội `4f9f5a6`                      | Codex           | Đã áp dụng migration bổ sung trên MySQL dev. 11/11 test I1 và H5.1 đạt, giữ chín mã ban đầu.                                                     |
-| 14/12/2026 | I1.1b · Điều phối `96480c0`                     | Codex           | 27/27 test API, 4/4 test web. Kiểm tra đội mới, quyền, tạm dừng và đọc lịch sử.                                                                  |
-| 14/12/2026 | I1.1c · API Super Admin `57c0c13`               | Codex           | 27/27 test API và typecheck đạt, gồm chặn sửa phân công cũ và quyền ngoài nhóm.                                                                  |
-| 14/12/2026 | I1.1d · `dedb57e` Admin → Danh mục → Ngành hàng | Codex           | Test giao diện tạo CN10, tạm dừng và phân công đạt. Đã kiểm tra API với MySQL dev. Chưa triển khai production.                                   |
-| 14/12/2026 | I1.2a · API ngành hàng                          | Codex           | 23/23 test trên Docker. Hai phiếu cùng ngành giữ CN01 và CN02 theo thời điểm tạo. Các bộ test danh mục, NCC chỉ dọn dữ liệu riêng của lượt chạy. |
+| Ngày       | Bước I1                                         | Người thực hiện | Kết quả                                                                                                                                                                                    |
+| ---------- | ----------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 14/12/2026 | I1.1a · Bảng đội `4f9f5a6`                      | Codex           | Đã áp dụng migration bổ sung trên MySQL dev. 11/11 test I1 và H5.1 đạt, giữ chín mã ban đầu.                                                                                               |
+| 14/12/2026 | I1.1b · Điều phối `96480c0`                     | Codex           | 27/27 test API, 4/4 test web. Kiểm tra đội mới, quyền, tạm dừng và đọc lịch sử.                                                                                                            |
+| 14/12/2026 | I1.1c · API Super Admin `57c0c13`               | Codex           | 27/27 test API và typecheck đạt, gồm chặn sửa phân công cũ và quyền ngoài nhóm.                                                                                                            |
+| 14/12/2026 | I1.1d · `dedb57e` Admin → Danh mục → Ngành hàng | Codex           | Test giao diện tạo CN10, tạm dừng và phân công đạt. Đã kiểm tra API với MySQL dev. Chưa triển khai production.                                                                             |
+| 14/12/2026 | I1.2a · API ngành hàng `37fdf20`                | Codex           | 23/23 test trên Docker. Hai phiếu cùng ngành giữ CN01 và CN02 theo thời điểm tạo. Các bộ test danh mục, NCC chỉ dọn dữ liệu riêng của lượt chạy.                                           |
+| 14/12/2026 | I1.2b · Giao diện ngành hàng                    | Codex           | 15/15 test web đạt. Tạo và sửa ngành song ngữ, cảnh báo chưa gán đội, ẩn ngành, tránh vòng lặp, hiển thị đường dẫn trên RFQ và xóa lựa chọn đội cũ khi đổi ngành. Chưa nghiệm thu staging. |
 
 **I1.2** — Admin xem cả ngành đã ẩn và danh sách đội qua GET `/api/v1/admin/categories/manage`. POST `/api/v1/admin/categories` hỗ trợ `parentId`, `nameZh` và `cnTeamCode` tùy chọn. PUT `/api/v1/admin/categories/:id` nhận thêm `updatedAt` để phát hiện xung đột và `hidden` để ẩn/hiện qua trường xóa mềm hiện có. Ngành cha cần chuyển hoặc ẩn hết ngành con trước khi ẩn. Mỗi ngành có đội riêng, chưa gán thì điều phối viên cần chọn đội.
 
 API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sourcing-teams` để liệt kê và tạo đội. PATCH `/api/v1/admin/sourcing-teams/:code` cập nhật tên ba ngôn ngữ và trạng thái nhận phiếu. PUT `/api/v1/admin/sourcing-teams/members/:id` nhận `codes` và `updatedAt` của nhân viên CN_SOURCING đang hoạt động, trả 409 nếu phân công đã thay đổi.
 
 - [x] **I1.1 · Quản lý đội động** — Thêm danh sách đội trong DB qua migration mới, giữ nguyên mã và liên kết CN01–CN09. Super Admin thêm, sửa, ngừng nhận phiếu, gán nhân viên và phân quyền. Thay danh sách cố định trong kiểm tra đầu vào, bộ lọc và giao diện VN/TQ. Nghiệm thu bằng cách tạo CN10, kiểm tra nhân viên ngoài đội không thấy phiếu và phiếu cũ vẫn tra cứu được khi đội ngừng hoạt động.
-- [ ] **I1.2 · Quản lý ngành hàng** — Hoàn thiện thêm, sửa, ẩn, ngành cha/con, tên Việt–Trung và chọn đội phụ trách trên giao diện Admin. Chặn vòng lặp ngành và cảnh báo khi chưa gán đội. Thử tạo ngành mới, gửi RFQ đến đúng đội, đổi đội cho phiếu mới và kiểm tra lịch sử phiếu cũ. Giữ SLA 48 giờ, khóa nhận phiếu, checklist và ẩn thông tin khách.
+- [x] **I1.2 · Quản lý ngành hàng** — Hoàn thiện thêm, sửa, ẩn, ngành cha/con, tên Việt–Trung và chọn đội phụ trách trên giao diện Admin. Chặn vòng lặp ngành và cảnh báo khi chưa gán đội. Thử tạo ngành mới, gửi RFQ đến đúng đội, đổi đội cho phiếu mới và kiểm tra lịch sử phiếu cũ. Giữ SLA 48 giờ, khóa nhận phiếu, checklist và ẩn thông tin khách.
 
 ### I2 – Nguồn tìm kiếm và tự động tích lũy
 

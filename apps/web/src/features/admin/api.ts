@@ -141,6 +141,18 @@ export interface AdminCategoryItem {
   productCount: number;
 }
 
+export interface ManagedCategory extends AdminCategoryItem {
+  nameZh: string | null;
+  parentId: string | null;
+  cnTeamCode: string | null;
+  hidden: boolean;
+  updatedAt: string;
+}
+export type CategoryFields = Pick<
+  ManagedCategory,
+  'name' | 'nameZh' | 'parentId' | 'cnTeamCode' | 'slug'
+>;
+
 export interface AdminProductItem {
   id: string;
   sku: string;
@@ -705,7 +717,16 @@ export const adminApi = {
   listCategories: (signal?: AbortSignal) =>
     apiRequest<{ items: AdminCategoryItem[] }>('/api/v1/admin/categories', { signal }),
 
-  createCategory: (body: { name: string; slug: string; sortIndex?: number }) =>
+  manageCategories: (signal?: AbortSignal) =>
+    apiRequest<{
+      items: ManagedCategory[];
+      teams: { code: string; nameVi: string; nameZh: string; nameEn: string; isActive: boolean }[];
+    }>('/api/v1/admin/categories/manage', { signal }),
+  updateCategory: (
+    id: string,
+    body: Partial<CategoryFields> & { hidden?: boolean; updatedAt: string },
+  ) => apiRequest('/api/v1/admin/categories/' + encodeURIComponent(id), { method: 'PUT', body }),
+  createCategory: (body: CategoryFields) =>
     apiRequest('/api/v1/admin/categories', { method: 'POST', body }),
 
   deleteCategory: (id: string) =>

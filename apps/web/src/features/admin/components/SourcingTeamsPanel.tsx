@@ -48,6 +48,7 @@ export function SourcingTeamsPanel() {
       pushToast(t('admin.teams.saved'));
       await Promise.all([
         client.invalidateQueries({ queryKey }),
+        client.invalidateQueries({ queryKey: ['admin', 'manage-categories'] }),
         client.invalidateQueries({ queryKey: ['staff'] }),
       ]);
     },

@@ -796,9 +796,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const handleCategoryChange = (nextCatId: string) => {
     setConfirmedCategoryId(nextCatId);
     const found = categories.find((c) => c.id === nextCatId);
-    if (found?.cnTeamCode && isCnTeamCode(found.cnTeamCode)) {
-      setTargetCnTeamCode(found.cnTeamCode);
-    }
+    setTargetCnTeamCode(cnTeams.find((team) => team.code === found?.cnTeamCode)?.code ?? '');
   };
 
   const hasClientPiiInNotes = useMemo(() => CLIENT_PII_RE.test(internalNotesCn), [internalNotesCn]);

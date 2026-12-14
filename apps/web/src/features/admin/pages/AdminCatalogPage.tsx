@@ -1,4 +1,4 @@
-import { normalizeCompanyProfileGroups, slugifySegment } from '@cvc/shared';
+import { normalizeCompanyProfileGroups } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ChangeEvent, type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -31,6 +31,7 @@ import {
   type AdminImportDryRunResponse,
   type AdminImportEntity,
 } from '../api';
+import { CategoryManager } from '../components/CategoryManager';
 import { SourcingTeamsPanel } from '../components/SourcingTeamsPanel';
 import { StoreProfileDiff } from '../components/StoreProfileDiff';
 
@@ -65,10 +66,6 @@ export default function AdminCatalogPage() {
     certificationInfo: '',
     videoUrl: '',
   });
-
-  // Create category state
-  const [catName, setCatName] = useState('');
-  const [catSlug, setCatSlug] = useState('');
 
   // Create supplier & account state
   const [supName, setSupName] = useState('');
@@ -182,25 +179,6 @@ export default function AdminCatalogPage() {
     onSuccess: () => {
       pushToast(t('supplier.products.visibilityUpdatedToast'));
       void productsQuery.refetch();
-    },
-    onError: (err) => {
-      setPageError(err instanceof ApiClientError ? err.message : t('errors.unexpectedError'));
-    },
-  });
-
-  const createCategoryMutation = useMutation({
-    mutationFn: () =>
-      adminApi.createCategory({
-        name: catName.trim(),
-        slug: (catSlug.trim() || slugifySegment(catName)).toLowerCase(),
-      }),
-    onSuccess: () => {
-      setPageError(null);
-      setCatName('');
-      setCatSlug('');
-      pushToast(t('admin.catalog.categorySavedToast'));
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'catalog-categories'] });
-      void queryClient.invalidateQueries({ queryKey: ['public', 'categories'] });
     },
     onError: (err) => {
       setPageError(err instanceof ApiClientError ? err.message : t('errors.unexpectedError'));
@@ -690,58 +668,8 @@ export default function AdminCatalogPage() {
 
   const categoriesPanel = (
     <div className="space-y-6">
+      <CategoryManager />
       <SourcingTeamsPanel />
-      <Card className="space-y-4">
-        <CardHeader title={t('admin.catalog.createCategoryAction')} />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <FormField label={t('supplier.products.colName')} required>
-            {(props) => (
-              <Input {...props} value={catName} onChange={(e) => setCatName(e.target.value)} />
-            )}
-          </FormField>
-          <FormField label="Slug">
-            {(props) => (
-              <Input
-                {...props}
-                value={catSlug}
-                onChange={(e) => setCatSlug(e.target.value)}
-                placeholder={slugifySegment(catName || 'gia-dung')}
-              />
-            )}
-          </FormField>
-          <div className="flex items-end">
-            <Button
-              fullWidth
-              disabled={!catName.trim() || createCategoryMutation.isPending}
-              loading={createCategoryMutation.isPending}
-              onClick={() => createCategoryMutation.mutate()}
-            >
-              {t('admin.catalog.createCategoryAction')}
-            </Button>
-          </div>
-        </div>
-      </Card>
-
-      <Card>
-        <Table
-          rowKey={(r) => r.id}
-          rows={categoriesQuery.data?.items ?? []}
-          columns={[
-            { key: 'name', header: t('supplier.products.colName'), render: (r) => r.name },
-            {
-              key: 'slug',
-              header: 'Slug',
-              render: (r) => <span className="font-mono">{r.slug}</span>,
-            },
-            {
-              key: 'cnt',
-              header: 'Products',
-              align: 'right',
-              render: (r) => String(r.productCount),
-            },
-          ]}
-        />
-      </Card>
     </div>
   );
 
