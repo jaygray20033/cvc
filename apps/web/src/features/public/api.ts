@@ -36,7 +36,14 @@ export interface PublicProductOption {
   values: string[];
 }
 
+export interface PublicTranslation {
+  vi: Record<string, string>;
+  machine: boolean;
+  pending: boolean;
+  failed: boolean;
+}
 export interface PublicProductItem {
+  translation?: PublicTranslation;
   id: string;
   sku: string;
   name: string;
@@ -61,6 +68,7 @@ export type PublicStoreReportReason =
   'DIRECT_CONTACT' | 'FAKE_INFO' | 'COPYRIGHT' | 'PROHIBITED_GOODS' | 'OTHER';
 
 export interface PublicStoreSummary {
+  translation?: PublicTranslation;
   id: string;
   slug: string;
   name: string;
@@ -73,6 +81,7 @@ export interface PublicStoreSummary {
   coverFileObjectId?: string | null;
   capabilities?: string[];
   previewProducts?: Array<{
+    translation?: PublicTranslation;
     sku: string;
     name: string;
     imageS3Key: string | null;

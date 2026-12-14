@@ -30,6 +30,7 @@ import {
   type PublicStoreReportReason,
   resolvePublicMediaUrl,
 } from './api';
+import { useCatalogLanguage } from './catalog-language';
 import { capabilityLabel, fieldLabel, sectionTitle } from './company-profile-ui';
 import { type GalleryImage, ProductGallery } from './components/ProductGallery';
 import { SourcingProductGrid, SourcingProductTile } from './components/SourcingProductTile';
@@ -90,7 +91,7 @@ function initials(name: string): string {
  * Never shows contacts, addresses, legal identifiers or prices.
  */
 export default function PublicStoreDetailPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { pushToast } = useToast();
   const params = useParams<{ slug: string }>();
   const slug = params.slug ?? '';
@@ -107,7 +108,7 @@ export default function PublicStoreDetailPage() {
   const [reportError, setReportError] = useState<string | null>(null);
 
   const storeQuery = useQuery({
-    queryKey: ['public', 'store-detail', slug],
+    queryKey: ['public', 'store-detail', i18n.language, slug],
     queryFn: ({ signal }) => publicApi.getStoreBySlug(slug, signal),
     enabled: Boolean(slug),
     retry: (count, err) => {
@@ -117,13 +118,13 @@ export default function PublicStoreDetailPage() {
   });
 
   const featuredQuery = useQuery({
-    queryKey: ['public', 'store-products', slug, 'featured'],
+    queryKey: ['public', 'store-products', i18n.language, slug, 'featured'],
     queryFn: ({ signal }) => publicApi.listStoreProducts(slug, { page: 1, limit: 6 }, signal),
     enabled: Boolean(slug) && Boolean(storeQuery.data),
   });
 
   const productsQuery = useQuery({
-    queryKey: ['public', 'store-products', slug, { prodQ, prodCategory, prodPage }],
+    queryKey: ['public', 'store-products', i18n.language, slug, { prodQ, prodCategory, prodPage }],
     queryFn: ({ signal }) =>
       publicApi.listStoreProducts(
         slug,
@@ -156,7 +157,7 @@ export default function PublicStoreDetailPage() {
     },
   });
 
-  const store = storeQuery.data;
+  const { value: store, notice } = useCatalogLanguage(storeQuery.data);
   const isNotFound = storeQuery.error instanceof ApiClientError && storeQuery.error.status === 404;
 
   const factoryPhotos = useMemo<GalleryImage[]>(() => {
@@ -304,6 +305,7 @@ export default function PublicStoreDetailPage() {
                         <h1 className="text-xl font-extrabold text-ink sm:text-2xl">
                           {store.name}
                         </h1>
+                        {notice}
                         {store.verifiedBadge ? (
                           <Badge tone="teal">{t('publicStores.verifiedBadge')}</Badge>
                         ) : null}

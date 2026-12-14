@@ -19,6 +19,7 @@ import {
 } from '@/components/ui';
 
 import { publicApi, type PublicStoreSummary, resolvePublicMediaUrl } from '../api';
+import { useCatalogLanguage } from '../catalog-language';
 import { capabilityLabel } from '../company-profile-ui';
 import { buildRfqPrefillPath } from '../rfq-prefill';
 import { PartnerBannerStrip } from './PartnerBannerStrip';
@@ -40,8 +41,9 @@ function initials(name: string): string {
  * "province · industry", short intro, capability chips, up to 3 showcase
  * products, a factory photo and the two CTAs. No contact data is ever shown.
  */
-export function SupplierStoreCard({ store }: { store: PublicStoreSummary }) {
+export function SupplierStoreCard({ store: source }: { store: PublicStoreSummary }) {
   const { t } = useTranslation();
+  const { value: store, notice } = useCatalogLanguage(source);
   const detailPath = `/gian-hang/${encodeURIComponent(store.slug)}`;
   const logoSrc = resolvePublicMediaUrl(store.logoS3Key);
   const coverSrc =
@@ -85,6 +87,7 @@ export function SupplierStoreCard({ store }: { store: PublicStoreSummary }) {
           {meta ? <p className="mt-0.5 truncate text-[11px] text-muted">{meta}</p> : null}
         </div>
       </header>
+      <div className="px-4">{notice}</div>
 
       <div className="grid flex-1 grid-cols-1 gap-3 px-4 sm:grid-cols-[minmax(0,1fr)_132px]">
         <div className="min-w-0 space-y-2.5">
@@ -172,7 +175,7 @@ export function SupplierStoreCard({ store }: { store: PublicStoreSummary }) {
 }
 
 export function SupplierStoresExplorer({ showBanners = true }: { showBanners?: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const qParam = searchParams.get('q')?.trim() ?? '';
@@ -230,6 +233,7 @@ export function SupplierStoresExplorer({ showBanners = true }: { showBanners?: b
     queryKey: [
       'public',
       'stores',
+      i18n.language,
       { qParam, categoryParam, provinceParam, capabilityParam, pageParam },
     ],
     queryFn: ({ signal }) =>

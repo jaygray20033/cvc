@@ -5,6 +5,7 @@ import { Icon } from '@/components/icons/Icon';
 import { ResponsiveImage, Skeleton } from '@/components/ui';
 
 import { type PublicProductItem } from '../api';
+import { useCatalogLanguage } from '../catalog-language';
 import { type ProductSnapshot, toProductSnapshot, useRecentProducts } from '../product-memory';
 
 /**
@@ -21,7 +22,10 @@ export function DiscoveryHighlights({
 }) {
   const { t } = useTranslation();
   const recent = useRecentProducts();
-  const history = recent.slice(0, 3);
+  const history = recent.slice(0, 3).map((snapshot) => {
+    const current = featured.find((p) => p.sku === snapshot.sku);
+    return current ? toProductSnapshot(current) : snapshot;
+  });
   const fill = featured
     .map(toProductSnapshot)
     .filter((item) => !history.some((viewed) => viewed.sku === item.sku));
@@ -57,32 +61,41 @@ export function DiscoveryHighlights({
       ) : (
         <div className="grid flex-1 grid-cols-3 gap-3">
           {cards.map((item, index) => (
-            <Link
-              key={item.sku}
-              to={`/san-pham/${encodeURIComponent(item.slug)}`}
-              className="group flex flex-col overflow-hidden rounded-md border border-line bg-surface-alt"
-            >
-              {item.imageSrc || item.fileObjectId ? (
-                <ResponsiveImage
-                  fileObjectId={item.fileObjectId}
-                  fallbackSrc={item.imageSrc}
-                  alt={item.name}
-                  priority={index === 0}
-                  sizes="(max-width: 1024px) 33vw, 18vw"
-                  className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                />
-              ) : (
-                <div className="flex aspect-square items-center justify-center text-muted">
-                  <Icon name="box" size={28} className="text-teal/80" />
-                </div>
-              )}
-              <strong className="line-clamp-2 bg-surface px-2 py-2 text-xs font-bold leading-snug text-ink group-hover:text-teal">
-                {item.name}
-              </strong>
-            </Link>
+            <Highlight key={item.sku} source={item} index={index} />
           ))}
         </div>
       )}
     </section>
+  );
+}
+function Highlight({ source, index }: { source: ProductSnapshot; index: number }) {
+  const { value: item, notice } = useCatalogLanguage(source);
+  return (
+    <div className="min-w-0">
+      {' '}
+      <Link
+        to={`/san-pham/${encodeURIComponent(item.slug)}`}
+        className="group flex flex-col overflow-hidden rounded-md border border-line bg-surface-alt"
+      >
+        {item.imageSrc || item.fileObjectId ? (
+          <ResponsiveImage
+            fileObjectId={item.fileObjectId}
+            fallbackSrc={item.imageSrc}
+            alt={item.name}
+            priority={index === 0}
+            sizes="(max-width: 1024px) 33vw, 18vw"
+            className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          />
+        ) : (
+          <div className="flex aspect-square items-center justify-center text-muted">
+            <Icon name="box" size={28} className="text-teal/80" />
+          </div>
+        )}
+        <strong className="line-clamp-2 bg-surface px-2 py-2 text-xs font-bold leading-snug text-ink group-hover:text-teal">
+          {item.name}
+        </strong>
+      </Link>
+      {notice}
+    </div>
   );
 }

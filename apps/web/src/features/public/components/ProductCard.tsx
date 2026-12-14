@@ -6,10 +6,12 @@ import { Icon } from '@/components/icons/Icon';
 import { Badge, Button, Card, ResponsiveImage } from '@/components/ui';
 
 import { type PublicProductItem, resolvePublicMediaUrl } from '../api';
+import { useCatalogLanguage } from '../catalog-language';
 
-export function ProductCard({ product }: { product: PublicProductItem }) {
+export function ProductCard({ product: source }: { product: PublicProductItem }) {
   const { t } = useTranslation();
-  const slug = buildProductSlug(product.name, product.sku);
+  const { value: product, notice } = useCatalogLanguage(source);
+  const slug = buildProductSlug(source.name, source.sku);
   const detailPath = `/san-pham/${encodeURIComponent(slug)}`;
   const primaryImage = product.images[0];
   const imgSrc = primaryImage ? resolvePublicMediaUrl(primaryImage.s3Key) : null;
@@ -36,6 +38,7 @@ export function ProductCard({ product }: { product: PublicProductItem }) {
           )}
         </Link>
 
+        {notice}
         <div className="flex flex-wrap items-center gap-1.5">
           {product.category ? <Badge tone="teal">{product.category.name}</Badge> : null}
           <Badge tone="gray">{t('publicPages.catalog.moqBadge', { moq: product.moq })}</Badge>

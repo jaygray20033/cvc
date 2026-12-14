@@ -7,6 +7,7 @@ import { ResponsiveImage } from '@/components/ui';
 import { cn } from '@/lib/cn';
 
 import { type PublicProductItem, resolvePublicMediaUrl } from '../api';
+import { useCatalogLanguage } from '../catalog-language';
 import { useSavedProducts } from '../product-memory';
 import { buildRfqPrefillPath } from '../rfq-prefill';
 
@@ -16,7 +17,7 @@ import { buildRfqPrefillPath } from '../rfq-prefill';
  * dossier badge. Never shows purchase price or the original supplier.
  */
 export function SourcingProductTile({
-  product,
+  product: source,
   priority = false,
 }: {
   product: PublicProductItem;
@@ -24,8 +25,9 @@ export function SourcingProductTile({
 }) {
   const { t } = useTranslation();
   const { isSaved, toggle } = useSavedProducts();
+  const { value: product, notice } = useCatalogLanguage(source);
   const saved = isSaved(product.sku);
-  const detailPath = `/san-pham/${encodeURIComponent(buildProductSlug(product.name, product.sku))}`;
+  const detailPath = `/san-pham/${encodeURIComponent(buildProductSlug(source.name, source.sku))}`;
   const image = product.images[0];
   const imgSrc = image ? resolvePublicMediaUrl(image.s3Key) : null;
 
@@ -36,7 +38,7 @@ export function SourcingProductTile({
     >
       <button
         type="button"
-        onClick={() => toggle(product)}
+        onClick={() => toggle(source)}
         aria-pressed={saved}
         aria-label={
           saved
@@ -75,6 +77,7 @@ export function SourcingProductTile({
         >
           {product.name}
         </Link>
+        {notice}
         {product.spec ? (
           <p className="line-clamp-1 text-[11px] text-muted">{product.spec}</p>
         ) : null}

@@ -32,7 +32,7 @@ const SUPPLIERS_PAGE = 9;
  * The search state lives in the URL (?tab=&q=&category=) so results are shareable.
  */
 export default function PublicLandingPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const mode: DiscoveryMode = searchParams.get('tab') === 'suppliers' ? 'suppliers' : 'goods';
   const q = searchParams.get('q')?.trim() ?? '';
@@ -72,7 +72,7 @@ export default function PublicLandingPage() {
   });
 
   const productsQuery = useQuery({
-    queryKey: ['public', 'products', 'home', q, category, limit],
+    queryKey: ['public', 'products', i18n.language, 'home', q, category, limit],
     queryFn: ({ signal }) =>
       publicApi.listProducts({ q: q || undefined, category: category || undefined, limit }, signal),
     enabled: mode === 'goods',
@@ -80,13 +80,13 @@ export default function PublicLandingPage() {
   });
 
   const featuredQuery = useQuery({
-    queryKey: ['public', 'products', 'featured'],
+    queryKey: ['public', 'products', i18n.language, 'featured'],
     queryFn: ({ signal }) => publicApi.listProducts({ limit: 6, page: 1 }, signal),
     staleTime: 5 * 60_000,
   });
 
   const storesQuery = useQuery({
-    queryKey: ['public', 'stores', 'home', q, category, capability, limit],
+    queryKey: ['public', 'stores', i18n.language, 'home', q, category, capability, limit],
     queryFn: ({ signal }) =>
       publicApi.listStores(
         {

@@ -12,6 +12,7 @@ import { ApiClientError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 
 import { publicApi, type PublicProductItem, resolvePublicMediaUrl } from './api';
+import { useCatalogLanguage } from './catalog-language';
 import { type GalleryImage, ProductGallery, ProductLightbox } from './components/ProductGallery';
 import { SourcingProductGrid, SourcingProductTile } from './components/SourcingProductTile';
 import { rememberViewedProduct, useSavedProducts } from './product-memory';
@@ -52,7 +53,7 @@ function safeVideoUrl(value: string | null | undefined): string | null {
  * Public-safe: never shows purchase price or the original supplier contact.
  */
 export default function ProductDetailPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
   const params = useParams<{ slug?: string; sku?: string }>();
@@ -61,7 +62,7 @@ export default function ProductDetailPage() {
 
   const [photoIndex, setPhotoIndex] = useState(0);
   const [detailZoomIndex, setDetailZoomIndex] = useState<number | null>(null);
-  const [selected, setSelected] = useState<Record<number, string>>({});
+  const [choices, setSelected] = useState<Record<number, number>>({});
   const [quantity, setQuantity] = useState('');
   const [notes, setNotes] = useState('');
   const [quantityError, setQuantityError] = useState<string | null>(null);
@@ -69,7 +70,7 @@ export default function ProductDetailPage() {
   const { isSaved, toggle } = useSavedProducts();
 
   const productQuery = useQuery({
-    queryKey: ['public', 'product', sku],
+    queryKey: ['public', 'product', i18n.language, sku],
     queryFn: ({ signal }) => publicApi.getProductBySku(sku, signal),
     enabled: Boolean(sku),
     retry: (failureCount, err) => {
@@ -78,10 +79,10 @@ export default function ProductDetailPage() {
     },
   });
 
-  const product = productQuery.data;
+  const { value: product, notice } = useCatalogLanguage(productQuery.data);
 
   const relatedQuery = useQuery({
-    queryKey: ['public', 'products', 'related', product?.category?.slug ?? '', sku],
+    queryKey: ['public', 'products', i18n.language, 'related', product?.category?.slug ?? '', sku],
     queryFn: ({ signal }) =>
       publicApi.listProducts({ category: product?.category?.slug, limit: 7 }, signal),
     enabled: Boolean(product),
@@ -98,10 +99,12 @@ export default function ProductDetailPage() {
   }, [sku]);
 
   useEffect(() => {
-    if (product) rememberViewedProduct(product);
-  }, [product]);
+    if (productQuery.data) rememberViewedProduct(productQuery.data);
+  }, [productQuery.data]);
 
-  const canonicalSlug = product ? buildProductSlug(product.name, product.sku) : rawSlugOrSku;
+  const canonicalSlug = productQuery.data
+    ? buildProductSlug(productQuery.data.name, productQuery.data.sku)
+    : rawSlugOrSku;
   const canonicalPath = `/san-pham/${encodeURIComponent(canonicalSlug)}`;
 
   const galleryImages = useMemo<GalleryImage[]>(() => {
@@ -146,6 +149,7 @@ export default function ProductDetailPage() {
   const isNotFound =
     productQuery.error instanceof ApiClientError && productQuery.error.status === 404;
 
+  const selected = options.map((option, i) => option.values[choices[i] ?? -1]);
   const selectedOptions = options
     .map((opt, i) => (selected[i] ? `${opt.label}: ${selected[i]}` : null))
     .filter((value): value is string => Boolean(value));
@@ -280,6 +284,7 @@ export default function ProductDetailPage() {
                     <h1 className="text-xl font-extrabold leading-snug text-ink sm:text-2xl">
                       {product.name}
                     </h1>
+                    {notice}
 
                     {product.store ? (
                       <Link
@@ -349,7 +354,7 @@ export default function ProductDetailPage() {
                           aria-label={opt.label}
                           className="flex flex-wrap gap-2"
                         >
-                          {opt.values.map((value) => {
+                          {opt.values.map((value, j) => {
                             const active = selected[i] === value;
                             return (
                               <button
@@ -359,7 +364,7 @@ export default function ProductDetailPage() {
                                 aria-checked={active}
                                 data-testid="product-option-chip"
                                 onClick={() =>
-                                  setSelected((prev) => ({ ...prev, [i]: active ? '' : value }))
+                                  setSelected((prev) => ({ ...prev, [i]: active ? -1 : j }))
                                 }
                                 className={cn(
                                   'rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors',
@@ -381,7 +386,7 @@ export default function ProductDetailPage() {
                       size="sm"
                       icon="heart"
                       aria-pressed={isSaved(product.sku)}
-                      onClick={() => toggle(product)}
+                      onClick={() => toggle(productQuery.data!)}
                     >
                       {isSaved(product.sku)
                         ? t('publicPages.productDetail.saved')
@@ -633,7 +638,7 @@ export default function ProductDetailPage() {
         >
           <button
             type="button"
-            onClick={() => toggle(product)}
+            onClick={() => toggle(productQuery.data!)}
             aria-pressed={isSaved(product.sku)}
             aria-label={
               isSaved(product.sku)

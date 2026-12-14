@@ -27,7 +27,7 @@ import { buildRfqPrefillPath, RFQ_NEW_PATH } from './rfq-prefill';
 const PAGE_SIZE = 24;
 
 export default function CatalogPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const activeTab = searchParams.get('tab') === 'stores' ? 'stores' : 'products';
@@ -78,7 +78,7 @@ export default function CatalogPage() {
   });
 
   const productsQuery = useQuery({
-    queryKey: ['public', 'products', qParam, categoryParam, pageParam],
+    queryKey: ['public', 'products', i18n.language, qParam, categoryParam, pageParam],
     queryFn: ({ signal }) =>
       publicApi.listProducts(
         {

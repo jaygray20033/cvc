@@ -18,6 +18,7 @@ const RECENT_LIMIT = 8;
 const SAVED_LIMIT = 100;
 
 export interface ProductSnapshot {
+  translation?: PublicProductItem['translation'];
   sku: string;
   name: string;
   slug: string;
@@ -30,6 +31,16 @@ export function toProductSnapshot(product: PublicProductItem): ProductSnapshot {
   const image = product.images[0];
   return {
     sku: product.sku,
+    ...(product.translation?.vi.name
+      ? {
+          translation: {
+            ...product.translation,
+            vi: { name: product.translation.vi.name },
+            pending: false,
+            failed: false,
+          },
+        }
+      : {}),
     name: product.name,
     slug: buildProductSlug(product.name, product.sku),
     imageSrc: image ? resolvePublicMediaUrl(image.s3Key) : null,
