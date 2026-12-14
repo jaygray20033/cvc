@@ -667,21 +667,25 @@ describeDb(
         .expect(200);
       expect(confirmAgain.body.alreadyConfirmed).toBe(true);
 
-      // B. High-value supplier payout (60,000,000 VND >= 50M) via POST /admin/payouts:
-      // two-layer approval + cross-disbursement proof/ref dedupe + supplier proof download!
-      const supPayout = await api()
-        .post('/api/v1/admin/payouts')
-        .set(auth(finance1))
-        .send({
-          payeeType: 'supplier',
-          payeeId: supplierId,
-          bankAccountId: supplierBankId,
-          amount: 60_000_000,
-          purposeType: 'order',
-          purposeId: order.id,
-          reason: 'Thanh toán tiền hàng NCC đợt 1',
-        })
-        .expect(201);
+      const requestSupplierPayout = (amount: number) =>
+        api()
+          .post('/api/v1/admin/payouts')
+          .set(auth(finance1))
+          .set('Idempotency-Key', randomUUID())
+          .send({
+            payeeType: 'supplier',
+            payeeId: supplierId,
+            bankAccountId: supplierBankId,
+            amount,
+            purposeType: 'order',
+            purposeId: order.id,
+            reason: 'Thanh toán tiền hàng NCC đợt 1',
+          });
+
+      // The 4M refund leaves 56M to pay the supplier, above the dual approval threshold.
+      const overLimit = await requestSupplierPayout(60_000_000).expect(409);
+      expect(overLimit.body.code).toBe('PAYOUT_EXCEEDS_ORDER');
+      const supPayout = await requestSupplierPayout(56_000_000).expect(201);
       const supPayoutId = supPayout.body.id as string;
 
       // Layer 1
