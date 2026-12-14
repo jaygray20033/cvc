@@ -367,6 +367,92 @@ export class SourcingWarehouseService {
     };
   }
 
+  async supplierDocument(actor: AccessPayload, id: string, kind: 'license' | 'card') {
+    await this.requireWarehouseActor(actor);
+    const row = await this.prisma.warehouseSupplier.findUnique({
+      where: { id },
+      select: {
+        businessLicenseFileId: true,
+        businessCardFileId: true,
+      },
+    });
+    const fileId = kind === 'license' ? row?.businessLicenseFileId : row?.businessCardFileId;
+    if (!fileId)
+      throw new NotFoundException({
+        code: ErrorCode.NotFound,
+        message: 'Không tìm thấy tài liệu.',
+      });
+    return fileId;
+  }
+
+  async supplierProfile(
+    actor: AccessPayload,
+    id: string,
+    { page, limit }: { page: number; limit: number },
+  ) {
+    await this.requireWarehouseActor(actor);
+    const fields = PRODUCT_DETAIL_SELECT.quoteHistories.select;
+    const row = await this.prisma.warehouseSupplier.findUnique({
+      where: { id },
+      select: {
+        ...fields.warehouseSupplier.select,
+        supplierId: true,
+        establishedYear: true,
+        factoryScale: true,
+        certificationsSummary: true,
+        businessLicenseFileId: true,
+        businessCardFileId: true,
+        _count: { select: { quoteHistories: true } },
+        quoteHistories: {
+          orderBy: [{ quotedAt: 'desc' }, { id: 'desc' }],
+          take: limit,
+          skip: (page - 1) * limit,
+          select: {
+            id: true,
+            quotedAt: true,
+            quantity: true,
+            unit: true,
+            unitPriceCny: true,
+            moq: true,
+            validUntil: true,
+            sourceChannel: true,
+            leadTimeDays: true,
+            warehouseProduct: { select: { id: true, nameVi: true, nameZh: true } },
+          },
+        },
+      },
+    });
+    if (!row)
+      throw new NotFoundException({
+        code: ErrorCode.NotFound,
+        message: 'Không tìm thấy nhà cung cấp.',
+      });
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'sourcing.warehouse.supplier.view',
+      entityType: 'WarehouseSupplier',
+      entityId: id,
+    });
+    return assertNoCustomerPiiInCnPayload({
+      ...mapSupplier(row),
+      account: row.supplierId ? 'linked' : 'external',
+      establishedYear: row.establishedYear,
+      factoryScale: row.factoryScale,
+      certificationsSummary: row.certificationsSummary,
+      hasLicense: !!row.businessLicenseFileId,
+      hasCard: !!row.businessCardFileId,
+      page,
+      limit,
+      quoteCount: row._count.quoteHistories,
+      quotes: row.quoteHistories.map((q) => ({
+        ...q,
+        unitPriceCny: q.unitPriceCny.toString(),
+        validUntil: q.validUntil?.toISOString().slice(0, 10) ?? null,
+      })),
+    });
+  }
+
   async searchProducts(actor: AccessPayload, query: SourcingWarehouseSearchInput) {
     await this.requireWarehouseActor(actor);
 

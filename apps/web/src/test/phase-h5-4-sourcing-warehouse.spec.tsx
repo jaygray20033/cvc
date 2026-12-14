@@ -302,6 +302,25 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
         if (url.includes('/api/v1/notifications')) {
           return jsonResponse({ items: [], unreadCount: 0, total: 0 });
         }
+        if (url.includes('/api/v1/staff/sourcing-warehouse/suppliers/supplier-1?')) {
+          return jsonResponse({
+            ...suppliers[0],
+            account: 'external',
+            hasLicense: true,
+            hasCard: false,
+            page: 1,
+            limit: 10,
+            quoteCount: 1,
+            quotes: [
+              {
+                ...suppliers[0]?.latestQuote,
+                id: 'q-a-1',
+                quantity: 500,
+                warehouseProduct: { id: 'wh-prod-led', nameVi: 'Đèn LED' },
+              },
+            ],
+          });
+        }
         if (url.includes('/api/v1/staff/sourcing-warehouse/suppliers?')) {
           const filters = new URL(url, 'http://localhost').searchParams;
           const matched = filters.get('spec') === '200W' && filters.get('maxPrice') === '15.1234';
@@ -396,7 +415,7 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
       }),
     );
 
-    const { container } = renderAt('/app/staff/sourcing-warehouse');
+    const { container, unmount } = renderAt('/app/staff/sourcing-warehouse');
 
     // List view shows the product with historical supplier & quote counts.
     expect(
@@ -415,6 +434,14 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
       'href',
       '/app/staff/sourcing-warehouse/wh-prod-led',
     );
+    await user.click(screen.getByRole('button', { name: 'Xem hồ sơ' }));
+    expect(await screen.findByText('wx_guangyao')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Danh thiếp' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Hỏi lại giá' })).toHaveAttribute(
+      'href',
+      '/app/staff/sourcing-warehouse/wh-prod-led?quote=q-a-1',
+    );
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
     expect(await screen.findByText('Không tìm thấy nhà cung cấp')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Kho sản phẩm' }));
@@ -458,5 +485,13 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
 
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toEqual([]);
+    unmount();
+    renderAt('/app/staff/sourcing-warehouse/wh-prod-led?quote=q-a-1');
+    await user.click(
+      await screen.findByRole('button', { name: /Hỏi lại giá nhanh theo thời điểm/ }),
+    );
+    await waitFor(() =>
+      expect(captured.payload).toMatchObject({ quantity: 500, supplierIds: ['sup-a'] }),
+    );
   }, 30000);
 });

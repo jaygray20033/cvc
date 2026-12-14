@@ -1,7 +1,7 @@
 import { CN_SOURCING_CHANNELS, Currency } from '@cvc/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -12,6 +12,7 @@ import { formatMoney } from '@/lib/format';
 
 import { sourcingWarehouseApi } from '../sourcing-warehouse-api';
 import { QuoteSource } from './QuoteSource';
+import { SupplierProfile } from './SupplierProfile';
 
 const fields = [
   'q',
@@ -69,6 +70,8 @@ export function SupplierDirectory() {
     formState: { errors },
   } = useForm<Filters>({ resolver: zodResolver(schema) });
   const [filters, setFilters] = useState<Partial<Filters>>({});
+  const [active, setActive] = useState<string>();
+  const closeProfile = useCallback(() => setActive(undefined), []);
   const [page, setPage] = useState(1);
   const query = useQuery({
     queryKey: ['warehouse-suppliers', filters, page],
@@ -181,6 +184,9 @@ export function SupplierDirectory() {
                       )}
                     </div>
                     <QuoteSource channel={row.firstSourceChannel} />
+                    <Button size="sm" variant="secondary" onClick={() => setActive(row.id)}>
+                      {t('supplierDirectory.open')}
+                    </Button>
                   </div>
                   <div className="min-w-0 space-y-1">
                     <Badge tone="blue">
@@ -231,6 +237,7 @@ export function SupplierDirectory() {
           )}
         </div>
       </AsyncStateView>
+      {active && <SupplierProfile id={active} onClose={closeProfile} />}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { Currency } from '@cvc/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { Icon } from '@/components/icons/Icon';
 import {
@@ -51,7 +51,16 @@ export default function SourcingWarehousePage() {
   const { t } = useTranslation();
   const [directory, setDirectory] = useState(false);
   const { productId } = useParams<{ productId?: string }>();
-  if (productId) return <SourcingWarehouseDetail productId={productId} />;
+  const [params] = useSearchParams();
+  const quoteId = params.get('quote');
+  if (productId)
+    return (
+      <SourcingWarehouseDetail
+        key={productId + ':' + quoteId}
+        productId={productId}
+        quoteId={quoteId}
+      />
+    );
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
@@ -290,7 +299,13 @@ function SourcingWarehouseList() {
   );
 }
 
-function SourcingWarehouseDetail({ productId }: { productId: string }) {
+function SourcingWarehouseDetail({
+  productId,
+  quoteId,
+}: {
+  productId: string;
+  quoteId: string | null;
+}) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { pushToast } = useToast();
@@ -308,15 +323,24 @@ function SourcingWarehouseDetail({ productId }: { productId: string }) {
 
   useEffect(() => {
     if (!detail) return;
+    const selected = quoteId
+      ? detail.priceHistory.find((item) => item.quoteId === quoteId)
+      : undefined;
     setSelectedSupplierIds((current) =>
-      current.length > 0 ? current : detail.suppliers.slice(0, 10).map((supplier) => supplier.id),
+      current.length > 0
+        ? current
+        : quoteId
+          ? selected
+            ? [selected.supplierId]
+            : []
+          : detail.suppliers.slice(0, 10).map((supplier) => supplier.id),
     );
     setQuantity((current) => {
       if (current) return current;
-      const latest = detail.priceHistory[detail.priceHistory.length - 1];
+      const latest = selected ?? detail.priceHistory[detail.priceHistory.length - 1];
       return String(latest?.quantity ?? 100);
     });
-  }, [detail]);
+  }, [detail, quoteId]);
 
   const reQuote = useMutation({
     mutationFn: () =>

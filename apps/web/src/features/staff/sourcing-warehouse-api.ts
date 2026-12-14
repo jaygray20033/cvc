@@ -190,7 +190,40 @@ type DirectoryRow = Pick<
     warehouseProduct: { id: string; nameVi: string; nameZh: string | null };
   };
 };
+type SupplierProfile = Omit<SourcingWarehouseSupplier, 'latestQuote' | 'quotes'> & {
+  account: 'linked' | 'external';
+  establishedYear: number | null;
+  factoryScale: string | null;
+  certificationsSummary: string | null;
+  hasLicense: boolean;
+  hasCard: boolean;
+  page: number;
+  limit: number;
+  quotes: Array<
+    Pick<
+      SourcingWarehouseQuote,
+      | 'id'
+      | 'quotedAt'
+      | 'quantity'
+      | 'unit'
+      | 'unitPriceCny'
+      | 'moq'
+      | 'sourceChannel'
+      | 'leadTimeDays'
+      | 'validUntil'
+    > & { warehouseProduct: { id: string; nameVi: string; nameZh: string | null } }
+  >;
+};
 export const sourcingWarehouseApi = {
+  supplier: (id: string, page: number, signal?: AbortSignal) =>
+    apiRequest<SupplierProfile>(
+      `/api/v1/staff/sourcing-warehouse/suppliers/${encodeURIComponent(id)}?page=${page}&limit=10`,
+      { signal },
+    ),
+  document: (id: string, kind: 'license' | 'card') =>
+    apiRequest<{ url: string }>(
+      `/api/v1/staff/sourcing-warehouse/suppliers/${encodeURIComponent(id)}/documents/${kind}`,
+    ),
   suppliers: (params: Record<string, string | number>, signal?: AbortSignal) =>
     apiRequest<{ items: DirectoryRow[]; total: number; page: number; limit: number }>(
       `/api/v1/staff/sourcing-warehouse/suppliers${buildQuery(params)}`,

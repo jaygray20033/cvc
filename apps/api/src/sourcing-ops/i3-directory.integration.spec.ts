@@ -51,6 +51,74 @@ describeSourcingDb('I3.1 supplier directory', () => {
         items: [{ account: 'external', quoteCount: 2, latestQuote: { unitPriceCny: '15.1' } }],
       });
       expect(result.body.items[0]).not.toHaveProperty('contactWechat');
+      const profile = path + '/' + result.body.items[0].id;
+      await f.api.get(profile).set(f.buyer.auth).expect(403);
+      await f.api
+        .get(path + '/missing')
+        .set(f.vn.auth)
+        .expect(404);
+      await f.api
+        .get(profile + '/documents/license')
+        .set(f.buyer.auth)
+        .expect(403);
+      await f.api
+        .get(profile + '/documents/card')
+        .set(f.vn.auth)
+        .expect(404);
+      await f.api
+        .get(profile + '/documents/arbitrary')
+        .set(f.vn.auth)
+        .expect(400);
+      const doc = await f.prisma.fileObject.create({
+        data: {
+          ownerType: 'user',
+          ownerId: f.cn.id,
+          bucket: 'private',
+          s3Key: 'i31-' + f.key,
+          declaredMime: 'application/pdf',
+          purpose: 'general',
+          sizeBytes: 1,
+          status: 'READY',
+          scanStatus: 'PENDING',
+        },
+      });
+      try {
+        await f.prisma.warehouseSupplier.update({
+          where: { id: result.body.items[0].id },
+          data: {
+            factoryScale: '100',
+            certificationsSummary: 'ISO',
+            businessLicenseFileId: doc.id,
+          },
+        });
+        await f.api
+          .get(profile + '/documents/license')
+          .set(f.vn.auth)
+          .expect(403);
+        const detail = await f.api
+          .get(profile + '?limit=1')
+          .set(f.cn.auth)
+          .expect(200);
+        expect(detail.body).toMatchObject({
+          supplierContactWechat: 'private',
+          account: 'external',
+          hasLicense: true,
+          hasCard: false,
+          factoryScale: '100',
+          certificationsSummary: 'ISO',
+          quoteCount: 2,
+          quotes: [{ unitPriceCny: '15.1' }],
+        });
+        expect(JSON.stringify(detail.body)).not.toContain(doc.id);
+        expect(detail.body.quotes[0]).not.toHaveProperty('rfqId');
+        const older = await f.api
+          .get(profile + '?page=2&limit=1')
+          .set(f.vn.auth)
+          .expect(200);
+        expect(older.body.quotes).toMatchObject([{ unitPriceCny: '11.1234' }]);
+      } finally {
+        await f.prisma.fileObject.delete({ where: { id: doc.id } });
+      }
       expect((await search({ maxPrice: '11.1234' }).expect(200)).body.items[0]).toMatchObject({
         quoteCount: 1,
         latestQuote: { unitPriceCny: '11.1234' },

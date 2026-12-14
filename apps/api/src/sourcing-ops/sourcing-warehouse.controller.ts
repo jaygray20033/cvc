@@ -5,13 +5,17 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { FilesService } from '../files/files.service';
 import {
+  documentParams,
+  historyPage,
   type SourcingWarehouseRequoteInput,
   sourcingWarehouseRequoteSchema,
   type SourcingWarehouseSearchInput,
   sourcingWarehouseSearchSchema,
   type SupplierDirectoryInput,
   supplierDirectorySchema,
+  supplierParams,
 } from './sourcing-warehouse.dto';
 import { SourcingWarehouseService } from './sourcing-warehouse.service';
 
@@ -21,7 +25,10 @@ import { SourcingWarehouseService } from './sourcing-warehouse.service';
 @Roles(Role.Admin, Role.Sales)
 @Controller('staff/sourcing-warehouse')
 export class SourcingWarehouseController {
-  constructor(private readonly warehouse: SourcingWarehouseService) {}
+  constructor(
+    private readonly warehouse: SourcingWarehouseService,
+    private readonly files: FilesService,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -42,6 +49,27 @@ export class SourcingWarehouseController {
     @Query(new ZodValidationPipe(supplierDirectorySchema)) query: SupplierDirectoryInput,
   ) {
     return this.warehouse.searchSuppliers(user, query);
+  }
+
+  @Get('suppliers/:supplierId')
+  @ApiOperation({ summary: 'Hồ sơ nội bộ và lịch sử báo giá của một nhà cung cấp' })
+  profile(
+    @CurrentUser() user: AccessPayload,
+    @Param(new ZodValidationPipe(supplierParams)) params: { supplierId: string },
+    @Query(new ZodValidationPipe(historyPage)) query: { page: number; limit: number },
+  ) {
+    return this.warehouse.supplierProfile(user, params.supplierId, query);
+  }
+
+  @Get('suppliers/:supplierId/documents/:kind')
+  @ApiOperation({ summary: 'Tải giấy phép hoặc danh thiếp đã kiểm tra của nhà cung cấp' })
+  async document(
+    @CurrentUser() user: AccessPayload,
+    @Param(new ZodValidationPipe(documentParams))
+    params: { supplierId: string; kind: 'license' | 'card' },
+  ) {
+    const id = await this.warehouse.supplierDocument(user, params.supplierId, params.kind);
+    return this.files.presignAuthorized(user, id);
   }
 
   @Get(':productId')

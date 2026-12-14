@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 
+import { FilesModule } from '../files/files.module';
 import { AdminTeamsController } from './admin-teams.controller';
 import { CnSourcingController } from './cn-sourcing.controller';
 import { CnSourcingService } from './cn-sourcing.service';
@@ -11,6 +12,7 @@ import { VnIntakeService } from './vn-intake.service';
 
 @Global()
 @Module({
+  imports: [FilesModule],
   controllers: [
     AdminTeamsController,
     VnIntakeController,

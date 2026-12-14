@@ -12,6 +12,10 @@ export const sourcingWarehouseSearchSchema = z.object({
 
 export type SourcingWarehouseSearchInput = z.infer<typeof sourcingWarehouseSearchSchema>;
 
+export const supplierParams = z.object({ supplierId: z.string().trim().min(1).max(64) });
+export const documentParams = supplierParams.extend({ kind: z.enum(['license', 'card']) });
+export const historyPage = sourcingWarehouseSearchSchema.pick({ page: true, limit: true }).strict();
+
 const keyword = z.string().trim().min(1).max(120).optional();
 const price = z
   .string()
