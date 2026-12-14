@@ -57,6 +57,34 @@ describe('PublicCatalogService — H1.4 product detail content', () => {
     }
   });
 
+  it('omits workbook purchase prices while preserving technical details', () => {
+    const variantPrice = 'Giá 110V (công suất 80%): 1234 NDT';
+    const addOnPrice = 'Thêm màn hình điều khiển: +567 CNY.';
+    const mapped = service.mapProduct({
+      ...baseRow,
+      spec: 'Điện áp: AC110V • ' + variantPrice,
+      description: 'Điện áp: AC110V\n' + variantPrice,
+      packagingInfo: '1 bộ / thùng\nPhí đóng gói: 800 RMB',
+      deliveryInfo: 'FOB Ninh Ba\n' + addOnPrice,
+      options: [
+        { label: 'Điện áp', values: ['AC110V', 'AC220V', 'AC220V: ￥998'] },
+        { label: 'Giá bản ghép song song', values: ['4321'] },
+      ],
+      specs: [
+        { key: 'Giá đỡ', value: 'Thép', sortIndex: 0 },
+        { key: 'Giá 110V (công suất 80%)', value: '1234 NDT', sortIndex: 1 },
+        { key: 'Thông tin', value: addOnPrice, sortIndex: 2 },
+      ],
+    });
+
+    expect(mapped.spec).toBe('Điện áp: AC110V');
+    expect(mapped.description).toBe('Điện áp: AC110V');
+    expect(mapped.packagingInfo).toBe('1 bộ / thùng');
+    expect(mapped.deliveryInfo).toBe('FOB Ninh Ba');
+    expect(mapped.options).toEqual([{ label: 'Điện áp', values: ['AC110V', 'AC220V'] }]);
+    expect(mapped.specs).toEqual([{ key: 'Giá đỡ', value: 'Thép' }]);
+  });
+
   it('returns empty/null detail fields for older rows without the new columns', () => {
     const mapped = service.mapProduct(baseRow as never);
     expect(mapped.options).toEqual([]);

@@ -7,7 +7,7 @@ import { RedisService } from '../redis/redis.service';
 import { SearchService } from '../search/search.service';
 import type { ProductQueryInput } from './catalog.dto';
 
-const CACHE_PREFIX = 'catalog:public:';
+const CACHE_PREFIX = 'catalog:public:v2:';
 const CACHE_TTL_MS = 30_000;
 
 const PUBLIC_PRODUCT_MEDIA_INCLUDE = {
@@ -47,6 +47,21 @@ function safeHttpsUrl(value: string | null | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+// Workbook specifications and notes can embed purchase prices in otherwise public text.
+const PURCHASE_PRICE_LABEL =
+  /^(?:giá\s*(?:[:：]|vốn|nhập|sỉ|xuất xưởng|chưa gồm|\d|bản\s)|đơn giá(?:\s|[:：]|$)|(?:purchase|cost) price(?:\s|[:：]|$)|(?:采购价|成本价))/iu;
+const CURRENCY_AMOUNT =
+  /(?:\d[\d.,]*\s*(?:CNY\b|RMB\b|NDT\b|VND\b|VNĐ|元|人民币)|(?:\bCNY|\bRMB|\bNDT|\bVND|\bVNĐ|人民币|[¥￥])\s*\d)/iu;
+
+function containsPurchasePrice(value: string): boolean {
+  return PURCHASE_PRICE_LABEL.test(value.trim()) || CURRENCY_AMOUNT.test(value);
+}
+
+function publicProductText(value?: string | null, separator = '\n'): string | null {
+  const parts = value?.split(separator).filter((part) => !containsPurchasePrice(part));
+  return parts?.join(separator).trim() || null;
 }
 
 const PUBLIC_PRODUCT_STORE_INCLUDE = {
@@ -314,7 +329,7 @@ export class PublicCatalogService {
       id: product.id,
       sku: product.sku,
       name: product.name,
-      spec: product.spec,
+      spec: publicProductText(product.spec, ' • '),
       moq: product.moq,
       leadTimeDays: product.leadTimeDays,
       category: product.category
@@ -334,13 +349,23 @@ export class PublicCatalogService {
         alt: image.alt,
         sortIndex: image.sortIndex,
       })),
-      specs: product.specs.map((spec) => ({ key: spec.key, value: spec.value })),
+      specs: product.specs
+        .filter(
+          ({ key, value }) => !containsPurchasePrice(`${key}:`) && !containsPurchasePrice(value),
+        )
+        .map(({ key, value }) => ({ key, value })),
       // H1.4 — detail-page content. Descriptive only: never price/cost/supplier.
-      description: product.description ?? null,
-      options: normalizeProductOptions(product.options),
-      packagingInfo: product.packagingInfo ?? null,
-      deliveryInfo: product.deliveryInfo ?? null,
-      certificationInfo: product.certificationInfo ?? null,
+      description: publicProductText(product.description),
+      options: normalizeProductOptions(product.options)
+        .filter(({ label }) => !containsPurchasePrice(`${label}:`))
+        .map(({ label, values }) => ({
+          label,
+          values: values.filter((value) => !containsPurchasePrice(value)),
+        }))
+        .filter(({ values }) => values.length > 0),
+      packagingInfo: publicProductText(product.packagingInfo),
+      deliveryInfo: publicProductText(product.deliveryInfo),
+      certificationInfo: publicProductText(product.certificationInfo),
       videoUrl: safeHttpsUrl(product.videoUrl),
       publishedAt: product.publishedAt,
     };

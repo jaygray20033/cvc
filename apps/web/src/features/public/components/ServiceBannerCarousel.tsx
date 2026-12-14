@@ -126,55 +126,47 @@ export function ServiceBannerCarousel() {
             loading="eager"
             fetchPriority="high"
             decoding="async"
-            className="aspect-[16/9] w-full object-cover sm:aspect-[2.6/1] lg:aspect-[3.2/1]"
+            className="aspect-[5/2] w-full object-contain"
           />
         </Link>
 
-        {/* Caption overlay */}
-        <div className="pointer-events-none absolute inset-0 flex items-end bg-gradient-to-t from-black/65 via-black/15 to-transparent">
-          <div className="pointer-events-auto flex w-full flex-wrap items-end justify-between gap-3 p-4 sm:p-6">
-            <div className="max-w-xl text-white" aria-live="polite">
-              <div className="text-[11px] font-bold tracking-widest uppercase opacity-90">
-                CVC · {slide + 1}/{slides.length}
-              </div>
-              <h2 className="mt-1 text-xl font-extrabold leading-tight sm:text-3xl">
-                {current.title}
-              </h2>
-              <p className="mt-1 hidden text-xs leading-relaxed opacity-95 sm:block sm:text-sm">
-                {current.desc}
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <IconButton
-                size="sm"
-                icon="chevronLeft"
-                aria-label={t('home.prevSlide')}
-                onClick={() => go(slide - 1)}
-                className="bg-white/90"
-              />
-              <IconButton
-                size="sm"
-                icon="chevronRight"
-                aria-label={t('home.nextSlide')}
-                onClick={() => go(slide + 1)}
-                className="bg-white/90"
-              />
-              <button
-                type="button"
-                onClick={() => setManualPaused((p) => !p)}
-                aria-label={paused ? t('home.resumeCarousel') : t('home.pauseCarousel')}
-                aria-pressed={paused}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-white/90 text-xs font-bold text-ink"
-              >
-                {paused ? '▶' : '❚❚'}
-              </button>
-              <Link
-                to={current.to}
-                className="ml-1 hidden rounded-md bg-teal px-3.5 py-2 text-xs font-bold text-white hover:opacity-90 sm:inline-flex"
-              >
-                {current.ctaLabel} →
-              </Link>
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-3 py-2 sm:px-4">
+          <div className="max-w-xl" aria-live="polite">
+            <h2 className="text-sm font-extrabold leading-tight text-ink sm:text-base">
+              {current.title}
+            </h2>
+            <p className="mt-1 hidden text-xs leading-relaxed text-muted sm:block">
+              {current.desc}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <IconButton
+              size="sm"
+              icon="chevronLeft"
+              aria-label={t('home.prevSlide')}
+              onClick={() => go(slide - 1)}
+            />
+            <IconButton
+              size="sm"
+              icon="chevronRight"
+              aria-label={t('home.nextSlide')}
+              onClick={() => go(slide + 1)}
+            />
+            <button
+              type="button"
+              onClick={() => setManualPaused((p) => !p)}
+              aria-label={paused ? t('home.resumeCarousel') : t('home.pauseCarousel')}
+              aria-pressed={paused}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-xs font-bold text-ink hover:border-teal"
+            >
+              {paused ? '▶' : '❚❚'}
+            </button>
+            <Link
+              to={current.to}
+              className="ml-1 hidden rounded-md bg-teal px-3.5 py-2 text-xs font-bold text-white hover:opacity-90 sm:inline-flex"
+            >
+              {current.ctaLabel} →
+            </Link>
           </div>
         </div>
       </div>

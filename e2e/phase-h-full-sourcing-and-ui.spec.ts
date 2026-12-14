@@ -6,6 +6,7 @@ import {
   apiFetch,
   type AuthSession,
   loginApi,
+  makeUniquePngBuffer,
   mountBrowserSession,
   putPresignedS3,
   uploadReadyPng,
@@ -37,7 +38,11 @@ async function send<T = Record<string, unknown>>(
 function monitorExternalRequests(page: Page) {
   const blocked: string[] = [];
   page.on('request', (request) => {
-    if (/(^|\.)(googleapis\.com|gstatic\.com)$/.test(new URL(request.url()).hostname)) {
+    if (
+      /(^|\.)(google\.com|googleapis\.com|gstatic\.com|googletagmanager\.com|google-analytics\.com|firebaseio\.com|recaptcha\.net|facebook\.com|facebook\.net|fbcdn\.net)$/i.test(
+        new URL(request.url()).hostname,
+      )
+    ) {
       blocked.push(request.url());
     }
   });
@@ -87,6 +92,9 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
   await expect(page.getByTestId('public-account-trigger')).toBeVisible();
 
   await page.goto(productPath);
+  const publicProduct = await apiFetch(api + '/public/products/' + excelSku);
+  expect(publicProduct.status).toBe(200);
+  expect(JSON.stringify(publicProduct.body)).not.toMatch(/Giá 110V|costPriceCny|\d\s+NDT/i);
   await page
     .getByTestId('product-gallery')
     .getByRole('button', { name: 'Phóng to ảnh sản phẩm' })
@@ -129,6 +137,8 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
   const staff = await browser.newPage({ baseURL });
   const china = await browser.newPage({ baseURL });
   const guest = await browser.newPage({ baseURL });
+  const chinaExternal = monitorExternalRequests(china);
+  const guestExternal = monitorExternalRequests(guest);
   try {
     await mountBrowserSession(staff, vn);
     await staff.goto('/app' + vnPath);
@@ -309,11 +319,40 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
         response.request().method() === 'POST' &&
         new URL(response.url()).pathname === api + scoped + '/messages',
     );
+    const sampleImage = makeUniquePngBuffer().buffer;
+    await guest.getByLabel('技术资料').setInputFiles({
+      name: 'sample-' + key + '.png',
+      mimeType: 'image/png',
+      buffer: sampleImage,
+    });
     await guest.getByLabel('留言').fill('样品已准备 ' + key);
     await guest.getByRole('button', { name: '发送', exact: true }).click();
     await expect(guest.getByText('样品已准备 ' + key, { exact: true })).toBeVisible();
-    const message = (await (await posted).json()) as { id: string };
+    await expect(guest.getByRole('button', { name: '下载附件 image/png' })).toBeVisible();
+    const guestMessageResponse = await posted;
+    expect(guestMessageResponse.status()).toBe(201);
+    const message = (await guestMessageResponse.json()) as {
+      id: string;
+      attachments: Array<{ id: string }>;
+    };
     expect(message.id).toBeTruthy();
+    expect(message.attachments).toHaveLength(1);
+    await expect
+      .poll(async () => {
+        const view = await send<{
+          messages: Array<{ id: string; attachments: Array<{ scanStatus: string }> }>;
+        }>(guestActor, 'GET', scoped);
+        return view.messages.find((item) => item.id === message.id)?.attachments[0]?.scanStatus;
+      })
+      .toBe('CLEAN');
+    const attachment = await send<{ url: string }>(
+      guestActor,
+      'GET',
+      scoped + '/attachments/' + message.attachments[0].id,
+    );
+    const downloaded = await fetch(attachment.url);
+    expect(downloaded.ok).toBe(true);
+    expect(downloaded.headers.get('content-type')).toContain('image/');
     await staff
       .getByText('样品已准备 ' + key, { exact: true })
       .locator('..')
@@ -439,6 +478,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
   } finally {
     await Promise.all([staff.close(), china.close(), guest.close()]);
   }
+  expect([...external, ...chinaExternal, ...guestExternal]).toEqual([]);
 });
 
 for (const width of [390, 360]) {

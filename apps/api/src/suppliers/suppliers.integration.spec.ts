@@ -295,6 +295,17 @@ describeDb('Suppliers (P4A.2: portal P4.4 + accounts P4.5)', () => {
     ).toBeTruthy();
     expect(await prisma.supplierAccount.findUnique({ where: { userId: user.id } })).toBeTruthy();
 
+    const invitation = await prisma.emailDeliveryLog.findFirstOrThrow({
+      where: { userId: user.id, event: 'auth.password_reset' },
+    });
+    expect(invitation).toMatchObject({
+      category: 'SECURITY',
+      mandatory: true,
+      sensitive: true,
+      bodyHtml: null,
+      bodyText: null,
+    });
+
     // Invite mail arrives; use the reset link to set a password.
     const mail = await findMailTo(email);
     const reset = await request(app.getHttpServer())

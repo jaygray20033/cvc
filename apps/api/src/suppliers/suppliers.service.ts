@@ -1843,7 +1843,7 @@ export class SuppliersService {
   }
 
   async listPublicStoreProducts(slug: string, query: PublicStoreProductsQueryInput) {
-    const cacheKey = `${PUBLIC_STORE_CACHE_PREFIX}products:${slug}:${query.q ?? ''}:${query.category ?? ''}:${query.page}:${query.limit}`;
+    const cacheKey = `${PUBLIC_STORE_CACHE_PREFIX}products:v2:${slug}:${query.q ?? ''}:${query.category ?? ''}:${query.page}:${query.limit}`;
     const hit = await this.redis.get(cacheKey);
     if (hit) return JSON.parse(hit) as unknown;
 
@@ -2443,6 +2443,11 @@ export class SuppliersService {
     const link = `${this.config.get<string>('app.appUrl', 'http://localhost:5180')}/reset-password?token=${token}`;
     await this.mail.send({
       to: user.email,
+      userId: user.id,
+      event: 'auth.password_reset',
+      category: 'SECURITY',
+      mandatory: true,
+      sensitive: true,
       subject: 'CVC – Lời mời tạo mật khẩu tài khoản nhà cung cấp',
       html: resetPasswordHtml(link, AUTH_LIMITS.resetTtlMinutes),
       text: resetPasswordText(link, AUTH_LIMITS.resetTtlMinutes),
