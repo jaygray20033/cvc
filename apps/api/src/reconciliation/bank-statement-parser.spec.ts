@@ -1,6 +1,41 @@
-import { parseBankStatement, parseStatementAmount } from './bank-statement-parser';
+import { buildReportXlsx } from '../reports/report-export';
+import {
+  parseBankStatement,
+  parseSpreadsheetBuffer,
+  parseStatementAmount,
+  parseStatementDate,
+} from './bank-statement-parser';
 
 describe('bank statement imports', () => {
+  it('reads stored XLSX worksheets with Unicode, XML escapes and sparse columns', () => {
+    const workbook = buildReportXlsx({
+      title: 'Sao kê',
+      subtitle: '',
+      tables: [
+        {
+          name: 'Giao dịch',
+          headers: ['Date', 'Reference', 'Description', 'Amount'],
+          rows: [['2026-01-01', null, 'Đã trả <CVC> & "NCC"', '9007199254740993.01']],
+        },
+      ],
+    });
+    expect(parseSpreadsheetBuffer(workbook, 'upload.bin')).toEqual(
+      expect.arrayContaining([
+        ['Date', 'Reference', 'Description', 'Amount'],
+        ['2026-01-01', '', 'Đã trả <CVC> & "NCC"', '9007199254740993.01'],
+      ]),
+    );
+  });
+
+  it.each([
+    ['January 2, 2026 UTC', '2026-01-02T00:00:00.000Z'],
+    ['2026/1/2', '2026-01-02T00:00:00.000Z'],
+    ['2-1-2026', '2026-01-02T00:00:00.000Z'],
+    ['', null],
+  ])('normalizes statement date %p', (raw, expected) => {
+    expect(parseStatementDate(raw)?.toISOString() ?? null).toBe(expected);
+  });
+
   it.each([
     ['9,007,199,254,740,993.01', '9007199254740993.01'],
     ['(9.007.199.254.740.993,01)', '-9007199254740993.01'],

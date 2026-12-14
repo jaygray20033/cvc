@@ -10,6 +10,7 @@ import {
 import sharp from 'sharp';
 
 import { QrCode, QrEcc, renderQrPng, renderQrSvg, renderQrSvgDataUrl } from './qr-code';
+import { type VietQrPaymentLike, VietQrService } from './vietqr.service';
 
 // P5.10 unit tests: EMVCo/NAPAS 247 VietQR specification compliance,
 // CRC-16/CCITT-FALSE, bank BIN directory, payment reference codes, and QR SVG/PNG rendering.
@@ -109,5 +110,83 @@ describe('VietQR & server-side QR generation (P5.10)', () => {
     expect(meta.format).toBe('png');
     expect(meta.width).toBe(384);
     expect(meta.height).toBe(384);
+  });
+
+  it('encodes numeric data in a compact QR, while allowing blank data and rejecting oversized data', () => {
+    expect(QrCode.encodeText('0123456789012345').version).toBe(1);
+    expect(QrCode.encodeText('').version).toBe(1);
+    expect(() => QrCode.encodeText('x'.repeat(4000))).toThrow('QR payload too long');
+    expect(() => new QrCode(0, QrEcc.MEDIUM, [])).toThrow('Version value out of range');
+    expect(() => new QrCode(1, QrEcc.MEDIUM, [], 8)).toThrow('Mask value out of range');
+  });
+
+  it('uses a larger QR for multilingual data and renders PNG at the default size', async () => {
+    const qr = QrCode.encodeText('Thông tin đơn hàng 采购单 '.repeat(18));
+    expect(qr.version).toBeGreaterThanOrEqual(7);
+    expect(qr.getModule(-1, 0)).toBe(false);
+    expect(qr.getModule(qr.size, qr.size)).toBe(false);
+    const metadata = await sharp(await renderQrPng('PAY-01')).metadata();
+    expect(metadata).toMatchObject({ format: 'png', width: 512, height: 512 });
+  });
+});
+
+describe('VietQrService transfer instructions', () => {
+  const now = new Date('2026-01-02T00:00:00Z');
+  const payable: VietQrPaymentLike = {
+    status: 'AWAITING_PROOF',
+    currency: 'VND',
+    amount: '1000.50',
+    referenceCode: 'PAY-01',
+    receivingAccount: {
+      bankName: 'Vietcombank',
+      bankCode: 'VCB',
+      bankBin: null,
+      holderName: 'CVC',
+      accountNoEnc: 'fixture',
+      accountNoLast4: '1234',
+    },
+  };
+
+  it.each([
+    [{ status: 'EXPIRED' }, 'hết hạn'],
+    [{ dueAt: new Date('2026-01-01T23:59:59Z') }, 'quá hạn'],
+    [{ status: 'APPROVED' }, 'không còn'],
+    [{ currency: 'CNY' }, 'VND'],
+    [{ referenceCode: null }, 'Thiếu mã'],
+    [
+      { receivingAccount: { ...payable.receivingAccount, bankName: 'Unknown', bankCode: null } },
+      'mã BIN',
+    ],
+    [{ amount: '0' }, 'không hợp lệ'],
+  ] as Array<[Partial<VietQrPaymentLike>, string]>)(
+    'rejects unavailable transfer details (%o)',
+    (overrides, reason) => {
+      const service = new VietQrService({
+        decryptAccountNoSafe: jest.fn().mockReturnValue('1012341234'),
+      } as never);
+      expect(service.buildForPayment({ ...payable, ...overrides }, now)).toEqual({
+        qr: null,
+        unavailableReason: expect.stringContaining(reason),
+      });
+    },
+  );
+
+  it('requires the decrypted account and uses the requested amount at the due time', () => {
+    const decryptAccountNoSafe = jest
+      .fn()
+      .mockReturnValueOnce(null)
+      .mockReturnValueOnce('1012341234');
+    const service = new VietQrService({ decryptAccountNoSafe } as never);
+    const payment = { ...payable, dueAt: now, requestedAmount: '1800.75' };
+    expect(service.buildForPayment(payment, now)).toMatchObject({
+      qr: null,
+      unavailableReason: expect.stringContaining('Không giải mã'),
+    });
+    const result = service.buildForPayment(payment, now);
+    expect(result.qr).toMatchObject({ bankBin: '970436', amount: '1800.75', content: 'PAY-01' });
+    expect(parseVietQrPayload(result.qr!.payload)).toMatchObject({
+      crcValid: true,
+      amount: '1800.75',
+    });
   });
 });
