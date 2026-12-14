@@ -23,6 +23,22 @@ export class RedisService implements OnModuleDestroy {
     return count;
   }
 
+  async reserveQuota(key: string, units: number, limit: number, ttlSeconds: number) {
+    const result = await this.client.eval(
+      `local used = tonumber(redis.call('GET', KEYS[1]) or '0')
+       if used + tonumber(ARGV[1]) > tonumber(ARGV[2]) then return 0 end
+       redis.call('INCRBY', KEYS[1], ARGV[1])
+       redis.call('EXPIRE', KEYS[1], ARGV[3])
+       return 1`,
+      1,
+      key,
+      units,
+      limit,
+      ttlSeconds,
+    );
+    return result === 1;
+  }
+
   async count(key: string): Promise<number> {
     return this.client.get(key).then((value) => (value === null ? 0 : Number(value)));
   }

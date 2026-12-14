@@ -79,6 +79,8 @@ const envSchema = z
     INVOICE_PROVIDER_KEY: z.string().optional().default(''),
     SHIPPING_PROVIDER: z.enum(['manual']).default('manual'),
     TRANSLATE_PROVIDER: z.enum(['off', 'stub']).default('off'),
+    CATALOG_TRANSLATE_PROVIDER: z.enum(['off', 'stub']).default('off'),
+    CATALOG_TRANSLATE_DAILY_CHARS: z.coerce.number().int().min(0).max(100000000).default(100000),
     TRANSLATION_PROVIDER_KEY: z.string().optional().default(''),
 
     // P5.1/P5.3 — e-contract adapter. `manual` stays the default until the

@@ -59,6 +59,10 @@ export default (env: Env) => ({
   shipping: {
     provider: env.SHIPPING_PROVIDER,
   },
+  catalogTranslate: {
+    provider: env.CATALOG_TRANSLATE_PROVIDER,
+    dailyChars: env.CATALOG_TRANSLATE_DAILY_CHARS,
+  },
   translate: {
     provider: env.TRANSLATE_PROVIDER,
     providerKey: env.TRANSLATION_PROVIDER_KEY,

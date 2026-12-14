@@ -2,7 +2,7 @@ import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
-import { productFields, restoreText, storeFields } from './catalog-text';
+import { isCatalogTextSafe, productFields, restoreText, storeFields } from './catalog-text';
 
 type Target = { productId: string; storeId?: never } | { storeId: string; productId?: never };
 type Tx = Prisma.TransactionClient;
@@ -122,6 +122,21 @@ export class CatalogTranslationsService {
     });
   }
 
+  async pendingField(id: string) {
+    const row = await this.db.catalogTranslation.findUnique({ where: { id } });
+    if (
+      !row ||
+      row.retiredAt ||
+      row.sourceLang !== 'zh' ||
+      row.targetLang !== 'vi' ||
+      !['PENDING', 'FAILED'].includes(row.status)
+    )
+      return;
+    const target: Target = row.productId ? { productId: row.productId } : { storeId: row.storeId! };
+    const fields = await this.db.$transaction((tx) => readSource(tx, target));
+    return fields.find((f) => f.path === row.path && f.hash === row.sourceHash);
+  }
+
   // Internal persistence only. Jobs and the moderation API will supply the authenticated actor.
   async record(id: string, change: Change) {
     const ref = await this.db.catalogTranslation.findUniqueOrThrow({
@@ -140,6 +155,7 @@ export class CatalogTranslationsService {
         if (
           !row.translated ||
           change.expectedText !== row.translated ||
+          !isCatalogTextSafe(row.translated) ||
           !['MANUAL', 'MACHINE'].includes(row.status)
         )
           throw new ConflictException('CATALOG_TEXT_CHANGED');
