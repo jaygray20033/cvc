@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
 
 import { AppModule } from '../app.module';
 import { TokenService } from '../auth/token.service';
+import { encryptAesGcm } from '../common/utils/encryption';
 import { PrismaService } from '../prisma/prisma.service';
 
 // Integration tests for P4.9 (supplier quoting) and P4.10 (buyer compares and
@@ -257,6 +259,7 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
     let qcReportId: string | undefined;
     let guestSocket: Socket | undefined;
     const paymentIds: string[] = [];
+    const receivingAccountIds: string[] = [];
     const uploaded: string[] = [];
     async function upload(actor: TestUser, mime: string, purpose: string, bytes: Buffer) {
       const slot = await api()
@@ -284,6 +287,26 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
       throw Error('Fixture scan did not finish');
     }
     try {
+      const encryptionKey = app.get(ConfigService).get<string>('encryption.key', '');
+      for (const purpose of ['DEPOSIT', 'OTHER'] as const) {
+        const accountNo = '1012345678';
+        const account = await prisma.receivingAccount.create({
+          data: {
+            bankName: 'Vietcombank',
+            bankCode: 'VCB',
+            bankBin: '970436',
+            holderName: SUPPLIER_PREFIX + 'VietQR test',
+            accountNoEnc: encryptAesGcm(accountNo, encryptionKey),
+            accountNoLast4: accountNo.slice(-4),
+            accountNoHash: randomUUID(),
+            purpose,
+            isDefault: true,
+            // Prefer the fixture without changing defaults used by other suites.
+            createdAt: new Date(0),
+          },
+        });
+        receivingAccountIds.push(account.id);
+      }
       await prisma.sourcingIntakeSheet.update({
         where: { requestId: rfq.id },
         data: { status: 'PROPOSALS_PUBLISHED', claimedByVnUserId: sales.id },
@@ -628,6 +651,7 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
           }
         });
       }
+      await prisma.receivingAccount.deleteMany({ where: { id: { in: receivingAccountIds } } });
       if (contractId) await prisma.contract.delete({ where: { id: contractId } });
       await prisma.fileObject.deleteMany({ where: { id: { in: uploaded } } });
       await prisma.warehouseQuoteHistory.deleteMany({ where: { warehouseProductId: product.id } });

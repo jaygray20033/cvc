@@ -167,12 +167,6 @@ describeDb('Payment references, server-side VietQR & 1..N proof submission (P5.1
       data: { userId: supplierUser.id, supplierId, isPrimary: true },
     });
 
-    // Ensure no other active DEPOSIT default account overrides our real encrypted test account.
-    await prisma.receivingAccount.updateMany({
-      where: { purpose: 'DEPOSIT', isDefault: true },
-      data: { isDefault: false },
-    });
-
     const acc = await prisma.receivingAccount.create({
       data: {
         bankName: 'Vietcombank',
@@ -185,6 +179,8 @@ describeDb('Payment references, server-side VietQR & 1..N proof submission (P5.1
         purpose: 'DEPOSIT',
         isDefault: true,
         isActive: true,
+        // The resolver uses the oldest default for a purpose.
+        createdAt: new Date(0),
       },
     });
     depositAccountId = acc.id;

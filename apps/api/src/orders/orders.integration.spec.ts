@@ -87,8 +87,12 @@ async function cleanup(): Promise<void> {
     });
   }
   await prisma.order.deleteMany({ where: { orderNo: { startsWith: ORDER_PREFIX } } });
-  await prisma.contractTemplate.deleteMany({ where: { title: { startsWith: 'P4K' } } });
-  await prisma.receivingAccount.deleteMany({ where: { bankCode: 'P4K' } });
+  const templates = { title: { startsWith: 'P4K template ' }, content: 'P4K' };
+  await prisma.contractTemplate.updateMany({ where: templates, data: { isActive: false } });
+  await prisma.contractTemplate.deleteMany({ where: { ...templates, contracts: { none: {} } } });
+  const accounts = { bankCode: 'P4K', holderName: 'P4K', bankName: 'P4K Bank' };
+  await prisma.receivingAccount.updateMany({ where: accounts, data: { isActive: false } });
+  await prisma.receivingAccount.deleteMany({ where: { ...accounts, payments: { none: {} } } });
   const suppliers = await prisma.supplier.findMany({
     where: { name: { startsWith: SUPPLIER_PREFIX } },
     select: { id: true },
@@ -223,6 +227,7 @@ describeDb('Order state machine (P4.16)', () => {
         version: 900_000 + Math.floor(Math.random() * 90_000),
         title: `P4K template ${Date.now()}`,
         content: 'P4K',
+        isActive: false,
       },
     });
     templateId = template.id;
@@ -235,6 +240,7 @@ describeDb('Order state machine (P4.16)', () => {
         accountNoLast4: '0000',
         accountNoHash: randomUUID().replace(/-/g, ''),
         bankCode: 'P4K',
+        isActive: false,
       },
     });
     receivingAccountId = account.id;
