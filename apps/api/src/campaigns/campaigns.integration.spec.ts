@@ -447,12 +447,15 @@ describeDb('Campaigns admin + public (P4.29/P4.30)', () => {
       expect(late.status).toBe(409);
       expect(late.body.code).toBe('CAPACITY_EXCEEDED');
 
-      const list = await request(app.getHttpServer()).get('/api/v1/campaigns').expect(200);
+      const list = await request(app.getHttpServer())
+        .get('/api/v1/campaigns?status=FULL&sort=created_desc')
+        .expect(200);
       const item = list.body.items.find((row: { id: string }) => row.id === id);
       expect(item).toMatchObject({ status: 'CLOSED', remaining: 0, registrationOpen: false });
 
+      const winner = ra.status === 201 ? a : b;
       const closed = await prisma.notification.findFirst({
-        where: { userId: a.id, event: 'campaign.registration_closed' },
+        where: { userId: winner.id, event: 'campaign.registration_closed' },
       });
       expect(closed).not.toBeNull();
     });
