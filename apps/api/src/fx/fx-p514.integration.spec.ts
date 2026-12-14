@@ -248,6 +248,7 @@ describeDb('Manual international / CNY settlements & two-person FX rates (P5.14)
     await api().get('/api/v1/admin/fx-rates').set(auth(buyer)).expect(403);
 
     // Finance #1 enters locked CNY/VND rate
+    const effectiveAt = new Date(Date.now() - 60_000).toISOString();
     const proposed = await api()
       .post('/api/v1/admin/fx-rates')
       .set(auth(finance1))
@@ -255,7 +256,7 @@ describeDb('Manual international / CNY settlements & two-person FX rates (P5.14)
         baseCode: 'CNY',
         quoteCode: 'VND',
         rate: 3585.5,
-        effectiveAt: new Date(Date.now() - 60_000).toISOString(),
+        effectiveAt,
         note: 'Tỷ giá chốt thanh toán lô vải Quảng Châu',
       })
       .expect(201);
@@ -265,6 +266,13 @@ describeDb('Manual international / CNY settlements & two-person FX rates (P5.14)
     expect(proposed.body.enteredAt).toBeTruthy();
     expect(proposed.body.approvedById).toBeNull();
     approvedRateId = proposed.body.id as string;
+
+    const duplicate = await api()
+      .post('/api/v1/admin/fx-rates')
+      .set(auth(finance1))
+      .send({ baseCode: 'CNY', quoteCode: 'VND', rate: 3600, effectiveAt })
+      .expect(409);
+    expect(duplicate.body.code).toBe('DUPLICATE_FX_EFFECTIVE_TIME');
 
     // Self-approval by the same admin is strictly rejected
     const selfApprove = await api()
@@ -316,6 +324,27 @@ describeDb('Manual international / CNY settlements & two-person FX rates (P5.14)
     expect(approved.body.approvedById).toBe(finance2.id);
     expect(approved.body.approvedAt).toBeTruthy();
 
+    const filtered = await api()
+      .get('/api/v1/admin/fx-rates')
+      .query({ baseCode: 'CNY', quoteCode: 'VND', status: 'APPROVED' })
+      .set(auth(finance2))
+      .expect(200);
+    expect(filtered.body.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: approvedRateId })]),
+    );
+    for (const action of ['approve', 'reject']) {
+      await api()
+        .post(`/api/v1/admin/fx-rates/${approvedRateId}/${action}`)
+        .set(auth(finance2))
+        .send({ reason: 'Kiểm tra tỷ giá đã duyệt' })
+        .expect(409);
+      await api()
+        .post(`/api/v1/admin/fx-rates/nonexistent-rate/${action}`)
+        .set(auth(finance2))
+        .send({ reason: 'Tỷ giá không tồn tại' })
+        .expect(404);
+    }
+
     // Authenticated users can read the active approved rate
     const active = await api()
       .get('/api/v1/fx-rates/active?baseCode=CNY&quoteCode=VND')
@@ -323,6 +352,65 @@ describeDb('Manual international / CNY settlements & two-person FX rates (P5.14)
       .expect(200);
     expect(active.body.id).toBe(approvedRateId);
     expect(active.body.rate).toBe('3585.5');
+  });
+
+  it('rejects foreign or missing vouchers and permits rejection before any ledger posting', async () => {
+    const ownerVoucher = await uploadVoucher(finance1, 'png', 31);
+    const anotherVoucher = await uploadVoucher(finance2, 'png', 32);
+    const settlementInput = {
+      direction: 'INBOUND',
+      exchangeRateId: approvedRateId,
+      foreignAmount: 100,
+      externalRef: `${EXT_REF_PREFIX}${randomUUID().slice(0, 8)}-REJECT`,
+      transferredAt: new Date().toISOString(),
+      fileObjectIds: [ownerVoucher],
+      supplierId,
+    };
+    const endpoint = '/api/v1/admin/fx-settlements';
+    const missingId = 'c' + randomUUID().replaceAll('-', '').slice(0, 24);
+    for (const [overrides, status] of [
+      [{ exchangeRateId: missingId }, 404],
+      [{ feeCurrency: 'USD', feeAmount: 10 }, 400],
+      [{ fileObjectIds: [missingId] }, 404],
+      [{ fileObjectIds: [anotherVoucher] }, 403],
+    ] as const) {
+      await api()
+        .post(endpoint)
+        .set(auth(finance1))
+        .send({ ...settlementInput, ...overrides })
+        .expect(status);
+    }
+
+    const created = await api()
+      .post(endpoint)
+      .set(auth(finance1))
+      .send(settlementInput)
+      .expect(201);
+    const id: string = created.body.id;
+    const listed = await api()
+      .get(endpoint)
+      .set(auth(finance2))
+      .query({ status: 'PENDING_APPROVAL', baseCurrency: 'CNY', supplierId })
+      .expect(200);
+    expect(listed.body.items).toEqual(expect.arrayContaining([expect.objectContaining({ id })]));
+    await api()
+      .get(`${endpoint}/${id}/files/${anotherVoucher}/download`)
+      .set(auth(finance2))
+      .expect(404);
+    await api().get(`${endpoint}/nonexistent-settlement`).set(auth(finance2)).expect(404);
+
+    const reject = () =>
+      api()
+        .post(`${endpoint}/${id}/reject`)
+        .set(auth(finance2))
+        .send({ reason: 'Nội dung chứng từ không khớp giao dịch' });
+    const rejected = await reject().expect(200);
+    expect(rejected.body).toMatchObject({
+      status: 'REJECTED',
+      baseLedgerTxId: null,
+      quoteLedgerTxId: null,
+    });
+    await reject().expect(409);
   });
 
   it('records CNY + VND manual settlement with immutable vouchers and balances ledger per currency', async () => {
