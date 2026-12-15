@@ -364,6 +364,17 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     const downloaded = await fetch(attachment.url);
     expect(downloaded.ok).toBe(true);
     expect(downloaded.headers.get('content-type')).toContain('image/');
+    const fileUrl = new URL(attachment.url);
+    if (fileUrl.pathname.startsWith('/signed-media/')) {
+      expect(fileUrl.origin).toBe(new URL(baseURL!).origin);
+      expect(downloaded.headers.get('cache-control')).toContain('no-store');
+      expect(downloaded.headers.get('content-security-policy')).toContain('sandbox');
+      const unsigned = fileUrl.origin + fileUrl.pathname;
+      expect((await fetch(unsigned)).status).toBe(403);
+      expect((await fetch(unsigned.replace('/signed-media/', '/'))).status).toBe(403);
+      fileUrl.searchParams.set('X-Amz-Signature', '0'.repeat(64));
+      expect((await fetch(fileUrl)).status).toBe(403);
+    }
     await staff
       .getByText('样品已准备 ' + key, { exact: true })
       .locator('..')

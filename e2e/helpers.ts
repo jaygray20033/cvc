@@ -392,6 +392,16 @@ export async function putPresignedS3(
   extraHeaders: Record<string, string> = {},
 ): Promise<number> {
   const parsed = new URL(uploadUrl);
+  if (parsed.pathname.startsWith('/signed-media/')) {
+    const res = await fetch(parsed, {
+      method: 'PUT',
+      headers: { 'Content-Type': mime, ...extraHeaders },
+      body: new Uint8Array(buffer),
+      redirect: 'error',
+    });
+    await res.body?.cancel();
+    return res.status;
+  }
   const connectHost = parsed.hostname === 'seaweedfs' ? '127.0.0.1' : parsed.hostname;
   const connectPort = Number(parsed.port || 9000);
   return new Promise<number>((resolve, reject) => {

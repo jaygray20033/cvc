@@ -138,6 +138,14 @@ Phạm vi là Phase I và các luồng liên quan. Mã ứng dụng tại `c15d7
 
 Sau khi nạp lại API dev và worker, `/health`, `/ready`, danh sách sản phẩm và gian hàng trả 200. Truy cập danh sách kiểm duyệt không có phiên đăng nhập trả 401. Chưa ký nghiệm thu toàn bộ I5.1. Điều kiện chưa đạt trên tên miền được theo dõi riêng bên dưới.
 
+#### I5.1f · Kiểm thử lại với image production, 15/12/2026
+
+- [x] Từ `ba9c464`, chạy toàn bộ 153 bộ Jest API trên Docker với MySQL, Redis, SeaweedFS và Mailpit riêng, đạt 1.089/1.089 ca qua 4 nhóm. Vitest web đạt 78/78 ca trong 24 bộ. Hai cơ sở dữ liệu độc lập cho API và trình duyệt, không gửi thư thật hay gọi API dịch bên ngoài.
+- [x] Lượt đầu qua proxy đạt 19/20 kịch bản Chromium. H7 dừng ở bước khách mời gửi ảnh sau khi đã điều phối VN–TQ và hỏi lại giá. Chrome DevTools MCP xác nhận chính sách cùng nguồn chặn URL kho tệp trên cổng 9000. Đã sửa đường dẫn cho cả gửi và nhận, giữ nguyên chính sách trình duyệt. Trên database mới, toàn bộ 20/20 kịch bản đạt, gồm 6 tình huống T6, 4 tình huống T7, H6, H7, I4.3 và I5.1. Backend dùng image production với cấu hình test và dịch mô phỏng. Kiểm tra riêng hai bộ lưu trữ đạt 5/5, gồm hai ca mới. Lint và typecheck phần thay đổi đạt.
+- [x] Chrome DevTools MCP 1.16.0 trên Chromium kiểm tra 12 đường dẫn công khai ở 1440 px tiếng Việt và 360 px tiếng Trung, cùng 29 màn hình sau đăng nhập thuộc khách mua, nhà cung cấp, Mua hộ và Bán giùm. Trong 53 lượt trên bản mới không ghi nhận tràn ngang, ảnh hỏng, lỗi console hay yêu cầu tài nguyên khác tên miền. Trên website đang chạy chỉ mở 6 trang công khai ở 360 px. Cả 6 còn tham chiếu Google Fonts. Đây không phải kết quả kiểm tra từ mạng đại lục.
+- Khi triển khai phải cập nhật cả API, worker và cấu hình proxy HTTP hoặc HTTPS. Đặt `APP_URL` theo đúng nguồn web, `S3_ENDPOINT=http://seaweedfs:9000`, hai bucket mặc định và `S3_FORCE_PATH_STYLE=true`. Để trống `S3_PRESIGN_ENDPOINT` trên production dùng SeaweedFS tích hợp. Giá trị `same-origin` bật cùng cơ chế trên môi trường kiểm thử có proxy. Nếu dùng cấu hình riêng cũ, kiểm tra lại URL gửi tệp trước khi bàn giao.
+- Nginx chuyển tiếp GET và PUT qua `/signed-media/`. SeaweedFS xác thực chữ ký 5 phút. Tải lên và đọc thử trả 200. Thiếu chữ ký, chữ ký sai, hết hạn, sai đường dẫn hoặc truy cập trực tiếp tệp riêng đều trả 403. Phương thức không được hỗ trợ trả 405. Đã kiểm tra cú pháp cả hai cấu hình Nginx. Không mở cổng 9000 ra Internet.
+
 #### I5.1e · Xác minh tên miền và phần chờ nghiệm thu, 15/12/2026
 
 - Chỉ đọc [trang chủ](https://muahobangium.com/), [đăng nhập](https://muahobangium.com/login), [danh mục](https://muahobangium.com/market) và [danh bạ](https://muahobangium.com/gian-hang). Trang chủ tải `/assets/index-CasBM36N.js`, khác `/assets/index-C8AK6gS_.js` của build Vite dev. Chưa xác định commit, vai trò staging hay production của tên miền. Không thay đổi dữ liệu hay triển khai.

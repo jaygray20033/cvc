@@ -33,6 +33,7 @@ export class S3Service implements OnModuleInit {
   private readonly logger = new Logger(S3Service.name);
   private readonly client: S3Client;
   private readonly presignClient: S3Client;
+  private readonly signedMediaOrigin?: string;
   private readonly bucketPrivate: string;
   private readonly bucketPublic: string;
   private readonly publicMediaBase: string;
@@ -42,11 +43,17 @@ export class S3Service implements OnModuleInit {
   constructor(config: ConfigService) {
     const endpoint = config.get<string>('s3.endpoint', '');
     const configuredPresignEndpoint = config.get<string>('s3.presignEndpoint', '');
-    const isJestRuntime = Boolean(process.env.JEST_WORKER_ID);
-    const effectivePresignEndpoint = isJestRuntime
-      ? endpoint
-      : configuredPresignEndpoint ||
-        (endpoint === 'http://seaweedfs:9000' ? 'http://localhost:9000' : endpoint);
+    const selfHosted = endpoint.replace(/\/+$/, '') === 'http://seaweedfs:9000';
+    const useProxy =
+      selfHosted &&
+      (!configuredPresignEndpoint || configuredPresignEndpoint === 'same-origin') &&
+      (config.get<boolean>('app.isProduction') || configuredPresignEndpoint === 'same-origin');
+    if (useProxy) this.signedMediaOrigin = new URL(config.getOrThrow<string>('app.appUrl')).origin;
+    const effectivePresignEndpoint =
+      useProxy || process.env.JEST_WORKER_ID
+        ? endpoint
+        : configuredPresignEndpoint ||
+          (endpoint === 'http://seaweedfs:9000' ? 'http://localhost:9000' : endpoint);
 
     const baseClientConfig = {
       region: config.get<string>('s3.region', 'us-east-1'),
@@ -114,8 +121,16 @@ export class S3Service implements OnModuleInit {
     return `kyc/${userId}/${documentId}`;
   }
 
+  // The proxy strips only the prefix and restores the signed Host. Keep query bytes intact.
+  private browserUrl(signed: string): string {
+    if (!this.signedMediaOrigin) return signed;
+    const url = new URL(signed);
+    if (url.origin !== 'http://seaweedfs:9000') throw new Error('INVALID_STORAGE_ORIGIN');
+    return this.signedMediaOrigin + '/signed-media' + url.pathname + url.search;
+  }
+
   async presignPut(bucket: string, key: string, mime: string): Promise<string> {
-    return getSignedUrl(
+    const signed = await getSignedUrl(
       this.presignClient,
       new PutObjectCommand({
         Bucket: bucket,
@@ -125,12 +140,18 @@ export class S3Service implements OnModuleInit {
       }),
       { expiresIn: 300 },
     );
+    return this.browserUrl(signed);
   }
 
   async presignGet(bucket: string, key: string): Promise<string> {
-    return getSignedUrl(this.presignClient, new GetObjectCommand({ Bucket: bucket, Key: key }), {
-      expiresIn: 300, // 5 minutes, per P2.12 "short lived links"
-    });
+    const signed = await getSignedUrl(
+      this.presignClient,
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
+      {
+        expiresIn: 300, // 5 minutes, per P2.12 "short lived links"
+      },
+    );
+    return this.browserUrl(signed);
   }
 
   async exists(bucket: string, key: string): Promise<boolean> {
