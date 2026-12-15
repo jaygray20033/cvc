@@ -8,7 +8,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { DistributedLockService } from './distributed-lock.service';
 import { DEAD_LETTER_QUEUE } from './queue.constants';
+import { QueueProcessor } from './queue.processor';
 import { QueueService } from './queue.service';
+import { workerHealthServer } from './worker-health';
 
 // Integration tests for the BullMQ layer (P2.19) against the dev stack:
 // retries with backoff, dead-letter, idempotent enqueue, distributed lock,
@@ -61,6 +63,12 @@ function extractToken(mail: MailDetail): string {
 }
 
 describeDb('Queue layer (integration: P2.19)', () => {
+  it('reports ready after the configured queues connect to Redis', async () => {
+    await request(workerHealthServer(app.get(QueueProcessor)))
+      .get('/health')
+      .expect(200);
+  });
+
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = module.createNestApplication();

@@ -3,17 +3,19 @@ import { Logger } from 'nestjs-pino';
 
 import { AppModule } from './app.module';
 import { QueueProcessor } from './queue/queue.processor';
+import { workerHealthServer } from './queue/worker-health';
 
 // Background worker process (same image as api, different command, P2.19).
-// Boots the Nest context without an HTTP listener: QueueProcessor's
-// onModuleInit starts the BullMQ workers (same handler registry as the api
-// container), then the process idles until SIGTERM.
+// QueueProcessor starts BullMQ during Nest initialization. Only the loopback
+// interface answers the health check inherited from the shared API image.
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.createApplicationContext(AppModule, { bufferLogs: true });
   app.useLogger(app.get(Logger));
-  app.get(QueueProcessor); // workers start on module init
+  const probe = workerHealthServer(app.get(QueueProcessor));
+  probe.listen(3000, '127.0.0.1');
 
   const shutdown = async (): Promise<void> => {
+    probe.close();
     await app.close();
     process.exit(0);
   };

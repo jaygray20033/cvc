@@ -138,6 +138,11 @@ Phạm vi là Phase I và các luồng liên quan. Mã ứng dụng tại `c15d7
 
 Sau khi nạp lại API dev và worker, `/health`, `/ready`, danh sách sản phẩm và gian hàng trả 200. Truy cập danh sách kiểm duyệt không có phiên đăng nhập trả 401. Chưa ký nghiệm thu toàn bộ I5.1. Điều kiện chưa đạt trên tên miền được theo dõi riêng bên dưới.
 
+#### I5.1g · Kiểm tra trạng thái worker, 15/12/2026
+
+- [x] Image dùng chung kiểm tra `GET http://127.0.0.1:3000/health` nhưng worker trước đây không mở trình nghe HTTP. Docker báo `unhealthy` dù BullMQ vẫn xử lý tác vụ. Worker hiện chỉ lắng nghe trên địa chỉ nội bộ của container, kiểm tra kết nối Redis và các hàng đợi đang chạy. Không công khai cổng hoặc tuyến API.
+- [x] Chạy lại hai bộ kiểm thử hàng đợi và trạng thái worker, đạt 9/9 ca, gồm hai ca mới. Lint, typecheck API, Compose và build image production đạt. Docker xác nhận worker mới `healthy`, `/health` trả 200 và `/api/v1/me` trả 404. Trong một tiến trình thử riêng cùng image, chủ động ngắt rồi nối lại client Redis của QueueProcessor cho kết quả 200 → 503 → 200. Không thử dừng dịch vụ Redis hay đo thời gian tự kết nối lại khi hạ tầng gặp sự cố.
+
 #### I5.1f · Kiểm thử lại với image production, 15/12/2026
 
 - [x] Từ `ba9c464`, chạy toàn bộ 153 bộ Jest API trên Docker với MySQL, Redis, SeaweedFS và Mailpit riêng, đạt 1.089/1.089 ca qua 4 nhóm. Vitest web đạt 78/78 ca trong 24 bộ. Hai cơ sở dữ liệu độc lập cho API và trình duyệt, không gửi thư thật hay gọi API dịch bên ngoài.

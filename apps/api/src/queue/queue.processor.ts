@@ -541,6 +541,14 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  isReady(): boolean {
+    return (
+      this.connection.status === 'ready' &&
+      this.workers.length > 0 &&
+      this.workers.every((worker) => worker.isRunning() && !worker.isPaused())
+    );
+  }
+
   async onModuleDestroy(): Promise<void> {
     await Promise.all(this.workers.map((w) => w.close()));
     await this.connection.quit();
