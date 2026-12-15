@@ -61,6 +61,9 @@ export default (env: Env) => ({
   },
   catalogTranslate: {
     provider: env.CATALOG_TRANSLATE_PROVIDER,
+    geminiKey: env.CATALOG_GEMINI_FREE_API_KEY,
+    geminiUnbilled: env.CATALOG_GEMINI_UNBILLED_PROJECT === 'true',
+    openrouterKey: env.CATALOG_OPENROUTER_FREE_API_KEY,
     dailyChars: env.CATALOG_TRANSLATE_DAILY_CHARS,
   },
   translate: {

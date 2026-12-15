@@ -2,11 +2,10 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { RedisService } from '../redis/redis.service';
-import { protectText } from './catalog-text';
-import {
-  catalogTranslationEnabled,
-  CatalogTranslationsService,
-} from './catalog-translations.service';
+import { ProviderUnavailable, translateRemote } from './catalog-remote';
+import { protectText, restoreText } from './catalog-text';
+import { catalogRoutes } from './catalog-translation-routes';
+import { CatalogTranslationsService } from './catalog-translations.service';
 
 export abstract class CatalogTranslator {
   abstract translate(text: string): Promise<string>;
@@ -35,25 +34,44 @@ export class CatalogTranslationTask {
   ) {}
 
   async run(id: string, lastAttempt: boolean) {
-    if (!catalogTranslationEnabled(this.config)) return;
-    const field = await this.translations.pendingField(id);
-    if (!field) return;
-    const { text } = protectText(field);
-    const key = 'catalog:chars:' + new Date().toISOString().slice(0, 10);
+    const routes = catalogRoutes(this.config);
+    if (!routes.length) return;
     try {
-      if (
-        !(await this.redis.reserveQuota(
-          key,
-          Array.from(text).length,
-          this.config.get<number>('catalogTranslate.dailyChars', 0),
-          172800,
-        ))
-      ) {
-        await this.translations.record(id, { kind: 'failed' });
+      for (const route of routes) {
+        const cooldown = 'catalog:cooldown:' + route.provider;
+        if (route.provider !== 'stub' && (await this.redis.get(cooldown))) continue;
+        // Re-read before each external call. The source may have changed during a timeout.
+        const field = await this.translations.pendingField(id);
+        if (!field) return;
+        const { text } = protectText(field);
+        if (
+          !(await this.redis.reserveQuota(
+            'catalog:chars:' + new Date().toISOString().slice(0, 10),
+            Array.from(text).length,
+            this.config.get<number>('catalogTranslate.dailyChars', 0),
+            172800,
+          ))
+        ) {
+          await this.translations.record(id, { kind: 'failed' });
+          return;
+        }
+        let translated: string;
+        try {
+          translated =
+            route.provider === 'stub'
+              ? await this.adapter.translate(text)
+              : await translateRemote(route, text);
+          // Invalid placeholders or invented numbers must trigger fallback before saving.
+          restoreText(field, translated);
+        } catch (error) {
+          if (error instanceof ProviderUnavailable && [401, 403, 429].includes(error.status))
+            await this.redis.setWithTtl(cooldown, '1', error.status === 429 ? 60000 : 600000);
+          continue;
+        }
+        await this.translations.record(id, { kind: 'machine', text: translated });
         return;
       }
-      const translated = await this.adapter.translate(text);
-      await this.translations.record(id, { kind: 'machine', text: translated });
+      throw new Error('CATALOG_PROVIDERS_EXHAUSTED');
     } catch (error) {
       if (error instanceof ConflictException) return;
       if (lastAttempt) {

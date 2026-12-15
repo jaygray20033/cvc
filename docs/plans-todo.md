@@ -111,6 +111,19 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 - [x] **I5.2a · Kết nối ở backend** — Codex đã thêm `@vitalets/google-translate-api@9.2.1`, [Gemini qua API tương thích OpenAI](https://ai.google.dev/gemini-api/docs/openai) và [OpenRouter Free](https://openrouter.ai/docs/guides/routing/routers/free-router). Gửi văn bản đã thay thông số bằng ký hiệu, khóa chỉ ở header, không chuyển hướng, timeout 12 giây, bỏ kết quả thiếu hoặc chứa thông tin riêng tư. Docker dev build lại image API, 12/12 test mô phỏng và typecheck đạt. Chưa gọi dịch vụ thật.
 
+- [x] **I5.2b · Dịch dự phòng trong hàng đợi** — Khi một dịch vụ lỗi, thiếu ký hiệu hoặc tự thêm số, thử dịch vụ kế tiếp nếu còn hạn mức và bài vẫn công khai đúng phiên bản. Chỉ lưu kết quả hợp lệ. Ngày 15/12/2026 đạt 44/44 test ở 13 bộ trong Docker, gồm MySQL, Redis và BullMQ, cùng typecheck API. [Kiểm thử chuyển dịch vụ](../apps/api/src/catalog/i52-routing.spec.ts) dùng phản hồi giả lập, không gọi dịch vụ ngoài.
+
+Build image API production đạt. Chạy image với mạng tắt và khóa giả đã xác nhận nạp được thư viện Google, tắt mặc định, chọn đúng dịch vụ khi có hoặc thiếu khóa và chặn gọi ngoài trong dev.
+
+##### Bật dịch sản phẩm và gian hàng trên máy chủ
+
+- Giữ `CATALOG_TRANSLATE_PROVIDER=off` cho đến khi sẵn sàng gửi văn bản công khai ra ngoài. Dev/test chỉ chạy mô phỏng với `stub`. Không đổi cấu hình dịch chat Deal Room. Trình duyệt không gọi dịch vụ dịch hoặc nhận khóa.
+- Trong `.env` trên máy chủ, dùng `NODE_ENV=production` và `CATALOG_TRANSLATE_PROVIDER=free`. Tạo lại cả API và worker từ image mới. Với `free`, hệ thống thử Google trước, sau đó Gemini rồi OpenRouter khi lỗi hoặc bản dịch không đạt. Không có khóa AI thì chỉ dùng Google. Chọn `google` để chỉ dùng Google dù có khóa. [Thư viện Google Translate](https://github.com/vitalets/google-translate-api) không chính thức, có thể bị chặn theo IP hoặc giới hạn yêu cầu.
+- Gemini dùng `gemini-3.5-flash-lite`. Chỉ đặt `CATALOG_GEMINI_FREE_API_KEY` kèm `CATALOG_GEMINI_UNBILLED_PROJECT=true` sau khi xác nhận dự án [Gemini](https://ai.google.dev/gemini-api/docs/pricing) chưa bật thanh toán. Hệ thống không tự xác minh tài khoản. Gói miễn phí có thể dùng nội dung để cải thiện sản phẩm theo [điều khoản Gemini](https://ai.google.dev/gemini-api/terms). Không nhập dữ liệu bí mật vào nội dung công khai.
+- OpenRouter dùng `CATALOG_OPENROUTER_FREE_API_KEY`, chọn `openrouter/free`, giới hạn giá đầu vào và đầu ra bằng 0, yêu cầu [nhà cung cấp không thu thập dữ liệu](https://openrouter.ai/docs/guides/routing/provider-selection). Nếu không có mô hình phù hợp, tác vụ có thể thất bại. Không đưa khóa vào mã web, Git hay biên bản kiểm thử.
+- Mỗi lần thử dịch vụ đều tính vào `CATALOG_TRANSLATE_DAILY_CHARS` dùng chung theo UTC. Chỉ dịch trường đã lọc, tối đa 5.000 đơn vị UTF-16 sau khi che thông số. Worker kiểm tra lại phiên bản trước mỗi lần gửi. Production nhận tối đa 1 tác vụ mỗi 4 giây, tối đa 3 lượt, đợi 30 rồi 60 giây. Tạm ngừng riêng dịch vụ 60 giây khi nhận 429, 10 phút khi nhận 401/403. Nếu không dịch được, khách vẫn đọc bản gốc. Dịch bù bài cũ theo I4.2b.
+- [ ] **Nghiệm thu dịch thật** — Kiểm tra máy chủ truy cập được các dịch vụ đã chọn. Thử một bài công khai được phép sử dụng, đối chiếu bản Việt, mã hàng, thông số và nút xem gốc. Xác nhận không phát sinh phí trước khi dịch bù hàng loạt. Chưa triển khai hoặc kiểm tra từ mạng Trung Quốc đại lục.
+
 #### Biên bản kiểm thử dev ngày 15/12/2026
 
 Phạm vi là Phase I và các luồng liên quan. Mã ứng dụng tại `c15d7c5` cùng bộ test `52ee3d0` và ca tắt dịch bên dưới. Không cộng trùng các lần chạy lại ở từng mục. Các lệnh pnpm chạy từ `/work` trong Docker.
@@ -135,7 +148,7 @@ Sau khi nạp lại API dev và worker, `/health`, `/ready`, danh sách sản ph
 
 - [Kịch bản API](../apps/api/src/catalog/i51-store-workflow.integration.spec.ts) đi từ tài khoản NCC đến khách Việt qua MySQL, Redis và BullMQ. Hồ sơ chờ duyệt chưa công khai, hết hạn mức vẫn giữ bản gốc, admin yêu cầu dịch lại thành công. Bản sửa của NCC không thay thế bài đang hiển thị cho tới khi được duyệt. Tìm tiếng Việt không dấu thấy bản mới và loại bản cũ. Đạt 7/7 test cùng các bộ kiểm tra hồ sơ, tệp, quyền và riêng tư với thời hạn 60 giây mỗi test. Lượt đầu có truy vấn thử vượt giới hạn 48 và ca sao lưu tệp vượt 5 giây.
 - [Playwright](../e2e/i43-catalog.spec.ts) thử giao diện với phản hồi mô phỏng ở 360 và 1440 px, chuyển Việt–Trung, giữ tùy chọn, hiện bản gốc khi chờ hoặc lỗi rồi khôi phục và xem bản gốc mới. Cùng H6 và H7 đạt 9/9 trên Chromium bằng Playwright 1.65.2 với Vite preview và API dev tại `c15d7c5`. H7 có khách, VN, TQ và khách mời thực hiện giao dịch thử trên Docker dev. Lượt dùng Vite dev server vượt ngưỡng 2 MiB do tải mã phát triển. Bản build qua đúng ngưỡng gốc.
-- Để dừng dịch, đặt `CATALOG_TRANSLATE_PROVIDER=off` và tạo lại cả API lẫn worker với cấu hình mới. Xác minh không thêm job mới, API dịch bù trả 409 cho admin toàn quyền và bài gốc vẫn đọc được. Tắt tác vụ không gỡ bản dịch đã lưu. Nếu cần ẩn một bản dịch sai, lưu bản sửa tay chờ duyệt và kiểm tra lại trang công khai. Khi bật lại, dùng dịch bù theo lô I4.2b. Hiện chỉ có bộ mô phỏng trong dev/test, chưa có dịch vụ dịch thật.
+- Để dừng dịch, đặt `CATALOG_TRANSLATE_PROVIDER=off` và tạo lại cả API lẫn worker với cấu hình mới. Xác minh không thêm job mới, API dịch bù trả 409 cho admin toàn quyền và bài gốc vẫn đọc được. Tắt tác vụ không gỡ bản dịch đã lưu. Nếu cần ẩn một bản dịch sai, lưu bản sửa tay chờ duyệt và kiểm tra lại trang công khai. Khi bật lại, dùng dịch bù theo lô I4.2b. Dev/test chỉ dùng bộ mô phỏng. Cấu hình production xem I5.2.
 
 #### I5.1c · Kiểm tra dữ liệu công khai, 15/12/2026
 

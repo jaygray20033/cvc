@@ -197,7 +197,12 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
           if (!handler) throw new Error(`No handler for job ${name}/${job.name}`);
           return handler(job.data as JobData, job);
         },
-        { connection: this.connection, concurrency: 5 },
+        {
+          connection: this.connection,
+          ...(name === 'catalog' && this.config.get('app.nodeEnv') === 'production'
+            ? { concurrency: 1, limiter: { max: 1, duration: 4000 } }
+            : { concurrency: 5 }),
+        },
       );
       worker.on(
         'failed',

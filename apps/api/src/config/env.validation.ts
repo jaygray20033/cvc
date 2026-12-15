@@ -79,7 +79,10 @@ const envSchema = z
     INVOICE_PROVIDER_KEY: z.string().optional().default(''),
     SHIPPING_PROVIDER: z.enum(['manual']).default('manual'),
     TRANSLATE_PROVIDER: z.enum(['off', 'stub']).default('off'),
-    CATALOG_TRANSLATE_PROVIDER: z.enum(['off', 'stub']).default('off'),
+    CATALOG_TRANSLATE_PROVIDER: z.enum(['off', 'stub', 'google', 'free']).default('off'),
+    CATALOG_GEMINI_FREE_API_KEY: z.string().trim().default(''),
+    CATALOG_GEMINI_UNBILLED_PROJECT: z.enum(['true', 'false']).default('false'),
+    CATALOG_OPENROUTER_FREE_API_KEY: z.string().trim().default(''),
     CATALOG_TRANSLATE_DAILY_CHARS: z.coerce.number().int().min(0).max(100000000).default(100000),
     TRANSLATION_PROVIDER_KEY: z.string().optional().default(''),
 

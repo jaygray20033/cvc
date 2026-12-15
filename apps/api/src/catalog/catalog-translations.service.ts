@@ -13,6 +13,7 @@ import { QueueService } from '../queue/queue.service';
 import { RedisService } from '../redis/redis.service';
 import { readSource, type Target } from './catalog-source';
 import { isCatalogTextSafe, protectText, restoreText } from './catalog-text';
+import { catalogRoutes } from './catalog-translation-routes';
 type Change =
   | { kind: 'retry' }
   | { kind: 'machine'; text: string }
@@ -21,10 +22,7 @@ type Change =
   | { kind: 'failed' };
 
 export function catalogTranslationEnabled(config: ConfigService) {
-  return (
-    ['development', 'test'].includes(config.get<string>('app.nodeEnv', '')) &&
-    config.get('catalogTranslate.provider') === 'stub'
-  );
+  return catalogRoutes(config).length > 0;
 }
 
 @Injectable()
@@ -67,7 +65,10 @@ export class CatalogTranslationsService {
       opts: {
         jobId: 'catalog-' + id,
         attempts: 3,
-        backoff: { type: 'exponential', delay: 1000 },
+        backoff: {
+          type: 'exponential',
+          delay: this.config.get('app.nodeEnv') === 'production' ? 30000 : 1000,
+        },
         removeOnComplete: true,
         removeOnFail: true,
       },
