@@ -438,13 +438,24 @@ export class AdminPortalService {
   async updateUserRoles(actor: AccessPayload, userId: string, input: UpdateUserRolesInput) {
     const existing = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: { userRoles: { select: { role: true } } },
+      include: {
+        userRoles: { select: { role: true } },
+        sourcingStaffProfile: { select: { sourcingRole: true, isActive: true } },
+      },
     });
     if (!existing) throw new NotFoundException('Người dùng không tồn tại.');
 
     const hasAdmin = input.roles.includes(Role.Admin);
     const desiredGroups = hasAdmin ? (input.adminGroups ?? []) : [];
     const desiredAll = [...new Set<string>([...input.roles, ...desiredGroups])];
+    // Platform role edits must not silently detach the CN workspace from an active profile.
+    if (
+      input.roles.includes(Role.Sales) &&
+      existing.sourcingStaffProfile?.isActive &&
+      existing.sourcingStaffProfile.sourcingRole === 'CN_SOURCING'
+    ) {
+      desiredAll.push('cn_sourcing');
+    }
 
     if (actor.sub === userId && !desiredAll.includes('admin_super')) {
       throw new BadRequestException('Không thể tự gỡ quyền admin_super của chính mình.');

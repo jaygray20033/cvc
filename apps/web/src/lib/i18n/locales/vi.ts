@@ -2294,6 +2294,27 @@ export const vi = {
       denied: 'Không có quyền quản lý ngành hàng.',
     },
     teams: {
+      createStaff: 'Tạo hồ sơ tìm nguồn Trung Quốc',
+      accountEmail: 'Email tài khoản hiện có',
+      invalidEmail: 'Nhập địa chỉ email hợp lệ.',
+      findAccount: 'Kiểm tra tài khoản',
+      scopeHint:
+        'Nhân viên chỉ nhận phiếu của các đội đã chọn. Quyền kho mặc định cho phép xem liên hệ và giá vốn. Bạn có thể điều chỉnh riêng ở mục quyền kho bên dưới.',
+      grantSales:
+        'Tôi xác nhận cấp thêm vai trò Kinh doanh CVC (sales). Các phiên cũ sẽ kết thúc. Nếu chưa bật xác thực hai lớp, nhân viên cần đăng nhập bằng OTP email để thiết lập.',
+      selectTeams: 'Đã chọn {{count}} đội',
+      allActive: 'Chọn tất cả đội đang nhận phiếu',
+      noActive: 'Hiện chưa có đội nào nhận phiếu.',
+      needTeam: 'Chọn ít nhất một đội.',
+      confirmStaff: 'Tạo hồ sơ và phân đội',
+      notFound: 'Không tìm thấy tài khoản đang hoạt động với email này.',
+      conflict:
+        'Hồ sơ đã tồn tại hoặc vai trò đã thay đổi. Kiểm tra lại tài khoản và danh sách phân công.',
+      inactive: 'Đội đã ngừng nhận phiếu. Tải lại để chọn đội khác.',
+      ineligible:
+        'Chỉ dùng tài khoản đang có vai trò khách mua hoặc nhân viên, không kiêm nhiệm vai trò khác.',
+      forbidden: 'Chỉ Admin toàn quyền được tạo hồ sơ.',
+      staffSaved: 'Đã tạo hồ sơ và phân đội. Sau khi đăng nhập, chọn vai trò Kinh doanh CVC.',
       title: 'Đội tìm nguồn Trung Quốc',
       code: 'Mã đội',
       nameVi: 'Tên tiếng Việt',

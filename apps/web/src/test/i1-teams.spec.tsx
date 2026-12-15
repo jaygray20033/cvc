@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 
+import { CN_SOURCING_TEAMS } from '@cvc/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
@@ -7,7 +8,7 @@ import { expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/components/ui';
 import { SourcingTeamsPanel } from '@/features/admin/components/SourcingTeamsPanel';
 import { WarehouseAccessPanel } from '@/features/admin/components/WarehouseAccessPanel';
-import { apiRequest } from '@/lib/api-client';
+import { ApiClientError, apiRequest } from '@/lib/api-client';
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api-client')>()),
@@ -65,6 +66,9 @@ it('creates CN10, pauses a team and sends versioned staff changes', async () => 
   await waitFor(() => expect(select).toBeEnabled());
   fireEvent.change(select, { target: { value: 'u1' } });
   fireEvent.click(screen.getByRole('checkbox', { name: /CN10/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /CN10/ }));
+  expect(screen.getByRole('checkbox', { name: /CN10/ })).not.toBeChecked();
+  fireEvent.click(screen.getByRole('checkbox', { name: /CN10/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   await waitFor(() =>
     expect(mock).toHaveBeenCalledWith(path + '/members/u1', {
@@ -72,4 +76,118 @@ it('creates CN10, pauses a team and sends versioned staff changes', async () => 
       body: { codes: ['CN10'], updatedAt: staff.updatedAt },
     }),
   );
+});
+
+it('checks the existing account, requires explicit sales access and selects only active teams', async () => {
+  const path = '/api/v1/admin/sourcing-teams';
+  const email = 'staff@example.com';
+  const teams = [
+    ...CN_SOURCING_TEAMS.map((team) => ({ ...team, isActive: true })),
+    { code: 'CN10', nameVi: 'Gốm', isActive: false },
+  ];
+  const codes = CN_SOURCING_TEAMS.map((t) => t.code);
+  const member = { id: 'u2', name: 'Lin', codes, updatedAt: '2026-12-15T00:00:00.000Z' };
+  let created = false;
+  const mock = vi
+    .mocked(apiRequest)
+    .mockReset()
+    .mockImplementation(async (url) => {
+      if (url === path + '/candidates')
+        return { id: member.id, name: member.name, email, needsSales: true };
+      if (url === path + '/members') {
+        created = true;
+        return member;
+      }
+      return { teams, staff: created ? [member] : [] };
+    });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ToastProvider>
+        <SourcingTeamsPanel />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByText('Tạo hồ sơ tìm nguồn Trung Quốc'));
+  fireEvent.change(screen.getByLabelText('Email tài khoản hiện có'), { target: { value: email } });
+  fireEvent.click(screen.getByText('Kiểm tra tài khoản'));
+  const submit = await screen.findByRole('button', { name: 'Tạo hồ sơ và phân đội' });
+  expect(mock).toHaveBeenCalledWith(path + '/candidates', { method: 'POST', body: { email } });
+  expect(submit).toBeDisabled();
+  expect(screen.queryByRole('checkbox', { name: /CN10/ })).toBeNull();
+  fireEvent.click(screen.getByLabelText('Chọn tất cả đội đang nhận phiếu'));
+  expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận/ }));
+  expect(submit).toBeEnabled();
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(mock).toHaveBeenCalledWith(path + '/members', {
+      method: 'POST',
+      body: { email, userId: member.id, codes, grantSales: true },
+    }),
+  );
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue(member.id));
+  expect(screen.getByRole('checkbox', { name: /CN09/ })).toBeChecked();
+});
+
+it('assigns a single team to existing sales staff without granting another platform role', async () => {
+  const path = '/api/v1/admin/sourcing-teams';
+  const email = 'sales@example.com';
+  const mock = vi
+    .mocked(apiRequest)
+    .mockReset()
+    .mockImplementation(async (url) => {
+      if (url === path + '/candidates')
+        return { id: 'existing', name: 'Li', email, needsSales: false };
+      if (url === path + '/members')
+        return {
+          id: 'existing',
+          name: 'Li',
+          codes: ['CN03'],
+          updatedAt: '2026-12-15T00:00:00.000Z',
+        };
+      return { teams: CN_SOURCING_TEAMS.map((t) => ({ ...t, isActive: true })), staff: [] };
+    });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ToastProvider>
+        <SourcingTeamsPanel />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByText('Tạo hồ sơ tìm nguồn Trung Quốc'));
+  fireEvent.change(screen.getByLabelText('Email tài khoản hiện có'), { target: { value: email } });
+  fireEvent.click(screen.getByText('Kiểm tra tài khoản'));
+  fireEvent.click(await screen.findByRole('checkbox', { name: /CN03/ }));
+  expect(screen.queryByRole('checkbox', { name: /Tôi xác nhận/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo hồ sơ và phân đội' }));
+  await waitFor(() =>
+    expect(mock).toHaveBeenCalledWith(path + '/members', {
+      method: 'POST',
+      body: { email, userId: 'existing', codes: ['CN03'], grantSales: false },
+    }),
+  );
+});
+
+it('shows a duplicate profile error without creating or replacing staff', async () => {
+  const mock = vi
+    .mocked(apiRequest)
+    .mockReset()
+    .mockResolvedValueOnce({ teams: [], staff: [] })
+    .mockRejectedValueOnce(
+      new ApiClientError({ status: 409, message: 'conflict', code: 'CONFLICT' }),
+    );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ToastProvider>
+        <SourcingTeamsPanel />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByText('Tạo hồ sơ tìm nguồn Trung Quốc'));
+  fireEvent.change(screen.getByLabelText('Email tài khoản hiện có'), {
+    target: { value: 'staff@example.com' },
+  });
+  fireEvent.click(screen.getByText('Kiểm tra tài khoản'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Hồ sơ đã tồn tại');
+  expect(mock).toHaveBeenCalledTimes(2);
 });
