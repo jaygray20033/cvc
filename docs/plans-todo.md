@@ -1,18 +1,18 @@
 # CVC · Kế hoạch triển khai và theo dõi tiến độ Phase H & I
 
-## Bảng theo dõi chung · 14/12/2026
+## Bảng theo dõi chung · 15/12/2026
 
 | Phạm vi                             | Tiến độ                                                  | Việc tiếp theo                                                    |
 | ----------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------- |
 | Phase H · Nền tảng hiện có          | H1–H6 đã triển khai trong mã nguồn, H7.2 đang nghiệm thu | [Đối chiếu các mục còn mở của H](#phase-h-dod) trước khi bàn giao |
-| Phase I · Nâng cấp theo yêu cầu TTH | 9/10 công việc, 5/6 kịch bản I5.1 đạt trên dev           | I5.1 · Chờ xác nhận bản triển khai, dịch thật và mạng đại lục     |
+| Phase I · Nâng cấp theo yêu cầu TTH | 9/10 công việc, 5/6 kịch bản I5.1 đạt trên dev           | I5.1 · Gán nhân sự, duyệt dịch và kiểm tra từ mạng đại lục        |
 
 **Cách cập nhật** — Mỗi ID là một công việc và một commit riêng. Khi bắt đầu, ghi người phụ trách, ngày và trạng thái vào nhật ký. Khi hoàn tất, đính kèm kết quả kiểm thử, mã commit, đánh dấu ô của ID và cập nhật tổng số trên bảng. Theo dõi nghiệm thu staging và triển khai thực tế riêng.
 
-| Ngày       | ID   | Trạng thái             | Người thực hiện | Bằng chứng hoặc điều còn vướng                                                                                                                                   |
-| ---------- | ---- | ---------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 14/12/2026 | I    | Đã khảo sát            | Codex           | Đã đối chiếu mã nguồn. Cần chốt dịch vụ dịch, chính sách duyệt và quyền xuất dữ liệu trước khi bật các tính năng tương ứng.                                      |
-| 15/12/2026 | I5.1 | Chờ nghiệm thu thực tế | Codex           | Docker dev từ `dc82cf4`, sao lưu `29b9193`, điều phối `655e689`, bảo mật `c15d7c5`, kiểm thử giao diện và dịch `52ee3d0`. Xem I5.1e về chênh lệch trên tên miền. |
+| Ngày       | ID   | Trạng thái             | Người thực hiện | Bằng chứng hoặc điều còn vướng                                                                                                                                                |
+| ---------- | ---- | ---------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 14/12/2026 | I    | Đã khảo sát            | Codex           | Đã đối chiếu mã nguồn. Cần chốt dịch vụ dịch, chính sách duyệt và quyền xuất dữ liệu trước khi bật các tính năng tương ứng.                                                   |
+| 15/12/2026 | I5.1 | Chờ nghiệm thu thực tế | Codex           | Docker dev từ `dc82cf4`, sao lưu `29b9193`, điều phối `655e689`, bảo mật `c15d7c5`, kiểm thử giao diện và dịch `52ee3d0`. Xem I5.1h về bản production và phần chờ nghiệm thu. |
 
 ## Phase I – Trung tâm dữ liệu TTH và dịch nội dung nhà cung cấp
 
@@ -138,6 +138,15 @@ Phạm vi là Phase I và các luồng liên quan. Mã ứng dụng tại `c15d7
 
 Sau khi nạp lại API dev và worker, `/health`, `/ready`, danh sách sản phẩm và gian hàng trả 200. Truy cập danh sách kiểm duyệt không có phiên đăng nhập trả 401. Chưa ký nghiệm thu toàn bộ I5.1. Điều kiện chưa đạt trên tên miền được theo dõi riêng bên dưới.
 
+#### I5.1h · Triển khai production và đối chiếu dữ liệu, 15/12/2026
+
+- [x] Codex triển khai `3f4ebaf` lên [muahobangium.com](https://muahobangium.com/). Theo xác nhận của chủ dự án, giữ PM2, MySQL và MinIO hiện có. Đã kiểm tra bản sao trước triển khai gồm 152 bảng, cấu hình và bản chạy cũ. Hai bucket ban đầu trống. Sau khi áp dụng 12 migration, 64/64 migration đã hoàn tất. Bản sao sau nhập có 166 bảng. Đã kiểm tra tệp nén và SHA-256, chưa diễn tập phục hồi trên máy khác.
+- [x] Chỉ chuyển API và worker CVC. Đã so sánh PID và trạng thái của 18 tiến trình PM2 khác, không có thay đổi. Kiểm tra Nginx đạt trước khi nạp lại cấu hình. API và worker trả 200. Trên VPS này cổng 3000 đã có dịch vụ dùng, nên bản chạy PM2 đặt riêng cổng kiểm tra worker là `127.0.0.1:13101`. Khi triển khai lại bằng PM2 cần giữ cấu hình này. Tệp không có chữ ký trả 403. Với chữ ký hợp lệ, MinIO trả đúng `NoSuchKey` cho khóa không tồn tại ở cả hai bucket. Chưa thử ghi tệp thật trên production.
+- [x] Chủ dự án cho phép công khai dữ liệu Excel và ảnh. Nhập thử và hoàn tác thành công trước khi ghi chính thức. Đã nạp 40 ngành trong Excel, giữ các ngành cũ, tổng cộng 48 ngành và 146 sản phẩm gồm 30 sản phẩm cũ. Kho có thêm 116 hồ sơ sản phẩm, 115 giá vốn, 2 NCC chờ xác minh và 53 bản ghi giá tham khảo có tên NCC. Không gán NCC cho 63 dòng thiếu tên. Giá tham khảo tính theo đơn vị, ngày ghi là ngày nhập kho. Cần xác nhận MOQ, thuế và điều kiện giao hàng trước khi báo giá. Không dùng thời gian giao hàng giả lập. Chưa tạo lô Mua hộ hoặc tin Bán giùm thiếu số liệu. Kiểm tra nhập lại không thêm bản ghi. Giữ nguyên 15 tài khoản, 1 đơn hàng và 3 lô cũ.
+- [x] API công khai trả đủ 116 mã sản phẩm Excel và 40 ngành tương ứng, 69 ảnh WebP tải thành công. Không thấy trường giá vốn hoặc tên hai NCC nội bộ trong danh sách sản phẩm nhập. API quản lý đội và duyệt dịch trả 401 với khách. [Kiểm thử Chromium tiếng Trung](../e2e/i51-public-zh.spec.ts) đạt trên production ở 360 px cho trang chủ, đăng nhập, danh mục và danh bạ khi chặn mọi yêu cầu khác nguồn. Kết quả này cập nhật lần kiểm tra trước triển khai ở I5.1e.
+- [x] Từ VPS, gọi riêng từng bộ dịch Google, Gemini và OpenRouter bằng cụm mẫu 白色台灯. Cả ba trả về “đèn bàn màu trắng”. Quét tại chỗ 146 sản phẩm và 3 gian hàng công khai không tìm thấy trường tiếng Trung đủ điều kiện dịch bù. Chưa nghiệm thu toàn bộ luồng đăng bài, chạy hàng đợi và duyệt bản dịch thật.
+- [ ] Có 9 đội CN01–CN09 nhưng chưa có nhân sự được phân vai tìm nguồn Trung Quốc. Cần danh sách tài khoản và mã đội do TTH chỉ định. Không dùng tài khoản quản trị để bàn giao cho nhân viên. Kiểm tra lại từ mạng đại lục theo I5.1e, gồm đăng nhập, tải ảnh, gửi bài, nhận và trả phiếu. Người duyệt song ngữ cần kiểm tra nội dung dịch thực tế.
+
 #### I5.1g · Kiểm tra trạng thái worker, 15/12/2026
 
 - [x] Image dùng chung kiểm tra `GET http://127.0.0.1:3000/health` nhưng worker trước đây không mở trình nghe HTTP. Docker báo `unhealthy` dù BullMQ vẫn xử lý tác vụ. Worker hiện chỉ lắng nghe trên địa chỉ nội bộ của container, kiểm tra kết nối Redis và các hàng đợi đang chạy. Không công khai cổng hoặc tuyến API.
@@ -151,7 +160,7 @@ Sau khi nạp lại API dev và worker, `/health`, `/ready`, danh sách sản ph
 - Khi triển khai phải cập nhật cả API, worker và cấu hình proxy HTTP hoặc HTTPS. Đặt `APP_URL` theo đúng nguồn web, `S3_ENDPOINT=http://seaweedfs:9000`, hai bucket mặc định và `S3_FORCE_PATH_STYLE=true`. Để trống `S3_PRESIGN_ENDPOINT` trên production dùng SeaweedFS tích hợp. Giá trị `same-origin` bật cùng cơ chế trên môi trường kiểm thử có proxy. Nếu dùng cấu hình riêng cũ, kiểm tra lại URL gửi tệp trước khi bàn giao.
 - Nginx chuyển tiếp GET và PUT qua `/signed-media/`. SeaweedFS xác thực chữ ký 5 phút. Tải lên và đọc thử trả 200. Thiếu chữ ký, chữ ký sai, hết hạn, sai đường dẫn hoặc truy cập trực tiếp tệp riêng đều trả 403. Phương thức không được hỗ trợ trả 405. Đã kiểm tra cú pháp cả hai cấu hình Nginx. Không mở cổng 9000 ra Internet.
 
-#### I5.1e · Xác minh tên miền và phần chờ nghiệm thu, 15/12/2026
+#### I5.1e · Xác minh tên miền trước triển khai và phần chờ nghiệm thu, 15/12/2026
 
 - Chỉ đọc [trang chủ](https://muahobangium.com/), [đăng nhập](https://muahobangium.com/login), [danh mục](https://muahobangium.com/market) và [danh bạ](https://muahobangium.com/gian-hang). Trang chủ tải `/assets/index-CasBM36N.js`, khác `/assets/index-C8AK6gS_.js` của build Vite dev. Chưa xác định commit, vai trò staging hay production của tên miền. Không thay đổi dữ liệu hay triển khai.
 - [Kiểm tra Chromium chỉ đọc](../e2e/i51-public-zh.spec.ts) trên bản build dev đạt. Trên tên miền, cả bốn trang trả 200, hiển thị tiếng Trung ở 360 px khi chặn tài nguyên ngoài. Điều kiện không phụ thuộc bên ngoài **chưa đạt** do tham chiếu `fonts.googleapis.com` và `fonts.gstatic.com`. Tải trang chủ bình thường có yêu cầu đến cả hai. Mã nguồn dev dùng font tự lưu. Sau khi xác nhận bản triển khai và cập nhật HTML/cache, chạy lại riêng `pnpm exec playwright test e2e/i51-public-zh.spec.ts` với `E2E_APP_URL` trỏ đến môi trường cần thử. Không chạy bộ tạo đơn thử trên tên miền đang phục vụ khách.
@@ -639,7 +648,7 @@ flowchart LR
 - **Phạm vi nghiệm thu đã chốt:** Luồng VN–TQ dùng `CONTRACT_PROVIDER=manual`, tải PDF song ngữ để ký và tải bản đã ký lên. Nhân viên VN gửi link dùng một lần cho NCC khách mời qua WeChat. SMTP xác minh với hộp thư kiểm thử của khách hàng VN. NCC đã có tài khoản tiếp tục nhận lời mời theo tùy chọn thông báo hiện hành. UAT vContract chuyển sang P5.1–P5.3 và thực hiện trước khi bật adapter thật. [Hướng dẫn vContract](integrations/vcontract.md)
 - **Kiểm tra sau khi chốt phạm vi:** Playwright đạt 3/3 trên bản web build, bao gồm hướng dẫn gửi WeChat xuất hiện sau khi tạo link và khách mời mở link để vào phòng. Vitest đạt 66/66, lint các tệp sửa, typecheck và build web đều đạt.
 - **Rà soát lại trước bàn giao:** Đối chiếu 41 sheet thấy 40 ngành, 116 dòng có tên sản phẩm sau khi loại tiêu đề, và 69 ảnh nhúng. File nguồn hiện có đủ 116/116 dòng sản phẩm trong seed, chưa có thêm dữ liệu để đạt mốc khoảng 300. Kiểm tra dev thấy 40 ngành và 116 sản phẩm Excel công khai, 3 lô Mua hộ, 118 lượt đăng hàng Bán giùm và 115 bản ghi báo giá Excel trong kho. Một số dòng thông số và ghi chú chứa giá mua dù trường giá vốn riêng bị loại. Lớp trả danh mục công khai, sản phẩm gian hàng và ca tìm nguồn nay lọc cả giá mua trong các trường văn bản. Dữ liệu giá trong kho nội bộ vẫn dùng cho Re-quote.
-- **Giao diện và production:** Đã sửa thanh điều hướng tài khoản tràn ngang ở 360 px và cách hiển thị banner để bảo toàn chữ trong ảnh. Kiểm tra HTTPS trực tiếp vẫn thấy bản production nạp Google Fonts. API công khai production trả 9 ngành và 30 sản phẩm, còn sản phẩm Excel dùng trong E2E trả 404. Bản build hiện tại dùng font tự host. Việc nghiệm thu mạng trên bản mới cần thực hiện sau khi triển khai.
+- **Giao diện trước khi triển khai I5.1h:** Đã sửa thanh điều hướng tài khoản tràn ngang ở 360 px và cách hiển thị banner để bảo toàn chữ trong ảnh. Kiểm tra HTTPS trực tiếp vẫn thấy bản production nạp Google Fonts. API công khai production trả 9 ngành và 30 sản phẩm, còn sản phẩm Excel dùng trong E2E trả 404. Bản build hiện tại dùng font tự host. Việc nghiệm thu mạng trên bản mới cần thực hiện sau khi triển khai.
 - **Tài khoản NCC:** Lời mời đặt mật khẩu dùng loại email bảo mật bắt buộc, cùng quy tắc với email đặt lại mật khẩu. Hạn mức email tùy chọn không được làm hoãn lời mời đến sau khi token hết hạn. Lịch sử gửi mail không lưu nội dung chứa token.
 - **Mobile Mua hộ:** `GET /api/v1/participations/:id` bổ sung `campaignName` cho người đã có quyền xem lượt tham gia. Tiêu đề và breadcrumb xuống dòng với tên dài. Bài VietQR dùng lô riêng mỗi lượt và kiểm tra quy trình ký tay, mã QR hiển thị cùng bước nộp minh chứng.
 - **Chạy lại trên bản đã sửa:** Playwright đạt 15/15 trên Docker dev. Kịch bản khách mời nhập PIN, gửi ảnh thật qua trình duyệt, kiểm tra tệp đã quét và tải lại qua API. Không ghi nhận yêu cầu đến các domain Google hay Facebook được theo dõi ở các ngữ cảnh khách, nhân viên TQ và khách mời. Vitest web đạt 66/66 bài ở 19 suite. Lint, typecheck và biên dịch API/web đạt.
