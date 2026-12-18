@@ -29,6 +29,7 @@ import {
   verifyEmailHtml,
   verifyEmailText,
 } from '../common/mail/mail.templates';
+import { isReservedCnRecipient } from '../common/mail/reserved-recipient';
 import { assertOwned } from '../common/policies/ownership';
 import { decryptAesGcm, encryptAesGcm } from '../common/utils/encryption';
 import { PrismaService } from '../prisma/prisma.service';
@@ -107,7 +108,7 @@ export class AuthService {
     }
 
     const existing = await this.prisma.user.findUnique({ where: { email: input.email } });
-    if (existing) {
+    if (existing || this.reservedRecipient(input.email)) {
       throw new ConflictException({
         code: AuthErrorCode.EmailTaken,
         message: 'Email đã được đăng ký.',
@@ -277,6 +278,10 @@ export class AuthService {
 
   // ------------------------------------------------- email OTP login (P2.2)
 
+  private reservedRecipient(email: string): boolean {
+    return isReservedCnRecipient(email, this.config.get<boolean>('app.isProduction', false));
+  }
+
   async otpRequest(input: OtpRequestInput, meta: RequestMeta): Promise<{ message: string }> {
     await this.assertSendLimit(
       [`auth:otp:send:email:${input.email}`, `auth:otp:send:ip:${meta.ip ?? 'unknown'}`],
@@ -285,7 +290,7 @@ export class AuthService {
 
     const genericMessage = 'Nếu email hợp lệ, mã OTP đã được gửi. Vui lòng kiểm tra hộp thư.';
     const user = await this.prisma.user.findUnique({ where: { email: input.email } });
-    if (!user || user.status === 'DISABLED') {
+    if (!user || user.status === 'DISABLED' || this.reservedRecipient(user.email)) {
       // Identical response for unknown emails: no account enumeration.
       return { message: genericMessage };
     }
@@ -341,7 +346,7 @@ export class AuthService {
       code: AuthErrorCode.OtpInvalid,
       message: 'Mã OTP không đúng hoặc đã hết hạn. Vui lòng yêu cầu mã mới.',
     });
-    if (!row) throw invalid;
+    if (!row || this.reservedRecipient(row.email)) throw invalid;
     if (row.expiresAt.getTime() < Date.now()) {
       await this.prisma.otpRequest.update({
         where: { id: row.id },
@@ -601,7 +606,12 @@ export class AuthService {
 
     const genericMessage = 'Nếu email tồn tại, hướng dẫn đặt lại mật khẩu đã được gửi.';
     const user = await this.prisma.user.findUnique({ where: { email: input.email } });
-    if (!user || user.status === 'DISABLED' || !user.passwordHash) {
+    if (
+      !user ||
+      user.status === 'DISABLED' ||
+      !user.passwordHash ||
+      this.reservedRecipient(user.email)
+    ) {
       return { message: genericMessage }; // no enumeration
     }
 
@@ -636,7 +646,12 @@ export class AuthService {
       where: { tokenHash: this.tokens.hashToken(input.token) },
       include: { user: true },
     });
-    if (!row || row.type !== 'PASSWORD_RESET' || row.usedAt) {
+    if (
+      !row ||
+      row.type !== 'PASSWORD_RESET' ||
+      row.usedAt ||
+      this.reservedRecipient(row.user.email)
+    ) {
       throw new BadRequestException({
         code: AuthErrorCode.ResetTokenInvalid,
         message: 'Đường dẫn đặt lại mật khẩu không hợp lệ hoặc đã được sử dụng.',
@@ -911,6 +926,7 @@ export class AuthService {
   }
 
   private async sendPasswordChangedNotice(email: string): Promise<void> {
+    if (this.reservedRecipient(email)) return;
     await this.mail.send({
       to: email,
       event: 'auth.password_changed',

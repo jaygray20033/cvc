@@ -19,6 +19,7 @@ import type { AccessPayload } from '../decorators/current-user.decorator';
 import { EMAIL_PROVIDER, type EmailProvider } from './email-provider';
 import type { ListAdminEmailsInput } from './mail.dto';
 import { appendUnsubscribeFooterText, renderResponsiveEmailLayout } from './mail.templates';
+import { isReservedCnRecipient } from './reserved-recipient';
 
 export interface SendMailInput {
   to: string;
@@ -81,6 +82,7 @@ export class MailService implements OnModuleDestroy {
   private readonly logger = new Logger(MailService.name);
   private readonly connection: Redis;
   private readonly queue: Queue;
+  private readonly production: boolean;
 
   constructor(
     @Inject(EMAIL_PROVIDER) private readonly provider: EmailProvider,
@@ -90,6 +92,7 @@ export class MailService implements OnModuleDestroy {
     private readonly audit: AuditService,
     config: ConfigService,
   ) {
+    this.production = config.get<boolean>('app.isProduction', false);
     this.connection = new Redis(config.get<string>('redis.url', 'redis://localhost:6379'), {
       maxRetriesPerRequest: null,
     });
@@ -110,6 +113,9 @@ export class MailService implements OnModuleDestroy {
     deferred: boolean;
     scheduledFor: Date | null;
   }> {
+    if (isReservedCnRecipient(input.to, this.production)) {
+      throw new ConflictException('Địa chỉ này không nhận thư từ hệ thống.');
+    }
     const inferredOtp = /\botp\b/i.test(input.subject);
     const inferredSensitive =
       input.sensitive ?? (input.category === 'OTP' || SENSITIVE_SUBJECT_RE.test(input.subject));
@@ -226,6 +232,13 @@ export class MailService implements OnModuleDestroy {
     attemptsMade = 0,
     maxAttempts = MAIL_JOB_ATTEMPTS,
   ): Promise<{ sent: boolean; deferred?: boolean; messageId?: string }> {
+    if (isReservedCnRecipient(payload.to, this.production)) {
+      await this.prisma.emailDeliveryLog.update({
+        where: { id: payload.logId },
+        data: { status: 'FAILED', failedAt: new Date(), lastError: 'Reserved recipient' },
+      });
+      return { sent: false };
+    }
     const now = new Date();
     const dayKey = vnDayKey(now);
     const [dailyLimit, warnRatio] = await Promise.all([

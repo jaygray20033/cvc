@@ -44,6 +44,8 @@ API quản trị yêu cầu `admin_super`. Dùng GET và POST `/api/v1/admin/sou
 
 #### I1.3 · Lập hồ sơ tìm nguồn Trung Quốc từ tài khoản có sẵn
 
+- [x] I1.3a · Chặn gửi thư, cấp OTP và đặt lại mật khẩu bằng email trên production cho đúng hai địa chỉ nghiệm thu `cn-sourcing@cvc.dev` và `cn-lead@cvc.dev`. Không thay đổi quy tắc 2FA cho nhân sự thật. Khóa hai tài khoản thử sau nghiệm thu và cấp tài khoản riêng cho người vận hành.
+
 - [x] 15/12/2026 · Codex · Bổ sung bước lập hồ sơ và phân đội trong cùng một lần lưu. Đã sửa lỗi bỏ tích vẫn giữ mã đội. Docker đạt 10/10 ca API với MySQL và 81/81 ca web trong container riêng, gồm 5 ca giao diện đội và quyền kho. Kiểm tra cả hai admin tạo đồng thời, chặn cấp nhầm vai trò, chọn đủ chín đội, thu hồi quyền, chặn phiếu khác đội và dữ liệu Việt Nam. TypeScript API và web, ESLint và hai bản build production đạt.
 - **Admin toàn quyền** mở [Danh mục → Ngành hàng](https://muahobangium.com/admin/catalog?tab=categories), tìm mục **Đội tìm nguồn Trung Quốc**, bấm **Tạo hồ sơ tìm nguồn Trung Quốc** và kiểm tra email. Chỉ nhận tài khoản đang hoạt động có vai trò khách mua, nhân viên hoặc cả hai. Không dùng tài khoản khách mời, người có vai trò khác hoặc đã có hồ sơ. Kiểm tra tên và email trước khi cấp quyền.
 - Chọn ít nhất một đội đang nhận phiếu. **Chọn tất cả** lấy các đội đang hoạt động tại thời điểm chọn, bao gồm đội tạo thêm sau CN09 nếu có. Việc tạo một đội mới sau khi lưu không tự cấp quyền vào đội đó. Dùng **Phân công nhân viên** để chỉnh sửa hoặc bỏ chọn đội. Xem lại quyền liên hệ, giá vốn và Excel ở bảng quyền kho riêng. Bỏ hết đội sẽ chặn hàng đợi theo đội, vẫn giữ vai trò nhân viên và quyền kho.
