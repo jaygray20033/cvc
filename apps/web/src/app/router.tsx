@@ -1,6 +1,6 @@
 import { Role } from '@cvc/shared';
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 
 import { RequireAuth, RequireRole } from '@/app/guards';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -16,6 +16,7 @@ import {
   OfflinePage,
   ServerErrorPage,
 } from '@/features/errors/ErrorPages';
+import { hasCnSourcingAccess, isCnSourcingOnlyRoles } from '@/lib/i18n';
 
 const GuestSupplierDealRoomPage = lazy(
   () => import('@/features/deal-room/GuestSupplierDealRoomPage'),
@@ -134,6 +135,22 @@ const AdminOperationsPage = lazy(() => import('@/features/admin/pages/AdminOpera
 const AdminSettingsPage = lazy(() => import('@/features/admin/pages/AdminSettingsPage'));
 const AdminReportsPage = lazy(() => import('@/features/admin/pages/AdminReportsPage'));
 
+// Route old bookmarks before mounting any staff page or starting its queries.
+function StaffWorkspaceGuard() {
+  const { me, activeRole } = useAuth();
+  const { pathname } = useLocation();
+  if (activeRole !== Role.Sales) return <Outlet />;
+  const section = pathname.toLowerCase().split('/')[3];
+  if (
+    isCnSourcingOnlyRoles(me?.roles) &&
+    !['cn-sourcing', 'sourcing-warehouse', 'messages', 'notifications'].includes(section)
+  ) {
+    return <Navigate replace to="/app/staff/cn-sourcing" />;
+  }
+  if (section === 'cn-sourcing' && !hasCnSourcingAccess(me?.roles))
+    return <Navigate replace to="/app/staff/vn-intake" />;
+  return <Outlet />;
+}
 function AppIndexRedirect() {
   const { activeRole } = useAuth();
   return <Navigate to={roleHomePath(activeRole)} replace />;
@@ -271,29 +288,40 @@ export function AppRouter() {
 
           {/* CVC Staff: Sales & Field Inspector (Phase 6B.5: F47 – F48 + H5.2 VN Intake) */}
           <Route element={<RequireRole allow={[Role.Sales, Role.Inspector, Role.Admin]} />}>
-            <Route path="staff/overview" element={<StaffOverviewPage />} />
-            <Route element={<RequireRole allow={[Role.Sales, Role.Admin]} />}>
-              <Route path="staff/vn-intake" element={<VnIntakeWorkspacePage />} />
-              <Route path="staff/vn-intake/:requestId" element={<VnIntakeWorkspacePage />} />
-              <Route path="staff/cn-sourcing" element={<CnSourcingWorkspacePage />} />
-              <Route path="staff/cn-sourcing/:taskId" element={<CnSourcingWorkspacePage />} />
-              <Route path="staff/sourcing-warehouse" element={<SourcingWarehousePage />} />
+            <Route element={<StaffWorkspaceGuard />}>
+              <Route path="staff/overview" element={<StaffOverviewPage />} />
+              <Route element={<RequireRole allow={[Role.Sales, Role.Admin]} />}>
+                <Route path="staff/vn-intake" element={<VnIntakeWorkspacePage />} />
+                <Route path="staff/vn-intake/:requestId" element={<VnIntakeWorkspacePage />} />
+                <Route path="staff/cn-sourcing" element={<CnSourcingWorkspacePage />} />
+                <Route path="staff/cn-sourcing/:taskId" element={<CnSourcingWorkspacePage />} />
+                <Route path="staff/sourcing-warehouse" element={<SourcingWarehousePage />} />
+                <Route
+                  path="staff/sourcing-warehouse/:productId"
+                  element={<SourcingWarehousePage />}
+                />
+              </Route>
+              <Route path="staff/pipeline" element={<SalesPipelinePage defaultTab="pipeline" />} />
+              <Route path="staff/orders" element={<SalesPipelinePage defaultTab="orders" />} />
               <Route
-                path="staff/sourcing-warehouse/:productId"
-                element={<SourcingWarehousePage />}
+                path="staff/campaigns"
+                element={<SalesPipelinePage defaultTab="campaigns" />}
               />
+              <Route
+                path="staff/logistics"
+                element={<SalesPipelinePage defaultTab="logistics" />}
+              />
+              <Route path="staff/network" element={<StaffNetworkCrmPage />} />
+              <Route
+                path="staff/inspection"
+                element={<FieldInspectionPage defaultTab="visits" />}
+              />
+              <Route path="staff/qc" element={<FieldInspectionPage defaultTab="qc" />} />
+              <Route path="staff/reports" element={<StaffReportsPage />} />
+              <Route path="staff/notifications" element={<BuyerNotificationsPage />} />
+              <Route path="staff/messages" element={<BuyerSupportPage />} />
+              <Route path="staff/*" element={<Navigate to="/app/staff/overview" replace />} />
             </Route>
-            <Route path="staff/pipeline" element={<SalesPipelinePage defaultTab="pipeline" />} />
-            <Route path="staff/orders" element={<SalesPipelinePage defaultTab="orders" />} />
-            <Route path="staff/campaigns" element={<SalesPipelinePage defaultTab="campaigns" />} />
-            <Route path="staff/logistics" element={<SalesPipelinePage defaultTab="logistics" />} />
-            <Route path="staff/network" element={<StaffNetworkCrmPage />} />
-            <Route path="staff/inspection" element={<FieldInspectionPage defaultTab="visits" />} />
-            <Route path="staff/qc" element={<FieldInspectionPage defaultTab="qc" />} />
-            <Route path="staff/reports" element={<StaffReportsPage />} />
-            <Route path="staff/notifications" element={<BuyerNotificationsPage />} />
-            <Route path="staff/messages" element={<BuyerSupportPage />} />
-            <Route path="staff/*" element={<Navigate to="/app/staff/overview" replace />} />
           </Route>
         </Route>
 

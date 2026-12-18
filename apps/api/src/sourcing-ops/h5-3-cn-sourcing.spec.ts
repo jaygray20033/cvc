@@ -711,6 +711,20 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
     });
     expect(cn1Queue.items).toHaveLength(1);
     expect(cn1Queue.items[0].teamCode).toBe('CN01');
+    const query = { stage: 'DUE_SOON' as const, mineOnly: false, page: 1, limit: 20 };
+    const soon = await cnService.getDashboardAndQueue(
+      cnTeam1A,
+      query,
+      new Date('2026-12-14T02:00:00Z'),
+    );
+    expect(soon.kpis.dueSoonCount).toBe(1);
+    expect(soon.items.map((item) => item.teamCode)).toEqual(['CN01']);
+    const overdue = await cnService.getDashboardAndQueue(
+      cnTeam1A,
+      query,
+      new Date('2026-12-14T09:00:00Z'),
+    );
+    expect(overdue.total).toBe(0);
 
     // CN01 officer trying to open CN02 task receives 403 Forbidden
     await expect(cnService.getTaskDetail(cnTeam1A, 'cn-task-202')).rejects.toBeInstanceOf(

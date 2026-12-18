@@ -1,4 +1,4 @@
-import { buildFastReQuoteTemplate, type NormalizedBilingualSpec } from '@cvc/shared';
+import { buildFastReQuoteTemplate, isCnTeamCode, type NormalizedBilingualSpec } from '@cvc/shared';
 import {
   BadRequestException,
   ConflictException,
@@ -940,7 +940,7 @@ export class SourcingWarehouseService {
   }
 
   async buildAndDispatchReQuote(actor: AccessPayload, input: SourcingWarehouseRequoteInput) {
-    await this.requireWarehouseActor(actor);
+    const ctx = await this.requireWarehouseActor(actor);
     const product = await this.loadProduct(input.productId);
 
     const quotesAscending = [...product.quoteHistories].reverse();
@@ -1026,11 +1026,13 @@ export class SourcingWarehouseService {
         });
       }
       const teamCode = sheet.targetCnTeamCode ?? sheet.confirmedCategory?.cnTeamCode;
-      if (!teamCode)
+      if (!isCnTeamCode(teamCode))
         throw new BadRequestException({
           code: 'CN_TEAM_REQUIRED',
           message: 'Vui lòng chọn đội tìm nguồn.',
         });
+      if (ctx.isCnOnly && !ctx.isCnLead && !ctx.cnTeamCodes.includes(teamCode))
+        throw new ForbiddenException('Phiếu nằm ngoài đội phụ trách. / 该任务不属于您的团队。');
       const task = await this.prisma.$transaction(async (tx) => {
         await lockActiveTeam(tx, teamCode);
         return tx.cnSourcingTask.create({

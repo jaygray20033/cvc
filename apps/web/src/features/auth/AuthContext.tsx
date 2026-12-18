@@ -1,4 +1,5 @@
 import { ADMIN_GROUPS, type KycLevel, Role } from '@cvc/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   createContext,
   type ReactNode,
@@ -6,6 +7,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 
@@ -42,12 +44,22 @@ function extractPlatformRoles(rawRoles: string[]): Role[] {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const client = useQueryClient();
+  const currentIdentity = useRef<string | null>(null);
+  const generation = useRef(0);
+  const resetIdentity = useCallback(() => {
+    generation.current++;
+    currentIdentity.current = null;
+    client.clear();
+    syncLocaleForUser();
+  }, [client]);
   const [initialized, setInitialized] = useState(false);
   const [me, setMe] = useState<MeSummary | null>(null);
   const [kycStatus, setKycStatus] = useState<KycSummaryStatus>('NONE');
   const [hasBankAccount, setHasBankAccount] = useState(false);
 
   const loadIdentity = useCallback(async (): Promise<MeSummary | null> => {
+    const seq = ++generation.current;
     const hasAnyToken = Boolean(sessionStore.getAccessToken() || sessionStore.getRefreshToken());
     if (!hasAnyToken) {
       setMe(null);
@@ -58,6 +70,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     try {
       const meData = await authApi.getMe();
+      if (seq !== generation.current) return null;
+      const identity = JSON.stringify([meData.id, meData.activeRole, meData.roles]);
+      if (currentIdentity.current && currentIdentity.current !== identity) client.clear();
+      currentIdentity.current = identity;
       setMe(meData);
       syncLocaleForUser(meData.id, meData.roles);
 
@@ -65,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         apiRequest<Array<{ status: KycSummaryStatus }>>('/api/v1/me/kyc').catch(() => []),
         apiRequest<Array<{ id: string }>>('/api/v1/me/bank-accounts').catch(() => []),
       ]);
+      if (seq !== generation.current) return null;
       const safeKycRows = Array.isArray(kycRows) ? kycRows : [];
       const approved = safeKycRows.find((r) => r.status === 'APPROVED');
       const latest = approved ?? safeKycRows[0];
@@ -72,18 +89,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setHasBankAccount(Array.isArray(bankRows) && bankRows.length > 0);
       return meData;
     } catch {
+      if (seq !== generation.current) return null;
       sessionStore.clearAllTabs();
       setMe(null);
       setKycStatus('NONE');
       setHasBankAccount(false);
       return null;
     }
-  }, []);
+  }, [client]);
 
   useEffect(() => {
     void loadIdentity().finally(() => setInitialized(true));
     return sessionStore.subscribe(() => {
       if (!sessionStore.getAccessToken() && !sessionStore.getRefreshToken()) {
+        resetIdentity();
         setMe(null);
         setKycStatus('NONE');
         setHasBankAccount(false);
@@ -92,7 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void loadIdentity();
       }
     });
-  }, [loadIdentity]);
+  }, [loadIdentity, resetIdentity]);
 
   const establishSession = useCallback(
     async (accessToken: string, refreshToken?: string | null): Promise<MeSummary> => {

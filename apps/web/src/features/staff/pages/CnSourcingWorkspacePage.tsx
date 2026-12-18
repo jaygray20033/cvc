@@ -280,6 +280,7 @@ function CnSourcingQueueDashboard() {
       searchInput,
       page,
     ],
+    refetchInterval: 60000,
     queryFn: ({ signal }) =>
       cnSourcingApi.getDashboardAndQueue(
         {
@@ -333,7 +334,7 @@ function CnSourcingQueueDashboard() {
     label: string;
     hint: string;
     value: number;
-    icon: 'bell' | 'search' | 'check' | 'message';
+    icon: 'clock' | 'bell' | 'search' | 'check' | 'message';
   }> = [
     {
       stage: 'PENDING_ACCEPT',
@@ -350,6 +351,13 @@ function CnSourcingQueueDashboard() {
       icon: 'search',
     },
     {
+      stage: 'DUE_SOON',
+      label: t('cnSourcing.kpiDueSoon'),
+      hint: t('cnSourcing.kpiDueSoonHint'),
+      value: kpis?.dueSoonCount ?? 0,
+      icon: 'clock',
+    },
+    {
       stage: 'COMPLETED',
       label: t('cnSourcing.kpiCompleted'),
       hint: t('cnSourcing.kpiCompletedHint'),
@@ -357,7 +365,7 @@ function CnSourcingQueueDashboard() {
       icon: 'check',
     },
     {
-      stage: 'ALL',
+      stage: 'CLARIFICATION',
       label: t('cnSourcing.kpiClarifications'),
       hint: t('cnSourcing.kpiClarificationsHint'),
       value: kpis?.clarificationCount ?? 0,
@@ -388,6 +396,13 @@ function CnSourcingQueueDashboard() {
                   teams: assignedTeams.join(', ') || '—',
                 })}
           </Badge>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => navigate('/app/staff/sourcing-warehouse')}
+          >
+            {t('cnSourcing.warehouseRequote')}
+          </Button>
           <OneTapZhViToggle />
         </div>
       </div>
@@ -398,20 +413,16 @@ function CnSourcingQueueDashboard() {
         </Notice>
       ) : null}
 
-      {/* 4 Shift KPI Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {kpiCards.map((card, idx) => {
-          const active = idx < 3 && stageFilter === card.stage;
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        {kpiCards.map((card) => {
+          const active = stageFilter === card.stage;
           return (
             <button
-              key={`${card.stage}-${idx}`}
+              key={card.stage}
+              aria-pressed={active}
               type="button"
               onClick={() => {
-                if (idx < 3) {
-                  setStageFilter((prev) => (prev === card.stage ? 'ALL' : card.stage));
-                } else {
-                  setStageFilter('ALL');
-                }
+                setStageFilter((prev) => (prev === card.stage ? 'ALL' : card.stage));
                 setPage(1);
               }}
               className={cn(
@@ -485,6 +496,8 @@ function CnSourcingQueueDashboard() {
                   { value: 'ALL', label: t('cnSourcing.filterAllStages') },
                   { value: 'PENDING_ACCEPT', label: t('cnSourcing.stagePENDING_ACCEPT') },
                   { value: 'IN_PROGRESS', label: t('cnSourcing.stageIN_PROGRESS') },
+                  { value: 'DUE_SOON', label: t('cnSourcing.kpiDueSoon') },
+                  { value: 'CLARIFICATION', label: t('cnSourcing.kpiClarifications') },
                   { value: 'COMPLETED', label: t('cnSourcing.stageCOMPLETED') },
                 ]}
               />

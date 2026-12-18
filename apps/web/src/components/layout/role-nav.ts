@@ -1,7 +1,7 @@
 import { Role } from '@cvc/shared';
 
 import type { IconName } from '@/components/icons/icon-paths';
-import { isCnSourcingOnlyRoles } from '@/lib/i18n';
+import { hasCnSourcingAccess, isCnSourcingOnlyRoles } from '@/lib/i18n';
 
 // F5 / F62 — Role navigation mapped to production routes. Every role includes shared messages & notifications.
 
@@ -273,12 +273,16 @@ export function getRoleNavItems(
           icon: 'clock',
           to: '/app/staff/vn-intake',
         },
-        {
-          key: 'cn-sourcing',
-          labelKey: 'nav.cnSourcing',
-          icon: 'globe',
-          to: '/app/staff/cn-sourcing',
-        },
+        ...(hasCnSourcingAccess(heldRoles)
+          ? [
+              {
+                key: 'cn-sourcing',
+                labelKey: 'nav.cnSourcing',
+                icon: 'globe' as const,
+                to: '/app/staff/cn-sourcing',
+              },
+            ]
+          : []),
         {
           key: 'sourcing-warehouse',
           labelKey: 'nav.sourcingWarehouse',

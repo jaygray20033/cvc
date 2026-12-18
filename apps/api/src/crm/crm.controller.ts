@@ -1,10 +1,12 @@
 import { Role } from '@cvc/shared';
+import { UseGuards } from '@nestjs/common';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { VnCustomerDataGuard } from '../sourcing-ops/vn-customer-data.guard';
 import {
   type CreateActivityInput,
   createActivitySchema,
@@ -23,6 +25,7 @@ import { CrmService } from './crm.service';
 // to them (enforced in the service); admin sees the whole network.
 @ApiTags('crm')
 @Roles(Role.Admin, Role.Sales)
+@UseGuards(VnCustomerDataGuard)
 @Controller('admin/crm')
 export class CrmController {
   constructor(private readonly crm: CrmService) {}

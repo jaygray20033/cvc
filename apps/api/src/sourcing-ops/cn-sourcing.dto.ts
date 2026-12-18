@@ -8,6 +8,8 @@ import { z } from 'zod';
 
 export const CN_QUEUE_STAGE_FILTERS = [
   'ALL',
+  'DUE_SOON',
+  'CLARIFICATION',
   'PENDING_ACCEPT',
   'IN_PROGRESS',
   'COMPLETED',

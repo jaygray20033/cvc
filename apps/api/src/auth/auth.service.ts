@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 
-import { CURRENT_TERMS_VERSION, Role } from '@cvc/shared';
+import { CURRENT_TERMS_VERSION, Role, ROLE_VALUES } from '@cvc/shared';
 import {
   BadRequestException,
   ConflictException,
@@ -872,13 +872,27 @@ export class AuthService {
   private async createSession(user: User, meta: RequestMeta): Promise<SessionTokens> {
     const sessionId = randomUUID();
     const familyId = randomUUID();
-    // First role ever assigned is the default active role for a new session.
-    const firstRole = await this.prisma.userRole.findFirst({
-      where: { userId: user.id },
-      orderBy: { createdAt: 'asc' },
-      select: { role: true },
+    // A buyer promoted to sourcing staff keeps the buyer role, but starts
+    // new sessions on the staff desk. Never use a group as a platform role.
+    const { userRoles, sourcingStaffProfile } = await this.prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: {
+        userRoles: { orderBy: { createdAt: 'asc' }, select: { role: true } },
+        sourcingStaffProfile: { select: { isActive: true } },
+      },
     });
-    const activeRole = firstRole?.role ?? Role.Buyer;
+    const roles = userRoles.map(({ role }) => role);
+    const firstRole = roles.find((role) =>
+      ROLE_VALUES.some((platformRole) => platformRole === role),
+    );
+    const sourcingStaff =
+      roles.includes(Role.Sales) &&
+      (sourcingStaffProfile?.isActive ??
+        roles.some((role) =>
+          ['cn_sourcing', 'cn_sourcing_lead', 'vn_intake', 'vn_intake_lead'].includes(role),
+        ));
+    const activeRole =
+      sourcingStaff && firstRole === Role.Buyer ? Role.Sales : (firstRole ?? Role.Buyer);
     const refreshToken = this.tokens.createRefreshToken(sessionId, familyId);
     await this.prisma.session.create({
       data: {

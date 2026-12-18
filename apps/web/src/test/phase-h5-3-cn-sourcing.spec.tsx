@@ -10,11 +10,14 @@ import {
   getClustersForCnTeam,
 } from '@cvc/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getRoleNavItems } from '@/components/layout/role-nav';
+import { resolveNotificationTargetPath } from '@/features/shared/inbox-api';
 
 vi.mock('socket.io-client', () => ({
   io: vi.fn(() => ({
@@ -28,10 +31,10 @@ vi.mock('socket.io-client', () => ({
 
 import { AppRouter } from '@/app/router';
 import { ToastProvider } from '@/components/ui';
-import { AuthProvider } from '@/features/auth/AuthContext';
+import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
 import { sessionStore } from '@/features/auth/session-store';
 import { writeCookieConsent } from '@/lib/cookie-consent';
-import { i18n, setActiveLocale } from '@/lib/i18n';
+import { i18n, setActiveLocale, syncLocaleForUser } from '@/lib/i18n';
 import { resetRealtimeSocketForTests } from '@/lib/realtime';
 
 function LocationProbe() {
@@ -97,6 +100,119 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     vi.restoreAllMocks();
   });
 
+  it('J1.3 switches from VN to CN in one browser and discards cached customer records', async () => {
+    const client = new QueryClient();
+    let account = 'vn';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (!String(input).endsWith('/api/v1/me')) return jsonResponse([]);
+        return jsonResponse({
+          id: account,
+          activeRole: 'sales',
+          roles: ['sales', account === 'cn' ? 'cn_sourcing' : 'vn_intake'],
+        });
+      }),
+    );
+    const { result } = renderHook(() => useAuth(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <AuthProvider>{children}</AuthProvider>
+        </QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(result.current.initialized).toBe(true));
+    await act(async () => {
+      await result.current.establishSession('vn-session', 'vn-refresh');
+    });
+    expect(result.current.me?.id).toBe('vn');
+    const key = ['staff', 'vn-intake', 'detail', 'rfq'];
+    client.setQueryData(key, { contact: 'private' });
+    account = 'cn';
+    await act(async () => {
+      await result.current.establishSession('cn-session', 'cn-refresh');
+    });
+    expect(result.current.me?.id).toBe('cn');
+    expect(client.getQueryData(key)).toBeUndefined();
+    expect(i18n.language).toBe('zh');
+    setActiveLocale('vi', 'cn');
+    await act(async () => {
+      await result.current.refreshIdentity();
+    });
+    expect(i18n.language).toBe('vi');
+  });
+
+  it('J1.3 separates staff menus, account language choices and CN notification targets', () => {
+    const vn = ['sales', 'vn_intake'];
+    const cn = ['sales', 'cn_sourcing'];
+    const keys = (roles: string[]) => getRoleNavItems('sales', roles).map((item) => item.key);
+    expect(keys(vn)).not.toContain('cn-sourcing');
+    expect(keys(['sales'])).not.toContain('cn-sourcing');
+    expect(keys(cn)).not.toContain('vn-intake');
+    expect(keys(['sales', 'cn_sourcing_lead'])).toEqual(
+      expect.arrayContaining(['cn-sourcing', 'sourcing-warehouse']),
+    );
+    expect(keys([...vn, 'cn_sourcing'])).toEqual(
+      expect.arrayContaining(['vn-intake', 'cn-sourcing']),
+    );
+    setActiveLocale('en');
+    syncLocaleForUser('cn', cn);
+    expect(i18n.language).toBe('zh');
+    setActiveLocale('vi', 'cn');
+    syncLocaleForUser('vn', vn);
+    expect(i18n.language).toBe('vi');
+    setActiveLocale('zh', 'vn');
+    syncLocaleForUser('cn', cn);
+    expect(i18n.language).toBe('vi');
+    syncLocaleForUser('vn', vn);
+    expect(i18n.language).toBe('zh');
+    syncLocaleForUser('new-vn', vn);
+    expect(i18n.language).toBe('vi');
+    syncLocaleForUser();
+    expect(i18n.language).toBe('en');
+    expect(
+      resolveNotificationTargetPath('sales', 'sourcing.cn_task_dispatched', { taskId: 'cn-100' }),
+    ).toBe('/app/staff/cn-sourcing/cn-100');
+  });
+  it.each(['/app/staff/overview', '/app/staff/vn-intake/old', '/app/staff/pipeline'])(
+    'J1.3 sends CN staff to their desk from %s before VN queries',
+    async (path) => {
+      const urls: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          urls.push(url);
+          if (url.endsWith('/api/v1/me'))
+            return jsonResponse({
+              id: 'cn-a',
+              email: 'cn@example.invalid',
+              activeRole: 'sales',
+              roles: ['sales', 'cn_sourcing'],
+              status: 'ACTIVE',
+            });
+          return jsonResponse({
+            items: [],
+            teams: [],
+            kpis: {},
+            viewerContext: { assignedTeams: [] },
+            unreadCount: 0,
+            total: 0,
+          });
+        }),
+      );
+      setActiveLocale('vi', 'cn-a');
+      renderAt(path);
+      await waitFor(() =>
+        expect(screen.getByTestId('router-url')).toHaveTextContent('/app/staff/cn-sourcing'),
+      );
+      await screen.findByTestId('cn-one-tap-locale-toggle');
+      expect(i18n.language).toBe('vi');
+      expect(
+        urls.some((u) => u.includes('/staff/vn-intake') || u.includes('/admin/sourcing-requests')),
+      ).toBe(false);
+    },
+  );
   it('DoD #1 (GFW Safety): loads zero external resources blocked in Mainland China across index.html and web bundle sources', () => {
     const webRoot = path.resolve(process.cwd());
     const indexHtml = fs.readFileSync(path.join(webRoot, 'index.html'), 'utf8');
@@ -351,6 +467,15 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     expect(await screen.findByText('中国团队寻源与供应商报价工作台')).toBeInTheDocument();
     expect(i18n.language).toBe('zh');
 
+    const urgent = screen.getByRole('button', { name: /即将超时/ });
+    await user.click(urgent);
+    await waitFor(() =>
+      expect(
+        vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('stage=DUE_SOON')),
+      ).toBe(true),
+    );
+    await user.click(urgent);
+    await screen.findByTestId('cn-one-tap-locale-toggle');
     // 1-tap toggle switches zh <-> vi cleanly
     const localeBtn = screen.getByTestId('cn-one-tap-locale-toggle');
     await user.click(localeBtn);

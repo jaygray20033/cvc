@@ -21,7 +21,7 @@ const SPECS = [
   },
 ];
 
-function buildWarehouseHarness() {
+function buildWarehouseHarness(targetCnTeamCode = 'CN01') {
   const users: Record<
     string,
     { roles: string[]; sourcingRole: string | null; cnTeamCodes?: string[] }
@@ -259,7 +259,7 @@ function buildWarehouseHarness() {
       findUnique: jest.fn(async () => ({
         id: 'sheet-101',
         requestId: 'rfq-101',
-        targetCnTeamCode: 'CN01',
+        targetCnTeamCode,
         confirmedCategory: { cnTeamCode: 'CN01' },
         normalizedProductNameVi: 'Đèn pha LED ngoài trời 200W IP66',
         normalizedProductNameZh: '200W户外防水LED投光灯 IP66',
@@ -375,6 +375,21 @@ describe('H5.4 — Sourcing Warehouse accumulation & 1-click time-based re-quote
       expect(serialized).not.toContain(`"${forbidden}"`);
     }
     expect(detail.suppliers[0].supplierContactName).toBeTruthy();
+  });
+
+  it('J1.3 prevents a CN01 officer from dispatching a warehouse re-quote for CN09', async () => {
+    const { service, createdTasks } = buildWarehouseHarness('CN09');
+    await expect(
+      service.buildAndDispatchReQuote(cnTeam1A, {
+        productId: 'wh-prod-led',
+        quantity: 1500,
+        unit: '套',
+        supplierIds: ['sup-a'],
+        requestId: 'rfq-101',
+        dispatchToCn: true,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(createdTasks).toHaveLength(0);
   });
 
   it('DoD: 1 click creates a re-quote round for 3 old suppliers using stored specs & images, then dispatches REQUOTE_FAST_TRACK to the right CN team', async () => {

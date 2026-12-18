@@ -43,6 +43,7 @@ export class MeService {
           emailVerifiedAt: true,
           termsVersion: true,
           termsAcceptedAt: true,
+          sourcingStaffProfile: { select: { sourcingRole: true, isActive: true } },
         },
       }),
       this.prisma.userRole.findMany({
@@ -61,9 +62,14 @@ export class MeService {
         message: 'Phiên không hợp lệ. Vui lòng đăng nhập lại.',
       });
     }
+    const { sourcingStaffProfile, ...identity } = userRow;
+    const roles = new Set(roleRows.map((row) => row.role));
+    // Include sourcing groups from legacy staff profiles, as resolveStaffContext does.
+    if (sourcingStaffProfile?.isActive && roles.has('sales'))
+      roles.add(sourcingStaffProfile.sourcingRole.toLowerCase());
     return {
-      ...userRow,
-      roles: roleRows.map((row) => row.role),
+      ...identity,
+      roles: [...roles],
       activeRole: session.activeRole,
     };
   }

@@ -431,7 +431,10 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
       ).toBeInTheDocument();
       return;
     }
-    const { container } = renderAt('/app/staff/vn-intake');
+    const { container } = renderAt('/app/staff/overview');
+    await waitFor(() =>
+      expect(screen.getByTestId('router-url')).toHaveTextContent('/app/staff/vn-intake'),
+    );
 
     // 1. Queue renders with ticket CVC-RFQ-2026-0101
     expect(await screen.findByText('CVC-RFQ-2026-0101')).toBeInTheDocument();

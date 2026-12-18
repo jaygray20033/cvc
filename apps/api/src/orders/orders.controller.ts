@@ -1,10 +1,12 @@
 import { Role } from '@cvc/shared';
+import { UseGuards } from '@nestjs/common';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { VnCustomerDataGuard } from '../sourcing-ops/vn-customer-data.guard';
 import {
   ListOrdersQueryInput,
   listOrdersQuerySchema,
@@ -16,6 +18,7 @@ import { OrdersService } from './orders.service';
 // P4.16 — order list/detail and the only status-transition endpoint.
 @ApiTags('orders')
 @Roles(Role.Buyer, Role.Supplier, Role.Sales, Role.Inspector, Role.Admin)
+@UseGuards(VnCustomerDataGuard)
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly orders: OrdersService) {}

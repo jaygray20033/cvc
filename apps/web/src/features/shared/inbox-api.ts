@@ -175,6 +175,12 @@ export function resolveNotificationTargetPath(
   }
 
   if (event.startsWith('sourcing.')) {
+    const taskId = str('taskId');
+    if (
+      (role === Role.Sales || role === Role.Admin) &&
+      ['sourcing.cn_task_dispatched', 'sourcing.vn_clarification_replied'].includes(event)
+    )
+      return '/app/staff/cn-sourcing' + (taskId ? '/' + encodeURIComponent(taskId) : '');
     const reqId = str('requestId');
     if (
       reqId &&

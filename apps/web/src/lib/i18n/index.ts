@@ -10,11 +10,14 @@ export const SUPPORTED_LOCALES: readonly SupportedLocale[] = ['vi', 'en', 'zh'] 
 
 const UI_LOCALE_KEY_PREFIX = 'cvc.ui.locale';
 
+export function hasCnSourcingAccess(roles?: readonly string[] | null): boolean {
+  return !!roles?.some((role) => role === 'cn_sourcing' || role === 'cn_sourcing_lead');
+}
 export function isCnSourcingOnlyRoles(roles?: readonly string[] | null): boolean {
   if (!roles || roles.length === 0) return false;
   const set = new Set(roles);
-  const hasCn = set.has('cn_sourcing') || set.has('cn_sourcing_lead');
-  const hasVn = set.has('vn_intake') || set.has('vn_intake_lead') || set.has('admin');
+  const hasCn = hasCnSourcingAccess(roles);
+  const hasVn = set.has('vn_intake') || set.has('vn_intake_lead');
   return hasCn && !hasVn;
 }
 
@@ -33,9 +36,8 @@ function readUiLocalePreference(
       }
       // H5.3 — CN sourcing staff default to Simplified Chinese (`zh`) on login
       // until they explicitly toggle `zh <-> vi` for their account.
-      if (isCnSourcingOnlyRoles(roles)) {
-        return 'zh';
-      }
+      if (isCnSourcingOnlyRoles(roles)) return 'zh';
+      if (roles?.includes('sales')) return 'vi';
     }
     const globalRaw = window.localStorage.getItem(UI_LOCALE_KEY_PREFIX);
     if (globalRaw && (SUPPORTED_LOCALES as readonly string[]).includes(globalRaw)) {
@@ -54,7 +56,7 @@ export function setActiveLocale(locale: SupportedLocale, userId?: string | null)
   }
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage.setItem(UI_LOCALE_KEY_PREFIX, locale);
+      if (!userId) window.localStorage.setItem(UI_LOCALE_KEY_PREFIX, locale);
       if (userId) {
         window.localStorage.setItem(`${UI_LOCALE_KEY_PREFIX}:${userId}`, locale);
       }

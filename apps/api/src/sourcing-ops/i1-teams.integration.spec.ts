@@ -141,7 +141,9 @@ describeSourcingDb('I1.1 team registry', () => {
 
   it('routes new team codes, rejects outsiders and keeps history after pause', async () => {
     const f = await createSourcingFixture();
-    const code = 'CN' + (100000 + (Number.parseInt(f.key.slice(0, 5), 16) % 900000));
+    const code = !(await f.prisma.cnSourcingTeam.findUnique({ where: { code: 'CN10' } }))
+      ? 'CN10'
+      : 'CN' + (100000 + (Number.parseInt(f.key.slice(0, 5), 16) % 900000));
     const url = '/api/v1/admin/sourcing-teams';
     let created = false;
     try {
@@ -180,12 +182,20 @@ describeSourcingDb('I1.1 team registry', () => {
         .expect(400);
       await f.api.put(assign).set(admin.auth).send(assignment).expect(200);
       await f.api.put(assign).set(admin.auth).send(assignment).expect(409);
+      await f.api
+        .put('/api/v1/admin/categories/' + f.category.id)
+        .set(admin.auth)
+        .send({ cnTeamCode: code })
+        .expect(200);
+      const staffMe = await f.api.get('/api/v1/me').set(member.auth).expect(200);
+      expect(staffMe.body.roles).toContain('cn_sourcing');
       async function prepare() {
         const path = f.vnPath(await f.createRequest());
-        await f.api
+        const claimed = await f.api
           .post(path + '/claim')
           .set(f.vn.auth)
           .expect(200);
+        expect(claimed.body.intakeSheet.targetCnTeamCode).toBe(code);
         await f.api
           .patch(path)
           .set(f.vn.auth)
@@ -216,11 +226,78 @@ describeSourcingDb('I1.1 team registry', () => {
         .expect(422);
       await f.api.get(path).set(member.auth).expect(200);
     } finally {
+      if (created)
+        await f.prisma.category.update({
+          where: { id: f.category.id },
+          data: { cnTeamCode: 'CN01' },
+        });
       if (created) await f.prisma.cnSourcingTeam.delete({ where: { code } });
       await f.close();
     }
   }, 60000);
 
+  it('J1.3 scopes CN01-CN02, permits a lead to handle CN09 and keeps customer data on the VN side', async () => {
+    const f = await createSourcingFixture();
+    try {
+      await f.prisma.sourcingStaffProfile.update({
+        where: { userId: f.cn.id },
+        data: { cnTeamCodes: ['CN01', 'CN02'] },
+      });
+      const lead = await f.user('sales', 'CN_SOURCING_LEAD');
+      const requestId = await f.createRequest();
+      const vn = f.vnPath(requestId);
+      await f.api
+        .post(vn + '/claim')
+        .set(f.vn.auth)
+        .expect(200);
+      await f.api
+        .patch(vn)
+        .set(f.vn.auth)
+        .send({ ...f.sheet, targetCnTeamCode: 'CN09', checklistState: fullChecklist })
+        .expect(200);
+      const sent = await f.api
+        .post(vn + '/dispatch-cn')
+        .set(f.vn.auth)
+        .send({})
+        .expect(200);
+      const path = f.cnPath(sent.body.dispatchedTask.id);
+      for (const url of [
+        path,
+        vn,
+        '/api/v1/admin/sourcing-requests/' + requestId,
+        '/api/v1/admin/crm/contacts',
+        '/api/v1/orders',
+        '/api/v1/orders/' + requestId + '/customer-info',
+      ])
+        await f.api.get(url).set(f.cn.auth).expect(403);
+      await f.api.get('/api/v1/orders').set(f.vn.auth).expect(200);
+      await f.api.get('/api/v1/admin/crm/contacts').set(f.vn.auth).expect(200);
+      await f.api
+        .post(path + '/accept')
+        .set(f.cn.auth)
+        .send({})
+        .expect(403);
+      const team = await f.api.get('/api/v1/staff/cn-sourcing').set(f.cn.auth).expect(200);
+      expect(team.body.viewerContext.assignedTeams).toEqual(['CN01', 'CN02']);
+      expect(team.body.items).not.toContainEqual(expect.objectContaining({ requestId }));
+      const all = await f.api.get('/api/v1/staff/cn-sourcing').set(lead.auth).expect(200);
+      expect(all.body.viewerContext.assignedTeams).toEqual(
+        expect.arrayContaining(CN_SOURCING_TEAMS.map((t) => t.code)),
+      );
+      const detail = await f.api.get(path).set(lead.auth).expect(200);
+      for (const value of Object.values(f.privateContact))
+        expect(JSON.stringify(detail.body)).not.toContain(value);
+      await f.api.get(vn).set(lead.auth).expect(403);
+      await f.api.get(path).set(f.vn.auth).expect(403);
+      await f.api
+        .post(path + '/accept')
+        .set(lead.auth)
+        .send({})
+        .expect(200);
+    } finally {
+      await f.close();
+    }
+  }, 60000);
   it('retains the original nine routing keys without depending on mutable labels', async () => {
     const prisma = new PrismaClient();
     try {

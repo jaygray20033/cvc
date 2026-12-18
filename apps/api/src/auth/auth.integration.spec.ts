@@ -897,6 +897,15 @@ describeDb('Auth API (integration: P2.1–P2.4)', () => {
   });
 
   describe('P2.9 multi-role /me + active-role', () => {
+    it('J1.3 starts a newly promoted sourcing employee on the sales desk after fresh login', async () => {
+      const { accessToken } = await createRoleUser(['buyer', 'sales', 'cn_sourcing']);
+      const me = await request(app.getHttpServer())
+        .get('/api/v1/me')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(200);
+      expect(me.body.activeRole).toBe('sales');
+      expect(me.body.roles).toEqual(expect.arrayContaining(['buyer', 'sales', 'cn_sourcing']));
+    });
     it('GET /me returns the account roles and the active one', async () => {
       const email = makeEmail();
       await registerAndLogin(email);

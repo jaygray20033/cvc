@@ -133,6 +133,7 @@ export class CnSourcingService {
           pendingAcceptCount: 0,
           inProgressCount: 0,
           completedCount: 0,
+          dueSoonCount: 0,
           clarificationCount: 0,
         },
         teams,
@@ -158,12 +159,27 @@ export class CnSourcingService {
     // Defense-in-depth runtime PII verification on raw Prisma result
     assertNoCustomerPiiInCnPayload(allTasksInScope);
 
+    const queue = allTasksInScope.map((row) => {
+      const sla = computeSourcingSlaState(
+        {
+          slaDueAt: row.intakeSheet.slaDueAt,
+          slaPausedAt: row.intakeSheet.slaPausedAt,
+          completedOrPublishedAt: row.completedAt,
+        },
+        now,
+      );
+      const dueSoon =
+        !row.completedAt && !sla.isPaused && !row.intakeSheet.slaBreached && sla.isWarning;
+      return { row, sla, dueSoon };
+    });
+    let dueSoonCount = 0;
     let pendingAcceptCount = 0;
     let inProgressCount = 0;
     let completedCount = 0;
     let clarificationCount = 0;
 
-    for (const row of allTasksInScope) {
+    for (const { row, dueSoon } of queue) {
+      if (dueSoon) dueSoonCount++;
       if (row.completedAt) {
         completedCount += 1;
       } else if (row.acceptedAt) {
@@ -176,8 +192,11 @@ export class CnSourcingService {
       }
     }
 
-    const filtered = allTasksInScope
-      .filter((row) => {
+    const filtered = queue
+      .filter(({ row, dueSoon }) => {
+        if (query.stage === 'DUE_SOON' && !dueSoon) return false;
+        if (query.stage === 'CLARIFICATION' && !row.clarifications.some((c) => !c.resolvedAt))
+          return false;
         if (query.mineOnly && row.acceptedByCnUserId !== actor.sub) {
           return false;
         }
@@ -206,15 +225,7 @@ export class CnSourcingService {
         }
         return true;
       })
-      .map((row) => {
-        const sla = computeSourcingSlaState(
-          {
-            slaDueAt: row.intakeSheet.slaDueAt,
-            slaPausedAt: row.intakeSheet.slaPausedAt,
-            completedOrPublishedAt: row.completedAt,
-          },
-          now,
-        );
+      .map(({ row, sla }) => {
         const stage = row.completedAt
           ? 'COMPLETED'
           : row.acceptedAt
@@ -264,6 +275,7 @@ export class CnSourcingService {
         isLeadOrAdmin,
       },
       kpis: {
+        dueSoonCount,
         pendingAcceptCount,
         inProgressCount,
         completedCount,

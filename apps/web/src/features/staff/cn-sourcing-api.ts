@@ -11,7 +11,8 @@ import type {
 
 import { apiRequest } from '@/lib/api-client';
 
-export type CnQueueStageFilter = 'ALL' | 'PENDING_ACCEPT' | 'IN_PROGRESS' | 'COMPLETED';
+export type CnQueueStageFilter =
+  'DUE_SOON' | 'CLARIFICATION' | 'ALL' | 'PENDING_ACCEPT' | 'IN_PROGRESS' | 'COMPLETED';
 
 export interface CnSourcingSlaView {
   slaDueAt: string;
@@ -60,6 +61,7 @@ export interface CnSourcingQueueResponse {
     isLeadOrAdmin: boolean;
   };
   kpis: {
+    dueSoonCount: number;
     pendingAcceptCount: number;
     inProgressCount: number;
     completedCount: number;
