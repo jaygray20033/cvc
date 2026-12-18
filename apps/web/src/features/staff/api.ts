@@ -276,7 +276,7 @@ export const staffApi = {
       },
     ),
 
-  assignSourcingRequest: (id: string, body: { assigneeId: string; slaDueAt?: string }) =>
+  assignSourcingRequest: (id: string, body: { assigneeId: string; note?: string }) =>
     apiRequest<StaffSourcingRequest>(
       `/api/v1/admin/sourcing-requests/${encodeURIComponent(id)}/assign`,
       { method: 'POST', body },

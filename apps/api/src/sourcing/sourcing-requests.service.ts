@@ -16,7 +16,6 @@ import { SourcingDataSeparationService } from '../sourcing-ops/sourcing-data-sep
 import type {
   AddSourcingNoteInput,
   AdminSourcingRequestQueryInput,
-  AssignSourcingRequestInput,
   CreateSourcingRequestInput,
   InviteSuppliersInput,
   SourcingRequestQueryInput,
@@ -430,31 +429,6 @@ export class SourcingRequestsService {
     return { items: rows.map((row) => this.mapAdmin(row)), page, limit, total };
   }
 
-  async listAssignableStaff(actor?: AccessPayload) {
-    await this.dataSeparation.assertVnIntakeOrAdmin(actor);
-    const users = await this.prisma.user.findMany({
-      where: {
-        status: 'ACTIVE',
-        userRoles: { some: { role: { in: ['sales', 'inspector', 'admin'] } } },
-      },
-      orderBy: { email: 'asc' },
-      select: {
-        id: true,
-        email: true,
-        profile: { select: { displayName: true } },
-        userRoles: { select: { role: true } },
-      },
-    });
-    return {
-      items: users.map((u) => ({
-        id: u.id,
-        email: u.email,
-        displayName: u.profile?.displayName ?? null,
-        roles: u.userRoles.map((r) => r.role),
-      })),
-    };
-  }
-
   async getAdmin(id: string, actor?: AccessPayload) {
     await this.dataSeparation.assertVnIntakeOrAdmin(actor);
     await this.expireDue();
@@ -469,47 +443,6 @@ export class SourcingRequestsService {
     return this.mapAdmin(request);
   }
 
-  async assign(actor: AccessPayload, id: string, input: AssignSourcingRequestInput) {
-    await this.dataSeparation.assertVnIntakeOrAdmin(actor);
-    const request = await this.prisma.sourcingRequest.findFirst({
-      where: { id, deletedAt: null },
-      select: { id: true, requestNo: true, title: true },
-    });
-    if (!request) throw new NotFoundException('Yêu cầu không tồn tại.');
-
-    const assignee = await this.prisma.user.findFirst({
-      where: {
-        id: input.assigneeId,
-        status: 'ACTIVE',
-        userRoles: { some: { role: { in: ['sales', 'admin'] } } },
-      },
-      select: { id: true },
-    });
-    if (!assignee) {
-      throw new BadRequestException('Người nhận phải là sales hoặc admin đang hoạt động.');
-    }
-
-    await this.prisma.sourcingRequest.update({
-      where: { id },
-      data: {
-        assignedToId: input.assigneeId,
-        slaDueAt: input.slaDueAt,
-        // Re-arm the overdue reminder for the new SLA.
-        slaRemindedAt: null,
-      },
-    });
-    await this.notifications.emit('sourcing.request_assigned', input.assigneeId, {
-      requestNo: request.requestNo,
-      title: request.title,
-      slaDueAt: input.slaDueAt?.toISOString(),
-    });
-    this.logger.log(
-      { requestId: id, assigneeId: input.assigneeId, actor: actor.sub },
-      'rfq assigned',
-    );
-    return this.getAdmin(id);
-  }
-
   async addNote(actor: AccessPayload, id: string, input: AddSourcingNoteInput) {
     await this.dataSeparation.assertVnIntakeOrAdmin(actor);
     const request = await this.prisma.sourcingRequest.findFirst({
@@ -517,7 +450,7 @@ export class SourcingRequestsService {
       select: { id: true, assignedToId: true },
     });
     if (!request) throw new NotFoundException('Yêu cầu không tồn tại.');
-    if (actor.role === 'sales' && request.assignedToId && request.assignedToId !== actor.sub) {
+    if (actor.role === 'sales' && request.assignedToId !== actor.sub) {
       throw new NotFoundException('Yêu cầu không tồn tại.');
     }
     const note = await this.prisma.sourcingRequestNote.create({
@@ -534,7 +467,7 @@ export class SourcingRequestsService {
       select: { id: true, requestNo: true, title: true, status: true, assignedToId: true },
     });
     if (!request) throw new NotFoundException('Yêu cầu không tồn tại.');
-    if (actor.role === 'sales' && request.assignedToId && request.assignedToId !== actor.sub) {
+    if (actor.role === 'sales' && request.assignedToId !== actor.sub) {
       throw new NotFoundException('Yêu cầu không tồn tại.');
     }
     if (!['OPEN', 'QUOTED'].includes(request.status)) {

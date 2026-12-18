@@ -249,6 +249,14 @@ describe('Phase 6B.5 & 6B.6 — Staff, Admin & Frontend Quality (F47 – F61, G1
     );
 
     const noteTextarea = await screen.findByLabelText(viLocale.staff.sales.internalNoteLabel);
+    expect(
+      screen.queryByRole('button', { name: viLocale.staff.sales.assignAction }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: viLocale.vnIntake.openSheetAction })).toHaveAttribute(
+      'href',
+      '/app/staff/vn-intake/rfq-1',
+    );
+    expect(requestedUrls.some((url) => url.includes('/admin/sourcing-requests/staff'))).toBe(false);
     await user.type(noteTextarea, 'Called factory in Guangzhou');
     await user.click(screen.getByRole('button', { name: viLocale.staff.sales.addNoteAction }));
 

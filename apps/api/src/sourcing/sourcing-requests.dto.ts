@@ -176,7 +176,7 @@ export type AdminSourcingRequestQueryInput = z.infer<typeof adminSourcingRequest
 
 export const assignSourcingRequestSchema = z.object({
   assigneeId: z.string().cuid(),
-  slaDueAt: z.coerce.date().optional(),
+  note: z.string().trim().max(500).optional(),
 });
 export type AssignSourcingRequestInput = z.infer<typeof assignSourcingRequestSchema>;
 

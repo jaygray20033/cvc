@@ -53,7 +53,7 @@ export default function SalesPipelinePage({
   // F47 DoD: Sales defaults to seeing assigned scope!
   const [assignedOnly, setAssignedOnly] = useState(true);
   const [selectedRfqId, setSelectedRfqId] = useState('');
-  const [assigneeId, setAssigneeId] = useState('');
+
   const [noteBody, setNoteBody] = useState('');
   const [selectedSuppliers, setSelectedSuppliers] = useState<string[]>([]);
   const [activeDealRoomId, setActiveDealRoomId] = useState('');
@@ -84,11 +84,6 @@ export default function SalesPipelinePage({
     queryKey: ['staff', 'rfq-detail', selectedRfqId],
     queryFn: ({ signal }) => staffApi.getSourcingRequestDetail(selectedRfqId, signal),
     enabled: Boolean(selectedRfqId),
-  });
-
-  const staffListQuery = useQuery({
-    queryKey: ['staff', 'assignees'],
-    queryFn: ({ signal }) => staffApi.listAssignableStaff(signal),
   });
 
   const suppliersQuery = useQuery({
@@ -122,22 +117,6 @@ export default function SalesPipelinePage({
     queryKey: ['staff', 'order-shipments', selectedOrderId],
     queryFn: ({ signal }) => staffApi.listOrderShipments(selectedOrderId, signal),
     enabled: Boolean(selectedOrderId && tab === 'logistics'),
-  });
-
-  const assignMutation = useMutation({
-    mutationFn: () =>
-      staffApi.assignSourcingRequest(selectedRfqId, {
-        assigneeId,
-      }),
-    onSuccess: () => {
-      setPageError(null);
-      pushToast(t('staff.sales.assignedToast'));
-      void queryClient.invalidateQueries({ queryKey: ['staff', 'rfqs'] });
-      void rfqDetailQuery.refetch();
-    },
-    onError: (err) => {
-      setPageError(err instanceof ApiClientError ? err.message : t('errors.unexpectedError'));
-    },
   });
 
   const addNoteMutation = useMutation({
@@ -334,7 +313,6 @@ export default function SalesPipelinePage({
                       variant="secondary"
                       onClick={() => {
                         setSelectedRfqId(r.id);
-                        setAssigneeId(r.assignedTo?.id ?? '');
                       }}
                     >
                       {t('retailer.store.openActionDrawer')}
@@ -709,32 +687,9 @@ export default function SalesPipelinePage({
               <StatusBadge status={rfqDetail.status} />
             </div>
 
-            <div className="space-y-2 rounded-md border border-line p-3">
-              <FormField label={t('staff.sales.assignLabel')}>
-                {(props) => (
-                  <Select
-                    {...props}
-                    value={assigneeId}
-                    onChange={(e) => setAssigneeId(e.target.value)}
-                    options={[
-                      { value: '', label: '—' },
-                      ...(staffListQuery.data?.items ?? []).map((u) => ({
-                        value: u.id,
-                        label: u.displayName ? `${u.displayName} (${u.email})` : u.email,
-                      })),
-                    ]}
-                  />
-                )}
-              </FormField>
-              <Button
-                size="sm"
-                disabled={!assigneeId || assignMutation.isPending}
-                loading={assignMutation.isPending}
-                onClick={() => assignMutation.mutate()}
-              >
-                {t('staff.sales.assignAction')}
-              </Button>
-            </div>
+            <Link className="font-semibold text-brand" to={`/app/staff/vn-intake/${selectedRfqId}`}>
+              {t('vnIntake.openSheetAction')}
+            </Link>
 
             <div className="space-y-2 rounded-md border border-line p-3">
               <FormField label={t('staff.sales.internalNoteLabel')}>

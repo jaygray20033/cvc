@@ -10,13 +10,15 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { Prisma } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 
 import type { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { ROLES_KEY } from '../common/decorators/roles.decorator';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { PrismaService } from '../prisma/prisma.service';
+import { AdminSourcingController } from '../sourcing/admin-sourcing.controller';
+import type { SourcingRequestsService } from '../sourcing/sourcing-requests.service';
 import { SourcingDataSeparationService } from './sourcing-data-separation.service';
 import { VnIntakeController } from './vn-intake.controller';
 import { VnIntakeService } from './vn-intake.service';
@@ -228,6 +230,7 @@ function buildStatefulVnIntakeHarness() {
         requestNo: 'CVC-RFQ-2026-0101',
         workflow: 'STANDARD',
         status: 'OPEN',
+        assignedToId: state.assignedToId,
         deletedAt: null,
         createdAt: baseCreated,
         productName: customerOriginalFrozen.productName,
@@ -627,6 +630,7 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
 
     const winnerId = fulfilled[0].value.intakeSheet.claimedBy?.id;
     expect(winnerId).toBe(state.sheet.claimedByVnUserId);
+    expect(state.assignedToId).toBe(winnerId);
     expect(state.sheet.status).toBe('IN_REVIEW');
 
     // Idempotent repeat claim by the winner succeeds without error
@@ -638,6 +642,106 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
     expect(repeat.intakeSheet.claimedBy?.id).toBe(winnerId);
   });
 
+  it('J1.1 enforces both assignment routes and withdraws the previous owner access', async () => {
+    const { service, state, notificationsMock, auditMock } = buildStatefulVnIntakeHarness();
+    const legacy = new AdminSourcingController(
+      { getAdmin: jest.fn() } as unknown as SourcingRequestsService,
+      service,
+    );
+    const intake = new VnIntakeController(service);
+    const id = 'rfq-101';
+    const due = state.sheet.slaDueAt.getTime();
+    await service.claimSheet(staffA, id);
+    for (const actor of [staffA, staffB, cnOfficer]) {
+      await expect(legacy.assign(actor, id, { assigneeId: staffB.sub })).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(
+        intake.reassignSheet(actor, id, { assigneeUserId: staffB.sub }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(legacy.listStaff(actor)).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    expect(notificationsMock.emit).not.toHaveBeenCalled();
+    await legacy.assign(adminActor, id, { assigneeId: staffB.sub, note: 'handover' });
+    expect(state.assignedToId).toBe(staffB.sub);
+    expect(state.sheet.claimedByVnUserId).toBe(staffB.sub);
+    expect(state.sheet.slaDueAt.getTime()).toBe(due);
+    await expect(service.getSheetDetail(staffA, id)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(notificationsMock.emit).toHaveBeenCalledWith(
+      'sourcing.intake_assigned',
+      staffB.sub,
+      expect.anything(),
+    );
+    expect(auditMock.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        before: expect.objectContaining({ claimedByVnUserId: staffA.sub }),
+        after: expect.objectContaining({ note: 'handover' }),
+      }),
+    );
+    await intake.reassignSheet(vnLead, id, { assigneeUserId: staffB.sub });
+    expect(notificationsMock.emit).toHaveBeenCalledTimes(1);
+  });
+  // Opt in only against the disposable MySQL instance in the test container's network namespace.
+  const mysqlTest = process.env.J11_MYSQL === '1' ? it : it.skip;
+  mysqlTest(
+    'J1.1 MySQL serializes claims and keeps both owners in sync after transfer',
+    async () => {
+      const db = new PrismaClient({ datasourceUrl: 'mysql://root@127.0.0.1:3306/j11' });
+      try {
+        const prisma = db as unknown as PrismaService;
+        const { auditMock, notificationsMock } = buildStatefulVnIntakeHarness();
+        const service = new VnIntakeService(
+          prisma,
+          new SourcingDataSeparationService(prisma),
+          auditMock as unknown as AuditService,
+          notificationsMock as unknown as NotificationsService,
+        );
+        const key = Date.now().toString();
+        const actors = await Promise.all(
+          [staffA, staffB].map(async (actor, i) => {
+            const email = key + i + '@example.invalid';
+            const u = await db.user.create({
+              data: { email, status: 'ACTIVE', userRoles: { create: { role: 'sales' } } },
+            });
+            return { ...actor, email, sub: u.id };
+          }),
+        );
+        const buyer = await db.user.create({ data: { email: key + '@example.invalid' } });
+        const due = new Date(Date.now() + 48 * 3600000);
+        const { id } = await db.sourcingRequest.create({
+          data: {
+            requestNo: key,
+            title: 'J1.1',
+            buyerId: buyer.id,
+            status: 'OPEN',
+            intakeSheet: { create: { slaDueAt: due } },
+          },
+        });
+        const results = await Promise.allSettled(actors.map((a) => service.claimSheet(a, id)));
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+          reason: expect.any(ConflictException),
+        });
+        const current = await db.sourcingRequest.findUniqueOrThrow({
+          where: { id },
+          include: { intakeSheet: true },
+        });
+        expect(current.assignedToId).toBe(current.intakeSheet?.claimedByVnUserId);
+        const next = actors.find((a) => a.sub !== current.assignedToId)!;
+        await service.reassignSheet(adminActor, id, { assigneeUserId: next.sub });
+        const after = await db.sourcingRequest.findUniqueOrThrow({
+          where: { id },
+          include: { intakeSheet: true },
+        });
+        expect(after.assignedToId).toBe(next.sub);
+        expect(after.intakeSheet?.claimedByVnUserId).toBe(next.sub);
+        expect(after.intakeSheet?.slaDueAt).toEqual(due);
+      } finally {
+        await db.$disconnect();
+      }
+    },
+    30000,
+  );
   it('restricts ticket reassignment to VN_INTAKE_LEAD / Admin and blocks assigning to CN staff', async () => {
     const { service } = buildStatefulVnIntakeHarness();
 

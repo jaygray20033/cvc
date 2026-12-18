@@ -236,8 +236,33 @@ export class VnIntakeService {
     };
   }
 
+  private canReceiveSheet(u: {
+    userRoles: { role: string }[];
+    sourcingStaffProfile: { isActive: boolean; sourcingRole: string } | null;
+  }) {
+    if (u.sourcingStaffProfile?.isActive === false) return false;
+    const roles = new Set(u.userRoles.map((r) => r.role));
+    const profileRole = u.sourcingStaffProfile?.isActive
+      ? u.sourcingStaffProfile.sourcingRole
+      : null;
+    const isCn =
+      roles.has('cn_sourcing') ||
+      roles.has('cn_sourcing_lead') ||
+      profileRole === 'CN_SOURCING' ||
+      profileRole === 'CN_SOURCING_LEAD';
+    const isVn =
+      roles.has('admin') ||
+      roles.has('vn_intake') ||
+      roles.has('vn_intake_lead') ||
+      profileRole === 'VN_INTAKE' ||
+      profileRole === 'VN_INTAKE_LEAD' ||
+      (!isCn && roles.has('sales'));
+    return isVn;
+  }
   async listVnIntakeStaff(actor: AccessPayload) {
-    await this.requireVnActorContext(actor);
+    const ctx = await this.requireVnActorContext(actor);
+    if (!ctx.isVnLead)
+      throw new ForbiddenException('Chỉ trưởng nhóm VN hoặc admin được chọn nhân sự.');
     const users = await this.prisma.user.findMany({
       where: {
         status: 'ACTIVE',
@@ -261,23 +286,7 @@ export class VnIntakeService {
 
     // Exclude CN-only accounts from VN intake assignee picker.
     const eligible = users.filter((u) => {
-      const roles = new Set(u.userRoles.map((r) => r.role));
-      const profileRole = u.sourcingStaffProfile?.isActive
-        ? u.sourcingStaffProfile.sourcingRole
-        : null;
-      const isCn =
-        roles.has('cn_sourcing') ||
-        roles.has('cn_sourcing_lead') ||
-        profileRole === 'CN_SOURCING' ||
-        profileRole === 'CN_SOURCING_LEAD';
-      const isVn =
-        roles.has('admin') ||
-        roles.has('vn_intake') ||
-        roles.has('vn_intake_lead') ||
-        profileRole === 'VN_INTAKE' ||
-        profileRole === 'VN_INTAKE_LEAD' ||
-        (!isCn && roles.has('sales'));
-      return isVn;
+      return this.canReceiveSheet(u);
     });
 
     const workloadCounts = await this.prisma.sourcingIntakeSheet.groupBy({
@@ -297,6 +306,7 @@ export class VnIntakeService {
 
     return {
       items: eligible.map((u) => ({
+        roles: u.userRoles.map((r) => r.role),
         id: u.id,
         email: u.email,
         displayName: u.profile?.displayName ?? null,
@@ -829,6 +839,8 @@ export class VnIntakeService {
       throw new NotFoundException('Phiếu yêu cầu tìm nguồn không tồn tại.');
     }
 
+    if (!ctx.isVnLead && sheet.claimedByVnUserId && sheet.claimedByVnUserId !== actor.sub)
+      throw new ForbiddenException('Phiếu này đang do nhân viên khác phụ trách.');
     const completedAt = POST_SLA_STATUSES.has(sheet.status)
       ? (sheet.proposalsPublishedAt ?? sheet.slaDueAt)
       : null;
@@ -910,7 +922,10 @@ export class VnIntakeService {
     });
 
     const isClaimedByMe = sheet.claimedByVnUserId === actor.sub;
-    const canClaim = !sheet.claimedByVnUserId;
+    const canClaim =
+      !sheet.claimedByVnUserId &&
+      sheet.status === 'NEW' &&
+      ['OPEN', 'QUOTED'].includes(sheet.request.status);
     const canEdit = ctx.isVnLead || isClaimedByMe;
 
     return {
@@ -1039,33 +1054,23 @@ export class VnIntakeService {
     await this.ensureMissingIntakeSheets();
 
     // Atomic conditional lock for NEW unclaimed sheets (transitions NEW -> IN_REVIEW).
-    let atomicResult = await this.prisma.sourcingIntakeSheet.updateMany({
-      where: {
-        requestId,
-        claimedByVnUserId: null,
-        status: 'NEW',
-      },
-      data: {
-        claimedByVnUserId: actor.sub,
-        claimedAt: now,
-        status: 'IN_REVIEW',
-      },
-    });
-
-    // Fallback atomic lock if an existing non-NEW sheet was unassigned (`claimedByVnUserId: null`).
-    if (atomicResult.count === 0) {
-      atomicResult = await this.prisma.sourcingIntakeSheet.updateMany({
+    const atomicResult = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.sourcingIntakeSheet.updateMany({
         where: {
           requestId,
           claimedByVnUserId: null,
+          status: 'NEW',
+          request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] }, assignedToId: null },
         },
-        data: {
-          claimedByVnUserId: actor.sub,
-          claimedAt: now,
-        },
+        data: { claimedByVnUserId: actor.sub, claimedAt: now, status: 'IN_REVIEW' },
       });
-    }
-
+      if (result.count)
+        await tx.sourcingRequest.update({
+          where: { id: requestId, assignedToId: null, deletedAt: null },
+          data: { assignedToId: actor.sub },
+        });
+      return result;
+    });
     if (atomicResult.count === 0) {
       const existing = await this.prisma.sourcingIntakeSheet.findUnique({
         where: { requestId },
@@ -1089,6 +1094,8 @@ export class VnIntakeService {
         return this.getSheetDetail(actor, requestId, now);
       }
 
+      if (!existing.claimedByVnUserId)
+        throw new ConflictException('Phiếu không còn đủ điều kiện nhận.');
       const claimerLabel =
         existing.claimedByVnUser?.profile?.displayName ??
         existing.claimedByVnUser?.email ??
@@ -1102,11 +1109,6 @@ export class VnIntakeService {
         claimedAt: existing.claimedAt,
       });
     }
-
-    await this.prisma.sourcingRequest.update({
-      where: { id: requestId },
-      data: { assignedToId: actor.sub },
-    });
 
     await this.audit.log({
       actorId: actor.sub,
@@ -1144,7 +1146,15 @@ export class VnIntakeService {
       where: { requestId },
       include: {
         request: {
-          select: { id: true, requestNo: true, productName: true, title: true, deletedAt: true },
+          select: {
+            id: true,
+            requestNo: true,
+            productName: true,
+            title: true,
+            deletedAt: true,
+            status: true,
+            assignedToId: true,
+          },
         },
       },
     });
@@ -1168,33 +1178,26 @@ export class VnIntakeService {
       );
     }
 
-    const roles = new Set(assignee.userRoles.map((r) => r.role));
-    const profileRole = assignee.sourcingStaffProfile?.isActive
-      ? assignee.sourcingStaffProfile.sourcingRole
-      : null;
-    const isCnOnlyAssignee =
-      (roles.has('cn_sourcing') ||
-        roles.has('cn_sourcing_lead') ||
-        profileRole === 'CN_SOURCING' ||
-        profileRole === 'CN_SOURCING_LEAD') &&
-      !roles.has('admin') &&
-      !roles.has('vn_intake') &&
-      !roles.has('vn_intake_lead') &&
-      profileRole !== 'VN_INTAKE' &&
-      profileRole !== 'VN_INTAKE_LEAD';
-
-    if (isCnOnlyAssignee) {
+    if (!this.canReceiveSheet(assignee)) {
       throw new UnprocessableEntityException({
         code: 'INVALID_VN_INTAKE_ASSIGNEE',
-        message: 'Không thể phân công phiếu tiếp nhận Việt Nam cho tài khoản thuộc Đội Trung Quốc.',
+        message: 'Tài khoản không đủ quyền tiếp nhận phiếu Việt Nam.',
       });
     }
 
+    if (
+      !['OPEN', 'QUOTED'].includes(sheet.request.status) ||
+      sheet.request.assignedToId !== sheet.claimedByVnUserId
+    )
+      throw new ConflictException(
+        'Phiếu đã đóng hoặc người phụ trách không đồng bộ. Vui lòng kiểm tra lại.',
+      );
+    if (sheet.claimedByVnUserId === assignee.id) return this.getSheetDetail(actor, requestId, now);
     const nextStatus = sheet.status === 'NEW' ? 'IN_REVIEW' : sheet.status;
 
     await this.prisma.$transaction([
       this.prisma.sourcingIntakeSheet.update({
-        where: { id: sheet.id },
+        where: { id: sheet.id, claimedByVnUserId: sheet.claimedByVnUserId, status: sheet.status },
         data: {
           claimedByVnUserId: assignee.id,
           claimedAt: now,
@@ -1202,7 +1205,12 @@ export class VnIntakeService {
         },
       }),
       this.prisma.sourcingRequest.update({
-        where: { id: requestId },
+        where: {
+          id: requestId,
+          assignedToId: sheet.claimedByVnUserId,
+          deletedAt: null,
+          status: sheet.request.status,
+        },
         data: { assignedToId: assignee.id },
       }),
     ]);

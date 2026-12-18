@@ -5,6 +5,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { VnIntakeService } from '../sourcing-ops/vn-intake.service';
 import {
   AddSourcingNoteInput,
   addSourcingNoteSchema,
@@ -23,7 +24,10 @@ import { SourcingRequestsService } from './sourcing-requests.service';
 @Roles(Role.Admin, Role.Sales)
 @Controller('admin/sourcing-requests')
 export class AdminSourcingController {
-  constructor(private readonly requests: SourcingRequestsService) {}
+  constructor(
+    private readonly requests: SourcingRequestsService,
+    private readonly intake: VnIntakeService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Danh sách yêu cầu (lọc status, assignee, phạm vi sales)' })
@@ -36,9 +40,9 @@ export class AdminSourcingController {
   }
 
   @Get('staff')
-  @ApiOperation({ summary: 'Danh sách nhân sự nội bộ (sales / inspector / admin) để phân công' })
+  @ApiOperation({ summary: 'Danh sách nhân sự nội bộ (tiếp nhận VN) để phân công' })
   listStaff(@CurrentUser() user: AccessPayload) {
-    return this.requests.listAssignableStaff(user);
+    return this.intake.listVnIntakeStaff(user);
   }
 
   @Get(':id')
@@ -51,13 +55,14 @@ export class AdminSourcingController {
 
   @Post(':id/assign')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Phân công sales + hạn xử lý (SLA)' })
-  assign(
+  @ApiOperation({ summary: 'Trưởng nhóm VN hoặc admin phân công, giữ nguyên SLA' })
+  async assign(
     @CurrentUser() user: AccessPayload,
     @Param('id') id: string,
     @Body(new ZodValidationPipe(assignSourcingRequestSchema)) body: AssignSourcingRequestInput,
   ) {
-    return this.requests.assign(user, id, body);
+    await this.intake.reassignSheet(user, id, { assigneeUserId: body.assigneeId, note: body.note });
+    return this.requests.getAdmin(id);
   }
 
   @Post(':id/notes')
