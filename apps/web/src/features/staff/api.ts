@@ -46,6 +46,7 @@ export interface StaffSourcingRequest {
   quantity: number | null;
   market: string | null;
   category: { id: string; name: string } | null;
+  intakeStatus?: string | null;
   workflow: string;
   dealRoomId: string | null;
   targetPrice: number | string | null;

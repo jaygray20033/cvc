@@ -10,7 +10,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { Icon } from '@/components/icons/Icon';
 import {
@@ -32,6 +32,8 @@ import {
   Textarea,
   useToast,
 } from '@/components/ui';
+import { DealRoomWorkspace } from '@/features/buyer/components/DealRoomWorkspace';
+import { SupplierInvitation } from '@/features/deal-room/SupplierInvitation';
 import { ApiClientError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
@@ -599,7 +601,9 @@ function VnIntakeQueueDashboard() {
 
                       <td className="px-3 py-3 text-right align-top">
                         <div className="flex flex-wrap justify-end gap-1.5">
-                          {!item.claimedBy ? (
+                          {!item.claimedBy &&
+                          item.status === 'NEW' &&
+                          ['OPEN', 'QUOTED'].includes(item.rfqStatus ?? 'OPEN') ? (
                             <Button
                               size="sm"
                               variant="primary"
@@ -621,7 +625,8 @@ function VnIntakeQueueDashboard() {
                             {t('vnIntake.openSheetAction')}
                           </Button>
 
-                          {isLeadOrAdmin ? (
+                          {isLeadOrAdmin &&
+                          ['OPEN', 'QUOTED'].includes(item.rfqStatus ?? 'OPEN') ? (
                             <Button
                               size="sm"
                               variant="ghost"
@@ -715,6 +720,7 @@ function VnIntakeQueueDashboard() {
 }
 
 function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
+  const fromPipeline = useLocation().state?.fromPipeline === true;
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { pushToast } = useToast();
@@ -923,6 +929,38 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const canEdit = detail?.viewerContext.canEdit ?? false;
   const orig = detail?.customerOriginal;
   const sheet = detail?.intakeSheet;
+  useEffect(() => {
+    if (sheet?.status === 'CN_QUOTED' && canEdit)
+      document.getElementById('rfq-options')?.scrollIntoView?.({ block: 'start' });
+  }, [sheet?.status, canEdit, requestId]);
+  if (orig && !detailQuery.error && ['CONVERTED', 'SELECTED'].includes(orig.rfqStatus))
+    return (
+      <div className="space-y-4">
+        <Button
+          variant="secondary"
+          onClick={() => (fromPipeline ? navigate(-1) : navigate('/app/staff/vn-intake'))}
+        >
+          {t(fromPipeline ? 'staff.sales.tabPipeline' : 'vnIntake.backToQueue')}
+        </Button>
+        <h1 className="font-bold">
+          {orig.requestNo} · {orig.title}
+        </h1>
+        {orig.dealRoomId ? (
+          <>
+            <SupplierInvitation key={orig.dealRoomId} roomId={orig.dealRoomId} />
+            <DealRoomWorkspace
+              key={orig.dealRoomId}
+              roomId={orig.dealRoomId}
+              orderCurrency={orig.orderCurrency ?? 'VND'}
+            />
+          </>
+        ) : (
+          <Notice variant="warning">
+            {t(orig.roomAccessDenied ? 'staff.sales.roomDenied' : 'staff.sales.roomMissing')}
+          </Notice>
+        )}
+      </div>
+    );
   const canDispatchState = sheet?.status === 'IN_REVIEW' || sheet?.status === 'READY_FOR_CN';
   const dispatchUnlocked =
     canEdit &&
@@ -948,9 +986,9 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   variant="ghost"
                   size="sm"
                   icon="arrowLeft"
-                  onClick={() => navigate('/app/staff/vn-intake')}
+                  onClick={() => (fromPipeline ? navigate(-1) : navigate('/app/staff/vn-intake'))}
                 >
-                  {t('vnIntake.backToQueue')}
+                  {t(fromPipeline ? 'staff.sales.tabPipeline' : 'vnIntake.backToQueue')}
                 </Button>
                 <h1 className="font-mono text-base font-bold text-ink">{orig.requestNo}</h1>
                 <Badge tone={statusBadgeTone(sheet.status)}>
@@ -1032,7 +1070,9 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
           ) : null}
 
           {canEdit && sheet.status === 'CN_QUOTED' && (
-            <PublishOptionsForm key={requestId} detail={detail} />
+            <section id="rfq-options" className="scroll-mt-24">
+              <PublishOptionsForm key={requestId} detail={detail} />
+            </section>
           )}
           {/* 2-Column Side-by-Side Processing Grid */}
           <h2 className="sr-only">{t('vnIntake.pageTitle')}</h2>

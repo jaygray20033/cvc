@@ -2,7 +2,7 @@ import { Currency } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import {
   AsyncStateView,
@@ -31,6 +31,7 @@ import { ApiClientError } from '@/lib/api-client';
 import { formatDateTime, formatMoney } from '@/lib/format';
 
 import { staffApi } from '../api';
+import { vnIntakeApi } from '../vn-intake-api';
 
 export default function SalesPipelinePage({
   defaultTab = 'pipeline',
@@ -51,7 +52,21 @@ export default function SalesPipelinePage({
   };
 
   // F47 DoD: Sales defaults to seeing assigned scope!
-  const [assignedOnly, setAssignedOnly] = useState(true);
+  const navigate = useNavigate();
+  const assignedOnly = searchParams.get('assignedOnly') !== 'false';
+  const setAssignedOnly = (value: boolean) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('assignedOnly', String(value));
+    setSearchParams(next, { replace: true });
+  };
+  const claimMutation = useMutation({
+    mutationFn: (id: string) => vnIntakeApi.claimSheet(id),
+    onSuccess: (_, id) =>
+      navigate('/app/staff/vn-intake/' + encodeURIComponent(id), { state: { fromPipeline: true } }),
+    onError: (err) =>
+      setPageError(err instanceof ApiClientError ? err.message : t('errors.unexpectedError')),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['staff', 'rfqs'] }),
+  });
   const [selectedRfqId, setSelectedRfqId] = useState('');
 
   const [noteBody, setNoteBody] = useState('');
@@ -145,25 +160,6 @@ export default function SalesPipelinePage({
     },
   });
 
-  const openConciergeMutation = useMutation({
-    mutationFn: (quoteId: string) =>
-      staffApi.openConciergeDealRoom({
-        requestId: selectedRfqId,
-        quoteId,
-      }),
-    onSuccess: (res) => {
-      setPageError(null);
-      pushToast(t('staff.sales.conciergeCreatedToast'));
-      setActiveDealRoomId(res.dealRoomId);
-      void queryClient.invalidateQueries({ queryKey: ['staff', 'rfqs'] });
-      void queryClient.invalidateQueries({ queryKey: ['staff', 'orders'] });
-      void rfqDetailQuery.refetch();
-    },
-    onError: (err) => {
-      setPageError(err instanceof ApiClientError ? err.message : t('errors.unexpectedError'));
-    },
-  });
-
   const createCampaignMutation = useMutation({
     mutationFn: () =>
       staffApi.createCampaign({
@@ -234,6 +230,7 @@ export default function SalesPipelinePage({
   });
 
   const rfqDetail = rfqDetailQuery.data;
+  const canUpdateRfq = !!rfqDetail?.assignedTo && ['OPEN', 'QUOTED'].includes(rfqDetail.status);
 
   const toggleSupplierSelection = (id: string) => {
     setSelectedSuppliers((prev) =>
@@ -307,17 +304,48 @@ export default function SalesPipelinePage({
                   key: 'actions',
                   header: t('common.actions'),
                   align: 'right',
-                  render: (r) => (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        setSelectedRfqId(r.id);
-                      }}
-                    >
-                      {t('retailer.store.openActionDrawer')}
-                    </Button>
-                  ),
+                  render: (r) => {
+                    const active = ['OPEN', 'QUOTED'].includes(r.status);
+                    const converted = r.status === 'CONVERTED' || r.status === 'SELECTED';
+                    const claim =
+                      active && !r.assignedTo && (!r.intakeStatus || r.intakeStatus === 'NEW');
+                    return (
+                      <div className="flex flex-wrap justify-end items-center gap-2">
+                        {claim ? (
+                          <Button
+                            size="sm"
+                            disabled={claimMutation.isPending}
+                            onClick={() => claimMutation.mutate(r.id)}
+                          >
+                            {t('vnIntake.claimAction')}
+                          </Button>
+                        ) : active || converted ? (
+                          <Link
+                            className="font-semibold text-brand"
+                            state={{ fromPipeline: true }}
+                            to={'/app/staff/vn-intake/' + encodeURIComponent(r.id)}
+                          >
+                            {converted && r.dealRoomId
+                              ? t('staff.sales.enterRoom')
+                              : r.intakeStatus === 'CN_QUOTED'
+                                ? t('staff.sales.prepareOptions')
+                                : t('vnIntake.openSheetAction')}
+                          </Link>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setNoteBody('');
+                            setSelectedSuppliers([]);
+                            setSelectedRfqId(r.id);
+                          }}
+                        >
+                          {t('staff.sales.rfqHistory')}
+                        </Button>
+                      </div>
+                    );
+                  },
                 },
               ]}
             />
@@ -687,30 +715,31 @@ export default function SalesPipelinePage({
               <StatusBadge status={rfqDetail.status} />
             </div>
 
-            <Link className="font-semibold text-brand" to={`/app/staff/vn-intake/${selectedRfqId}`}>
-              {t('vnIntake.openSheetAction')}
-            </Link>
-
             <div className="space-y-2 rounded-md border border-line p-3">
-              <FormField label={t('staff.sales.internalNoteLabel')}>
-                {(props) => (
-                  <Textarea
-                    {...props}
-                    rows={2}
-                    value={noteBody}
-                    onChange={(e) => setNoteBody(e.target.value)}
-                  />
-                )}
-              </FormField>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!noteBody.trim() || addNoteMutation.isPending}
-                loading={addNoteMutation.isPending}
-                onClick={() => addNoteMutation.mutate()}
-              >
-                {t('staff.sales.addNoteAction')}
-              </Button>
+              {canUpdateRfq && (
+                <>
+                  {' '}
+                  <FormField label={t('staff.sales.internalNoteLabel')}>
+                    {(props) => (
+                      <Textarea
+                        {...props}
+                        rows={2}
+                        value={noteBody}
+                        onChange={(e) => setNoteBody(e.target.value)}
+                      />
+                    )}
+                  </FormField>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!noteBody.trim() || addNoteMutation.isPending}
+                    loading={addNoteMutation.isPending}
+                    onClick={() => addNoteMutation.mutate()}
+                  >
+                    {t('staff.sales.addNoteAction')}
+                  </Button>
+                </>
+              )}
 
               {rfqDetail.internalNotes.map((n) => (
                 <div key={n.id} className="rounded border border-line bg-surface-alt/40 p-2">
@@ -722,27 +751,32 @@ export default function SalesPipelinePage({
               ))}
             </div>
 
-            <div className="space-y-2 rounded-md border border-line p-3">
-              <div className="font-bold text-ink">{t('staff.sales.inviteSuppliersLabel')}</div>
-              <div className="max-h-36 space-y-1.5 overflow-y-auto">
-                {(suppliersQuery.data?.items ?? []).map((sup) => (
-                  <Checkbox
-                    key={sup.id}
-                    label={`${sup.name} (${sup.country})`}
-                    checked={selectedSuppliers.includes(sup.id)}
-                    onChange={() => toggleSupplierSelection(sup.id)}
-                  />
-                ))}
-              </div>
-              <Button
-                size="sm"
-                disabled={selectedSuppliers.length === 0 || inviteMutation.isPending}
-                loading={inviteMutation.isPending}
-                onClick={() => inviteMutation.mutate()}
-              >
-                {t('staff.sales.inviteAction')}
-              </Button>
-            </div>
+            {canUpdateRfq && (
+              <>
+                {' '}
+                <div className="space-y-2 rounded-md border border-line p-3">
+                  <div className="font-bold text-ink">{t('staff.sales.inviteSuppliersLabel')}</div>
+                  <div className="max-h-36 space-y-1.5 overflow-y-auto">
+                    {(suppliersQuery.data?.items ?? []).map((sup) => (
+                      <Checkbox
+                        key={sup.id}
+                        label={`${sup.name} (${sup.country})`}
+                        checked={selectedSuppliers.includes(sup.id)}
+                        onChange={() => toggleSupplierSelection(sup.id)}
+                      />
+                    ))}
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={selectedSuppliers.length === 0 || inviteMutation.isPending}
+                    loading={inviteMutation.isPending}
+                    onClick={() => inviteMutation.mutate()}
+                  >
+                    {t('staff.sales.inviteAction')}
+                  </Button>
+                </div>
+              </>
+            )}
 
             {(rfqDetail.quotes ?? []).length > 0 ? (
               <div className="space-y-2 rounded-md border border-line p-3">
@@ -757,15 +791,6 @@ export default function SalesPipelinePage({
                       {formatMoney(Number(qt.unitPrice), qt.currency, i18n.language)} · MOQ {qt.moq}{' '}
                       · {qt.leadTimeDays}d
                     </div>
-                    {!rfqDetail.dealRoomId ? (
-                      <Button
-                        size="sm"
-                        loading={openConciergeMutation.isPending}
-                        onClick={() => openConciergeMutation.mutate(qt.id)}
-                      >
-                        {t('staff.sales.openConciergeAction')}
-                      </Button>
-                    ) : null}
                   </div>
                 ))}
               </div>

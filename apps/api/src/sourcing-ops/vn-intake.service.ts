@@ -161,10 +161,11 @@ export class VnIntakeService {
    * Lazy backfill so any legacy or seeded SourcingRequest without a 1-1
    * SourcingIntakeSheet automatically gets one on first queue/detail access.
    */
-  private async ensureMissingIntakeSheets(): Promise<void> {
+  private async ensureMissingIntakeSheets(requestId?: string): Promise<void> {
     const missing = await this.prisma.sourcingRequest.findMany({
       where: {
         deletedAt: null,
+        ...(requestId ? { id: requestId } : {}),
         intakeSheet: { is: null },
       },
       take: 100,
@@ -442,6 +443,7 @@ export class VnIntakeService {
           select: {
             id: true,
             requestNo: true,
+            status: true,
             productName: true,
             title: true,
             quantity: true,
@@ -483,6 +485,7 @@ export class VnIntakeService {
           id: sheet.id,
           requestId: sheet.requestId,
           requestNo: sheet.request.requestNo,
+          rfqStatus: sheet.request.status,
           status: sheet.status,
           productDisplayVi:
             sheet.normalizedProductNameVi ?? sheet.request.productName ?? sheet.request.title,
@@ -756,7 +759,7 @@ export class VnIntakeService {
 
   async getSheetDetail(actor: AccessPayload, requestId: string, now = new Date()) {
     const ctx = await this.requireVnActorContext(actor);
-    await this.ensureMissingIntakeSheets();
+    await this.ensureMissingIntakeSheets(requestId);
 
     const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
       where: { requestId },
@@ -800,6 +803,13 @@ export class VnIntakeService {
         },
         request: {
           include: {
+            dealRoom: {
+              select: {
+                id: true,
+                members: { where: { userId: actor.sub }, select: { id: true } },
+                order: { select: { currency: true } },
+              },
+            },
             buyer: {
               select: {
                 id: true,
@@ -921,12 +931,15 @@ export class VnIntakeService {
       dispatchedToCnAt: sheet.dispatchedToCnAt,
     });
 
+    const linkedRoom = sheet.request.dealRoom;
+    const roomAccessDenied = !!linkedRoom && actor.role !== 'admin' && !linkedRoom.members.length;
     const isClaimedByMe = sheet.claimedByVnUserId === actor.sub;
     const canClaim =
       !sheet.claimedByVnUserId &&
       sheet.status === 'NEW' &&
       ['OPEN', 'QUOTED'].includes(sheet.request.status);
-    const canEdit = ctx.isVnLead || isClaimedByMe;
+    const active = ['OPEN', 'QUOTED'].includes(sheet.request.status);
+    const canEdit = active && (ctx.isVnLead || isClaimedByMe);
 
     return {
       viewerContext: {
@@ -935,7 +948,7 @@ export class VnIntakeService {
         isClaimedByMe,
         canClaim,
         canEdit,
-        canReassign: ctx.isVnLead,
+        canReassign: active && ctx.isVnLead,
       },
       // Left Column — Read-only 100% immutable customer submission
       customerOriginal: {
@@ -943,6 +956,9 @@ export class VnIntakeService {
         requestNo: sheet.request.requestNo,
         workflow: sheet.request.workflow,
         rfqStatus: sheet.request.status,
+        roomAccessDenied,
+        dealRoomId: roomAccessDenied ? null : (linkedRoom?.id ?? null),
+        orderCurrency: roomAccessDenied ? null : (linkedRoom?.order?.currency ?? null),
         createdAt: sheet.request.createdAt,
         productName: sheet.request.productName ?? sheet.request.title,
         title: sheet.request.title,
@@ -1051,7 +1067,7 @@ export class VnIntakeService {
    */
   async claimSheet(actor: AccessPayload, requestId: string, now = new Date()) {
     await this.requireVnActorContext(actor);
-    await this.ensureMissingIntakeSheets();
+    await this.ensureMissingIntakeSheets(requestId);
 
     // Atomic conditional lock for NEW unclaimed sheets (transitions NEW -> IN_REVIEW).
     const atomicResult = await this.prisma.$transaction(async (tx) => {
@@ -1140,7 +1156,7 @@ export class VnIntakeService {
       });
     }
 
-    await this.ensureMissingIntakeSheets();
+    await this.ensureMissingIntakeSheets(requestId);
 
     const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
       where: { requestId },
@@ -1285,7 +1301,13 @@ export class VnIntakeService {
         where: { requestId },
         include: {
           request: {
-            select: { buyerId: true, requestNo: true, title: true, structuredSpecs: true },
+            select: {
+              status: true,
+              buyerId: true,
+              requestNo: true,
+              title: true,
+              structuredSpecs: true,
+            },
           },
         },
       });
@@ -1391,8 +1413,10 @@ export class VnIntakeService {
   private assertCanMutateSheet(
     ctx: StaffSourcingContext,
     actorId: string,
-    sheet: { claimedByVnUserId: string | null },
+    sheet: { claimedByVnUserId: string | null; request: { status: string } },
   ): void {
+    if (!['OPEN', 'QUOTED'].includes(sheet.request.status))
+      throw new ConflictException('Phiếu đã kết thúc xử lý.');
     if (ctx.isVnLead) return;
     if (!sheet.claimedByVnUserId) {
       throw new ConflictException({
@@ -1496,7 +1520,7 @@ export class VnIntakeService {
     now = new Date(),
   ) {
     const ctx = await this.requireVnActorContext(actor);
-    await this.ensureMissingIntakeSheets();
+    await this.ensureMissingIntakeSheets(requestId);
 
     const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
       where: { requestId },
@@ -1504,6 +1528,7 @@ export class VnIntakeService {
         request: {
           select: {
             deletedAt: true,
+            status: true,
             companyName: true,
             contactPhone: true,
             contactZalo: true,
@@ -1659,11 +1684,11 @@ export class VnIntakeService {
     now = new Date(),
   ) {
     const ctx = await this.requireVnActorContext(actor);
-    await this.ensureMissingIntakeSheets();
+    await this.ensureMissingIntakeSheets(requestId);
 
     const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
       where: { requestId },
-      include: { request: { select: { deletedAt: true } } },
+      include: { request: { select: { deletedAt: true, status: true } } },
     });
     if (!sheet || sheet.request.deletedAt) {
       throw new NotFoundException('Phiếu yêu cầu tìm nguồn không tồn tại.');
@@ -1752,7 +1777,7 @@ export class VnIntakeService {
     now = new Date(),
   ) {
     const ctx = await this.requireVnActorContext(actor);
-    await this.ensureMissingIntakeSheets();
+    await this.ensureMissingIntakeSheets(requestId);
 
     const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
       where: { requestId },
@@ -1764,6 +1789,7 @@ export class VnIntakeService {
             productName: true,
             title: true,
             deletedAt: true,
+            status: true,
             companyName: true,
             contactPhone: true,
             contactZalo: true,
@@ -1979,6 +2005,7 @@ export class VnIntakeService {
           select: {
             requestNo: true,
             deletedAt: true,
+            status: true,
             companyName: true,
             contactPhone: true,
             contactZalo: true,

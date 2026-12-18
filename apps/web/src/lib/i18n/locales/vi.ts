@@ -2213,6 +2213,12 @@ export const vi = {
       tabOrders: 'Đơn hàng & Deal Room phụ trách',
       tabCampaigns: 'Lô mua hộ của tôi',
       tabLogistics: 'Nhập mốc vận chuyển',
+      rfqHistory: 'Ghi chú và lịch sử',
+      roomDenied: 'Bạn chưa có quyền tham gia phòng này. Hãy liên hệ người phụ trách phiếu.',
+      roomMissing:
+        'Chưa tìm thấy phòng liên kết. Vui lòng gửi mã phiếu cho quản trị viên kiểm tra.',
+      prepareOptions: 'Lập phương án',
+      enterRoom: 'Mở Deal Room',
       assignedOnlyToggle: 'Chỉ hiện yêu cầu được giao trực tiếp cho tôi',
       assignLabel: 'Phân công phụ trách',
       assignAction: 'Nhận / Giao phụ trách',

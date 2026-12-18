@@ -23,6 +23,7 @@ function harness() {
         claimedByVnUserId: 'staff',
         status: 'CN_QUOTED',
         request: {
+          status: 'OPEN',
           buyerId: 'buyer',
           requestNo: 'RFQ',
           structuredSpecs: [{ label: 'Length', value: '10', unit: 'cm' }],

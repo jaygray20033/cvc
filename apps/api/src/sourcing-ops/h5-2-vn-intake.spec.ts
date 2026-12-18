@@ -742,6 +742,60 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
     },
     30000,
   );
+  mysqlTest(
+    'J1.2 routes converted RFQs without quotes only to an existing accessible room',
+    async () => {
+      const db = new PrismaClient({ datasourceUrl: 'mysql://root@127.0.0.1:3306/j11' });
+      try {
+        const prisma = db as unknown as PrismaService;
+        const { auditMock, notificationsMock } = buildStatefulVnIntakeHarness();
+        const service = new VnIntakeService(
+          prisma,
+          new SourcingDataSeparationService(prisma),
+          auditMock as unknown as AuditService,
+          notificationsMock as unknown as NotificationsService,
+        );
+        const key = 'route' + Date.now();
+        const staff = await db.user.create({
+          data: {
+            email: key + '@example.invalid',
+            status: 'ACTIVE',
+            userRoles: { create: { role: 'sales' } },
+          },
+        });
+        const actor = { ...staffA, sub: staff.id, email: staff.email };
+        const buyer = await db.user.create({ data: { email: key + 'buyer@example.invalid' } });
+        const { id } = await db.sourcingRequest.create({
+          data: {
+            requestNo: key,
+            title: 'J1.2',
+            buyerId: buyer.id,
+            status: 'CONVERTED',
+            assignedToId: staff.id,
+          },
+        });
+        const missing = await service.getSheetDetail(actor, id);
+        expect(missing.customerOriginal.dealRoomId).toBeNull();
+        expect(missing.viewerContext.canEdit).toBe(false);
+        expect(await db.dealRoom.count({ where: { sourcingRequestId: id } })).toBe(0);
+        const room = await db.dealRoom.create({ data: { sourcingRequestId: id } });
+        expect((await service.getSheetDetail(actor, id)).customerOriginal).toMatchObject({
+          roomAccessDenied: true,
+          dealRoomId: null,
+        });
+        expect((await service.getSheetDetail(adminActor, id)).customerOriginal.dealRoomId).toBe(
+          room.id,
+        );
+        await db.dealRoomMember.create({
+          data: { roomId: room.id, userId: staff.id, role: 'sales' },
+        });
+        expect((await service.getSheetDetail(actor, id)).customerOriginal.dealRoomId).toBe(room.id);
+      } finally {
+        await db.$disconnect();
+      }
+    },
+    30000,
+  );
   it('restricts ticket reassignment to VN_INTAKE_LEAD / Admin and blocks assigning to CN staff', async () => {
     const { service } = buildStatefulVnIntakeHarness();
 

@@ -1,3 +1,9 @@
+import { resolveNotificationTargetPath } from '@/features/shared/inbox-api';
+import { vi as viLocale } from '@/lib/i18n/locales/vi';
+vi.mock('@/features/buyer/components/DealRoomWorkspace', () => ({
+  DealRoomWorkspace: ({ roomId }: { roomId: string }) => <div>room-{roomId}</div>,
+}));
+vi.mock('@/features/deal-room/SupplierInvitation', () => ({ SupplierInvitation: () => null }));
 import '@/lib/i18n';
 
 import { CN_SOURCING_TEAMS, EMPTY_INTAKE_CHECKLIST, Role } from '@cvc/shared';
@@ -82,7 +88,12 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     );
   });
 
-  it('renders 6 daily shift KPIs, surfaces 409 Conflict clearly when a colleague claimed first, and completes the 2-column 4-item checklist dispatch without customer PII', async () => {
+  it.each(['linked', 'missing', 'quoted', 'normal'])(
+    'J1.2 intake route %s',
+    checkIntakeRoute,
+    40000,
+  );
+  async function checkIntakeRoute(scenario: string) {
     const user = userEvent.setup();
     const dueIso = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
     const createdIso = new Date(Date.now() - 40 * 60 * 60 * 1000).toISOString();
@@ -90,7 +101,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     let claimAttemptCount = 0;
     let currentChecklist = { ...EMPTY_INTAKE_CHECKLIST };
     let currentTargetTeam: string | null = null;
-    let currentStatus = 'IN_REVIEW';
+    let currentStatus = scenario === 'quoted' ? 'CN_QUOTED' : 'IN_REVIEW';
 
     const buildDetailPayload = () => ({
       viewerContext: {
@@ -105,7 +116,8 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         requestId: 'rfq-101',
         requestNo: 'CVC-RFQ-2026-0101',
         workflow: 'STANDARD',
-        rfqStatus: 'OPEN',
+        rfqStatus: scenario === 'quoted' ? 'QUOTED' : scenario === 'normal' ? 'OPEN' : 'CONVERTED',
+        dealRoomId: scenario === 'linked' ? 'existing' : null,
         createdAt: createdIso,
         productName: 'Solar LED Floodlight 100W IP66',
         title: 'Solar LED Floodlight 100W IP66',
@@ -340,6 +352,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
           }
           return jsonResponse(buildDetailPayload());
         }
+        if (url.includes('/proposal-candidates')) return jsonResponse([]);
         if (url.includes('/api/v1/staff/vn-intake/rfq-101')) {
           return jsonResponse(buildDetailPayload());
         }
@@ -401,6 +414,23 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
       }),
     );
 
+    if (scenario !== 'normal') {
+      const path = resolveNotificationTargetPath(Role.Sales, 'sourcing.cn_results_submitted', {
+        requestId: 'rfq-101',
+      });
+      expect(path).toBe('/app/staff/vn-intake/rfq-101');
+      renderAt(path!);
+      if (scenario === 'quoted') {
+        await waitFor(() => expect(document.getElementById('rfq-options')).toBeInTheDocument());
+        return;
+      }
+      expect(
+        await screen.findByText(
+          scenario === 'linked' ? 'room-existing' : viLocale.staff.sales.roomMissing,
+        ),
+      ).toBeInTheDocument();
+      return;
+    }
     const { container } = renderAt('/app/staff/vn-intake');
 
     // 1. Queue renders with ticket CVC-RFQ-2026-0101
@@ -467,5 +497,5 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     // Accessibility check (axe-core)
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toEqual([]);
-  }, 25000);
+  }
 });

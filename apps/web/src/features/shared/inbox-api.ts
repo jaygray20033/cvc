@@ -176,6 +176,19 @@ export function resolveNotificationTargetPath(
 
   if (event.startsWith('sourcing.')) {
     const reqId = str('requestId');
+    if (
+      reqId &&
+      (role === Role.Sales || role === Role.Admin) &&
+      [
+        'sourcing.intake_assigned',
+        'sourcing.request_assigned',
+        'sourcing.cn_results_submitted',
+        'sourcing.cn_clarification_asked',
+        'sourcing.sla_overdue',
+        'sourcing.quote_received',
+      ].includes(event)
+    )
+      return '/app/staff/vn-intake/' + encodeURIComponent(reqId);
     if (role === Role.Supplier) return '/app/supplier/requests';
     if (role === Role.Sales || role === Role.Inspector) return '/app/staff/pipeline';
     if (role === Role.Admin) return '/admin/orders';

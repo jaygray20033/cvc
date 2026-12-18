@@ -42,6 +42,7 @@ export interface VnIntakeSlaView {
 }
 
 export interface VnIntakeQueueItem {
+  rfqStatus?: string;
   id: string;
   requestId: string;
   requestNo: string;
@@ -180,6 +181,9 @@ export interface VnIntakeDetailResponse {
     requestNo: string;
     workflow: string;
     rfqStatus: string;
+    roomAccessDenied?: boolean;
+    dealRoomId?: string | null;
+    orderCurrency?: string | null;
     createdAt: string;
     productName: string;
     title: string;

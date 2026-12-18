@@ -447,9 +447,11 @@ export class SourcingRequestsService {
     await this.dataSeparation.assertVnIntakeOrAdmin(actor);
     const request = await this.prisma.sourcingRequest.findFirst({
       where: { id, deletedAt: null },
-      select: { id: true, assignedToId: true },
+      select: { id: true, assignedToId: true, status: true },
     });
     if (!request) throw new NotFoundException('Yêu cầu không tồn tại.');
+    if (!['OPEN', 'QUOTED'].includes(request.status))
+      throw new ConflictException('Phiếu không còn nhận ghi chú.');
     if (actor.role === 'sales' && request.assignedToId !== actor.sub) {
       throw new NotFoundException('Yêu cầu không tồn tại.');
     }
@@ -523,6 +525,7 @@ export class SourcingRequestsService {
     });
     for (const request of due) {
       await this.notifications.emit('sourcing.sla_overdue', request.assignedToId as string, {
+        requestId: request.id,
         requestNo: request.requestNo,
         title: request.title,
       });
@@ -611,6 +614,7 @@ export class SourcingRequestsService {
   private adminInclude() {
     return {
       buyer: { select: { id: true, email: true } },
+      intakeSheet: { select: { status: true } },
       assignedTo: { select: { id: true, email: true } },
       category: { select: { id: true, name: true } },
       sourceStore: { select: { slug: true, name: true, verifiedBadge: true } },
@@ -748,6 +752,7 @@ export class SourcingRequestsService {
     createdAt: Date;
     updatedAt: Date;
     buyer: { id: string; email: string };
+    intakeSheet?: { status: string } | null;
     assignedTo: { id: string; email: string } | null;
     category?: { id: string; name: string } | null;
     workflow?: string;
@@ -786,6 +791,7 @@ export class SourcingRequestsService {
     return {
       ...this.mapBuyer(request, request._count?.quotes ?? 0),
       buyer: request.buyer,
+      intakeStatus: request.intakeSheet?.status ?? null,
       assignedTo: request.assignedTo,
       contactName: request.contactName ?? null,
       contactPhone: request.contactPhone ?? null,

@@ -162,6 +162,8 @@ export class ConciergeService {
       },
     });
     if (!request) throw new NotFoundException('Yêu cầu không tồn tại.');
+    if (request.workflow !== 'CONCIERGE')
+      throw new ConflictException('Khách hàng cần chọn phương án trước khi mở phòng.');
     if (request.status !== 'OPEN' && request.status !== 'QUOTED') {
       throw new ConflictException(
         'Yêu cầu đã đóng hoặc quá hạn. Vui lòng gửi nhu cầu mới cho CVC.',

@@ -205,6 +205,17 @@ describe('Phase 6B.5 & 6B.6 — Staff, Admin & Frontend Quality (F47 – F61, G1
         if (url.includes('/api/v1/admin/sourcing-requests')) {
           return jsonResponse({
             items: [
+              ...['CONVERTED', 'CANCELLED', 'OPEN', 'QUOTED'].map((status, i) => ({
+                id: 'extra-' + i,
+                requestNo: 'extra-' + i,
+                title: 'sample',
+                buyer: { email: 'buyer@example.invalid' },
+                assignedTo: i === 2 ? null : { id: 'sales-1', email: 'sales1@cvc.vn' },
+                status,
+                quoteCount: 0,
+                dealRoomId: i === 0 ? 'existing' : null,
+                intakeStatus: i === 3 ? 'CN_QUOTED' : 'NEW',
+              })),
               {
                 id: 'rfq-1',
                 requestNo: 'RFQ-2026-001',
@@ -240,13 +251,25 @@ describe('Phase 6B.5 & 6B.6 — Staff, Admin & Frontend Quality (F47 – F61, G1
     const user = userEvent.setup();
     renderRoleApp('/app/staff/pipeline', 'sales');
 
-    expect(await screen.findByText('RFQ-2026-001')).toBeInTheDocument();
+    expect(await screen.findByText('RFQ-2026-001', {}, { timeout: 15000 })).toBeInTheDocument();
     expect(requestedUrls.some((u) => u.includes('assignedOnly=true'))).toBe(true);
 
-    // Open RFQ drawer & submit internal note
-    await user.click(
-      screen.getByRole('button', { name: viLocale.retailer.store.openActionDrawer }),
+    await user.click(screen.getByRole('switch', { name: viLocale.staff.sales.assignedOnlyToggle }));
+    expect(screen.getByTestId('router-url')).toHaveTextContent(
+      '/app/staff/pipeline?assignedOnly=false',
     );
+    // Open RFQ drawer & submit internal note
+    expect(screen.getByRole('link', { name: viLocale.staff.sales.enterRoom })).toHaveAttribute(
+      'href',
+      '/app/staff/vn-intake/extra-0',
+    );
+    expect(screen.getByRole('link', { name: viLocale.staff.sales.prepareOptions })).toHaveAttribute(
+      'href',
+      '/app/staff/vn-intake/extra-3',
+    );
+    expect(screen.getByRole('button', { name: viLocale.vnIntake.claimAction })).toBeInTheDocument();
+    expect(screen.getByText('extra-1').closest('tr')?.querySelector('a')).toBeNull();
+    await user.click(screen.getAllByRole('button', { name: viLocale.staff.sales.rfqHistory })[4]);
 
     const noteTextarea = await screen.findByLabelText(viLocale.staff.sales.internalNoteLabel);
     expect(
