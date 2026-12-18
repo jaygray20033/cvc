@@ -1,7 +1,9 @@
 import '@/lib/i18n';
 
 import { Role } from '@cvc/shared';
-import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render as renderView, screen } from '@testing-library/react';
+import { type ReactElement, StrictMode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,9 +12,14 @@ import { getRoleNavItems } from '@/components/layout/role-nav';
 import { AuthProvider } from '@/features/auth/AuthContext';
 import { sessionStore } from '@/features/auth/session-store';
 
+function render(view: ReactElement) {
+  return renderView(<QueryClientProvider client={new QueryClient()}>{view}</QueryClientProvider>);
+}
+
 describe('Role navigation & route protection guards (F5, F6, F7)', () => {
   afterEach(() => {
     sessionStore.clearAllTabs();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -47,6 +54,44 @@ describe('Role navigation & route protection guards (F5, F6, F7)', () => {
     );
 
     expect(await screen.findByTestId('login-screen')).toBeInTheDocument();
+  });
+
+  it('J2.1: waits for the active session before opening a supplier room on reload', async () => {
+    sessionStore.setTokens('valid-token', 'refresh-token-123456789012345');
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let loads = 0;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      if (!String(input).endsWith('/api/v1/me')) return Response.json([]);
+      if (++loads > 1) await pending;
+      return Response.json({ id: 'supplier-1', roles: ['supplier'], activeRole: 'supplier' });
+    });
+    await act(async () => {
+      render(
+        <StrictMode>
+          <MemoryRouter initialEntries={['/app/supplier/orders/one']}>
+            <AuthProvider>
+              <Routes>
+                <Route path="/login" element={<div>Login</div>} />
+                <Route
+                  path="/app/supplier/orders/:id"
+                  element={
+                    <RequireRole allow={[Role.Supplier]}>
+                      <div>Supplier room</div>
+                    </RequireRole>
+                  }
+                />
+              </Routes>
+            </AuthProvider>
+          </MemoryRouter>
+        </StrictMode>,
+      );
+    });
+    expect(screen.queryByText('Login')).not.toBeInTheDocument();
+    await act(async () => finish());
+    expect(await screen.findByText('Supplier room')).toBeInTheDocument();
   });
 
   it('F7: blocks unauthorized role access with 403 Forbidden screen and enforces KYC levels', async () => {

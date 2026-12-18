@@ -99,8 +99,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [client]);
 
   useEffect(() => {
-    void loadIdentity().finally(() => setInitialized(true));
-    return sessionStore.subscribe(() => {
+    // A discarded StrictMode mount can finish before the active session has loaded.
+    let active = true;
+    void loadIdentity().finally(() => {
+      if (active) setInitialized(true);
+    });
+    const unsubscribe = sessionStore.subscribe(() => {
       if (!sessionStore.getAccessToken() && !sessionStore.getRefreshToken()) {
         resetIdentity();
         setMe(null);
@@ -111,6 +115,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void loadIdentity();
       }
     });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [loadIdentity, resetIdentity]);
 
   const establishSession = useCallback(
