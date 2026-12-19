@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { Button, Notice, StatusBadge } from '@/components/ui';
 import { apiRequest } from '@/lib/api-client';
 
+import { downloadGuestFile } from './guest-download';
+
 export interface RoomContract {
   id: string;
   status: string;
@@ -61,12 +63,13 @@ export function RoomContractReview({
     onSettled: refresh,
   });
   const download = useMutation({
-    mutationFn: () =>
-      apiRequest<{ url: string }>(
-        (guestToken ? room : '/api/v1/contracts/' + contract.id) + '/document',
-        options,
-      ),
-    onSuccess: (data) => window.location.assign(data.url),
+    mutationFn: async () => {
+      if (guestToken) return downloadGuestFile(room + '/document', guestToken);
+      const data = await apiRequest<{ url: string }>(
+        '/api/v1/contracts/' + contract.id + '/document',
+      );
+      window.location.assign(data.url);
+    },
   });
   const error = save.error || finalize.error || download.error;
   return (

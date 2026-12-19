@@ -466,7 +466,7 @@ export class FilesService {
       throw new ForbiddenException();
   }
 
-  private async presignReadable(
+  private async readable(
     user: AccessPayload,
     file: FileObject,
     variant: 'original' | 'thumbnail' = 'original',
@@ -492,7 +492,6 @@ export class FilesService {
     }
     const key = variant === 'thumbnail' && file.thumbnailKey ? file.thumbnailKey : file.s3Key;
     await this.checkWarehouseFile(user, file);
-    const url = await this.s3.presignGet(file.bucket, key);
     await this.audit.log({
       actorId: user.sub,
       actorRole: user.role,
@@ -500,8 +499,17 @@ export class FilesService {
       entityType: 'file',
       entityId: file.id,
     });
+    return key;
+  }
+
+  private async presignReadable(
+    user: AccessPayload,
+    file: FileObject,
+    variant: 'original' | 'thumbnail' = 'original',
+  ) {
+    const key = await this.readable(user, file, variant);
     return {
-      url,
+      url: await this.s3.presignGet(file.bucket, key),
       mime: file.detectedMime ?? file.declaredMime,
       expiresIn: 300,
       variant: key === file.thumbnailKey ? 'thumbnail' : 'original',
@@ -510,6 +518,19 @@ export class FilesService {
 
   // GET /deal-rooms/:id/attachments/:id/download (P4.13)
   async downloadRoomAttachment(user: AccessPayload, roomId: string, attachmentId: string) {
+    return this.presignReadable(user, await this.roomAttachment(user, roomId, attachmentId));
+  }
+
+  async guestRoomAttachment(user: AccessPayload, roomId: string, attachmentId: string) {
+    const file = await this.roomAttachment(user, roomId, attachmentId);
+    const key = await this.readable(user, file);
+    return {
+      stream: await this.s3.getObjectStream(file.bucket, key),
+      mime: file.detectedMime ?? file.declaredMime,
+    };
+  }
+
+  private async roomAttachment(user: AccessPayload, roomId: string, attachmentId: string) {
     if (user.role !== 'admin') {
       const membership = await this.prisma.dealRoomMember.findUnique({
         where: { roomId_userId: { roomId, userId: user.sub } },
@@ -527,7 +548,7 @@ export class FilesService {
     if (!file) {
       throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Tệp không tồn tại.' });
     }
-    return this.presignReadable(user, file);
+    return file;
   }
 
   // GET /campaigns/:id/reports/:fileId/download (P4.34)

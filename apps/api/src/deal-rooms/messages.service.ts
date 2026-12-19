@@ -24,6 +24,7 @@ import type {
   SendDealRoomMessageInput,
 } from './deal-rooms.dto';
 import { DealRoomsService } from './deal-rooms.service';
+import { roomDisplayName } from './guest-name';
 import { sanitizeMessageBody } from './messages.sanitize';
 import { formatTranslationLabel } from './translations.service';
 
@@ -35,7 +36,13 @@ const SEND_LIMIT = 20;
 const SEND_WINDOW_SECONDS = 10;
 
 const MESSAGE_INCLUDE = {
-  sender: { select: { id: true, profile: { select: { displayName: true } } } },
+  sender: {
+    select: {
+      id: true,
+      profile: { select: { displayName: true } },
+      guestRoomIdentity: { select: { supplierDisplayName: true } },
+    },
+  },
   attachments: {
     select: {
       id: true,
@@ -130,7 +137,12 @@ export class DealRoomMessagesService {
   }
 
   // POST /deal-rooms/:id/messages
-  async send(actor: AccessPayload, roomId: string, input: SendDealRoomMessageInput) {
+  async send(
+    actor: AccessPayload,
+    roomId: string,
+    input: SendDealRoomMessageInput,
+    guestName?: string | null,
+  ) {
     await this.rooms.assertMember(actor, roomId);
     await this.enforceSendRate(actor, roomId);
 
@@ -160,7 +172,10 @@ export class DealRoomMessagesService {
           senderId: actor.sub,
           type: 'TEXT',
           body,
-          ...(messageData ? { data: messageData } : {}),
+          // Reissuing an invitation can change the representative on the same room identity.
+          ...(messageData || guestName
+            ? { data: { ...messageData, ...(guestName ? { guestName } : {}) } }
+            : {}),
           attachments: attachmentIds.length
             ? {
                 create: attachmentIds.map((fileObjectId, index) => ({
@@ -321,7 +336,13 @@ export class DealRoomMessagesService {
         ? { contactWarning: rawData.contactWarning }
         : {}),
       sender: row.sender
-        ? { id: row.sender.id, name: row.sender.profile?.displayName ?? null }
+        ? {
+            id: row.sender.id,
+            name:
+              typeof rawData?.guestName === 'string'
+                ? rawData.guestName
+                : roomDisplayName(row.sender),
+          }
         : null,
       attachments: row.attachments.map((attachment) => ({
         id: attachment.id,

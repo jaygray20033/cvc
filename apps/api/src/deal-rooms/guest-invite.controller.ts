@@ -4,10 +4,12 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   NotFoundException,
   Param,
   Post,
+  StreamableFile,
 } from '@nestjs/common';
 import { z } from 'zod';
 
@@ -45,9 +47,11 @@ import { DealRoomMessagesService } from './messages.service';
 import { OffersService } from './offers.service';
 
 const issueSchema = z.object({ withPin: z.boolean().default(true) });
-const claimSchema = z.object({
+const previewSchema = z.object({
   token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-  name: z.string().trim().min(1).max(120),
+});
+const claimSchema = previewSchema.extend({
+  name: z.string().trim().min(1).max(60),
   pin: z
     .string()
     .regex(/^\d{6}$/)
@@ -91,11 +95,16 @@ export class GuestRoomController {
     private readonly samples: SamplesService,
     private readonly production: ProductionService,
   ) {}
+  @Post('preview')
+  preview(@Body(new ZodValidationPipe(previewSchema)) input: z.infer<typeof previewSchema>) {
+    return this.invites.preview(input.token);
+  }
   @Post('claim')
   claim(@Body(new ZodValidationPipe(claimSchema)) input: z.infer<typeof claimSchema>) {
     return this.invites.claim(input.token, input.name, input.pin);
   }
   @Get(':id')
+  @Header('Cache-Control', 'private, no-store')
   async view(@Param('id') id: string, @Headers('authorization') header?: string) {
     const { actor, readonly, currency, orderId } = await this.invites.session(header, id, false);
     const [chat, offers, terms, roster, samples] = await Promise.all([
@@ -106,6 +115,7 @@ export class GuestRoomController {
       orderId ? this.samples.list(actor, orderId, orderId) : null,
     ]);
     return {
+      guestName: roster.members.find((member) => member.userId === actor.sub)?.name,
       readonly,
       currency,
       messages: chat.messages,
@@ -168,6 +178,7 @@ export class GuestRoomController {
     return this.rooms.addContractClause(actor, roomId, contractId, input);
   }
   @Get(':id/contracts/:contractId/document')
+  @Header('Cache-Control', 'private, no-store')
   async document(
     @Param('id') id: string,
     @Param('contractId') contractId: string,
@@ -180,9 +191,10 @@ export class GuestRoomController {
       select: { documentFileKey: true },
     });
     if (!contract?.documentFileKey) throw new NotFoundException();
-    return {
-      url: await this.storage.presignGet(this.storage.privateBucket, contract.documentFileKey),
-    };
+    return new StreamableFile(
+      await this.storage.getObjectStream(this.storage.privateBucket, contract.documentFileKey),
+      { type: 'application/pdf', disposition: 'attachment; filename="contract.pdf"' },
+    );
   }
   @Post(':id/messages')
   async send(
@@ -190,8 +202,8 @@ export class GuestRoomController {
     @Headers('authorization') header: string,
     @Body(new ZodValidationPipe(sendDealRoomMessageSchema)) input: SendDealRoomMessageInput,
   ) {
-    const { actor } = await this.invites.session(header, id, true);
-    return this.messages.send(actor, id, input);
+    const { actor, guestName } = await this.invites.session(header, id, true);
+    return this.messages.send(actor, id, input, guestName);
   }
   @Post(':id/messages/:messageId/read')
   async markRead(
@@ -254,12 +266,18 @@ export class GuestRoomController {
     return this.files.confirm(actor, fileId);
   }
   @Get(':id/attachments/:attachmentId')
+  @Header('Cache-Control', 'private, no-store')
   async download(
     @Param('id') id: string,
     @Param('attachmentId') attachmentId: string,
     @Headers('authorization') header: string,
   ) {
     const { actor } = await this.invites.session(header, id, false);
-    return this.files.downloadRoomAttachment(actor, id, attachmentId);
+    const { stream, mime } = await this.files.guestRoomAttachment(actor, id, attachmentId);
+    const extension = mime.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'bin';
+    return new StreamableFile(stream, {
+      type: mime,
+      disposition: 'attachment; filename="attachment.' + extension + '"',
+    });
   }
 }

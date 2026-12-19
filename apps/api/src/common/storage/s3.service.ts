@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -210,6 +212,12 @@ export class S3Service implements OnModuleInit {
   }
 
   // Read an object into memory (hash, proof inspection, backup).
+  async getObjectStream(bucket: string, key: string): Promise<Readable> {
+    const result = await this.client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    if (!(result.Body instanceof Readable)) throw new Error('Missing object stream');
+    return result.Body;
+  }
+
   async getObjectBuffer(bucket: string, key: string): Promise<Buffer> {
     const res = await this.client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     const body = await res.Body?.transformToByteArray();

@@ -325,12 +325,13 @@ export function apiGetTyped<P extends GetPaths>(
 export async function apiDownloadBlob(
   path: string,
   signal?: AbortSignal,
+  guestToken?: string,
 ): Promise<{ blob: Blob; filename: string }> {
   let refreshedOnce = false;
   while (true) {
     const headers: Record<string, string> = {};
-    let token = sessionStore.getAccessToken();
-    if (!token && sessionStore.getRefreshToken() && !refreshedOnce) {
+    let token = guestToken ?? sessionStore.getAccessToken();
+    if (guestToken === undefined && !token && sessionStore.getRefreshToken() && !refreshedOnce) {
       refreshedOnce = true;
       token = await refreshAccessTokenSingleFlight();
     }
@@ -354,7 +355,7 @@ export async function apiDownloadBlob(
       });
     }
 
-    if (response.status === 401 && !refreshedOnce) {
+    if (guestToken === undefined && response.status === 401 && !refreshedOnce) {
       refreshedOnce = true;
       const newToken = await refreshAccessTokenSingleFlight();
       if (newToken) continue;

@@ -335,14 +335,30 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
         .send({ withPin: true })
         .expect(201);
       const token = String(issue.body.path).split('/').pop();
+      expect(issue.body.supplierName).toBe('H6 guest factory');
+      const preview = () => api().post('/api/v1/guest/deals/preview').send({ token });
+      for (let i = 0; i < 2; i++) {
+        const result = await preview().expect(201);
+        expect(result.body).toEqual({ requiresPin: true, expiresAt: issue.body.expiresAt });
+      }
+      await api()
+        .post('/api/v1/guest/deals/claim')
+        .send({ token, name: '请通过此一次性链接加入本次交易洽谈室。', pin: issue.body.pin })
+        .expect(400);
       const claim = (pin: string) =>
         api().post('/api/v1/guest/deals/claim').send({ token, name: '代表', pin });
-      await claim(issue.body.pin === '000000' ? '000001' : '000000').expect(403);
+      expect(
+        (await claim(issue.body.pin === '000000' ? '000001' : '000000').expect(403)).body.code,
+      ).toBe('GUEST_PIN');
       const [a, b] = await Promise.all([claim(issue.body.pin), claim(issue.body.pin)]);
       expect([a.status, b.status].sort()).toEqual([201, 403]);
+      expect((await preview().expect(403)).body.code).toBe('GUEST_USED');
       const jwt = (a.status === 201 ? a : b).body.token;
       let guest = { Authorization: 'Bearer ' + jwt };
       const base = '/api/v1/guest/deals/' + roomId;
+      expect((await api().get(base).set(guest).expect(200)).body.guestName).toBe(
+        'H6 guest factory · 代表',
+      );
       identityId = (
         await prisma.dealRoomGuestInvite.findUniqueOrThrow({ where: { dealRoomId: roomId } })
       ).guestUserId!;
@@ -378,6 +394,23 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
         .send({ body: '样品已准备' })
         .expect(201);
       expect(await change).toEqual([]);
+      const sharp = (await import('sharp')).default;
+      const sampleImage = await sharp({
+        create: { width: 48, height: 48, channels: 3, background: { r: 70, g: 120, b: 150 } },
+      })
+        .png()
+        .toBuffer();
+      const imageId = await upload(buyer, 'image/png', 'general', sampleImage);
+      const sent = await api()
+        .post('/api/v1/deal-rooms/' + roomId + '/messages')
+        .set(auth(buyer))
+        .send({ body: 'Sample', attachmentIds: [imageId] })
+        .expect(201);
+      const attachmentPath = base + '/attachments/' + sent.body.attachments[0].id;
+      const attachment = await api().get(attachmentPath).set(guest).expect(200);
+      expect(attachment.headers['cache-control']).toContain('no-store');
+      expect(attachment.headers['content-disposition']).toMatch(/^attachment/);
+      expect(Buffer.isBuffer(attachment.body)).toBe(true);
       await api()
         .post(base + '/offers')
         .set(guest)
@@ -435,6 +468,7 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
         .set(auth(sales))
         .expect(201);
       await disconnected;
+      expect((await preview().expect(403)).body.code).toBe('GUEST_REVOKED');
       await api().get(base).set(guest).expect(403);
       const replacement = await api()
         .post(invitePath)
@@ -443,9 +477,26 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
         .expect(201);
       const replacementClaim = await api()
         .post('/api/v1/guest/deals/claim')
-        .send({ token: String(replacement.body.path).split('/').pop(), name: '代表' })
+        .send({ token: String(replacement.body.path).split('/').pop(), name: '王明' })
         .expect(201);
+      await api().get(base).set(guest).expect(403);
+      await api().get(attachmentPath).set(guest).expect(403);
+      await api()
+        .get(base + '/contracts/old/document')
+        .set(guest)
+        .expect(403);
+      await api()
+        .post(base + '/messages')
+        .set(guest)
+        .send({ body: 'old' })
+        .expect(403);
       guest = { Authorization: 'Bearer ' + replacementClaim.body.token };
+      const restored = await api().get(base).set(guest).expect(200);
+      expect(restored.body.guestName).toBe('H6 guest factory · 王明');
+      expect(
+        restored.body.messages.find((item: { id: string }) => item.id === message.body.id).sender
+          .name,
+      ).toBe('H6 guest factory · 代表');
       await prisma.orderCustomerInfo.create({
         data: { orderId, legalName: 'H6 buyer fixture', address: 'Ho Chi Minh City' },
       });
@@ -509,7 +560,8 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
         .get(base + '/contracts/' + contractId + '/document')
         .set(guest)
         .expect(200);
-      const bytes = Buffer.from(await (await fetch(doc.body.url)).arrayBuffer());
+      expect(doc.headers['cache-control']).toContain('no-store');
+      const bytes = Buffer.from(doc.body);
       expect(bytes.subarray(0, 4).toString()).toBe('%PDF');
       await api()
         .post(contractPath + '/send')
@@ -534,7 +586,6 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
           .send({})
           .expect(200);
       await advance('DEPOSIT', buyer);
-      const sharp = (await import('sharp')).default;
       const pay = async (kind: 'DEPOSIT' | 'FINAL', amount: number, shade: number) => {
         const payment = await api()
           .post('/api/v1/orders/' + orderId + '/payments')

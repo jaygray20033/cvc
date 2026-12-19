@@ -2,6 +2,41 @@ import type { TranslationShape } from './vi';
 
 export const en: TranslationShape = {
   dealRoom: {
+    guestTitle: 'Supplier Deal Room',
+    preview:
+      'Previewing does not use your invite. Confirm to chat in this tab without registering or submitting a quote.',
+    name: 'Representative name',
+    pin: 'Six-digit PIN',
+    enter: 'Confirm and chat',
+    chat: 'Chat with buyer',
+    details: 'Quote and deal details',
+    retryGuest: 'Retry',
+    loadingGuest: 'Checking invitation…',
+    guestError: 'Connection failed. Please retry.',
+    guestSession:
+      'This is a session address. Return to the original tab or ask CVC for a new invitation.',
+    guestUsed:
+      'Already used. Return to your original tab or ask CVC to revoke and reissue the link.',
+    guestExpired: 'This invitation or session expired. Ask CVC for a new link.',
+    guestRevoked: 'Invalid, revoked or replaced link. Ask CVC for a new one.',
+    guestClosed: 'This deal has ended. Contact CVC for help.',
+    guestPin: 'Incorrect PIN. Please retry. Your invitation is still available.',
+    guestLimit: 'Too many attempts. Wait 15 minutes and retry.',
+    guestName: 'Enter only your name, without the link or invitation text.',
+    guestStorage: 'Enable session storage in this tab before joining.',
+    chatEmpty: 'Send your first message to the buyer.',
+    compose: 'Enter a message',
+    sendGuest: 'Send',
+    copyLink: 'Copy link',
+    copyHelp: 'Copy instructions',
+    copied: 'Copied',
+    copyFailed: 'Select the text and copy it manually.',
+    delivery:
+      'Only send to the selected supplier. Send the PIN separately. Revoke and reissue if opened by mistake.',
+    help: 'Open the link, enter your name and PIN if prompted, then confirm to chat. Stay in the same tab. Do not forward the session address.',
+    issueFailed:
+      'Cannot issue link. Check the selected supplier and revoke any previous session first.',
+    revokeFailed: 'Cannot revoke link. Check your permissions and retry.',
     productName: 'Product',
     specification: 'Specifications',
     unit: 'Unit',

@@ -61,11 +61,18 @@ describeSourcingDb('H7 guest supplier session', () => {
             token: invitation.body.path.split('/').pop(),
             name: '测试代表',
           });
+        const preview = () =>
+          f.api
+            .post('/api/v1/guest/deals/preview')
+            .send({ token: invitation.body.path.split('/').pop() });
+        expect((await preview().expect(201)).body.requiresPin).toBe(false);
         const session = await claim().expect(201);
         await claim().expect(403);
         const guest = { Authorization: 'Bearer ' + session.body.token };
         const room = '/api/v1/guest/deals/' + dealRoomId;
-        await f.api.get(room).set(guest).expect(200);
+        expect((await f.api.get(room).set(guest).expect(200)).body.guestName).toBe(
+          f.supplierName + ' · 测试代表',
+        );
         await f.api.get('/api/v1/guest/deals/other-room').set(guest).expect(403);
         await f.api.get('/api/v1/sourcing-requests').set(guest).expect(403);
         await f.api
@@ -74,6 +81,7 @@ describeSourcingDb('H7 guest supplier session', () => {
           .send({ body: '样品准备好了' })
           .expect(201);
         await f.prisma.order.update({ where: { id: orderId }, data: { status } });
+        expect((await preview().expect(403)).body.code).toBe('GUEST_CLOSED');
         const closed = await f.api.get(history).set(f.vn.auth).expect(200);
         expect(closed.body).toMatchObject({
           total: 1,
@@ -173,6 +181,11 @@ describeSourcingDb('H7 guest supplier session', () => {
           .set(guest)
           .send({ unitPrice: 20000, quantity: 200 })
           .expect(403);
+        await f.prisma.dealRoomGuestInvite.update({
+          where: { dealRoomId },
+          data: { expiresAt: new Date(0) },
+        });
+        expect((await f.api.get(room).set(guest).expect(403)).body.code).toBe('GUEST_EXPIRED');
       } finally {
         await f.close();
       }

@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -13,11 +14,15 @@ import { hash, verify } from '@node-rs/argon2';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { isRepresentative, roomDisplayName } from './guest-name';
 
 const lifetime = 7 * 24 * 60 * 60 * 1000;
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const closed = (status?: string) => status === 'COMPLETED' || status === 'CANCELLED';
 const audience = 'cvc-deal-guest';
+function denied(code: string): never {
+  throw new ForbiddenException({ code, message: 'Không thể sử dụng lời mời này.' });
+}
 
 @Injectable()
 export class GuestInviteService {
@@ -39,6 +44,8 @@ export class GuestInviteService {
         order: {
           select: {
             status: true,
+            supplierId: true,
+            sourcingRequestId: true,
             supplier: {
               select: {
                 accounts: {
@@ -52,30 +59,41 @@ export class GuestInviteService {
         },
       },
     });
-    if (!room?.order || !room.sourcingRequestId) throw new NotFoundException();
-    return room;
+    if (
+      !room?.order ||
+      !room.sourcingRequestId ||
+      room.order.sourcingRequestId !== room.sourcingRequestId
+    )
+      throw new NotFoundException();
+    return { ...room, order: room.order, sourcingRequestId: room.sourcingRequestId };
   }
 
   async issue(actor: AccessPayload, roomId: string, withPin: boolean) {
     const room = await this.coordinator(actor, roomId);
     if (
       room.status === 'CLOSED' ||
-      closed(room.order?.status) ||
-      room.order?.supplier.accounts.length
+      closed(room.order.status) ||
+      room.order.supplier.accounts.length
     )
       throw new ConflictException('Room does not accept supplier guests');
     const selected = await this.prisma.sourcingOptionProposal.findFirst({
-      where: { requestId: room.sourcingRequestId!, status: 'SELECTED' },
-      select: { warehouseSupplierId: true, optionLabel: true },
+      where: {
+        requestId: room.sourcingRequestId,
+        status: 'SELECTED',
+        warehouseSupplier: { supplierId: room.order.supplierId },
+      },
+      select: { warehouseSupplier: { select: { id: true, legalNameZh: true } } },
     });
-    if (!selected?.warehouseSupplierId) throw new ConflictException('No selected supplier');
+    if (!selected?.warehouseSupplier) throw new ConflictException('No selected supplier');
     const token = randomBytes(32).toString('base64url');
     const pin = withPin ? randomInt(1_000_000).toString().padStart(6, '0') : null;
     const data = {
       tokenHash: digest(token),
       accessPinHash: pin ? await hash(pin) : null,
-      warehouseSupplierId: selected.warehouseSupplierId,
-      supplierDisplayName: selected.optionLabel,
+      warehouseSupplierId: selected.warehouseSupplier.id,
+      supplierDisplayName: Array.from(selected.warehouseSupplier.legalNameZh)
+        .slice(0, 120)
+        .join(''),
       expiresAt: new Date(Date.now() + lifetime),
       createdByUserId: actor.sub,
     };
@@ -91,7 +109,12 @@ export class GuestInviteService {
         if (!changed.count) throw new ConflictException('Invite changed');
       } else await tx.dealRoomGuestInvite.create({ data: { ...data, dealRoomId: roomId } });
     });
-    return { path: '/guest/deal/' + token, pin, expiresAt: data.expiresAt };
+    return {
+      path: '/guest/deal/' + token,
+      pin,
+      expiresAt: data.expiresAt,
+      supplierName: data.supplierDisplayName,
+    };
   }
 
   async revoke(actor: AccessPayload, roomId: string) {
@@ -103,23 +126,40 @@ export class GuestInviteService {
     return { revoked: true };
   }
 
-  async claim(token: string, name: string, pin?: string) {
+  private async available(token: string) {
     const invite = await this.prisma.dealRoomGuestInvite.findUnique({
       where: { tokenHash: digest(token) },
       include: { room: { include: { order: { select: { status: true } } } } },
     });
+    if (!invite || invite.status === 'REVOKED') denied('GUEST_REVOKED');
     if (
-      !invite ||
-      invite.status !== 'ACTIVE' ||
-      invite.expiresAt <= new Date() ||
+      !invite.room.order ||
       invite.room.status === 'CLOSED' ||
-      closed(invite.room.order?.status)
+      closed(invite.room.order.status) ||
+      invite.status === 'DEAL_CLOSED_READONLY'
     )
-      throw new ForbiddenException();
+      denied('GUEST_CLOSED');
+    if (invite.expiresAt <= new Date()) denied('GUEST_EXPIRED');
+    if (invite.status !== 'ACTIVE') denied('GUEST_USED');
+    return invite;
+  }
+
+  async preview(token: string) {
+    const invite = await this.available(token);
+    return { requiresPin: Boolean(invite.accessPinHash), expiresAt: invite.expiresAt };
+  }
+
+  async claim(token: string, name: string, pin?: string) {
+    const invite = await this.available(token);
+    if (!isRepresentative(name))
+      throw new BadRequestException({
+        code: 'GUEST_NAME',
+        message: 'Vui lòng nhập tên người đại diện.',
+      });
     if (invite.accessPinHash) {
       if ((await this.redis.incrementWithTtl('guest-pin:' + invite.tokenHash, 900)) > 8)
-        throw new ForbiddenException();
-      if (!pin || !(await verify(invite.accessPinHash, pin))) throw new ForbiddenException();
+        denied('GUEST_LIMIT');
+      if (!pin || !(await verify(invite.accessPinHash, pin))) denied('GUEST_PIN');
     }
     const now = new Date();
     const guestId = await this.prisma.$transaction(async (tx) => {
@@ -132,11 +172,16 @@ export class GuestInviteService {
           room: {
             status: { not: 'CLOSED' },
             order: { status: { notIn: ['CANCELLED', 'COMPLETED'] } },
+            sourcingRequest: {
+              optionProposals: {
+                some: { status: 'SELECTED', warehouseSupplierId: invite.warehouseSupplierId },
+              },
+            },
           },
         },
         data: { status: 'CLAIMED', firstJoinedAt: now, lastSeenAt: now },
       });
-      if (!claimed.count) throw new ForbiddenException();
+      if (!claimed.count) denied('GUEST_USED');
       const user = invite.guestUserId
         ? await tx.user.update({
             where: { id: invite.guestUserId },
@@ -181,8 +226,12 @@ export class GuestInviteService {
         audience,
         algorithms: ['HS256'],
       });
-    } catch {
-      throw new ForbiddenException();
+    } catch (error) {
+      denied(
+        error instanceof Error && error.name === 'TokenExpiredError'
+          ? 'GUEST_EXPIRED'
+          : 'GUEST_REVOKED',
+      );
     }
     if (payload.typ !== 'DEAL_GUEST' || payload.scope !== roomId) throw new ForbiddenException();
     const invite = await this.prisma.dealRoomGuestInvite.findFirst({
@@ -191,24 +240,26 @@ export class GuestInviteService {
         tokenHash: payload.jti,
         guestUserId: payload.sub,
         status: { in: ['CLAIMED', 'DEAL_CLOSED_READONLY'] },
-        expiresAt: { gt: new Date() },
       },
       include: {
+        guestUser: { select: { profile: { select: { displayName: true } } } },
         room: {
           select: { status: true, order: { select: { id: true, status: true, currency: true } } },
         },
       },
     });
-    if (!invite) throw new ForbiddenException();
+    if (!invite) denied('GUEST_REVOKED');
+    if (invite.expiresAt <= new Date()) denied('GUEST_EXPIRED');
     const readonly =
       invite.status === 'DEAL_CLOSED_READONLY' ||
       closed(invite.room.order?.status) ||
       invite.room.status === 'CLOSED';
-    if (write && readonly) throw new ForbiddenException();
+    if (write && readonly) denied('GUEST_CLOSED');
     const seen = await this.prisma.dealRoomGuestInvite.updateMany({
       where: {
         id: invite.id,
         tokenHash: payload.jti,
+        expiresAt: { gt: new Date() },
         status: { in: ['CLAIMED', 'DEAL_CLOSED_READONLY'] },
       },
       data: {
@@ -216,9 +267,12 @@ export class GuestInviteService {
         ...(closed(invite.room.order?.status) ? { status: 'DEAL_CLOSED_READONLY' as const } : {}),
       },
     });
-    if (!seen.count) throw new ForbiddenException();
+    if (!seen.count) denied('GUEST_REVOKED');
     return {
       actor: { sub: payload.sub, role: 'supplier', email: '', sid: invite.id },
+      guestName:
+        invite.guestUser &&
+        roomDisplayName({ profile: invite.guestUser.profile, guestRoomIdentity: invite }),
       expiresAt: invite.expiresAt,
       orderId: invite.room.order?.id,
       currency: invite.room.order?.currency,

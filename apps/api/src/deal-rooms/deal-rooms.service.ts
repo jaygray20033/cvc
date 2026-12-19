@@ -16,6 +16,7 @@ import type {
   ContractClauseInput,
   DealRoomMemberRole,
 } from './deal-rooms.dto';
+import { roomDisplayName } from './guest-name';
 
 // P4.12 — private negotiation room per deal. Every read checks membership:
 // non-members get 404 (not 403) so the room's existence is not leaked; admins
@@ -70,7 +71,12 @@ export class DealRoomsService {
         userId: true,
         role: true,
         joinedAt: true,
-        user: { select: { profile: { select: { displayName: true } } } },
+        user: {
+          select: {
+            profile: { select: { displayName: true } },
+            guestRoomIdentity: { select: { supplierDisplayName: true } },
+          },
+        },
       },
     });
     return {
@@ -79,7 +85,7 @@ export class DealRoomsService {
         userId: member.userId,
         role: member.role,
         // Display name only: member emails stay out of the room API.
-        name: member.user.profile?.displayName ?? null,
+        name: roomDisplayName(member.user),
         joinedAt: member.joinedAt,
       })),
     };
