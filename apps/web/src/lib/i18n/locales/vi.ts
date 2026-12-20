@@ -3250,10 +3250,11 @@ export const vi = {
     colTeams: 'Đội phụ trách',
     channelsSectionTitle: 'Đánh dấu các kênh đã rà soát (6 kênh tìm nguồn chuẩn)',
     channelsSectionSubtitle:
-      'Ưu tiên tra cứu kho nội bộ trước, kết hợp tìm song song trên 1688, Alibaba và cụm nhà máy.',
-    channelINTERNAL_DB: 'Nguồn 1 · Kho dữ liệu nhà cung cấp nội bộ',
+      'Tích tất cả nơi đã tìm. Ở bước 3, chọn một nguồn thực tế cho từng phương án. Chỉ nhân viên được phân quyền thấy nguồn và ghi chú.',
+    reviewChannels: 'Xem và sửa các kênh đã tìm ở bước 2',
+    channelINTERNAL_DB: 'Nguồn 1 · Nhà cung cấp đã tham gia TTH',
     channelINTERNAL_DBDesc:
-      'Tra cứu nhà máy đã từng thẩm định và hỏi lại giá theo thời điểm hiện tại.',
+      'Chỉ chọn khi tìm được NCC qua hệ thống TTH. Kho còn có hồ sơ NCC ngoài hệ thống.',
     channel1688: 'Nguồn 2 · 1688.com (Alibaba nội địa TQ)',
     channel1688Desc:
       'Tìm theo từ khóa, hình ảnh, cụm địa phương; liên hệ hỏi giá thực tế theo đúng số lượng.',
@@ -3299,7 +3300,7 @@ export const vi = {
     reviewIdentity: 'Cần đối chiếu pháp nhân',
     reviewOnly: 'Chỉ sản phẩm có nhà cung cấp cần đối chiếu',
     validUntil: 'Báo giá có hiệu lực đến',
-    sourceChannelLabel: 'Nguồn phát hiện NCC này',
+    sourceChannelLabel: 'Nguồn thực tế của phương án (nội bộ)',
     source1688UrlLabel: 'Link gian hàng 1688 (lưu nội bộ)',
     websiteUrlLabel: 'Website công ty / Link giới thiệu',
     contactNameLabel: 'Tên người liên hệ xưởng',

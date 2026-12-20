@@ -66,7 +66,7 @@ interface OptionDraftState {
   factoryScale: string;
   certificationsSummary: string;
   sourceChannel: CnSourcingChannel | '';
-  sourceNote: string;
+  sourceNotes: Partial<Record<CnSourcingChannel, string>>;
   validUntil: string;
   source1688Url: string;
   websiteUrl: string;
@@ -109,7 +109,7 @@ function createEmptyOptionDraft(
     industrialCluster: '',
     ...emptyFactory,
     sourceChannel: '',
-    sourceNote: '',
+    sourceNotes: {},
     validUntil: '',
     source1688Url: '',
     websiteUrl: '',
@@ -214,7 +214,7 @@ function CnSlaBadge({
 export default function CnSourcingWorkspacePage() {
   const { taskId } = useParams<{ taskId?: string }>();
   if (taskId) {
-    return <CnSourcingTaskDetailWorkspace taskId={taskId} />;
+    return <CnSourcingTaskDetailWorkspace key={taskId} taskId={taskId} />;
   }
   return <CnSourcingQueueDashboard />;
 }
@@ -796,7 +796,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         throw new Error(t('cnSourcing.validationChannelRequired'));
       }
       const payloads: CnSupplierOptionSubmissionPayload[] = [];
-      for (const opt of optionsDraft) {
+      for (const [index, opt] of optionsDraft.entries()) {
         const hasExisting = opt.mode === 'EXISTING' && opt.existingWarehouseSupplierId.trim();
         const hasNewName = opt.mode === 'NEW' && opt.legalNameZh.trim().length >= 2;
         if (
@@ -810,7 +810,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           !checkedChannels.includes(opt.sourceChannel) ||
           (opt.sourceChannel === 'INTERNAL_DB' && !hasExisting)
         )
-          throw new Error(t('cnSourcing.requireSource'));
+          throw new Error(
+            t('cnSourcing.optionCardHeading', { index: index + 1 }) +
+              ' · ' +
+              t('cnSourcing.requireSource'),
+          );
         const priceNum = Number(opt.unitPriceCny);
         if ((!hasExisting && !hasNewName) || !opt.unitPriceCny.trim() || !(priceNum > 0)) {
           throw new Error(t('cnSourcing.validationSupplierRequired'));
@@ -831,7 +835,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           factoryScale: opt.factoryScale.trim() || undefined,
           certificationsSummary: opt.certificationsSummary.trim() || undefined,
           sourceChannel: opt.sourceChannel,
-          sourceNote: opt.sourceNote.trim() || undefined,
+          sourceNote: opt.sourceNotes[opt.sourceChannel]?.trim() || undefined,
           validUntil: opt.validUntil || undefined,
           source1688Url: opt.source1688Url.trim() || undefined,
           websiteUrl: opt.websiteUrl.trim() || undefined,
@@ -899,7 +903,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   };
 
   const applyWarehouseSupplierToDraft = (sup: CnWarehouseSupplierOption) => {
-    setCheckedChannels((prev) => (prev.includes('INTERNAL_DB') ? prev : ['INTERNAL_DB', ...prev]));
+    // Reusing a supplier record says nothing about the source of this particular quote.
     setOptionsDraft((prev) => {
       const firstEmptyIdx = prev.findIndex(
         (o) => !o.existingWarehouseSupplierId && !o.legalNameZh.trim(),
@@ -912,7 +916,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                 ...emptyFactory,
                 mode: 'EXISTING',
                 existingWarehouseSupplierId: sup.id,
-                sourceChannel: 'INTERNAL_DB',
+                sourceChannel: '',
+                sourceNotes: {},
                 legalVerificationConfirmed: sup.legalVerificationStatus === 'VERIFIED',
               }
             : o,
@@ -929,7 +934,6 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           ...next,
           mode: 'EXISTING',
           existingWarehouseSupplierId: sup.id,
-          sourceChannel: 'INTERNAL_DB',
           legalVerificationConfirmed: sup.legalVerificationStatus === 'VERIFIED',
         },
       ];
@@ -1640,9 +1644,14 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                 onClick={() =>
                                   updateOption(idx, {
                                     mode: 'NEW',
-                                    ...(opt.mode === 'EXISTING' ? emptyFactory : {}),
-                                    sourceChannel:
-                                      opt.sourceChannel === 'INTERNAL_DB' ? '' : opt.sourceChannel,
+                                    ...(opt.mode === 'EXISTING'
+                                      ? {
+                                          ...emptyFactory,
+                                          existingWarehouseSupplierId: '',
+                                          sourceChannel: '',
+                                          sourceNotes: {},
+                                        }
+                                      : {}),
                                   })
                                 }
                               >
@@ -1654,7 +1663,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                 disabled={!canEdit}
                                 onClick={() =>
                                   opt.mode !== 'EXISTING' &&
-                                  updateOption(idx, { mode: 'EXISTING', ...emptyFactory })
+                                  updateOption(idx, {
+                                    mode: 'EXISTING',
+                                    ...emptyFactory,
+                                    sourceChannel: '',
+                                    sourceNotes: {},
+                                  })
                                 }
                               >
                                 {t('cnSourcing.modeExistingSupplier')}
@@ -1687,6 +1701,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                     onChange={(e) =>
                                       updateOption(idx, {
                                         existingWarehouseSupplierId: e.target.value,
+                                        sourceChannel: '',
+                                        sourceNotes: {},
                                         ...emptyFactory,
                                       })
                                     }
@@ -1861,7 +1877,26 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             </FormField>
                           </div>
                           <div className="grid gap-3 sm:grid-cols-2">
-                            <FormField label={t('cnSourcing.sourceChannelLabel')} required>
+                            <FormField
+                              label={t('cnSourcing.sourceChannelLabel')}
+                              required
+                              error={
+                                submitResultsMutation.isError && !opt.sourceChannel
+                                  ? t('cnSourcing.requireSource')
+                                  : undefined
+                              }
+                              hint={
+                                canEdit && (
+                                  <button
+                                    type="button"
+                                    className="text-xs font-semibold text-teal underline"
+                                    onClick={() => setActiveTab('channels')}
+                                  >
+                                    {t('cnSourcing.reviewChannels')}
+                                  </button>
+                                )
+                              }
+                            >
                               {(props) => (
                                 <Select
                                   {...props}
@@ -1891,12 +1926,21 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                               {(props) => (
                                 <Input
                                   {...props}
-                                  value={opt.sourceNote}
+                                  value={
+                                    opt.sourceChannel
+                                      ? (opt.sourceNotes[opt.sourceChannel] ?? '')
+                                      : ''
+                                  }
                                   maxLength={300}
-                                  disabled={!canEdit}
+                                  disabled={!canEdit || !opt.sourceChannel}
                                   placeholder={t('cnSourcing.sourceHint')}
                                   onChange={(e) =>
-                                    updateOption(idx, { sourceNote: e.target.value })
+                                    updateOption(idx, {
+                                      sourceNotes: {
+                                        ...opt.sourceNotes,
+                                        [opt.sourceChannel]: e.target.value,
+                                      },
+                                    })
                                   }
                                 />
                               )}

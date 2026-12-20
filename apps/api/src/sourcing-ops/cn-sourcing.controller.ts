@@ -112,7 +112,7 @@ export class CnSourcingController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      '提交 1..N 个供应商资质（营业执照/名片）与人民币报价结果回传越南团队 / Nộp 1..N phương án NCC & báo giá CNY về Việt Nam',
+      '每个方案须选择一个已核查的实际来源 / Mỗi phương án báo giá CNY phải có một nguồn trong các kênh đã tra cứu. Nguồn và ghi chú chỉ dùng nội bộ.',
   })
   submitResultsToVn(
     @CurrentUser() user: AccessPayload,

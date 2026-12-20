@@ -3260,9 +3260,11 @@ export const en: TranslationShape = {
     colTeams: 'Teams',
     channelsSectionTitle: 'Check Reviewed Sourcing Channels (6 Standard Sources)',
     channelsSectionSubtitle:
-      'Check internal warehouse first, then source in parallel across 1688, Alibaba, and factory clusters.',
-    channelINTERNAL_DB: 'Source 1 · Internal Supplier & Quote Warehouse',
-    channelINTERNAL_DBDesc: 'Reuse previously vetted factories and re-verify current CNY pricing.',
+      'Check all channels searched. In step 3, select one actual source per option. Only authorized staff can see sources and notes.',
+    reviewChannels: 'Review searched channels in step 2',
+    channelINTERNAL_DB: 'Source 1 · Suppliers registered with TTH',
+    channelINTERNAL_DBDesc:
+      'Choose this for suppliers found through TTH. The directory also includes external suppliers.',
     channel1688: 'Source 2 · 1688.com (Domestic China B2B)',
     channel1688Desc: 'Search by Chinese keywords, image search, and regional cluster filters.',
     channelALIBABA: 'Source 3 · Alibaba.com (International B2B)',
@@ -3310,7 +3312,7 @@ export const en: TranslationShape = {
     reviewIdentity: 'Supplier identity needs review',
     reviewOnly: 'Only products with suppliers needing identity review',
     validUntil: 'Quote valid until',
-    sourceChannelLabel: 'Discovery channel',
+    sourceChannelLabel: 'Actual source for this option (internal)',
     source1688UrlLabel: '1688 Store / Product URL (internal only)',
     websiteUrlLabel: 'Company Website URL',
     contactNameLabel: 'Factory contact person',

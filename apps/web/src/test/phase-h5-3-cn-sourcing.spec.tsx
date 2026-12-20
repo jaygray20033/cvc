@@ -349,7 +349,26 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
           unit: '套',
           specs,
         }),
-        internalWarehouseMatches: [],
+        internalWarehouseMatches: [
+          {
+            productId: 'wh-product-1',
+            nameVi: 'LED',
+            nameZh: '投光灯',
+            defaultUnit: '套',
+            quotes: [
+              {
+                id: 'wh-quote-1',
+                unitPriceCny: '85.00',
+                unit: '套',
+                supplier: {
+                  id: 'wh-sup-existing-1',
+                  legalNameZh: '中山市古镇光耀照明科技有限公司',
+                  legalVerificationStatus: 'VERIFIED',
+                },
+              },
+            ],
+          },
+        ],
       },
     });
 
@@ -493,7 +512,15 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
 
     // 3. Switch to Tab 2 (6 Sourcing Channels) and check INTERNAL_DB + 1688 + INDUSTRIAL_CLUSTER
     await user.click(screen.getByRole('tab', { name: /2\. 6大寻源渠道与数据仓/ }));
+    // J5.1: copying an existing supplier must not claim a search or choose the quote source.
+    await user.click(screen.getByRole('button', { name: '选用此供应商填入方案' }));
+    expect(screen.getByLabelText(/选择数据仓已有供应商/)).toHaveValue('wh-sup-existing-1');
+    expect(screen.getByLabelText(/该供应商发现渠道/)).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: /返回第 2 步/ }));
     const channelCheckboxes = screen.getAllByRole('checkbox');
+    expect(channelCheckboxes).toHaveLength(6);
+    for (const box of channelCheckboxes) expect(box).not.toBeChecked();
+    expect(channelCheckboxes[0]).toHaveAccessibleName(/已入驻 TTH/);
     await user.click(channelCheckboxes[0]); // INTERNAL_DB
     await user.click(channelCheckboxes[1]); // 1688
     await user.click(channelCheckboxes[4]); // INDUSTRIAL_CLUSTER
@@ -533,8 +560,16 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     for (const source of sources) expect(source).toHaveValue('');
     await user.click(submitBtn);
     expect(submittedPayloadCapture).toBeNull();
+    await waitFor(() => expect(sources[1]).toHaveAttribute('aria-invalid', 'true'));
+    expect(screen.getAllByLabelText(/渠道详情/)[1]).toBeDisabled();
     await user.selectOptions(sources[0], 'INTERNAL_DB');
     await user.selectOptions(sources[1], '1688');
+    await user.type(screen.getAllByLabelText(/渠道详情/)[1], '仅限1688');
+    await user.selectOptions(sources[1], 'INDUSTRIAL_CLUSTER');
+    expect(screen.getAllByLabelText(/渠道详情/)[1]).toHaveValue('');
+    await user.type(screen.getAllByLabelText(/渠道详情/)[1], '不提交');
+    await user.selectOptions(sources[1], '1688');
+    expect(screen.getAllByLabelText(/渠道详情/)[1]).toHaveValue('仅限1688');
     await user.selectOptions(sources[2], 'INDUSTRIAL_CLUSTER');
     await user.type(screen.getAllByLabelText(/渠道详情/)[2], '古镇');
     fireEvent.change(screen.getAllByLabelText('成立年份')[2], { target: { value: '2012' } });
@@ -557,6 +592,8 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
       'INDUSTRIAL_CLUSTER',
     ]);
     expect(submitted?.options[2]?.sourceNote).toBe('古镇');
+    expect(submitted?.options[1]?.sourceNote).toBe('仅限1688');
+    expect(submitted?.options[1]).not.toHaveProperty('sourceNotes');
     expect(submitted?.options[2]?.validUntil).toBe('2027-01-31');
     expect(submitted?.options[2]).toMatchObject({
       establishedYear: 2012,

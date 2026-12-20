@@ -1,6 +1,7 @@
 import {
   CN_SOURCING_CHANNELS,
   isCnTeamCode,
+  normalizeCnSourcingChannels,
   SOURCING_INCOTERMS,
   SPEC_MATCH_STATUSES,
 } from '@cvc/shared';
@@ -43,8 +44,11 @@ export const cnAskClarificationSchema = z.object({
 
 export type CnAskClarificationInput = z.infer<typeof cnAskClarificationSchema>;
 
+// Checkboxes describe a set. Validate each code before deduplicating for storage and audit.
+const checkedChannels = z.array(z.enum(CN_SOURCING_CHANNELS)).max(CN_SOURCING_CHANNELS.length);
+
 export const cnSaveProgressSchema = z.object({
-  sourcingChannelsUsed: z.array(z.enum(CN_SOURCING_CHANNELS)).max(6).optional(),
+  sourcingChannelsUsed: checkedChannels.transform(normalizeCnSourcingChannels).optional(),
   cnResultNotes: z.string().trim().max(4000).nullable().optional(),
 });
 
@@ -132,7 +136,7 @@ export type CnSupplierOptionSubmissionInput = z.infer<typeof cnSupplierOptionSub
 
 export const cnSubmitResultsSchema = z
   .object({
-    sourcingChannelsUsed: z.array(z.enum(CN_SOURCING_CHANNELS)).min(1).max(6),
+    sourcingChannelsUsed: checkedChannels.min(1).transform(normalizeCnSourcingChannels),
     cnResultNotes: z.string().trim().max(4000).nullable().optional(),
     options: z.array(cnSupplierOptionSubmissionSchema).min(1).max(10),
   })
