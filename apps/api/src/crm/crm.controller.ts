@@ -1,5 +1,5 @@
 import { Role } from '@cvc/shared';
-import { UseGuards } from '@nestjs/common';
+import { Header, UseGuards } from '@nestjs/common';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
@@ -16,10 +16,16 @@ import {
   listContactsQuerySchema,
   type PipelineQueryInput,
   pipelineQuerySchema,
+  sourcingBuyerId,
+  type SourcingBuyersQuery,
+  sourcingBuyersQuery,
+  type SourcingHistoryQuery,
+  sourcingHistoryQuery,
   type UpdateContactInput,
   updateContactSchema,
 } from './crm.dto';
 import { CrmService } from './crm.service';
+import { SourcingBuyersService } from './sourcing-buyers.service';
 
 // P4.49 — network/CRM for admin and sales. Sales only sees contacts assigned
 // to them (enforced in the service); admin sees the whole network.
@@ -28,7 +34,31 @@ import { CrmService } from './crm.service';
 @UseGuards(VnCustomerDataGuard)
 @Controller('admin/crm')
 export class CrmController {
-  constructor(private readonly crm: CrmService) {}
+  constructor(
+    private readonly crm: CrmService,
+    private readonly buyers: SourcingBuyersService,
+  ) {}
+
+  @Get('sourcing-buyers')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Khách có phiếu cập nhật trong 12 tháng, chỉ phục vụ giao dịch' })
+  sourcingBuyers(
+    @CurrentUser() actor: AccessPayload,
+    @Query(new ZodValidationPipe(sourcingBuyersQuery)) query: SourcingBuyersQuery,
+  ) {
+    return this.buyers.list(actor, query);
+  }
+
+  @Get('sourcing-buyers/:buyerId')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Nhu cầu, phương án, đơn và lịch sử chăm sóc theo tài khoản khách' })
+  sourcingHistory(
+    @CurrentUser() actor: AccessPayload,
+    @Param('buyerId', new ZodValidationPipe(sourcingBuyerId)) buyerId: string,
+    @Query(new ZodValidationPipe(sourcingHistoryQuery)) query: SourcingHistoryQuery,
+  ) {
+    return this.buyers.history(actor, buyerId, query);
+  }
 
   @Get('contacts')
   @ApiOperation({

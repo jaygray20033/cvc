@@ -21,7 +21,7 @@ export function resolveIntlLocale(locale?: string): string {
  */
 export function parseMoneyExact(
   raw: string | number | bigint,
-  currency: Currency | 'VND' | 'CNY',
+  currency: Currency | 'VND' | 'CNY' | 'USD',
   cnyScale: 2 | 4 = 2,
 ): { negative: boolean; whole: bigint; fraction: string } {
   const cleaned = String(raw).trim().replace(/,/g, '');
@@ -47,12 +47,12 @@ export function parseMoneyExact(
  */
 export function formatMoney(
   amount: string | number | bigint | null | undefined,
-  currency: Currency | 'VND' | 'CNY' = Currency.VND,
+  currency: Currency | 'VND' | 'CNY' | 'USD' = Currency.VND,
   locale: string = 'vi',
   cnyScale: 2 | 4 = 2,
 ): string {
   if (amount === null || amount === undefined || amount === '') {
-    return currency === 'CNY' ? '0 CNY' : '0 ₫';
+    return currency === 'USD' ? '0 USD' : currency === 'CNY' ? '0 CNY' : '0 ₫';
   }
   const intlLocale = resolveIntlLocale(locale);
   const { negative, whole, fraction } = parseMoneyExact(amount, currency, cnyScale);
@@ -63,6 +63,7 @@ export function formatMoney(
   const numberText = fraction ? `${groupedWhole}${decimalSeparator}${fraction}` : groupedWhole;
   const signed = negative && (whole > 0n || fraction.length > 0) ? `-${numberText}` : numberText;
 
+  if (currency === 'USD') return `${signed} USD`;
   if (String(currency) === 'CNY') {
     return `${signed} CNY`;
   }

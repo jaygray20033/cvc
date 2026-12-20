@@ -1132,6 +1132,37 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
     expect(statuses.find((row) => row.id === quoteB.body.id)!.status).toBe('SELECTED');
     expect(statuses.find((row) => row.id === quoteA.body.id)!.status).toBe('REJECTED');
 
+    await prisma.dealSupportCall.create({
+      data: {
+        roomId: selected.body.dealRoomId,
+        requestKey: randomUUID(),
+        requestedBy: supB.user.id,
+        assignedToId: sales.id,
+        joinedAt: new Date(),
+        endedAt: new Date(),
+      },
+    });
+    const history = await api()
+      .get('/api/v1/admin/crm/sourcing-buyers/' + buyer.id)
+      .set(auth(sales))
+      .expect(200);
+    expect(history.body.items).toContainEqual(
+      expect.objectContaining({
+        requestNo: state!.requestNo,
+        offers: expect.arrayContaining([
+          expect.objectContaining({ amount: '45500', selected: true }),
+          expect.objectContaining({ amount: '58000', selected: false }),
+        ]),
+        support: [
+          {
+            createdAt: expect.any(String),
+            joinedAt: expect.any(String),
+            endedAt: expect.any(String),
+          },
+        ],
+      }),
+    );
+
     // Deal room members: buyer, assigned sales, winning supplier account.
     const roomMembers = await prisma.dealRoomMember.findMany({
       where: { roomId: selected.body.dealRoomId },

@@ -30,6 +30,27 @@ export const crmActivityTypeSchema = z.enum(['CALL', 'EMAIL', 'VISIT', 'NOTE', '
 const page = z.coerce.number().int().min(1).default(1);
 const limit = z.coerce.number().int().min(1).max(100).default(50);
 
+// There is deliberately no marketing/export mode on the service view.
+const servicePurpose = z.literal('SERVICE').default('SERVICE');
+const servicePage = z.coerce.number().int().min(1).max(100000).default(1);
+export const sourcingBuyersQuery = z
+  .object({
+    purpose: servicePurpose,
+    q: z.string().trim().min(1).max(100).optional(),
+    page: servicePage,
+  })
+  .strict();
+export const sourcingHistoryQuery = z
+  .object({
+    purpose: servicePurpose,
+    page: servicePage,
+    activityPage: servicePage,
+  })
+  .strict();
+export const sourcingBuyerId = z.string().cuid();
+export type SourcingBuyersQuery = z.infer<typeof sourcingBuyersQuery>;
+export type SourcingHistoryQuery = z.infer<typeof sourcingHistoryQuery>;
+
 const boolQuery = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
   .transform((value) => value === true || value === 'true' || value === '1')

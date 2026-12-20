@@ -191,6 +191,21 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
       expect(results[1].body).toEqual(results[0].body);
       await select(b.id).expect(404);
       expect(await db.order.count({ where: { sourcingRequestId: id } })).toBe(1);
+      const crm = await f.api
+        .get('/api/v1/admin/crm/sourcing-buyers/' + f.buyer.id)
+        .set(f.vn.auth)
+        .expect(200);
+      expect(crm.body.items[0]).toMatchObject({
+        offers: expect.arrayContaining([
+          expect.objectContaining({ selected: true, status: 'SELECTED' }),
+          expect.objectContaining({ selected: false, status: 'SUPERSEDED' }),
+        ]),
+        orders: [{ status: 'NEGOTIATING' }],
+      });
+      expect(JSON.stringify(crm.body)).not.toMatch(
+        /warehouseSupplier|quoteHistory|exchangeRateUsed|contactPhone|internal-channel-/,
+      );
+      await f.api.get('/api/v1/admin/crm/sourcing-buyers').set(f.cn.auth).expect(403);
       expect(await db.dealRoom.count({ where: { sourcingRequestId: id } })).toBe(1);
       expect(
         await db.notification.count({

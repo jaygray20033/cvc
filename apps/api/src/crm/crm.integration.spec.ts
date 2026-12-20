@@ -106,6 +106,7 @@ describeDb('Network/CRM contacts, activities and pipeline (P4.49)', () => {
       data: {
         requestNo,
         buyerId: buyer.id,
+        assignedToId: sales1.id,
         title: `${NAME_PREFIX}RFQ ${RUN}`,
         status: 'OPEN',
       },
@@ -387,5 +388,123 @@ describeDb('Network/CRM contacts, activities and pipeline (P4.49)', () => {
   it('rejects non-staff roles', async () => {
     await api().get('/api/v1/admin/crm/contacts').set(auth(buyer)).expect(403);
     await api().get('/api/v1/admin/crm/pipeline').set(auth(buyer)).expect(403);
+  });
+
+  it('J6.1 scopes service history by buyer, assigned RFQ and contact, including legacy links', async () => {
+    const path = '/api/v1/admin/crm/sourcing-buyers';
+    const detail = path + '/' + buyer.id;
+    const get = (url: string, actor = sales1) => api().get(url).set(auth(actor));
+    const other = await createUser(['buyer']);
+    const ops = await createUser(['admin', 'admin_ops']);
+    const name = 'Same ' + RUN;
+    const add = (suffix: string, owner = buyer, sales = sales1, updatedAt = new Date()) =>
+      prisma.sourcingRequest.create({
+        data: {
+          buyerId: owner.id,
+          assignedToId: sales.id,
+          title: 'Product ' + suffix,
+          requestNo: REQUEST_PREFIX + RUN + suffix,
+          contactFullName: name,
+          contactPhone: '0999999999',
+          quantityUndetermined: true,
+          categoryBreadcrumbSnapshot: 'Lighting',
+          targetUnitPrice: '11234.57',
+          targetCurrency: 'USD',
+          updatedAt,
+        },
+      });
+    const second = await add('B');
+    const otherRfq = await add('C', other);
+    const hidden = await add('H', buyer, sales2);
+    const older = await add('O', buyer, sales1, new Date('2019-04-03'));
+    const removed = await add('D');
+    await prisma.sourcingRequest.update({
+      where: { id: removed.id },
+      data: { deletedAt: new Date() },
+    });
+    const attach = async (
+      subject: string,
+      userId: string | null,
+      sourcingRequestId: string | null,
+      assignedToId = sales1.id,
+    ) =>
+      prisma.crmContact.create({
+        data: {
+          name: NAME_PREFIX + subject,
+          userId,
+          sourcingRequestId,
+          assignedToId,
+          activities: { create: { subject, type: 'CALL' } },
+        },
+      });
+    await attach('account-care', buyer.id, null);
+    await attach('request-care', null, second.id);
+    await attach('no-name-match', null, null);
+    await attach('wrong-owner', buyer.id, second.id, sales2.id);
+    await attach('wrong-account', other.id, second.id);
+    const expiredContact = await attach('old-care', buyer.id, older.id);
+    await attach('hidden-care', buyer.id, hidden.id);
+    const list = await get(path).query({ q: name }).expect(200);
+    expect(list.headers['cache-control']).toContain('no-store');
+    expect(list.body.total).toBe(2);
+    expect(list.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ buyerId: buyer.id, requestCount: 2 }),
+        expect.objectContaining({ buyerId: other.id, requestCount: 1 }),
+      ]),
+    );
+    expect((await get(path).query({ q: hidden.requestNo })).body.total).toBe(0);
+    expect((await get(path).query({ q: older.requestNo })).body.total).toBe(0);
+    const history = await get(detail).expect(200);
+    expect(history.body.policy).toEqual({
+      purpose: 'SERVICE',
+      marketingAllowed: false,
+      retentionMonths: 12,
+    });
+    expect(history.body.total).toBe(2);
+    expect(history.body.items).toContainEqual(
+      expect.objectContaining({
+        requestNo: second.requestNo,
+        category: 'Lighting',
+        quantity: null,
+        target: { amount: '11234.57', currency: 'USD', unitPrice: true },
+      }),
+    );
+    expect(history.body.activities).toContainEqual(
+      expect.objectContaining({ subject: 'request-care', requestNo: second.requestNo }),
+    );
+    expect(history.body.activities).toContainEqual(
+      expect.objectContaining({ subject: 'account-care' }),
+    );
+    expect(JSON.stringify(history.body)).not.toMatch(
+      /wrong-owner|wrong-account|no-name-match|old-care|hidden-care|0999999999/,
+    );
+    expect((await get(detail, admin)).body.total).toBe(3);
+    expect((await get(detail, ops)).body.total).toBe(3);
+    await get(detail, buyer).expect(403);
+    await get(path, await createUser(['admin', 'admin_finance'])).expect(403);
+    await get(path, await createUser(['sales', 'cn_sourcing'])).expect(403);
+    await get(path + '/' + other.id, sales2).expect(404);
+    await get(path).query({ purpose: 'MARKETING' }).expect(400);
+    await get(detail).query({ export: true }).expect(400);
+    await get(detail).query({ page: 0 }).expect(400);
+    const contacts = '/api/v1/admin/crm/contacts';
+    const expired = await get(contacts + '/' + expiredContact.id).expect(200);
+    expect(expired.body).toMatchObject({ sourcingRequestId: null, sourcingRequest: null });
+    for (const id of [otherRfq.id, hidden.id, older.id]) {
+      await api()
+        .post(contacts)
+        .set(auth(sales1))
+        .send({ name: NAME_PREFIX + name, userId: buyer.id, sourcingRequestId: id })
+        .expect(404);
+    }
+    await prisma.sourcingRequest.update({
+      where: { id: second.id },
+      data: { assignedToId: sales2.id },
+    });
+    const reassigned = await get(detail).expect(200);
+    expect(reassigned.body.total).toBe(1);
+    expect(JSON.stringify(reassigned.body)).not.toContain('request-care');
+    expect(await prisma.sourcingRequest.findUnique({ where: { id: older.id } })).not.toBeNull();
   });
 });

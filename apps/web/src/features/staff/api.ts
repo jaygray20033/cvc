@@ -70,6 +70,55 @@ export interface StaffOrderItem extends OrderSummaryItem {
   isOverdue?: boolean;
 }
 
+export interface SourcingBuyer {
+  buyerId: string;
+  name: string;
+  requestCount: number;
+  latestRequestNo: string;
+  latestProduct: string;
+  updatedAt: string;
+}
+
+interface ServicePage<T> {
+  policy: { purpose: 'SERVICE'; marketingAllowed: false; retentionMonths: 12 };
+  page: number;
+  limit: number;
+  total: number;
+  items: T[];
+}
+
+type ServicePrice = { amount: string; currency: 'CNY' | 'VND' | 'USD' };
+export interface BuyerDemand {
+  support: { createdAt: string; joinedAt: string | null; endedAt: string | null }[];
+  requestNo: string;
+  updatedAt: string;
+  product: string;
+  status: string;
+  category: string | null;
+  market: string | null;
+  quantity: number | null;
+  unit: string;
+  target: (ServicePrice & { unitPrice: boolean }) | null;
+  offers: (ServicePrice & {
+    label: string | null;
+    status: string;
+    selected: boolean;
+    sentAt: string;
+  })[];
+  orders: { orderNo: string; status: string }[];
+}
+export interface ServiceHistory extends ServicePage<BuyerDemand> {
+  activityPage: number;
+  activityTotal: number;
+  activities: {
+    occurredAt: string;
+    subject: string;
+    content: string | null;
+    type: string;
+    requestNo: string | null;
+  }[];
+}
+
 export interface StaffCrmContact {
   id: string;
   name: string;
@@ -320,6 +369,18 @@ export const staffApi = {
     ),
 
   // ---- F47: CRM Network ----
+  sourcingBuyers: (q: string, page: number, signal?: AbortSignal) =>
+    apiRequest<ServicePage<SourcingBuyer>>(
+      '/api/v1/admin/crm/sourcing-buyers' + buildQuery({ q, page }),
+      { signal },
+    ),
+  sourcingHistory: (id: string, page: number, activityPage: number, signal?: AbortSignal) =>
+    apiRequest<ServiceHistory>(
+      '/api/v1/admin/crm/sourcing-buyers/' +
+        encodeURIComponent(id) +
+        buildQuery({ page, activityPage }),
+      { signal },
+    ),
   getCrmPipeline: (signal?: AbortSignal) =>
     apiRequest<StaffCrmPipelineResponse>('/api/v1/admin/crm/pipeline', { signal }),
 

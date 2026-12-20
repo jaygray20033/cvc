@@ -23,8 +23,35 @@ import { ApiClientError } from '@/lib/api-client';
 import { formatDate } from '@/lib/format';
 
 import { staffApi, type StaffCrmContact } from '../api';
+import { SourcingBuyerDirectory } from './SourcingBuyerDirectory';
 
 export default function StaffNetworkCrmPage() {
+  const { t } = useTranslation();
+  const [service, setService] = useState(false);
+  return (
+    <div className="min-w-0 space-y-5">
+      <div className="flex flex-wrap gap-2">
+        <Button
+          aria-pressed={!service}
+          variant={!service ? 'primary' : 'secondary'}
+          onClick={() => setService(false)}
+        >
+          {t('staff.crm.network')}
+        </Button>
+        <Button
+          aria-pressed={service}
+          variant={service ? 'primary' : 'secondary'}
+          onClick={() => setService(true)}
+        >
+          {t('staff.crm.buyers')}
+        </Button>
+      </div>
+      {service ? <SourcingBuyerDirectory /> : <ManualContacts />}
+    </div>
+  );
+}
+
+function ManualContacts() {
   const { t, i18n } = useTranslation();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();

@@ -17,6 +17,7 @@ import type {
   PipelineQueryInput,
   UpdateContactInput,
 } from './crm.dto';
+import { SourcingBuyersService } from './sourcing-buyers.service';
 
 // P4.49 — network/CRM.
 //
@@ -59,7 +60,6 @@ const CONTACT_SUMMARY_SELECT = {
   reminderNote: true,
   assignedToId: true,
   storeId: true,
-  sourcingRequestId: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.CrmContactSelect;
@@ -80,6 +80,7 @@ export class CrmService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly buyers: SourcingBuyersService,
   ) {}
 
   async listContacts(actor: AccessPayload, query: ListContactsQueryInput) {
@@ -91,7 +92,6 @@ export class CrmService {
         include: {
           assignedTo: { select: { id: true, email: true } },
           store: { select: { id: true, name: true, province: true } },
-          sourcingRequest: { select: { id: true, requestNo: true, title: true, status: true } },
           _count: { select: { activities: true, visits: true } },
         },
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -100,8 +100,9 @@ export class CrmService {
       }),
       this.prisma.crmContact.count({ where }),
     ]);
+    const contacts = await this.withVisibleRequests(actor, rows);
     return {
-      items: rows.map((row) => this.withStage(row)),
+      items: contacts.map((row) => this.withStage(row)),
       total,
       page: query.page,
       limit: query.limit,
@@ -115,7 +116,6 @@ export class CrmService {
         assignedTo: { select: { id: true, email: true } },
         user: { select: { id: true, email: true } },
         store: { select: { id: true, name: true, province: true } },
-        sourcingRequest: { select: { id: true, requestNo: true, title: true, status: true } },
         activities: {
           orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
           include: { actor: { select: { id: true, email: true } } },
@@ -128,7 +128,8 @@ export class CrmService {
       },
     });
     if (!contact) throw this.notFound();
-    return this.withStage(contact);
+    const [visible] = await this.withVisibleRequests(actor, [contact]);
+    return this.withStage(visible);
   }
 
   async createContact(actor: AccessPayload, input: CreateContactInput) {
@@ -143,7 +144,11 @@ export class CrmService {
     assignedToId = await this.requireUser(assignedToId);
     const userId = await this.requireUser(input.userId);
     const storeId = await this.requireStore(input.storeId);
-    const sourcingRequestId = await this.requireSourcingRequest(input.sourcingRequestId);
+    const sourcingRequestId = await this.requireSourcingRequest(
+      actor,
+      input.sourcingRequestId,
+      userId,
+    );
 
     const contact = await this.prisma.crmContact.create({
       data: {
@@ -200,8 +205,17 @@ export class CrmService {
     if (input.storeId !== undefined) {
       data.storeId = await this.requireStore(input.storeId);
     }
-    if (input.sourcingRequestId !== undefined) {
-      data.sourcingRequestId = await this.requireSourcingRequest(input.sourcingRequestId);
+    if (
+      input.sourcingRequestId !== undefined ||
+      (input.userId !== undefined && existing.sourcingRequestId)
+    ) {
+      data.sourcingRequestId = await this.requireSourcingRequest(
+        actor,
+        input.sourcingRequestId === undefined
+          ? existing.sourcingRequestId
+          : input.sourcingRequestId,
+        input.userId === undefined ? existing.userId : input.userId,
+      );
     }
     if (input.assignedToId !== undefined) {
       if (!isAdmin && input.assignedToId !== actor.sub) {
@@ -486,12 +500,39 @@ export class CrmService {
     return store.id;
   }
 
-  private async requireSourcingRequest(id: string | null | undefined): Promise<string | null> {
-    if (!id) return null;
-    const request = await this.prisma.sourcingRequest.findFirst({
-      where: { id, deletedAt: null },
-      select: { id: true },
+  private async withVisibleRequests<T extends CrmContact>(actor: AccessPayload, contacts: T[]) {
+    const ids = contacts.flatMap((c) => (c.sourcingRequestId ? [c.sourcingRequestId] : []));
+    const scope = ids.length ? await this.buyers.requestScope(actor) : null;
+    const requests = scope
+      ? await this.prisma.sourcingRequest.findMany({
+          where: { ...scope, id: { in: ids } },
+          select: { id: true, buyerId: true, requestNo: true, title: true, status: true },
+        })
+      : [];
+    const index = new Map(requests.map((r) => [r.id, r]));
+    return contacts.map((c) => {
+      const row = c.sourcingRequestId && index.get(c.sourcingRequestId);
+      const sourcingRequest =
+        row && (!c.userId || c.userId === row.buyerId)
+          ? { id: row.id, requestNo: row.requestNo, title: row.title, status: row.status }
+          : null;
+      return { ...c, sourcingRequestId: sourcingRequest?.id ?? null, sourcingRequest };
     });
+  }
+
+  private async requireSourcingRequest(
+    actor: AccessPayload,
+    id: string | null | undefined,
+    buyerId?: string | null,
+  ): Promise<string | null> {
+    if (!id) return null;
+    const scope = await this.buyers.requestScope(actor);
+    const request =
+      scope &&
+      (await this.prisma.sourcingRequest.findFirst({
+        where: { ...scope, id, buyerId: buyerId ?? undefined },
+        select: { id: true },
+      }));
     if (!request) {
       throw new NotFoundException({
         code: 'CRM_SOURCING_REQUEST_NOT_FOUND',
