@@ -154,6 +154,21 @@ describeSourcingDb('H7 guest supplier session', () => {
             ).body.total,
           ).toBe(1);
           expect((await f.api.get(history).set(f.vn.auth).expect(200)).body.completed).toBe(1);
+          const cnLookup = (account: string) =>
+            f.api
+              .get('/api/v1/staff/cn-sourcing/suppliers')
+              .query({ id: quote.warehouseSupplierId, account })
+              .set(f.cn.auth)
+              .expect(200);
+          expect((await cnLookup('external')).body.items).toEqual([]);
+          expect((await cnLookup('linked')).body.items).toMatchObject([
+            {
+              id: quote.warehouseSupplierId,
+              account: 'linked',
+              canUseInternal: true,
+              firstSourceChannel: '1688',
+            },
+          ]);
           expect(
             (
               await f.api

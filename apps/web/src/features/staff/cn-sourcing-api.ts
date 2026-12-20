@@ -112,6 +112,7 @@ export interface CnSourcingTaskDetailResponse {
     teamCode: CnTeamCode | string;
     teamDefinition: CnSourcingTeamDefinition | null;
     taskKind: string;
+    reQuoteSuppliers?: CnWarehouseSupplierOption[];
     intakeStatus: string;
     dispatchedAt: string;
     acceptedByCnUserId: string | null;
@@ -160,7 +161,7 @@ export interface CnSourcingTaskDetailResponse {
       quotedAt: string;
       quantity: number;
       unit: string;
-      unitPriceCny: string;
+      unitPriceCny: string | null;
       tieredPrices: TieredCnyPrice[];
       moq: number;
       incoterms: SourcingIncotermsCode | string;
@@ -190,7 +191,7 @@ export interface CnSourcingTaskDetailResponse {
         sourceChannel: string | null;
         id: string;
         quotedAt: string;
-        unitPriceCny: string;
+        unitPriceCny: string | null;
         quantity: number;
         unit: string;
         moq: number;

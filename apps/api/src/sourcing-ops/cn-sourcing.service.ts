@@ -43,6 +43,32 @@ import {
   SourcingDataSeparationService,
   type StaffSourcingContext,
 } from './sourcing-data-separation.service';
+import { reQuoteContextSchema } from './sourcing-warehouse.dto';
+
+const supplierSelect = {
+  id: true,
+  legalNameZh: true,
+  displayNameVi: true,
+  unifiedSocialCreditCode: true,
+  province: true,
+  city: true,
+  industrialCluster: true,
+  source1688Url: true,
+  websiteUrl: true,
+  contactName: true,
+  contactPhone: true,
+  contactWechat: true,
+  businessLicenseFileId: true,
+  businessCardFileId: true,
+  ...CN_SUPPLIER_LINK_SELECT,
+} satisfies Prisma.WarehouseSupplierSelect;
+
+function reQuoteFor(task: { taskKind: string; reQuoteContext: Prisma.JsonValue }) {
+  // Older tasks predate the context column and keep their original requirements.
+  return task.taskKind === 'REQUOTE_FAST_TRACK' && task.reQuoteContext != null
+    ? reQuoteContextSchema.parse(task.reQuoteContext)
+    : null;
+}
 
 function parseNormalizedSpecs(raw: unknown): NormalizedBilingualSpec[] {
   if (!Array.isArray(raw)) return [];
@@ -232,6 +258,7 @@ export class CnSourcingService {
         return true;
       })
       .map(({ row, sla }) => {
+        const reQuote = reQuoteFor(row);
         const stage = row.completedAt
           ? 'COMPLETED'
           : row.acceptedAt
@@ -249,9 +276,10 @@ export class CnSourcingService {
           productNameZh: row.intakeSheet.normalizedProductNameZh,
           productNameVi: row.intakeSheet.normalizedProductNameVi,
           category: row.intakeSheet.confirmedCategory,
-          quantity: row.intakeSheet.normalizedQuantity,
-          quantityUndetermined: row.intakeSheet.request.quantityUndetermined,
-          unit: row.intakeSheet.normalizedUnit ?? row.intakeSheet.request.quantityUnit,
+          quantity: reQuote?.quantity ?? row.intakeSheet.normalizedQuantity,
+          quantityUndetermined: !reQuote && row.intakeSheet.request.quantityUndetermined,
+          unit:
+            reQuote?.unit ?? row.intakeSheet.normalizedUnit ?? row.intakeSheet.request.quantityUnit,
           dispatchedAt: row.dispatchedAt,
           acceptedByCnUserId: row.acceptedByCnUserId,
           acceptedAt: row.acceptedAt,
@@ -322,23 +350,7 @@ export class CnSourcingService {
       where: whereAnd.length > 0 ? { AND: whereAnd } : undefined,
       orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
       take: query.limit,
-      select: {
-        id: true,
-        legalNameZh: true,
-        displayNameVi: true,
-        unifiedSocialCreditCode: true,
-        province: true,
-        city: true,
-        industrialCluster: true,
-        source1688Url: true,
-        websiteUrl: true,
-        contactName: true,
-        contactPhone: true,
-        contactWechat: true,
-        businessLicenseFileId: true,
-        businessCardFileId: true,
-        ...CN_SUPPLIER_LINK_SELECT,
-      },
+      select: supplierSelect,
     });
 
     return assertNoCustomerPiiInCnPayload({
@@ -372,6 +384,16 @@ export class CnSourcingService {
 
     assertNoCustomerPiiInCnPayload(task);
 
+    const reQuote = reQuoteFor(task);
+    const quantity = reQuote?.quantity ?? task.intakeSheet.normalizedQuantity;
+    const unit =
+      reQuote?.unit ?? task.intakeSheet.normalizedUnit ?? task.intakeSheet.request.quantityUnit;
+    const targets = reQuote
+      ? await this.prisma.warehouseSupplier.findMany({
+          where: { id: { in: reQuote.supplierIds } },
+          select: supplierSelect,
+        })
+      : [];
     const specs = parseNormalizedSpecs(task.intakeSheet.normalizedSpecs);
     const recommendedClusters = getClustersForCnTeam(task.teamCode);
     const suggestedKeywordsZh = buildSuggestedChineseKeywords({
@@ -385,59 +407,67 @@ export class CnSourcingService {
     const inquiryTemplate = buildFactoryInquiryTemplate({
       productNameZh: task.intakeSheet.normalizedProductNameZh,
       productNameVi: task.intakeSheet.normalizedProductNameVi,
-      quantity: task.intakeSheet.normalizedQuantity,
-      unit: task.intakeSheet.normalizedUnit ?? task.intakeSheet.request.quantityUnit,
+      quantity,
+      unit,
       specs,
       technicalNotes: task.intakeSheet.internalNotesForCn,
     });
 
     // History includes registered suppliers and previously contacted external factories.
-    const internalWarehouseMatches = task.intakeSheet.confirmedCategoryId
-      ? await this.prisma.warehouseProductSpec.findMany({
-          where: { categoryId: task.intakeSheet.confirmedCategoryId },
-          take: 5,
-          orderBy: { updatedAt: 'desc' },
-          select: {
-            id: true,
-            nameVi: true,
-            nameZh: true,
-            defaultUnit: true,
-            quoteHistories: {
-              take: 3,
-              orderBy: { quotedAt: 'desc' },
-              select: {
-                id: true,
-                quotedAt: true,
-                unitPriceCny: true,
-                quantity: true,
-                unit: true,
-                moq: true,
-                incoterms: true,
-                taxIncluded: true,
-                leadTimeDays: true,
-                warrantyTerms: true,
-                sourceChannel: true,
-                warehouseSupplier: {
-                  select: {
-                    id: true,
-                    legalNameZh: true,
-                    displayNameVi: true,
-                    unifiedSocialCreditCode: true,
-                    province: true,
-                    city: true,
-                    industrialCluster: true,
-                    source1688Url: true,
-                    contactName: true,
-                    contactPhone: true,
-                    contactWechat: true,
-                    ...CN_SUPPLIER_LINK_SELECT,
+    const internalWarehouseMatches =
+      reQuote || task.intakeSheet.confirmedCategoryId
+        ? await this.prisma.warehouseProductSpec.findMany({
+            where: reQuote
+              ? { id: reQuote.productId }
+              : { categoryId: task.intakeSheet.confirmedCategoryId },
+            take: 5,
+            orderBy: { updatedAt: 'desc' },
+            select: {
+              id: true,
+              nameVi: true,
+              nameZh: true,
+              defaultUnit: true,
+              quoteHistories: {
+                ...(reQuote
+                  ? {
+                      where: { warehouseSupplierId: { in: reQuote.supplierIds } },
+                      distinct: ['warehouseSupplierId' as const],
+                    }
+                  : { take: 3 }),
+                orderBy: { quotedAt: 'desc' },
+                select: {
+                  id: true,
+                  quotedAt: true,
+                  unitPriceCny: true,
+                  quantity: true,
+                  unit: true,
+                  moq: true,
+                  incoterms: true,
+                  taxIncluded: true,
+                  leadTimeDays: true,
+                  warrantyTerms: true,
+                  sourceChannel: true,
+                  warehouseSupplier: {
+                    select: {
+                      id: true,
+                      legalNameZh: true,
+                      displayNameVi: true,
+                      unifiedSocialCreditCode: true,
+                      province: true,
+                      city: true,
+                      industrialCluster: true,
+                      source1688Url: true,
+                      contactName: true,
+                      contactPhone: true,
+                      contactWechat: true,
+                      ...CN_SUPPLIER_LINK_SELECT,
+                    },
                   },
                 },
               },
             },
-          },
-        })
-      : [];
+          })
+        : [];
 
     const sla = computeSourcingSlaState(
       {
@@ -468,6 +498,11 @@ export class CnSourcingService {
         teamCode: task.teamCode,
         teamDefinition,
         taskKind: task.taskKind,
+        reQuoteSuppliers:
+          reQuote?.supplierIds.flatMap((id) => {
+            const target = targets.find((s) => s.id === id);
+            return target ? [warehouseContact(target)] : [];
+          }) ?? [],
         intakeStatus: task.intakeSheet.status,
         dispatchedAt: task.dispatchedAt,
         acceptedByCnUserId: task.acceptedByCnUserId,
@@ -486,9 +521,9 @@ export class CnSourcingService {
           productNameZh: task.intakeSheet.normalizedProductNameZh,
           productNameVi: task.intakeSheet.normalizedProductNameVi,
           category: task.intakeSheet.confirmedCategory,
-          quantity: task.intakeSheet.normalizedQuantity,
-          quantityUndetermined: task.intakeSheet.request.quantityUndetermined,
-          unit: task.intakeSheet.normalizedUnit ?? task.intakeSheet.request.quantityUnit,
+          quantity,
+          quantityUndetermined: !reQuote && task.intakeSheet.request.quantityUndetermined,
+          unit,
           specifications: specs,
           technicalNotesForCn: task.intakeSheet.internalNotesForCn,
           specFilesProvided: task.intakeSheet.request.specFilesProvided,
@@ -801,6 +836,8 @@ export class CnSourcingService {
         acceptedByCnUserId: true,
         acceptedAt: true,
         dispatchedByVnUserId: true,
+        taskKind: true,
+        reQuoteContext: true,
         intakeSheet: {
           select: {
             id: true,
@@ -863,6 +900,19 @@ export class CnSourcingService {
       });
     }
 
+    const reQuote = reQuoteFor(taskMeta);
+    if (
+      reQuote &&
+      input.options.some(
+        (opt) =>
+          !opt.existingWarehouseSupplierId ||
+          !reQuote.supplierIds.includes(opt.existingWarehouseSupplierId),
+      )
+    )
+      throw new UnprocessableEntityException({
+        code: 'REQUOTE_SUPPLIER_MISMATCH',
+        message: 'Chỉ gửi báo giá của NCC được chọn để hỏi lại. / 请仅提交指定供应商的报价。',
+      });
     const productNameVi =
       taskMeta.intakeSheet.normalizedProductNameVi ??
       taskMeta.intakeSheet.normalizedProductNameZh ??
@@ -918,6 +968,7 @@ export class CnSourcingService {
       // 1. Upsert/find canonical WarehouseProductSpec for this normalized product
       let productSpec = await tx.warehouseProductSpec.findFirst({
         where: {
+          ...(reQuote ? { id: reQuote.productId } : {}),
           categoryId: taskMeta.intakeSheet.confirmedCategoryId,
           canonicalSpecs: {
             equals: (taskMeta.intakeSheet.normalizedSpecs ?? []) as Prisma.InputJsonValue,
@@ -928,6 +979,9 @@ export class CnSourcingService {
         select: { id: true, imageFileIds: true },
       });
 
+      if (!productSpec && reQuote) {
+        throw new ConflictException('Thông số sản phẩm đã thay đổi. / 产品规格已变更。');
+      }
       if (!productSpec) {
         productSpec = await tx.warehouseProductSpec.create({
           data: {

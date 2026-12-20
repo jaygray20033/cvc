@@ -728,9 +728,20 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     setCheckedChannels(data.task.sourcingChannelsUsed);
     setResultNotes(data.task.cnResultNotes ?? '');
     if (optionsDraft.length === 0) {
-      setOptionsDraft([
-        createEmptyOptionDraft(data.task.requirement.quantity, data.task.requirement.unit, 1),
-      ]);
+      const { requirement, reQuoteSuppliers } = data.task;
+      if (reQuoteSuppliers?.length) {
+        setOptionsDraft(
+          reQuoteSuppliers.map((supplier, index) => ({
+            ...createEmptyOptionDraft(requirement.quantity, requirement.unit, index + 1),
+            mode: 'EXISTING',
+            existingSupplier: supplier,
+            legalVerificationConfirmed: supplier.legalVerificationStatus === 'VERIFIED',
+          })),
+        );
+        setActiveTab('quotes');
+      } else {
+        setOptionsDraft([createEmptyOptionDraft(requirement.quantity, requirement.unit, 1)]);
+      }
     }
   };
 
@@ -973,6 +984,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const req = task?.requirement;
   const toolkit = detail?.toolkit;
   const canEdit = detail?.viewerContext.canEdit ?? false;
+  const isReQuote = !!task?.reQuoteSuppliers?.length;
   const lockSupplier = !canEdit || uploadingKey !== null || submitResultsMutation.isPending;
 
   const filteredProvinces = useMemo(
@@ -1609,7 +1621,13 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                           <Button
                                             size="sm"
                                             variant="soft"
-                                            disabled={lockSupplier}
+                                            disabled={
+                                              lockSupplier ||
+                                              (isReQuote &&
+                                                optionsDraft.some(
+                                                  (o) => o.existingSupplier?.id === q.supplier.id,
+                                                ))
+                                            }
                                             onClick={() =>
                                               applyWarehouseSupplierToDraft(q.supplier)
                                             }
@@ -1648,7 +1666,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           </p>
                         </div>
 
-                        {canEdit ? (
+                        {canEdit && !isReQuote ? (
                           <Button
                             size="sm"
                             variant="soft"
@@ -1675,27 +1693,32 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                               {t('cnSourcing.optionCardHeading', { index: idx + 1 })}
                             </h4>
                             <div className="flex flex-wrap items-center gap-2">
-                              <Button
-                                size="sm"
-                                variant={opt.mode === 'NEW' ? 'primary' : 'secondary'}
-                                disabled={lockSupplier}
-                                onClick={() =>
-                                  opt.mode !== 'NEW' && updateOption(idx, resetSupplier(opt, 'NEW'))
-                                }
-                              >
-                                {t('cnSourcing.modeNewSupplier')}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant={opt.mode === 'EXISTING' ? 'primary' : 'secondary'}
-                                disabled={lockSupplier}
-                                onClick={() =>
-                                  opt.mode !== 'EXISTING' &&
-                                  updateOption(idx, resetSupplier(opt, 'EXISTING'))
-                                }
-                              >
-                                {t('cnSourcing.modeExistingSupplier')}
-                              </Button>
+                              {!isReQuote && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant={opt.mode === 'NEW' ? 'primary' : 'secondary'}
+                                    disabled={lockSupplier}
+                                    onClick={() =>
+                                      opt.mode !== 'NEW' &&
+                                      updateOption(idx, resetSupplier(opt, 'NEW'))
+                                    }
+                                  >
+                                    {t('cnSourcing.modeNewSupplier')}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant={opt.mode === 'EXISTING' ? 'primary' : 'secondary'}
+                                    disabled={lockSupplier}
+                                    onClick={() =>
+                                      opt.mode !== 'EXISTING' &&
+                                      updateOption(idx, resetSupplier(opt, 'EXISTING'))
+                                    }
+                                  >
+                                    {t('cnSourcing.modeExistingSupplier')}
+                                  </Button>
+                                </>
+                              )}
                               {canEdit && optionsDraft.length > 1 ? (
                                 <Button
                                   disabled={lockSupplier}
@@ -1711,7 +1734,25 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             </div>
                           </div>
 
-                          {opt.mode === 'EXISTING' ? (
+                          {isReQuote && opt.existingSupplier ? (
+                            <div className="space-y-1 text-sm [overflow-wrap:anywhere]">
+                              <strong>{opt.existingSupplier.legalNameZh}</strong>
+                              <SupplierOrigin supplier={opt.existingSupplier} />
+                              {task.reQuoteSuppliers
+                                ?.filter((s) => s.id === opt.existingSupplier?.id)
+                                .map((s) => (
+                                  <div key={s.id}>
+                                    {[
+                                      s.supplierContactName,
+                                      s.supplierContactPhone,
+                                      s.supplierContactWechat,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </div>
+                                ))}
+                            </div>
+                          ) : opt.mode === 'EXISTING' ? (
                             <CnSupplierLookup
                               selected={opt.existingSupplier}
                               disabled={lockSupplier}

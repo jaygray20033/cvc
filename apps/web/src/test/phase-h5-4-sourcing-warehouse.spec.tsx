@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { MemoryRouter } from 'react-router-dom';
@@ -545,6 +545,20 @@ describe('Phase H5.4 — Sourcing Warehouse & 1-click time-based re-quote', () =
     expect(await screen.findByTestId('requote-result')).toBeInTheDocument();
     expect((await screen.findAllByText(/本次采购数量：1,500 套/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/功率：200W/).length).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole('checkbox', { name: /Đẩy thẳng thành tác vụ/ }));
+    const rfq = screen.getByPlaceholderText('CVC-RFQ-...');
+    expect(rfq).toBeRequired();
+    fireEvent.change(rfq, { target: { value: 'CVC-RFQ-2026-0101' } });
+    await user.click(screen.getByRole('button', { name: /Hỏi lại giá nhanh theo thời điểm/ }));
+    await waitFor(() =>
+      expect(captured.payload).toMatchObject({
+        requestId: 'CVC-RFQ-2026-0101',
+        dispatchToCn: true,
+        quantity: 1500,
+        supplierIds: ['sup-a', 'sup-b', 'sup-c'],
+      }),
+    );
 
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toEqual([]);

@@ -369,8 +369,11 @@ function SourcingWarehouseDetail({
     onSuccess: (result) => {
       pushToast(t('sourcingWarehouse.requoteSuccessToast', { count: result.targets.length }));
     },
-    onError: () => {
-      pushToast(t('sourcingWarehouse.requoteErrorToast'), 'error');
+    onError: (error) => {
+      pushToast(
+        error instanceof Error ? error.message : t('sourcingWarehouse.requoteErrorToast'),
+        'error',
+      );
     },
   });
 
@@ -381,7 +384,7 @@ function SourcingWarehouseDetail({
       return;
     }
     const parsed = Number(quantity);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+    if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 100_000_000) {
       pushToast(t('sourcingWarehouse.invalidQuantity'), 'error');
       return;
     }
@@ -587,6 +590,7 @@ function SourcingWarehouseDetail({
                         <Input
                           {...control}
                           value={requestId}
+                          required={dispatchToCn}
                           placeholder={t('sourcingWarehouse.requoteRequestPlaceholder')}
                           onChange={(event) => setRequestId(event.target.value)}
                         />

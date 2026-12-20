@@ -67,12 +67,16 @@ function priceUnits(value: string) {
 }
 export type SupplierDirectoryInput = z.infer<typeof supplierDirectorySchema>;
 
-export const sourcingWarehouseRequoteSchema = z
-  .object({
-    productId: z.string().trim().min(1).max(64),
-    quantity: z.number().int().min(1).max(100_000_000),
-    unit: z.string().trim().min(1).max(32).optional(),
-    supplierIds: z.array(z.string().trim().min(1).max(64)).min(1).max(10),
+export const reQuoteContextSchema = z.object({
+  productId: z.string().trim().min(1).max(64),
+  quantity: z.number().int().min(1).max(100_000_000),
+  unit: z.string().trim().min(1).max(32),
+  supplierIds: z.array(z.string().trim().min(1).max(64)).min(1).max(10),
+});
+
+export const sourcingWarehouseRequoteSchema = reQuoteContextSchema
+  .partial({ unit: true })
+  .extend({
     requestId: z.string().trim().max(64).optional(),
     dispatchToCn: z.boolean().default(false),
     note: z.string().trim().max(1000).optional(),

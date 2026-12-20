@@ -147,6 +147,7 @@ export const CN_SOURCING_TASK_SELECT = Prisma.validator<Prisma.CnSourcingTaskSel
   requestId: true,
   teamCode: true,
   taskKind: true,
+  reQuoteContext: true,
   dispatchedAt: true,
   acceptedByCnUserId: true,
   acceptedAt: true,

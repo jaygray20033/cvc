@@ -256,6 +256,18 @@ function buildWarehouseHarness(targetCnTeamCode = 'CN01') {
       findFirst: jest.fn(async () => ({ warehouseProductId: product.id })),
     },
     sourcingIntakeSheet: {
+      findFirst: jest.fn(async () => ({
+        id: 'sheet-101',
+        status: 'CN_QUOTED',
+        claimedByVnUserId: 'vn-officer-1',
+        requestId: 'rfq-101',
+        targetCnTeamCode,
+        confirmedCategoryId: product.categoryId,
+        normalizedProductNameVi: product.nameVi,
+        normalizedProductNameZh: product.nameZh,
+        normalizedSpecs: SPECS,
+        normalizedUnit: product.defaultUnit,
+      })),
       findUnique: jest.fn(async () => ({
         id: 'sheet-101',
         requestId: 'rfq-101',
@@ -418,6 +430,12 @@ describe('H5.4 — Sourcing Warehouse accumulation & 1-click time-based re-quote
       requestId: 'rfq-101',
       teamCode: 'CN01',
       taskKind: 'REQUOTE_FAST_TRACK',
+      reQuoteContext: {
+        productId: 'wh-prod-led',
+        quantity: 1500,
+        unit: '套',
+        supplierIds: ['sup-a', 'sup-b', 'sup-c'],
+      },
       dispatchedByVnUserId: 'vn-officer-1',
     });
     expect(auditMock.log).toHaveBeenCalledWith(

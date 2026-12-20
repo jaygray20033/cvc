@@ -5190,6 +5190,7 @@ model CnSourcingTask {
   request              SourcingRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
   teamCode             String              @db.VarChar(8)
   taskKind             CnSourcingTaskKind  @default(FULL_SOURCING)
+  reQuoteContext       Json?
   dispatchedByVnUserId String?
   dispatchedByVnUser   User?               @relation("CnTaskDispatcher", fields: [dispatchedByVnUserId], references: [id], onDelete: SetNull)
   dispatchedAt         DateTime            @default(now())

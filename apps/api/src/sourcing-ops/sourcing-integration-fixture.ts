@@ -129,7 +129,7 @@ export async function createSourcingFixture(
     normalizedUnit: '个',
   };
 
-  async function prepareQuote() {
+  async function prepareQuote(overrides: Partial<typeof sheet> = {}) {
     const id = await createRequest();
     await api
       .post(vnPath(id) + '/claim')
@@ -138,7 +138,7 @@ export async function createSourcingFixture(
     await api
       .patch(vnPath(id))
       .set(vn.auth)
-      .send({ ...sheet, checklistState: fullChecklist })
+      .send({ ...sheet, ...overrides, checklistState: fullChecklist })
       .expect(200);
     const dispatched = await api
       .post(vnPath(id) + '/dispatch-cn')

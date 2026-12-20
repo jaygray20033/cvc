@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { buildFastReQuoteTemplate, isCnTeamCode, type NormalizedBilingualSpec } from '@cvc/shared';
 import {
   BadRequestException,
@@ -161,7 +163,7 @@ const PRODUCT_DETAIL_SELECT = Prisma.validator<Prisma.WarehouseProductSpecSelect
     },
   },
   quoteHistories: {
-    orderBy: { quotedAt: 'desc' as const },
+    orderBy: [{ quotedAt: 'desc' }, { id: 'desc' }],
     select: {
       id: true,
       quotedAt: true,
@@ -922,11 +924,13 @@ export class SourcingWarehouseService {
           priceHistory.length > 0
             ? {
                 min: priceHistory.reduce(
-                  (min, row) => (Number(row.unitPriceCny) < Number(min) ? row.unitPriceCny : min),
+                  (min, row) =>
+                    new Prisma.Decimal(row.unitPriceCny).lt(min) ? row.unitPriceCny : min,
                   priceHistory[0].unitPriceCny,
                 ),
                 max: priceHistory.reduce(
-                  (max, row) => (Number(row.unitPriceCny) > Number(max) ? row.unitPriceCny : max),
+                  (max, row) =>
+                    new Prisma.Decimal(row.unitPriceCny).gt(max) ? row.unitPriceCny : max,
                   priceHistory[0].unitPriceCny,
                 ),
               }
@@ -1010,11 +1014,18 @@ export class SourcingWarehouseService {
           message: 'Cần mã RFQ để đẩy tác vụ hỏi lại giá cho đội TQ. / 派单需提供需求单号。',
         });
       }
-      const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
-        where: { requestId },
+      const sheet = await this.prisma.sourcingIntakeSheet.findFirst({
+        where: { OR: [{ requestId }, { request: { requestNo: requestId } }] },
         select: {
           id: true,
           requestId: true,
+          status: true,
+          claimedByVnUserId: true,
+          normalizedProductNameVi: true,
+          normalizedProductNameZh: true,
+          normalizedSpecs: true,
+          normalizedUnit: true,
+          confirmedCategoryId: true,
           targetCnTeamCode: true,
           confirmedCategory: { select: { cnTeamCode: true } },
         },
@@ -1033,6 +1044,25 @@ export class SourcingWarehouseService {
         });
       if (ctx.isCnOnly && !ctx.isCnLead && !ctx.cnTeamCodes.includes(teamCode))
         throw new ForbiddenException('Phiếu nằm ngoài đội phụ trách. / 该任务不属于您的团队。');
+      if (!ctx.isCnOnly && !ctx.isVnLead && sheet.claimedByVnUserId !== actor.sub)
+        throw new ForbiddenException('Chỉ người phụ trách hoặc trưởng nhóm được chuyển phiếu.');
+      if (!['SENT_TO_CN', 'CN_ACCEPTED', 'CN_QUOTED'].includes(sheet.status))
+        throw new ConflictException('Phiếu chưa chuyển TQ hoặc đã qua bước nhận báo giá.');
+      // A category match alone is not enough to reuse specifications and prices.
+      const nameMatches =
+        product.nameVi === sheet.normalizedProductNameVi ||
+        (product.nameZh && product.nameZh === sheet.normalizedProductNameZh);
+      if (
+        !nameMatches ||
+        sheet.confirmedCategoryId !== product.categoryId ||
+        (sheet.normalizedUnit && sheet.normalizedUnit !== product.defaultUnit) ||
+        !isDeepStrictEqual(sheet.normalizedSpecs ?? [], product.canonicalSpecs)
+      ) {
+        throw new BadRequestException({
+          code: 'WAREHOUSE_RFQ_PRODUCT_MISMATCH',
+          message: 'Sản phẩm hoặc thông số khác phiếu RFQ. / 产品或规格与需求单不符。',
+        });
+      }
       const task = await this.prisma.$transaction(async (tx) => {
         await lockActiveTeam(tx, teamCode);
         return tx.cnSourcingTask.create({
@@ -1041,6 +1071,12 @@ export class SourcingWarehouseService {
             requestId: sheet.requestId,
             teamCode,
             taskKind: 'REQUOTE_FAST_TRACK',
+            reQuoteContext: {
+              productId: product.id,
+              quantity: input.quantity,
+              unit,
+              supplierIds: selected.map(({ supplier }) => supplier.id),
+            },
             dispatchedByVnUserId: actor.sub,
             cnResultNotes: input.note ?? null,
           },
