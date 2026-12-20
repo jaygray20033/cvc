@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { io, type Socket } from 'socket.io-client';
 
 import { sessionStore } from '@/features/auth/session-store';
@@ -89,6 +89,7 @@ export function resetRealtimeSocketForTests(): void {
  * and invokes `onEvent` whenever any domain realtime event arrives.
  */
 export function useRealtimeSubscription(options: {
+  onReady?: () => void;
   dealRoomId?: string | null;
   enabled?: boolean;
   onEvent?: (event: RealtimeEventName, payload: Record<string, unknown>) => void;
@@ -96,23 +97,32 @@ export function useRealtimeSubscription(options: {
   const { dealRoomId, enabled = true, onEvent } = options;
   const callbackRef = useRef(onEvent);
   callbackRef.current = onEvent;
+  const readyRef = useRef(options.onReady);
+  readyRef.current = options.onReady;
+  const access = useSyncExternalStore(sessionStore.subscribe, sessionStore.getAccessToken);
 
   const [connected, setConnected] = useState<boolean>(false);
 
   useEffect(() => {
-    if (!enabled) return undefined;
+    if (!enabled || !access) {
+      setConnected(false);
+      return undefined;
+    }
     const socket = getOrCreateRealtimeSocket();
     if (!socket) return undefined;
 
+    let active = true;
     const joinRoomIfNeeded = () => {
-      setConnected(socket.connected);
       if (dealRoomId) {
-        socket.emit('room:join', { room: `dealRoom:${dealRoomId}` });
-      }
+        socket.emit('room:join', { room: `dealRoom:${dealRoomId}` }, (reply: { ok: boolean }) => {
+          if (!active || !socket.connected) return;
+          setConnected(reply.ok);
+          if (reply.ok) readyRef.current?.();
+        });
+      } else setConnected(socket.connected);
     };
 
     const handleConnect = () => {
-      setConnected(true);
       joinRoomIfNeeded();
     };
 
@@ -136,6 +146,7 @@ export function useRealtimeSubscription(options: {
     }
 
     return () => {
+      active = false;
       if (dealRoomId && socket.connected) {
         socket.emit('room:leave', { room: `dealRoom:${dealRoomId}` });
       }
@@ -145,7 +156,7 @@ export function useRealtimeSubscription(options: {
         socket.off(eventName, handler);
       }
     };
-  }, [dealRoomId, enabled]);
+  }, [dealRoomId, enabled, access]);
 
   return { connected };
 }

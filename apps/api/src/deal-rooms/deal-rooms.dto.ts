@@ -27,6 +27,7 @@ export const listDealRoomMessagesSchema = z.object({
 export type ListDealRoomMessagesInput = z.infer<typeof listDealRoomMessagesSchema>;
 
 export const sendDealRoomMessageSchema = z.object({
+  clientMessageId: z.string().uuid().optional(),
   body: z.string().trim().min(1).max(2000),
   attachmentIds: z.array(z.string().cuid()).max(10).optional(),
 });

@@ -308,6 +308,8 @@ export interface DealRoomMessageItem {
   }>;
   reads?: Array<{ userId: string; readAt: string }>;
   readCount?: number;
+  readByOthers?: number;
+  readByMe?: boolean;
   translations?: MessageTranslationItem[];
   createdAt: string;
 }

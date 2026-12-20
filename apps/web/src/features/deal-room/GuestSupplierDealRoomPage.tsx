@@ -1,16 +1,17 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 
 import { Button, Card, Notice } from '@/components/ui';
-import { ApiClientError, apiRequest, uploadToPresignedUrl } from '@/lib/api-client';
+import { ApiClientError, apiRequest } from '@/lib/api-client';
+import { formatMoney } from '@/lib/format';
 import { resolveWsOrigin } from '@/lib/realtime';
 
-import { downloadGuestFile } from './guest-download';
 import { GuestEntry, GuestFailure, readSession, sessionKey } from './GuestEntry';
 import { type RoomContract, RoomContractReview } from './RoomContractReview';
+import { RoomConversation } from './RoomConversation';
 import { type EditableTerms, ThreePartyDealRoomView } from './ThreePartyDealRoomView';
 
 interface GuestSession {
@@ -31,15 +32,6 @@ interface GuestView {
     note: string | null;
     carrier: string | null;
     trackingNo: string | null;
-  }>;
-  messages: Array<{
-    readCount: number;
-    readByMe: boolean;
-    id: string;
-    body: string;
-    sender: { id: string; name: string | null } | null;
-    translations: Array<{ id: string; text: string }>;
-    attachments: Array<{ id: string; mime: string }>;
   }>;
   offers: {
     offers: Array<{
@@ -63,7 +55,7 @@ export default function GuestSupplierDealRoomPage() {
   const { token = '' } = useParams();
   const { t } = useTranslation(undefined, { lng: 'zh' });
   return (
-    <main lang="zh" className="mx-auto max-w-3xl space-y-4 p-4">
+    <main lang="zh" className="mx-auto max-w-4xl space-y-4 p-3 sm:p-6">
       <h1 className="text-2xl font-bold">{t('dealRoom.guestTitle')}</h1>
       {token === 'session' ? <SessionPage /> : <GuestEntry key={token} token={token} />}
     </main>
@@ -84,8 +76,8 @@ function GuestChat({ session }: { session: GuestSession }) {
   const { t } = useTranslation(undefined, { lng: 'zh' });
   const key = useId();
   const [details, setDetails] = useState(false);
-  const [message, setMessage] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const client = useQueryClient();
+  const [connected, setConnected] = useState(false);
   const base = '/api/v1/guest/deals';
   const room = base + '/' + encodeURIComponent(session?.roomId ?? '');
   const options = {
@@ -114,46 +106,28 @@ function GuestChat({ session }: { session: GuestSession }) {
       forceNew: true,
       auth: { token: session.token, guestRoom: session.roomId },
     });
-    const refresh = () => void refetchRoom();
-    socket.on('deal.changed', refresh).on('deal.ready', refresh).on('disconnect', refresh);
+    const refresh = () => {
+      void client.invalidateQueries({ queryKey: ['conversation', session.roomId] });
+      void refetchRoom();
+    };
+    const ready = () => {
+      setConnected(true);
+      refresh();
+    };
+    const dropped = () => {
+      setConnected(false);
+      refresh();
+    };
+    socket.on('deal.changed', refresh).on('deal.ready', ready).on('disconnect', dropped);
     return () => {
-      socket.off('disconnect', refresh);
+      socket.off('disconnect', dropped);
+      socket.off('deal.changed', refresh);
+      socket.off('deal.ready', ready);
       socket.disconnect();
     };
-  }, [session, refetchRoom, denied]);
-  const lastMessage = view.data?.messages.at(-1);
-  useEffect(() => {
-    if (session && lastMessage && !lastMessage.readByMe && !view.data?.readonly) {
-      void apiRequest(room + '/messages/' + lastMessage.id + '/read', {
-        skipAuth: true,
-        headers: { Authorization: 'Bearer ' + session.token },
-        method: 'POST',
-      }).catch(() => undefined);
-    }
-  }, [session, lastMessage?.id, lastMessage?.readByMe, view.data?.readonly, room]);
+  }, [session, refetchRoom, denied, client]);
   const post = <T,>(path: string, body: unknown) =>
     apiRequest<T>(room + path, { ...options, method: 'POST', body });
-  const uploadFile = async (attachment: File) => {
-    const slot = await post<{ fileId: string; uploadUrl: string }>('/files', {
-      purpose: 'general',
-      mime: attachment.type,
-      sizeBytes: attachment.size,
-    });
-    await uploadToPresignedUrl(slot.uploadUrl, attachment, attachment.type);
-    await post('/files/' + slot.fileId + '/confirm', {});
-    return slot.fileId;
-  };
-  const send = useMutation({
-    mutationFn: async () => {
-      const attachmentIds = file ? [await uploadFile(file)] : [];
-      return post('/messages', { body: message.trim() || file?.name, attachmentIds });
-    },
-    onSuccess: () => {
-      setMessage('');
-      setFile(null);
-      void view.refetch();
-    },
-  });
   const updateSample = useMutation({
     mutationFn: ({ id, form, action }: { id: string; form: FormData; action: 'upload' | 'ship' }) =>
       post('/samples/' + id + '/' + action, Object.fromEntries(form)),
@@ -186,19 +160,15 @@ function GuestChat({ session }: { session: GuestSession }) {
     onSuccess: () => void view.refetch(),
   });
 
-  const download = useMutation({
-    mutationFn: (id: string) => downloadGuestFile(room + '/attachments/' + id, session.token),
-  });
   const error =
     accept.error ||
     saveTerms.error ||
-    send.error ||
     offer.error ||
     confirm.error ||
     updateSample.error ||
-    productionReady.error ||
-    download.error;
-  if (view.error) return <GuestFailure error={view.error} retry={() => void refetchRoom()} />;
+    productionReady.error;
+  if (view.error && (!view.data || denied))
+    return <GuestFailure error={view.error} retry={() => void refetchRoom()} />;
   if (!view.data) return <p role="status">{t('dealRoom.loadingGuest')}</p>;
   return (
     <>
@@ -222,73 +192,18 @@ function GuestChat({ session }: { session: GuestSession }) {
       </div>
       {error && <GuestFailure error={error} />}
       <div hidden={details}>
-        <Card className="space-y-4">
-          <div className="max-h-[48vh] overflow-y-auto break-words" role="log">
-            {!view.data.messages.length && <p className="text-muted">{t('dealRoom.chatEmpty')}</p>}
-            {view.data.messages.map((m) => (
-              <article key={m.id} className="border-b py-2">
-                <strong>
-                  {m.sender?.name ?? 'CVC'} ·{' '}
-                  {
-                    (
-                      {
-                        buyer: '买方',
-                        supplier: '供应商',
-                        sales: 'CVC 协调员',
-                        admin: 'CVC 协调员',
-                      } as Record<string, string>
-                    )[
-                      view.data?.members.find((member) => member.userId === m.sender?.id)?.role ??
-                        ''
-                    ]
-                  }
-                </strong>
-                <small> 已读 {m.readCount}</small>
-                <p>{m.body}</p>
-                {m.translations.map((tr) => (
-                  <p key={tr.id}>{tr.text}</p>
-                ))}
-                {m.attachments.map((a) => (
-                  <Button key={a.id} onClick={() => download.mutate(a.id)}>
-                    下载附件 {a.mime}
-                  </Button>
-                ))}
-              </article>
-            ))}
-          </div>
-          {!view.data.readonly && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                send.mutate();
-              }}
-              className="grid gap-2"
-            >
-              <label className="grid gap-2">
-                {t('dealRoom.compose')}
-                <textarea
-                  className="min-h-24 w-full rounded-lg border border-line bg-surface p-3 focus:border-teal"
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  maxLength={2000}
-                />
-              </label>
-              <input
-                key={file ? 'chosen' : 'empty'}
-                type="file"
-                className="min-w-0 max-w-full text-sm"
-                aria-label="技术资料"
-                accept="image/jpeg,image/png,image/webp,application/pdf,video/mp4,video/webm"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              />
-              <Button type="submit" disabled={send.isPending || (!message.trim() && !file)}>
-                {t('dealRoom.sendGuest')}
-              </Button>
-            </form>
-          )}
-        </Card>
+        <RoomConversation
+          roomId={session.roomId}
+          guestToken={session.token}
+          connected={connected}
+          active={!details}
+          readonly={view.data.readonly}
+        />
       </div>
-      <div hidden={!details} className="space-y-4">
+      <div
+        hidden={!details}
+        className="space-y-4 [overflow-wrap:anywhere] [&_label]:grid [&_label]:gap-1 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:bg-surface [&_input]:p-2 [&_textarea]:rounded-md [&_textarea]:border [&_textarea]:border-line [&_textarea]:p-2"
+      >
         {!!view.data.samples?.length && (
           <Card className="space-y-3">
             <h2>样品</h2>
@@ -379,7 +294,8 @@ function GuestChat({ session }: { session: GuestSession }) {
           <h2>报价</h2>
           {view.data.offers.offers.map((o) => (
             <p key={o.id}>
-              {o.unitPrice} {o.currency} × {o.quantity} · {o.status} {o.conditions}
+              {formatMoney(o.unitPrice, o.currency === 'CNY' ? 'CNY' : 'VND', 'zh')} × {o.quantity}{' '}
+              · {t('dealRoom.state.' + o.status, { defaultValue: o.status })} {o.conditions}
               {!view.data?.readonly &&
                 !view.data?.terms.snapshot &&
                 !o.mine &&
@@ -433,16 +349,6 @@ function GuestChat({ session }: { session: GuestSession }) {
             pending={saveTerms.isPending}
             onSave={(terms) => saveTerms.mutate(terms)}
           />
-          <dl>
-            {Object.entries(
-              view.data.terms.snapshot?.terms ?? view.data.terms.draft?.terms ?? {},
-            ).map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{typeof v === 'string' ? v : JSON.stringify(v)}</dd>
-              </div>
-            ))}
-          </dl>
           {view.data.terms.draft && !view.data.terms.snapshot && !view.data.readonly && (
             <Button onClick={() => confirm.mutate()} disabled={confirm.isPending}>
               确认本版条款
@@ -469,7 +375,9 @@ function GuestChat({ session }: { session: GuestSession }) {
           ) : (
             view.data.payments.map((p) => (
               <p key={p.id}>
-                {p.kind === 'DEPOSIT' ? '定金' : '尾款'} · {p.amount} {p.currency} · {p.status}
+                {t('dealRoom.state.' + p.kind, { defaultValue: p.kind })} ·{' '}
+                {formatMoney(p.amount, p.currency === 'CNY' ? 'CNY' : 'VND', 'zh')} ·{' '}
+                {t('dealRoom.state.' + p.status, { defaultValue: p.status })}
               </p>
             ))
           )}

@@ -42,8 +42,7 @@ export function formatTranslationLabel(row: {
 }): { authorName: string | null; label: string; autoTranslated: boolean } {
   const isManual = row.source === 'manual' || row.provider === 'manual' || row.provider === 'human';
   if (isManual) {
-    const authorName =
-      row.author?.profile?.displayName?.trim() || row.author?.email || 'nhân sự CVC';
+    const authorName = row.author?.profile?.displayName?.trim() || 'CVC';
     return {
       authorName,
       label: `Bản dịch do ${authorName} nhập`,
@@ -179,12 +178,13 @@ export class TranslationsService {
   }
 
   // POST /messages/:id/translate?lang=... — auto-translate (disabled by default when provider='off').
-  async translate(actor: AccessPayload, messageId: string, lang: string) {
+  async translate(actor: AccessPayload, messageId: string, lang: string, roomId?: string) {
     const message = await this.prisma.message.findUnique({
       where: { id: messageId },
       select: { id: true, roomId: true, body: true },
     });
-    if (!message) throw new NotFoundException('Tin nhắn không tồn tại.');
+    if (!message || (roomId && message.roomId !== roomId))
+      throw new NotFoundException('Tin nhắn không tồn tại.');
     // Same room policy as chat: outsiders get 404.
     await this.rooms.assertMember(actor, message.roomId);
 
@@ -260,7 +260,9 @@ export class TranslationsService {
       { messageId, lang, actor: actor.sub, provider: this.provider.name },
       'message translated',
     );
-    return this.build(message.body, row, false);
+    const view = this.build(message.body, row, false);
+    this.realtime.toDealRoom(message.roomId, 'message.translated', view);
+    return view;
   }
 
   private build(originalText: string, row: TranslationRow, cached: boolean) {

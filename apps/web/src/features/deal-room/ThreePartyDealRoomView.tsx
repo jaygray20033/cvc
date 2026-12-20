@@ -41,12 +41,15 @@ export function ThreePartyDealRoomView({
   }
   return (
     <Card>
-      <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+      <form
+        onSubmit={submit}
+        className="grid min-w-0 gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))]"
+      >
         {fields.map((key) => (
-          <label className="grid gap-1" key={key}>
+          <label className="grid min-w-0 content-end gap-1 text-sm font-medium" key={key}>
             {t('dealRoom.' + key)}
             <input
-              className="rounded border p-2"
+              className="min-w-0 w-full rounded-md border border-line bg-surface p-2.5 focus:border-teal"
               readOnly={readonly}
               type={key === 'depositPercent' ? 'number' : 'text'}
               min={0}
@@ -65,7 +68,7 @@ export function ThreePartyDealRoomView({
             />
           </label>
         ))}
-        <fieldset className="grid gap-2 sm:col-span-2">
+        <fieldset className="col-span-full grid min-w-0 gap-2">
           <legend>{t('dealRoom.specification')}</legend>
           {specs.map((spec, index) => (
             <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" key={index}>
@@ -126,7 +129,7 @@ export function ThreePartyDealRoomView({
         {Object.entries(draft)
           .filter(([key]) => !fields.some((field) => field === key) && key !== 'customSpecs')
           .map(([key, value]) => (
-            <div key={key} className="sm:col-span-2">
+            <div key={key} className="col-span-full min-w-0 [overflow-wrap:anywhere]">
               <strong>{key}</strong>
               <p>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</p>
             </div>

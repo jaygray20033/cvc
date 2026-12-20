@@ -407,6 +407,28 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
         .send({ body: 'Sample', attachmentIds: [imageId] })
         .expect(201);
       const attachmentPath = base + '/attachments/' + sent.body.attachments[0].id;
+      const latest = await api()
+        .get(base + '/messages?limit=1')
+        .set(guest)
+        .expect(200);
+      expect(latest.body).toMatchObject({
+        roomId,
+        productName: 'P4E Tìm nguồn túi vải',
+        messages: [{ id: sent.body.id, senderRole: 'buyer' }],
+      });
+      const older = await api()
+        .get(base + '/messages?cursor=' + latest.body.nextCursor)
+        .set(guest)
+        .expect(200);
+      expect(older.body.messages.at(-1).id).toBe(message.body.id);
+      expect(JSON.stringify(older.body)).not.toMatch(
+        /contactWarning|internalNotes|unitPriceCny|warehouseSupplier|sourceChannel|@guest.invalid/,
+      );
+      await api().get('/api/v1/guest/deals/other/messages').set(guest).expect(403);
+      await api()
+        .post(base + '/messages/' + sent.body.id + '/translate?lang=zh')
+        .set(guest)
+        .expect(409);
       const attachment = await api().get(attachmentPath).set(guest).expect(200);
       expect(attachment.headers['cache-control']).toContain('no-store');
       expect(attachment.headers['content-disposition']).toMatch(/^attachment/);
@@ -469,6 +491,10 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
         .expect(201);
       await disconnected;
       expect((await preview().expect(403)).body.code).toBe('GUEST_REVOKED');
+      await api()
+        .get(base + '/messages')
+        .set(guest)
+        .expect(403);
       await api().get(base).set(guest).expect(403);
       const replacement = await api()
         .post(invitePath)

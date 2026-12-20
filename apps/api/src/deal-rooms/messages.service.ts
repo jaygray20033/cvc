@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto';
+
 import { Role } from '@cvc/shared';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -93,7 +96,7 @@ export class DealRoomMessagesService {
 
   // GET /deal-rooms/:id/messages?cursor=&limit=
   async list(actor: AccessPayload, roomId: string, query: ListDealRoomMessagesInput) {
-    await this.rooms.assertMember(actor, roomId);
+    const { room } = await this.rooms.assertMember(actor, roomId);
     const limit = query.limit ?? 30;
 
     let before: Prisma.MessageWhereInput | null = null;
@@ -127,11 +130,16 @@ export class DealRoomMessagesService {
 
     return {
       roomId,
+      productName: room.sourcingRequest?.title ?? room.title,
+      viewerId: actor.sub,
       translationConfig: {
         provider: activeProvider,
         autoTranslateEnabled: activeProvider !== 'off',
       },
-      messages: page.map((row) => this.mapMessage(row, actor.sub, roomId, actor.role)),
+      messages: page.map((row) => ({
+        ...this.mapMessage(row, actor.sub, roomId, actor.role),
+        senderRole: room.members.find((member) => member.userId === row.senderId)?.role ?? null,
+      })),
       nextCursor: hasMore ? page[0].id : null,
     };
   }
@@ -165,32 +173,66 @@ export class DealRoomMessagesService {
         } satisfies Prisma.InputJsonValue)
       : undefined;
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      const message = await tx.message.create({
-        data: {
-          roomId,
-          senderId: actor.sub,
-          type: 'TEXT',
-          body,
-          // Reissuing an invitation can change the representative on the same room identity.
-          ...(messageData || guestName
-            ? { data: { ...messageData, ...(guestName ? { guestName } : {}) } }
-            : {}),
-          attachments: attachmentIds.length
-            ? {
-                create: attachmentIds.map((fileObjectId, index) => ({
-                  fileObjectId,
-                  sortIndex: index,
-                })),
-              }
-            : undefined,
-        },
-        select: { id: true },
+    // A retry after a lost HTTP response must hit the same primary key. Scope it to
+    // the authenticated participant and room, keeping the existing cursor format.
+    const stableId = input.clientMessageId
+      ? 'c' +
+        createHash('sha256')
+          .update(JSON.stringify([roomId, actor.sub, input.clientMessageId]))
+          .digest('hex')
+          .slice(0, 24)
+      : undefined;
+    const created = await this.prisma
+      .$transaction(async (tx) => {
+        const message = await tx.message.create({
+          data: {
+            id: stableId,
+            roomId,
+            senderId: actor.sub,
+            type: 'TEXT',
+            body,
+            // Reissuing an invitation can change the representative on the same room identity.
+            ...(messageData || guestName
+              ? { data: { ...messageData, ...(guestName ? { guestName } : {}) } }
+              : {}),
+            attachments: attachmentIds.length
+              ? {
+                  create: attachmentIds.map((fileObjectId, index) => ({
+                    fileObjectId,
+                    sortIndex: index,
+                  })),
+                }
+              : undefined,
+          },
+          select: { id: true },
+        });
+        // Sender has implicitly read their own message.
+        await tx.messageRead.create({ data: { messageId: message.id, userId: actor.sub } });
+        return message;
+      })
+      .catch(async (error: unknown) => {
+        if (
+          !stableId ||
+          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          error.code !== 'P2002'
+        )
+          throw error;
+        const existing = await this.prisma.message.findFirst({
+          where: { id: stableId, roomId, senderId: actor.sub },
+          include: MESSAGE_INCLUDE,
+        });
+        if (!existing) throw error;
+        if (
+          existing.body !== body ||
+          JSON.stringify(existing.attachments.map((a) => a.fileObject?.id)) !==
+            JSON.stringify(attachmentIds)
+        ) {
+          throw new ConflictException('Mã tin nhắn đã được sử dụng cho nội dung khác.');
+        }
+        return { id: stableId, existing };
       });
-      // Sender has implicitly read their own message.
-      await tx.messageRead.create({ data: { messageId: message.id, userId: actor.sub } });
-      return message;
-    });
+    if ('existing' in created)
+      return this.mapMessage(created.existing, actor.sub, roomId, actor.role);
 
     if (contactMatch) {
       const salesMembers = await this.prisma.dealRoomMember.findMany({
@@ -372,6 +414,7 @@ export class DealRoomMessagesService {
         };
       }),
       readCount: row.reads.length,
+      readByOthers: row.reads.filter((read) => read.userId !== row.senderId).length,
       readByMe: row.reads.some((read) => read.userId === viewerId),
       createdAt: row.createdAt,
     };

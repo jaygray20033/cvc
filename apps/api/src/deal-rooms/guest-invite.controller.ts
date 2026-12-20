@@ -9,6 +9,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   StreamableFile,
 } from '@nestjs/common';
 import { z } from 'zod';
@@ -36,6 +37,8 @@ import {
   contractClauseSchema,
   type CreateOfferInput,
   createOfferSchema,
+  type ListDealRoomMessagesInput,
+  listDealRoomMessagesSchema,
   type SaveDealTermsInput,
   saveDealTermsSchema,
   type SendDealRoomMessageInput,
@@ -45,6 +48,7 @@ import { DealRoomsService } from './deal-rooms.service';
 import { GuestInviteService } from './guest-invite.service';
 import { DealRoomMessagesService } from './messages.service';
 import { OffersService } from './offers.service';
+import { TranslationsService } from './translations.service';
 
 const issueSchema = z.object({ withPin: z.boolean().default(true) });
 const previewSchema = z.object({
@@ -87,6 +91,7 @@ export class GuestRoomController {
   constructor(
     private readonly invites: GuestInviteService,
     private readonly messages: DealRoomMessagesService,
+    private readonly translations: TranslationsService,
     private readonly offers: OffersService,
     private readonly files: FilesService,
     private readonly rooms: DealRoomsService,
@@ -196,6 +201,28 @@ export class GuestRoomController {
       { type: 'application/pdf', disposition: 'attachment; filename="contract.pdf"' },
     );
   }
+  @Get(':id/messages')
+  @Header('Cache-Control', 'private, no-store')
+  async history(
+    @Param('id') id: string,
+    @Headers('authorization') header: string,
+    @Query(new ZodValidationPipe(listDealRoomMessagesSchema)) query: ListDealRoomMessagesInput,
+  ) {
+    const { actor } = await this.invites.session(header, id, false);
+    return this.messages.list(actor, id, query);
+  }
+
+  @Post(':id/messages/:messageId/translate')
+  async translate(
+    @Param('id') id: string,
+    @Param('messageId') messageId: string,
+    @Headers('authorization') header: string,
+    @Query('lang', new ZodValidationPipe(z.enum(['zh', 'vi']))) lang: 'zh' | 'vi',
+  ) {
+    const { actor } = await this.invites.session(header, id, true);
+    return this.translations.translate(actor, messageId, lang, id);
+  }
+
   @Post(':id/messages')
   async send(
     @Param('id') id: string,

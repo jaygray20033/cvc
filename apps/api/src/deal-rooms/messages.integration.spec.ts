@@ -320,6 +320,28 @@ describeDb('Deal Room chat (P4.13)', () => {
     expect(stolen.status).toBe(403);
   });
 
+  it('J2.3 deduplicates concurrent and retried sends only for the same sender and room', async () => {
+    const roomId = await createRoom('retry');
+    const path = '/api/v1/deal-rooms/' + roomId + '/messages';
+    const input = { clientMessageId: '862df1bb-f374-405e-b086-c5063c5f7da3', body: '同意' };
+    const send = () => api().post(path).set(auth(buyer)).send(input).expect(201);
+    const [a, b] = await Promise.all([send(), send()]);
+    expect(a.body.id).toBe(b.body.id);
+    expect((await send()).body.id).toBe(a.body.id);
+    await api()
+      .post(path)
+      .set(auth(buyer))
+      .send({ ...input, body: 'changed' })
+      .expect(409);
+    await api().post(path).set(auth(outsider)).send(input).expect(404);
+    const reply = await api().post(path).set(auth(supplierUser)).send(input).expect(201);
+    expect(reply.body.id).not.toBe(a.body.id);
+    const history = await api().get(path).set(auth(buyer)).expect(200);
+    expect(history.body.messages).toHaveLength(2);
+    expect(history.body.messages[0]).toMatchObject({ senderRole: 'buyer', readByOthers: 0 });
+    expect(history.body.messages[1]).toMatchObject({ senderRole: 'supplier' });
+  });
+
   it('paginates messages with an opaque cursor and no duplicates', async () => {
     const roomId = await createRoom('cursor');
     const sentIds: string[] = [];
