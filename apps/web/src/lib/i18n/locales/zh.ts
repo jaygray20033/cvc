@@ -3174,6 +3174,8 @@ export const zh: TranslationShape = {
     saveProgressAction: '保存渠道与草稿',
     submitResultsAction: '提交寻源结果回越南',
     validationChannelRequired: '请勾选查找过的渠道，或对未入驻供应商选择直接回访。',
+    invalidQuoteDetails:
+      '请检查数量、起订量、交期及各档阶梯报价。人民币单价必须大于零，最多保留四位小数。',
     validationSupplierRequired:
       '请为每个方案选择已有供应商或填写营业执照公司全称及有效人民币单价。',
     validationSpecDiffRequired: '存在参数差异的方案必须填写差异说明。',

@@ -3354,6 +3354,8 @@ export const vi = {
     submitResultsAction: 'Gửi kết quả về Việt Nam / 提交寻源结果',
     validationChannelRequired:
       'Tích kênh đã tìm hoặc chọn Liên hệ lại trực tiếp cho NCC ngoài hệ thống.',
+    invalidQuoteDetails:
+      'Kiểm tra số lượng, MOQ, thời gian giao và từng bậc giá CNY. Đơn giá phải lớn hơn 0 và có tối đa 4 chữ số thập phân.',
     validationSupplierRequired:
       'Mỗi phương án cần chọn NCC trong kho hoặc nhập tên pháp lý công ty TQ và đơn giá CNY hợp lệ.',
     validationSpecDiffRequired:

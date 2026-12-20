@@ -1,6 +1,7 @@
 import {
   CN_QUOTE_SOURCES,
   CN_SOURCING_CHANNELS,
+  isCnQuotePrice,
   isCnTeamCode,
   normalizeCnSourcingChannels,
   SOURCING_INCOTERMS,
@@ -57,14 +58,18 @@ export const cnSaveProgressSchema = z.object({
 
 export type CnSaveProgressInput = z.infer<typeof cnSaveProgressSchema>;
 
-export const tieredCnyPriceItemSchema = z.object({
-  minQty: z.number().int().min(1).max(100_000_000),
-  maxQty: z.number().int().min(1).max(100_000_000).nullable().optional(),
-  unitPriceCny: z
-    .string()
-    .trim()
-    .regex(/^\d+(\.\d{1,4})?$/, 'Invalid CNY decimal amount'),
-});
+const cnQuotePriceSchema = z.string().trim().refine(isCnQuotePrice, 'Đơn giá CNY không hợp lệ.');
+
+export const tieredCnyPriceItemSchema = z
+  .object({
+    minQty: z.number().int().min(1).max(100_000_000),
+    maxQty: z.number().int().min(1).max(100_000_000).nullable().optional(),
+    unitPriceCny: cnQuotePriceSchema,
+  })
+  .refine((tier) => tier.maxQty == null || tier.maxQty >= tier.minQty, {
+    message: 'Số lượng tối đa phải từ số lượng tối thiểu trở lên.',
+    path: ['maxQty'],
+  });
 
 export const cnSupplierOptionSubmissionSchema = z
   .object({
@@ -88,16 +93,13 @@ export const cnSupplierOptionSubmissionSchema = z
     contactName: z.string().trim().max(100).optional(),
     contactPhone: z.string().trim().max(64).optional(),
     contactWechat: z.string().trim().max(100).optional(),
-    businessLicenseFileId: z.string().trim().max(64).nullable().optional(),
-    businessCardFileId: z.string().trim().max(64).nullable().optional(),
+    businessLicenseFileId: z.string().trim().min(1).max(64).nullable().optional(),
+    businessCardFileId: z.string().trim().min(1).max(64).nullable().optional(),
     legalVerificationConfirmed: z.boolean().default(false),
     sourceChannel: z.enum(CN_QUOTE_SOURCES),
     sourceNote: z.string().trim().max(300).optional(),
     validUntil: z.string().date().optional(),
-    unitPriceCny: z
-      .string()
-      .trim()
-      .regex(/^\d+(\.\d{1,4})?$/, 'Invalid CNY unit price'),
+    unitPriceCny: cnQuotePriceSchema,
     tieredPrices: z.array(tieredCnyPriceItemSchema).max(10).optional(),
     quantity: z.number().int().min(1).max(100_000_000),
     unit: z.string().trim().min(1).max(32).default('pcs'),
@@ -108,7 +110,11 @@ export const cnSupplierOptionSubmissionSchema = z
     warrantyTerms: z.string().trim().max(300).optional(),
     specMatchStatus: z.enum(SPEC_MATCH_STATUSES).default('EXACT_MATCH'),
     specDiffNotes: z.string().trim().max(2000).optional(),
-    quoteAttachmentFileIds: z.array(z.string().trim().min(1).max(64)).max(15).default([]),
+    quoteAttachmentFileIds: z
+      .array(z.string().trim().min(1).max(64))
+      .max(15)
+      .default([])
+      .transform((ids) => [...new Set(ids)]),
   })
   .refine(
     (opt) =>
@@ -129,11 +135,7 @@ export const cnSupplierOptionSubmissionSchema = z
       message: 'specDiffNotes is required when specMatchStatus is not EXACT_MATCH.',
       path: ['specDiffNotes'],
     },
-  )
-  .refine((opt) => Number(opt.unitPriceCny) > 0, {
-    message: 'unitPriceCny must be greater than 0.',
-    path: ['unitPriceCny'],
-  });
+  );
 
 export type CnSupplierOptionSubmissionInput = z.infer<typeof cnSupplierOptionSubmissionSchema>;
 
@@ -144,7 +146,18 @@ export const cnSubmitResultsSchema = z
     options: z.array(cnSupplierOptionSubmissionSchema).min(1).max(10),
   })
   .superRefine(({ options, sourcingChannelsUsed }, ctx) => {
+    // Compare complete parsed options within this submission only. Different offers
+    // from the same factory and subsequent RFQs must retain their own prices.
+    const seen = new Set<string>();
     options.forEach((opt, index) => {
+      const key = JSON.stringify(opt);
+      if (seen.has(key))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['options', index],
+          message: 'Phương án báo giá bị trùng. / 报价方案重复。',
+        });
+      seen.add(key);
       if (
         opt.sourceChannel !== 'DIRECT_RECONTACT' &&
         !sourcingChannelsUsed.includes(opt.sourceChannel)

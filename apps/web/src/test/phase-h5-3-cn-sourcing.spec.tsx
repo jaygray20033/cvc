@@ -560,7 +560,11 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     expect(screen.getByTestId('cn-supplier-option-card-3')).toBeInTheDocument();
 
     // Fill Option 1 (Existing supplier from warehouse + ¥82.00)
+    await user.click(screen.getAllByRole('button', { name: /新增供应商档案/ })[0]);
+    const phone = screen.getAllByLabelText('工厂联系电话')[0];
+    fireEvent.change(phone, { target: { value: '13800000000' } });
     await user.click(screen.getAllByRole('button', { name: /从数据仓选择已有供应商/ })[0]);
+    expect(screen.getAllByLabelText('工厂联系电话')[0]).toHaveValue('');
     const picker = screen.getByLabelText(/选择数据仓已有供应商/);
     await waitFor(() => expect(picker).toBeEnabled());
     const firstSource = screen.getAllByLabelText(/该供应商发现渠道/)[0];
@@ -571,7 +575,13 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     );
     expect(screen.getByText(/contact-wechat/)).toBeVisible();
     await user.selectOptions(firstSource, 'DIRECT_RECONTACT');
+    fireEvent.change(screen.getAllByLabelText('工厂联系电话')[0], {
+      target: { value: '13800000001' },
+    });
+    fireEvent.change(screen.getAllByPlaceholderText('82.50')[0], { target: { value: '99.99' } });
     await user.selectOptions(picker, 'inactive');
+    expect(screen.getAllByLabelText('工厂联系电话')[0]).toHaveValue('');
+    expect(screen.getAllByPlaceholderText('82.50')[0]).toHaveValue('');
     expect(firstSource).toHaveValue('');
     expect(firstSource.querySelector('option[value="INTERNAL_DB"]')).toBeNull();
     expect(firstSource.querySelector('option[value="DIRECT_RECONTACT"]')).toBeNull();
@@ -580,6 +590,12 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     expect(firstSource.querySelector('option[value="INTERNAL_DB"]')).toBeInTheDocument();
 
     const priceInputs = screen.getAllByPlaceholderText('82.50');
+    fireEvent.change(screen.getAllByLabelText('工厂联系电话')[0], {
+      target: { value: '13800000002' },
+    });
+    fireEvent.change(screen.getAllByLabelText('企业官网 / 展厅链接')[0], {
+      target: { value: 'https://example.com/factory' },
+    });
     await user.type(priceInputs[0], '82.00');
 
     // Fill Option 2 (New supplier #2 + ¥79.50)
@@ -616,6 +632,12 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     fireEvent.change(screen.getAllByLabelText(/报价有效期至/)[2], {
       target: { value: '2027-01-31' },
     });
+    await user.click(screen.getAllByRole('button', { name: /添加阶梯区间/ })[0]);
+    const tier = screen.getByPlaceholderText('单价 CNY (¥)');
+    fireEvent.change(tier, { target: { value: '0.0000' } });
+    await user.click(submitBtn);
+    expect(submittedPayloadCapture).toBeNull();
+    fireEvent.change(tier, { target: { value: '79.0001' } });
     await user.click(submitBtn);
 
     await waitFor(() => expect(submittedPayloadCapture).not.toBeNull());
@@ -639,6 +661,11 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
       certificationsSummary: 'ISO 9001',
     });
     expect(submitted?.options[0]).not.toHaveProperty('factoryScale');
+    expect(submitted?.options[0]).toMatchObject({
+      contactPhone: '13800000002',
+      websiteUrl: 'https://example.com/factory',
+      tieredPrices: [{ minQty: 500, maxQty: null, unitPriceCny: '79.0001' }],
+    });
     expect(submitted?.sourcingChannelsUsed).toEqual(['INTERNAL_DB', '1688', 'INDUSTRIAL_CLUSTER']);
 
     // Accessibility check (axe-core) in Simplified Chinese UI

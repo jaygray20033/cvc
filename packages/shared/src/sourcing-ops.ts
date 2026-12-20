@@ -249,6 +249,11 @@ export type CnTaskKindCode = (typeof CN_TASK_KINDS)[number];
 export const SOURCING_TEAM_SIDES = ['VN', 'CN'] as const;
 export type SourcingTeamSideCode = (typeof SOURCING_TEAM_SIDES)[number];
 
+// WarehouseQuoteHistory.unitPriceCny is DECIMAL(18,4). Keep the decimal as text.
+export function isCnQuotePrice(value: string): boolean {
+  return /^\d{1,14}(?:\.\d{1,4})?$/.test(value) && /[1-9]/.test(value);
+}
+
 export interface TieredCnyPrice {
   minQty: number;
   maxQty?: number | null;

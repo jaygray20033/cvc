@@ -4,6 +4,7 @@ import {
   type CnQuoteSource,
   type CnSourcingChannel,
   getProvincesForCnTeam,
+  isCnQuotePrice,
   SOURCING_INCOTERMS,
   type SourcingIncotermsCode,
   SPEC_MATCH_STATUSES,
@@ -103,7 +104,10 @@ function quoteSources(option: OptionDraftState, checked: CnSourcingChannel[]): C
   return choices;
 }
 
-const emptyFactory = { establishedYear: '', factoryScale: '', certificationsSummary: '' };
+function validQuantity(qty: number, max = 100_000_000): boolean {
+  return Number.isInteger(qty) && qty >= 1 && qty <= max;
+}
+
 function createEmptyOptionDraft(
   defaultQuantity: number | null,
   defaultUnit: string,
@@ -117,7 +121,9 @@ function createEmptyOptionDraft(
     province: '',
     city: '',
     industrialCluster: '',
-    ...emptyFactory,
+    establishedYear: '',
+    factoryScale: '',
+    certificationsSummary: '',
     sourceChannel: '',
     sourceNotes: {},
     validUntil: '',
@@ -819,10 +825,26 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               ' · ' +
               t('cnSourcing.requireSource'),
           );
-        const priceNum = Number(opt.unitPriceCny);
-        if ((!hasExisting && !hasNewName) || !opt.unitPriceCny.trim() || !(priceNum > 0)) {
+        if ((!hasExisting && !hasNewName) || !isCnQuotePrice(opt.unitPriceCny.trim())) {
           throw new Error(t('cnSourcing.validationSupplierRequired'));
         }
+        if (
+          !validQuantity(Number(opt.quantityRaw)) ||
+          !validQuantity(Number(opt.moqRaw)) ||
+          (opt.leadTimeDaysRaw.trim() && !validQuantity(Number(opt.leadTimeDaysRaw), 365)) ||
+          opt.tieredPrices.length > 10 ||
+          opt.tieredPrices.some(
+            (tier) =>
+              !validQuantity(tier.minQty) ||
+              (tier.maxQty != null && (!validQuantity(tier.maxQty) || tier.maxQty < tier.minQty)) ||
+              !isCnQuotePrice(tier.unitPriceCny.trim()),
+          )
+        )
+          throw new Error(
+            t('cnSourcing.optionCardHeading', { index: index + 1 }) +
+              ' · ' +
+              t('cnSourcing.invalidQuoteDetails'),
+          );
         if (opt.specMatchStatus !== 'EXACT_MATCH' && opt.specDiffNotes.trim().length < 2) {
           throw new Error(t('cnSourcing.validationSpecDiffRequired'));
         }
@@ -848,18 +870,16 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           businessCardFileId: opt.businessCardFileId ?? undefined,
           legalVerificationConfirmed: opt.legalVerificationConfirmed,
           unitPriceCny: opt.unitPriceCny.trim(),
-          tieredPrices: opt.tieredPrices.filter(
-            (tp) => tp.minQty >= 1 && /^\d+(\.\d{1,4})?$/.test(tp.unitPriceCny),
-          ),
-          quantity: Math.max(1, Math.floor(Number(opt.quantityRaw) || 1)),
+          tieredPrices: opt.tieredPrices.map((tier) => ({
+            ...tier,
+            unitPriceCny: tier.unitPriceCny.trim(),
+          })),
+          quantity: Number(opt.quantityRaw),
           unit: opt.unit.trim() || 'pcs',
-          moq: Math.max(1, Math.floor(Number(opt.moqRaw) || 1)),
+          moq: Number(opt.moqRaw),
           incoterms: opt.incoterms,
           taxIncluded: opt.taxIncluded,
-          leadTimeDays:
-            opt.leadTimeDaysRaw.trim() && Number(opt.leadTimeDaysRaw) >= 1
-              ? Math.floor(Number(opt.leadTimeDaysRaw))
-              : undefined,
+          leadTimeDays: opt.leadTimeDaysRaw.trim() ? Number(opt.leadTimeDaysRaw) : undefined,
           warrantyTerms: opt.warrantyTerms.trim() || undefined,
           specMatchStatus: opt.specMatchStatus,
           specDiffNotes: opt.specDiffNotes.trim() || undefined,
@@ -904,23 +924,30 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     }
   };
 
+  // Keep the card mounted but never transfer contacts, prices or documents across factories.
+  const resetSupplier = (
+    draft: OptionDraftState,
+    mode: OptionDraftState['mode'],
+    supplier?: CnWarehouseSupplierOption,
+  ) => ({
+    ...createEmptyOptionDraft(
+      detailQuery.data?.task.requirement.quantity ?? null,
+      detailQuery.data?.task.requirement.unit ?? 'pcs',
+      1,
+    ),
+    uid: draft.uid,
+    mode,
+    existingSupplier: supplier,
+    legalVerificationConfirmed: supplier?.legalVerificationStatus === 'VERIFIED',
+  });
+
   const applyWarehouseSupplierToDraft = (sup: CnWarehouseSupplierOption) => {
     // Reusing a supplier record says nothing about the source of this particular quote.
     setOptionsDraft((prev) => {
       const firstEmptyIdx = prev.findIndex((o) => !o.existingSupplier && !o.legalNameZh.trim());
       if (firstEmptyIdx >= 0) {
         return prev.map((o, idx) =>
-          idx === firstEmptyIdx
-            ? {
-                ...o,
-                ...emptyFactory,
-                mode: 'EXISTING',
-                existingSupplier: sup,
-                sourceChannel: '',
-                sourceNotes: {},
-                legalVerificationConfirmed: sup.legalVerificationStatus === 'VERIFIED',
-              }
-            : o,
+          idx === firstEmptyIdx ? resetSupplier(o, 'EXISTING', sup) : o,
         );
       }
       const next = createEmptyOptionDraft(
@@ -946,6 +973,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const req = task?.requirement;
   const toolkit = detail?.toolkit;
   const canEdit = detail?.viewerContext.canEdit ?? false;
+  const lockSupplier = !canEdit || uploadingKey !== null || submitResultsMutation.isPending;
 
   const filteredProvinces = useMemo(
     () => getProvincesForCnTeam(task?.teamCode ?? null, provinceRegion, provinceSearch),
@@ -1581,6 +1609,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                           <Button
                                             size="sm"
                                             variant="soft"
+                                            disabled={lockSupplier}
                                             onClick={() =>
                                               applyWarehouseSupplierToDraft(q.supplier)
                                             }
@@ -1649,19 +1678,9 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                               <Button
                                 size="sm"
                                 variant={opt.mode === 'NEW' ? 'primary' : 'secondary'}
-                                disabled={!canEdit}
+                                disabled={lockSupplier}
                                 onClick={() =>
-                                  updateOption(idx, {
-                                    mode: 'NEW',
-                                    ...(opt.mode === 'EXISTING'
-                                      ? {
-                                          ...emptyFactory,
-                                          existingSupplier: undefined,
-                                          sourceChannel: '',
-                                          sourceNotes: {},
-                                        }
-                                      : {}),
-                                  })
+                                  opt.mode !== 'NEW' && updateOption(idx, resetSupplier(opt, 'NEW'))
                                 }
                               >
                                 {t('cnSourcing.modeNewSupplier')}
@@ -1669,21 +1688,17 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                               <Button
                                 size="sm"
                                 variant={opt.mode === 'EXISTING' ? 'primary' : 'secondary'}
-                                disabled={!canEdit}
+                                disabled={lockSupplier}
                                 onClick={() =>
                                   opt.mode !== 'EXISTING' &&
-                                  updateOption(idx, {
-                                    mode: 'EXISTING',
-                                    ...emptyFactory,
-                                    sourceChannel: '',
-                                    sourceNotes: {},
-                                  })
+                                  updateOption(idx, resetSupplier(opt, 'EXISTING'))
                                 }
                               >
                                 {t('cnSourcing.modeExistingSupplier')}
                               </Button>
                               {canEdit && optionsDraft.length > 1 ? (
                                 <Button
+                                  disabled={lockSupplier}
                                   size="sm"
                                   variant="danger"
                                   onClick={() =>
@@ -1699,16 +1714,14 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           {opt.mode === 'EXISTING' ? (
                             <CnSupplierLookup
                               selected={opt.existingSupplier}
-                              disabled={!canEdit}
+                              disabled={lockSupplier}
                               onSelect={(s) =>
-                                updateOption(idx, {
-                                  existingSupplier: s,
-                                  sourceChannel: '',
-                                  sourceNotes: {},
-                                  ...emptyFactory,
-                                  legalVerificationConfirmed:
-                                    s?.legalVerificationStatus === 'VERIFIED',
-                                })
+                                updateOption(
+                                  idx,
+                                  s && s.id === opt.existingSupplier?.id
+                                    ? { existingSupplier: s, sourceChannel: '', sourceNotes: {} }
+                                    : resetSupplier(opt, 'EXISTING', s),
+                                )
                               }
                             />
                           ) : (
@@ -1742,88 +1755,114 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                   />
                                 )}
                               </FormField>
-
-                              <FormField label={t('cnSourcing.provinceLabel')}>
-                                {(props) => (
-                                  <Input
-                                    {...props}
-                                    disabled={!canEdit}
-                                    value={opt.province}
-                                    onChange={(e) =>
-                                      updateOption(idx, { province: e.target.value })
-                                    }
-                                    placeholder={t('cnSourcing.provincePlaceholder')}
-                                  />
-                                )}
-                              </FormField>
-
-                              <FormField label={t('cnSourcing.cityLabel')}>
-                                {(props) => (
-                                  <Input
-                                    {...props}
-                                    disabled={!canEdit}
-                                    value={opt.city}
-                                    onChange={(e) => updateOption(idx, { city: e.target.value })}
-                                    placeholder={t('cnSourcing.cityPlaceholder')}
-                                  />
-                                )}
-                              </FormField>
-
-                              <FormField label={t('cnSourcing.clusterLabel')}>
-                                {(props) => (
-                                  <Input
-                                    {...props}
-                                    disabled={!canEdit}
-                                    value={opt.industrialCluster}
-                                    onChange={(e) =>
-                                      updateOption(idx, { industrialCluster: e.target.value })
-                                    }
-                                    placeholder={t('cnSourcing.clusterPlaceholder')}
-                                  />
-                                )}
-                              </FormField>
-
-                              <FormField label={t('cnSourcing.source1688UrlLabel')}>
-                                {(props) => (
-                                  <Input
-                                    {...props}
-                                    disabled={!canEdit}
-                                    value={opt.source1688Url}
-                                    onChange={(e) =>
-                                      updateOption(idx, { source1688Url: e.target.value })
-                                    }
-                                    placeholder="https://detail.1688.com/..."
-                                  />
-                                )}
-                              </FormField>
-
-                              <FormField label={t('cnSourcing.contactNameLabel')}>
-                                {(props) => (
-                                  <Input
-                                    {...props}
-                                    disabled={!canEdit}
-                                    value={opt.contactName}
-                                    onChange={(e) =>
-                                      updateOption(idx, { contactName: e.target.value })
-                                    }
-                                  />
-                                )}
-                              </FormField>
-
-                              <FormField label={t('cnSourcing.contactWechatLabel')}>
-                                {(props) => (
-                                  <Input
-                                    {...props}
-                                    disabled={!canEdit}
-                                    value={opt.contactWechat}
-                                    onChange={(e) =>
-                                      updateOption(idx, { contactWechat: e.target.value })
-                                    }
-                                  />
-                                )}
-                              </FormField>
                             </div>
                           )}
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                            <FormField label={t('cnSourcing.provinceLabel')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  disabled={!canEdit}
+                                  value={opt.province}
+                                  onChange={(e) => updateOption(idx, { province: e.target.value })}
+                                  placeholder={t('cnSourcing.provincePlaceholder')}
+                                />
+                              )}
+                            </FormField>
+
+                            <FormField label={t('cnSourcing.cityLabel')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  disabled={!canEdit}
+                                  value={opt.city}
+                                  onChange={(e) => updateOption(idx, { city: e.target.value })}
+                                  placeholder={t('cnSourcing.cityPlaceholder')}
+                                />
+                              )}
+                            </FormField>
+
+                            <FormField label={t('cnSourcing.clusterLabel')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  disabled={!canEdit}
+                                  value={opt.industrialCluster}
+                                  onChange={(e) =>
+                                    updateOption(idx, { industrialCluster: e.target.value })
+                                  }
+                                  placeholder={t('cnSourcing.clusterPlaceholder')}
+                                />
+                              )}
+                            </FormField>
+
+                            <FormField label={t('cnSourcing.source1688UrlLabel')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  disabled={!canEdit}
+                                  value={opt.source1688Url}
+                                  onChange={(e) =>
+                                    updateOption(idx, { source1688Url: e.target.value })
+                                  }
+                                  placeholder="https://detail.1688.com/..."
+                                />
+                              )}
+                            </FormField>
+
+                            <FormField label={t('cnSourcing.websiteUrlLabel')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  disabled={!canEdit}
+                                  maxLength={500}
+                                  value={opt.websiteUrl}
+                                  onChange={(e) =>
+                                    updateOption(idx, { websiteUrl: e.target.value })
+                                  }
+                                />
+                              )}
+                            </FormField>
+                            <FormField label={t('cnSourcing.contactPhoneLabel')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  disabled={!canEdit}
+                                  type="tel"
+                                  maxLength={64}
+                                  value={opt.contactPhone}
+                                  onChange={(e) =>
+                                    updateOption(idx, { contactPhone: e.target.value })
+                                  }
+                                />
+                              )}
+                            </FormField>
+                            <FormField label={t('cnSourcing.contactNameLabel')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  disabled={!canEdit}
+                                  value={opt.contactName}
+                                  onChange={(e) =>
+                                    updateOption(idx, { contactName: e.target.value })
+                                  }
+                                />
+                              )}
+                            </FormField>
+
+                            <FormField label={t('cnSourcing.contactWechatLabel')}>
+                              {(props) => (
+                                <Input
+                                  {...props}
+                                  disabled={!canEdit}
+                                  value={opt.contactWechat}
+                                  onChange={(e) =>
+                                    updateOption(idx, { contactWechat: e.target.value })
+                                  }
+                                />
+                              )}
+                            </FormField>
+                          </div>
 
                           <div className="grid gap-3 sm:grid-cols-3">
                             <FormField label={t('supplierDirectory.year')}>
@@ -1941,7 +1980,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                   <input
                                     {...props}
                                     type="file"
-                                    disabled={!canEdit || uploadingKey === `lic-${opt.uid}`}
+                                    disabled={lockSupplier}
                                     accept="image/*,application/pdf"
                                     className="text-xs"
                                     onChange={(e) =>
@@ -1971,7 +2010,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                   <input
                                     {...props}
                                     type="file"
-                                    disabled={!canEdit || uploadingKey === `card-${opt.uid}`}
+                                    disabled={lockSupplier}
                                     accept="image/*,application/pdf"
                                     className="text-xs"
                                     onChange={(e) =>
@@ -2170,12 +2209,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                     disabled={!canEdit}
                                     aria-label={`${t('cnSourcing.tierMinQtyPlaceholder')} ${tIdx + 1}`}
                                     placeholder={t('cnSourcing.tierMinQtyPlaceholder')}
-                                    value={String(tier.minQty)}
+                                    value={tier.minQty || ''}
                                     onChange={(e) =>
                                       updateOption(idx, {
                                         tieredPrices: opt.tieredPrices.map((tr, i) =>
                                           i === tIdx
-                                            ? { ...tr, minQty: Number(e.target.value) || 1 }
+                                            ? { ...tr, minQty: Number(e.target.value) }
                                             : tr,
                                         ),
                                       })
@@ -2189,7 +2228,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                     disabled={!canEdit}
                                     aria-label={`${t('cnSourcing.tierMaxQtyPlaceholder')} ${tIdx + 1}`}
                                     placeholder={t('cnSourcing.tierMaxQtyPlaceholder')}
-                                    value={tier.maxQty ? String(tier.maxQty) : ''}
+                                    value={tier.maxQty ?? ''}
                                     onChange={(e) =>
                                       updateOption(idx, {
                                         tieredPrices: opt.tieredPrices.map((tr, i) =>
@@ -2269,7 +2308,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                   <input
                                     {...props}
                                     type="file"
-                                    disabled={!canEdit || uploadingKey === `qfile-${opt.uid}`}
+                                    disabled={lockSupplier}
                                     accept="image/*,application/pdf"
                                     className="text-xs"
                                     onChange={(e) =>

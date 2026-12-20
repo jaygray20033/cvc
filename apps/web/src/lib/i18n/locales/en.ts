@@ -3364,6 +3364,8 @@ export const en: TranslationShape = {
     submitResultsAction: 'Submit Results to Vietnam / 提交寻源结果',
     validationChannelRequired:
       'Check the channels searched or select Direct follow-up for an external supplier.',
+    invalidQuoteDetails:
+      'Check quantity, MOQ, lead time and each price tier. CNY prices must be positive with up to 4 decimal places.',
     validationSupplierRequired:
       'Each option must pick a warehouse supplier or enter a Chinese legal name and valid CNY unit price.',
     validationSpecDiffRequired:

@@ -778,7 +778,7 @@ export class CnSourcingService {
 
   /**
    * "Gửi kết quả về Việt Nam / 提交寻源结果" — saves 1..N supplier profiles (deduplicating
-   * against `WarehouseSupplier` by Unified Social Credit Code or Chinese Legal Name)
+   * against `WarehouseSupplier` by selected ID or Unified Social Credit Code)
    * and appends time-series `WarehouseQuoteHistory` CNY quotes, then transitions the
    * sheet to `CN_QUOTED` and notifies the Vietnam Intake officer.
    */
@@ -963,12 +963,45 @@ export class CnSourcingService {
       for (const opt of input.options) {
         let supplierId: string;
         // Omitted details must not erase a previously collected factory profile.
-        const factoryDetails = {
-          ...(opt.establishedYear ? { establishedYear: opt.establishedYear } : {}),
-          ...(opt.factoryScale ? { factoryScale: opt.factoryScale } : {}),
-          ...(opt.certificationsSummary
-            ? { certificationsSummary: opt.certificationsSummary }
-            : {}),
+        const profile = {
+          displayNameVi: opt.displayNameVi || undefined,
+          province: opt.province || undefined,
+          city: opt.city || undefined,
+          industrialCluster: opt.industrialCluster || undefined,
+          establishedYear: opt.establishedYear,
+          factoryScale: opt.factoryScale || undefined,
+          certificationsSummary: opt.certificationsSummary || undefined,
+          source1688Url: opt.source1688Url || undefined,
+          websiteUrl: opt.websiteUrl || undefined,
+          contactName: opt.contactName || undefined,
+          contactPhone: opt.contactPhone || undefined,
+          contactWechat: opt.contactWechat || undefined,
+          businessLicenseFileId: opt.businessLicenseFileId ?? undefined,
+          businessCardFileId: opt.businessCardFileId ?? undefined,
+        };
+        const enrichSupplier = async (supplier: {
+          id: string;
+          identityReviewRequired: boolean;
+          legalVerificationStatus: string;
+        }) => {
+          // An incoming quote cannot clear an identity review or a legal flag.
+          const verify =
+            opt.legalVerificationConfirmed &&
+            !supplier.identityReviewRequired &&
+            supplier.legalVerificationStatus === 'PENDING';
+          await tx.warehouseSupplier.update({
+            where: { id: supplier.id },
+            data: {
+              ...profile,
+              ...(verify
+                ? {
+                    legalVerificationStatus: 'VERIFIED',
+                    legalVerifiedById: actor.sub,
+                    legalVerifiedAt: now,
+                  }
+                : {}),
+            },
+          });
         };
         const creditCode = opt.unifiedSocialCreditCode?.trim().toUpperCase() || null;
 
@@ -1006,35 +1039,7 @@ export class CnSourcingService {
               'Mã doanh nghiệp không khớp hồ sơ đã chọn. Vui lòng đối chiếu pháp nhân.',
             );
 
-          await tx.warehouseSupplier.update({
-            where: { id: supplierId },
-            data: {
-              ...(opt.province ? { province: opt.province } : {}),
-              ...(opt.city ? { city: opt.city } : {}),
-              ...(opt.industrialCluster ? { industrialCluster: opt.industrialCluster } : {}),
-              ...factoryDetails,
-              ...(opt.source1688Url ? { source1688Url: opt.source1688Url } : {}),
-              ...(opt.websiteUrl ? { websiteUrl: opt.websiteUrl } : {}),
-              ...(opt.contactName ? { contactName: opt.contactName } : {}),
-              ...(opt.contactPhone ? { contactPhone: opt.contactPhone } : {}),
-              ...(opt.contactWechat ? { contactWechat: opt.contactWechat } : {}),
-              ...(opt.businessLicenseFileId !== undefined
-                ? { businessLicenseFileId: opt.businessLicenseFileId }
-                : {}),
-              ...(opt.businessCardFileId !== undefined
-                ? { businessCardFileId: opt.businessCardFileId }
-                : {}),
-              ...(opt.legalVerificationConfirmed &&
-              !existingSup.identityReviewRequired &&
-              existingSup.legalVerificationStatus !== 'VERIFIED'
-                ? {
-                    legalVerificationStatus: 'VERIFIED',
-                    legalVerifiedById: actor.sub,
-                    legalVerifiedAt: now,
-                  }
-                : {}),
-            },
-          });
+          await enrichSupplier(existingSup);
         } else {
           if (opt.sourceChannel === 'INTERNAL_DB' || opt.sourceChannel === 'DIRECT_RECONTACT')
             throw new UnprocessableEntityException('请选择已保存的供应商。/ Hãy chọn NCC đã lưu.');
@@ -1063,36 +1068,7 @@ export class CnSourcingService {
           if (dedupFound) {
             supplierId = dedupFound.id;
             changes.set(supplierId, 'matched_by_code');
-            await tx.warehouseSupplier.update({
-              where: { id: supplierId },
-              data: {
-                ...(opt.displayNameVi ? { displayNameVi: opt.displayNameVi } : {}),
-                ...(opt.province ? { province: opt.province } : {}),
-                ...(opt.city ? { city: opt.city } : {}),
-                ...(opt.industrialCluster ? { industrialCluster: opt.industrialCluster } : {}),
-                ...factoryDetails,
-                ...(opt.source1688Url ? { source1688Url: opt.source1688Url } : {}),
-                ...(opt.websiteUrl ? { websiteUrl: opt.websiteUrl } : {}),
-                ...(opt.contactName ? { contactName: opt.contactName } : {}),
-                ...(opt.contactPhone ? { contactPhone: opt.contactPhone } : {}),
-                ...(opt.contactWechat ? { contactWechat: opt.contactWechat } : {}),
-                ...(opt.businessLicenseFileId !== undefined
-                  ? { businessLicenseFileId: opt.businessLicenseFileId }
-                  : {}),
-                ...(opt.businessCardFileId !== undefined
-                  ? { businessCardFileId: opt.businessCardFileId }
-                  : {}),
-                ...(opt.legalVerificationConfirmed &&
-                !dedupFound.identityReviewRequired &&
-                dedupFound.legalVerificationStatus !== 'VERIFIED'
-                  ? {
-                      legalVerificationStatus: 'VERIFIED',
-                      legalVerifiedById: actor.sub,
-                      legalVerifiedAt: now,
-                    }
-                  : {}),
-              },
-            });
+            await enrichSupplier(dedupFound);
           } else {
             const verified = opt.legalVerificationConfirmed && !possibleMatch;
             const createdSup = await tx.warehouseSupplier.create({
@@ -1100,19 +1076,8 @@ export class CnSourcingService {
                 legalNameZh,
                 firstSourceChannel: opt.sourceChannel,
                 identityReviewRequired: !!possibleMatch,
-                displayNameVi: opt.displayNameVi ?? null,
                 unifiedSocialCreditCode: creditCode,
-                province: opt.province ?? null,
-                city: opt.city ?? null,
-                industrialCluster: opt.industrialCluster ?? null,
-                ...factoryDetails,
-                source1688Url: opt.source1688Url ?? null,
-                websiteUrl: opt.websiteUrl ?? null,
-                contactName: opt.contactName ?? null,
-                contactPhone: opt.contactPhone ?? null,
-                contactWechat: opt.contactWechat ?? null,
-                businessLicenseFileId: opt.businessLicenseFileId ?? null,
-                businessCardFileId: opt.businessCardFileId ?? null,
+                ...profile,
                 legalVerificationStatus: verified ? 'VERIFIED' : 'PENDING',
                 legalVerifiedById: verified ? actor.sub : null,
                 legalVerifiedAt: verified ? now : null,

@@ -1,6 +1,156 @@
 import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
 
 describeSourcingDb('I2.2 atomic accumulation', () => {
+  it('J5.3 captures the factory dossier and exact quote, then enriches it without losing evidence', async () => {
+    const f = await createSourcingFixture();
+    const files: string[] = [];
+    const document = async (ownerId: string) => {
+      const file = await f.prisma.fileObject.create({
+        data: {
+          ownerType: 'user',
+          ownerId,
+          bucket: 'private',
+          s3Key: 'j53-' + f.key + '-' + files.length,
+          declaredMime: 'application/pdf',
+          purpose: 'general',
+          sizeBytes: 1,
+          status: 'READY',
+          scanStatus: 'CLEAN',
+        },
+      });
+      files.push(file.id);
+      return file.id;
+    };
+    try {
+      const { id, taskPath } = await f.prepareQuote();
+      const submit = (path: string, options: object[]) =>
+        f.api
+          .post(path + '/submit-results')
+          .set(f.cn.auth)
+          .send({ sourcingChannelsUsed: ['1688'], options });
+      const foreign = await document(f.vn.id);
+      const license = await document(f.cn.id);
+      const card = await document(f.cn.id);
+      const attachment = await document(f.cn.id);
+      const profile = {
+        legalNameZh: f.supplierName,
+        displayNameVi: 'Xưởng ' + f.key,
+        province: '广东',
+        city: '中山',
+        industrialCluster: '古镇',
+        establishedYear: 2010,
+        factoryScale: '80 人',
+        certificationsSummary: 'ISO 9001',
+        websiteUrl: 'https://example.com/' + f.key,
+        contactName: '王',
+        contactPhone: '13800000000',
+        contactWechat: 'wx-' + f.key,
+        businessLicenseFileId: license,
+        businessCardFileId: card,
+      };
+      const tiers = [{ minQty: 500, maxQty: 900, unitPriceCny: '11.0101' }];
+      const option = {
+        ...profile,
+        sourceChannel: '1688',
+        unifiedSocialCreditCode: f.key,
+        unitPriceCny: '12.0001',
+        quantity: 200,
+        unit: '个',
+        moq: 50,
+        leadTimeDays: 12,
+        validUntil: '2028-01-31',
+        tieredPrices: tiers,
+        quoteAttachmentFileIds: [attachment, attachment],
+      };
+      await submit(taskPath, [option, option]).expect(400);
+      await submit(taskPath, [{ ...option, unitPriceCny: '100000000000000' }]).expect(400);
+      await submit(taskPath, [
+        { ...option, tieredPrices: [{ ...tiers[0], unitPriceCny: '0.0000' }] },
+      ]).expect(400);
+      await submit(taskPath, [{ ...option, tieredPrices: [{ ...tiers[0], maxQty: 20 }] }]).expect(
+        400,
+      );
+      await submit(taskPath, [{ ...option, businessCardFileId: foreign }]).expect(422);
+      expect(await f.prisma.warehouseQuoteHistory.count({ where: { rfqId: id } })).toBe(0);
+      await submit(taskPath, [option]).expect(200);
+      const quote = await f.prisma.warehouseQuoteHistory.findFirstOrThrow({
+        where: { rfqId: id },
+        include: { warehouseSupplier: true, warehouseProduct: true, cnTask: true },
+      });
+      expect(quote).toMatchObject({
+        quotedByUserId: f.cn.id,
+        currency: 'CNY',
+        sourceChannel: '1688',
+        quantity: 200,
+        unit: '个',
+        moq: 50,
+        leadTimeDays: 12,
+        validUntil: new Date('2028-01-31'),
+        quoteAttachmentFileIds: [attachment],
+        tieredPrices: tiers,
+        warehouseSupplier: {
+          ...profile,
+          unifiedSocialCreditCode: f.key.toUpperCase(),
+          firstSourceChannel: '1688',
+        },
+        warehouseProduct: {
+          nameVi: f.sheet.normalizedProductNameVi,
+          nameZh: f.sheet.normalizedProductNameZh,
+          categoryId: f.category.id,
+          canonicalSpecs: f.sheet.normalizedSpecs,
+          defaultUnit: '个',
+        },
+      });
+      expect(f.cnPath(quote.cnTask!.id)).toBe(taskPath);
+      expect(quote.quotedAt).toEqual(quote.cnTask!.completedAt);
+      const supplierId = quote.warehouseSupplierId;
+      await f.prisma.warehouseSupplier.update({
+        where: { id: supplierId },
+        data: { legalVerificationStatus: 'FLAGGED' },
+      });
+      const next = await f.prepareQuote();
+      const update = {
+        existingWarehouseSupplierId: supplierId,
+        sourceChannel: 'DIRECT_RECONTACT',
+        businessCardFileId: null,
+        businessLicenseFileId: null,
+        legalVerificationConfirmed: true,
+        contactPhone: '13900000000',
+        displayNameVi: 'Xưởng mới ' + f.key,
+        unitPriceCny: '10.0002',
+        quantity: 800,
+        unit: '个',
+      };
+      await submit(next.taskPath, [update]).expect(200);
+      const saved = await f.prisma.warehouseSupplier.findUniqueOrThrow({
+        where: { id: supplierId },
+        include: { quoteHistories: true },
+      });
+      expect(saved).toMatchObject({
+        ...profile,
+        contactPhone: update.contactPhone,
+        displayNameVi: update.displayNameVi,
+        legalVerificationStatus: 'FLAGGED',
+        firstSourceChannel: '1688',
+      });
+      expect(saved.quoteHistories).toHaveLength(2);
+      const original = saved.quoteHistories.find((q) => q.rfqId === id)!;
+      expect(original.unitPriceCny.toString()).toBe('12.0001');
+      expect(original).toMatchObject({
+        id: quote.id,
+        tieredPrices: tiers,
+        quoteAttachmentFileIds: [attachment],
+        quantity: 200,
+      });
+      expect(saved.quoteHistories.find((q) => q.rfqId === next.id)?.unitPriceCny.toString()).toBe(
+        '10.0002',
+      );
+    } finally {
+      await f.prisma.fileObject.deleteMany({ where: { id: { in: files } } });
+      await f.close();
+    }
+  }, 60000);
+
   it('preserves original sources, price history and distinct legal identities', async () => {
     const f = await createSourcingFixture();
     try {
