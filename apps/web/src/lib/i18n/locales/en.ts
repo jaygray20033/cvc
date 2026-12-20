@@ -3423,6 +3423,26 @@ export const en: TranslationShape = {
     submittedQuotesHistoryTitle: 'Supplier Options Delivered to Vietnam ({{count}})',
   },
   supplierDirectory: {
+    team: 'China team',
+    buyers: 'Unique buyers',
+    created: 'Total new suppliers',
+    newInPeriod: 'New warehouse suppliers',
+    accountHint:
+      'By profile creation date, including suppliers without quotes. Membership reflects current account links.',
+    demandTitle: 'Demand by category',
+    demandHint:
+      'By request creation date, including requests without quotes. Each account counts once per category and once overall.',
+    demandCount: 'Requests',
+    unclassified: 'Unclassified',
+    teamTitle: 'China sourcing team performance',
+    teamHint: 'By assignment date. Only tasks completed within the request SLA count as on time.',
+    assigned: 'Assigned',
+    accepted: 'Accepted',
+    completedTasks: 'Completed',
+    onTime: 'On time',
+    quotedTitle: 'Results by quote date',
+    movement:
+      'First vs last price for the same supplier, product, quantity, unit, delivery terms and tax. Up {{up}} · Down {{down}} · Unchanged {{flat}}',
     report: 'Supplier report',
     month: 'Month',
     source: 'Quote source',

@@ -3413,6 +3413,27 @@ export const vi = {
     submittedQuotesHistoryTitle: 'Các phương án NCC đã bàn giao về Việt Nam ({{count}})',
   },
   supplierDirectory: {
+    team: 'Đội TQ',
+    buyers: 'Khách duy nhất',
+    created: 'Tổng NCC mới',
+    newInPeriod: 'Nhà cung cấp mới trong kho',
+    accountHint:
+      'Tính theo ngày tạo hồ sơ, kể cả khi chưa báo giá. Trạng thái tham gia theo liên kết tài khoản hiện tại.',
+    demandTitle: 'Nhu cầu theo ngành',
+    demandHint:
+      'Tính theo ngày tạo phiếu, kể cả phiếu chưa có báo giá. Mỗi tài khoản được tính một lần trong từng ngành và một lần ở dòng tổng.',
+    demandCount: 'Số phiếu',
+    unclassified: 'Chưa phân ngành',
+    teamTitle: 'Hiệu suất đội tìm nguồn Trung Quốc',
+    teamHint:
+      'Tính theo ngày giao nhiệm vụ. Cột đúng hạn chỉ tính nhiệm vụ đã hoàn thành trong hạn SLA của phiếu.',
+    assigned: 'Được giao',
+    accepted: 'Đã nhận',
+    completedTasks: 'Hoàn thành',
+    onTime: 'Đúng hạn',
+    quotedTitle: 'Kết quả theo ngày báo giá',
+    movement:
+      'So sánh giá đầu và cuối kỳ của cùng NCC, sản phẩm, lượng, đơn vị, điều kiện giao hàng và thuế. Tăng {{up}} · Giảm {{down}} · Không đổi {{flat}}',
     report: 'Báo cáo kho NCC',
     month: 'Tháng',
     source: 'Nguồn báo giá',

@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -73,7 +74,11 @@ export class SourcingWarehouseController {
 
   @WarehouseView()
   @Get('reports/summary')
-  @ApiOperation({ summary: 'Báo cáo kho NCC theo kỳ, nguồn, ngành và nhân viên' })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary:
+      'Kho NCC, nhu cầu theo ngành và tiến độ đội TQ. Nhóm báo giá theo tháng, nguồn, ngành, nhân viên hoặc đội.',
+  })
   report(
     @CurrentUser() user: AccessPayload,
     @Query(new ZodValidationPipe(reportSchema)) query: ReportQuery,
