@@ -15,10 +15,12 @@ import type { AccessPayload } from '../common/decorators/current-user.decorator'
 import { FilesService } from '../files/files.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { listConversations, unreadDealMessages, unreadReplies } from './conversations';
 import type {
   AdminCreateSupportMessageInput,
   AdminListSupportTicketsQueryInput,
   AssignSupportTicketInput,
+  ConversationQuery,
   CreateSupportMessageInput,
   CreateSupportTicketInput,
   ListSupportTicketsQueryInput,
@@ -188,27 +190,14 @@ export class SupportService {
 
   // ---------------------------------------------------------------- user
 
-  private unreadReplies(userId: string): Prisma.SupportMessageWhereInput {
-    return {
-      ticket: { userId },
-      ownerUnread: true,
-      fromStaff: true,
-      internal: false,
-      OR: [{ authorId: null }, { authorId: { not: userId } }],
-    };
+  conversations(actor: AccessPayload, query: ConversationQuery) {
+    return this.prisma.$transaction((tx) => listConversations(tx, actor, query));
   }
 
   async unreadSummary(actor: AccessPayload) {
     const userId = actor.sub;
-    const support = this.unreadReplies(userId);
-    // Only buyer seats in orders the caller owns have storefront Deal Room links.
-    // Never count a staff seat, including past support calls on a multi-role account.
-    const deal: Prisma.MessageWhereInput = {
-      room: { order: { buyerId: userId }, members: { some: { userId, role: 'buyer' } } },
-      senderId: { not: userId },
-      type: { in: ['TEXT', 'OFFER'] },
-      reads: { none: { userId } },
-    };
+    const support = unreadReplies(userId);
+    const deal = unreadDealMessages(userId);
     return this.prisma.$transaction(async (tx) => {
       const supportCount = await tx.supportMessage.count({ where: support });
       const ticket = supportCount
@@ -239,7 +228,7 @@ export class SupportService {
   async markRepliesRead(actor: AccessPayload, id: string, messageIds: string[]) {
     await this.requireOwnTicket(actor, id);
     const { count } = await this.prisma.supportMessage.updateMany({
-      where: { ...this.unreadReplies(actor.sub), ticketId: id, id: { in: messageIds } },
+      where: { ...unreadReplies(actor.sub), ticketId: id, id: { in: messageIds } },
       data: { ownerUnread: false },
     });
     return { marked: count };

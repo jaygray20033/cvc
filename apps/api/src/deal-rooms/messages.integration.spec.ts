@@ -305,6 +305,117 @@ describeDb('Deal Room chat (P4.13)', () => {
     expect((await summary(buyer).expect(200)).body.unreadCount).toBe(0);
   });
 
+  it('J4.2 pages visible conversations without exposing private notes, other users or read side effects', async () => {
+    const roomId = await createRoom('conversation');
+    const room = await prisma.dealRoom.findUniqueOrThrow({
+      where: { id: roomId },
+      include: { order: true },
+    });
+    const staff = await createUser(['admin', 'admin_support']);
+    const at = (seconds: number) => new Date(Date.UTC(2037, 0, 1, 0, 0, seconds));
+    const ticket = await prisma.supportTicket.create({
+      data: {
+        userId: buyer.id,
+        ticketNo: 'MSG-' + roomId,
+        subject: 'Private question',
+        lastMessageAt: at(5),
+        messages: {
+          create: [
+            { authorId: buyer.id, body: 'Question', createdAt: at(0) },
+            {
+              authorId: staff.id,
+              fromStaff: true,
+              ownerUnread: true,
+              body: 'Private reply',
+              createdAt: at(2),
+            },
+            {
+              authorId: staff.id,
+              fromStaff: true,
+              internal: true,
+              body: 'Hidden staff note',
+              createdAt: at(5),
+            },
+          ],
+        },
+      },
+    });
+    await prisma.message.createMany({
+      data: [
+        { roomId, senderId: supplierUser.id, body: 'First', createdAt: at(1) },
+        {
+          roomId,
+          senderId: supplierUser.id,
+          body: '茶 &amp;   coffee',
+          createdAt: at(3),
+          data: { private: 'Hidden metadata' },
+        },
+        { roomId, type: 'SYSTEM', body: 'Hidden event', createdAt: at(4) },
+      ],
+    });
+    const get = (user: TestUser, query = '') =>
+      api()
+        .get('/api/v1/support/conversations' + query)
+        .set(auth(user));
+    await get(sales).expect(403);
+    await get(supplierUser).expect(403);
+    await get(buyer, '?limit=0').expect(400);
+    await get(buyer, '?userId=' + outsider.id).expect(400);
+    await get(outsider).expect(200, { items: [], hasMore: false });
+    const first = await get(buyer, '?limit=1')
+      .expect(200)
+      .expect('Cache-Control', /no-store/);
+    expect(first.body).toEqual({
+      items: [
+        {
+          channel: 'deal',
+          orderId: room.orderId,
+          reference: room.order?.orderNo,
+          title: null,
+          sender: 'supplier',
+          senderName: null,
+          preview: '茶 & coffee',
+          createdAt: at(3).toISOString(),
+          unreadCount: 2,
+        },
+      ],
+      hasMore: true,
+    });
+    const second = await get(buyer, '?limit=1&page=2').expect(200);
+    expect(second.body.items).toEqual([
+      {
+        channel: 'support',
+        ticketId: ticket.id,
+        reference: ticket.ticketNo,
+        title: ticket.subject,
+        sender: 'staff',
+        senderName: null,
+        preview: 'Private reply',
+        createdAt: at(2).toISOString(),
+        unreadCount: 1,
+      },
+    ]);
+    const summary = await api().get('/api/v1/support/unread-summary').set(auth(buyer)).expect(200);
+    expect(summary.body).toMatchObject({
+      orderId: room.orderId,
+      ticketId: ticket.id,
+      dealCount: 2,
+      supportCount: 1,
+    });
+    await prisma.supportMessage.create({
+      data: { ticketId: ticket.id, authorId: buyer.id, body: '💬'.repeat(128), createdAt: at(6) },
+    });
+    const list = await get(buyer).expect(200);
+    expect(list.body.items[0]).toMatchObject({
+      channel: 'support',
+      sender: 'self',
+      preview: '💬'.repeat(120) + '…',
+      unreadCount: 1,
+    });
+    expect(list.body.items[1]).toEqual(first.body.items[0]);
+    expect(list.text).not.toMatch(/Hidden|example\.com/);
+  });
+
   it('J3.2 delivers a bilingual request as chat only until the supplier calls', async () => {
     const id = await createRoom('buyer-template');
     await prisma.dealRoom.update({ where: { id }, data: { supportOwnerId: sales.id } });

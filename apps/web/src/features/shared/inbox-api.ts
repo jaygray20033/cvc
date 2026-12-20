@@ -264,7 +264,22 @@ export function resolveNotificationTargetPath(
   return null;
 }
 
+export type StorefrontConversation = {
+  reference: string;
+  title: string | null;
+  sender: 'self' | 'supplier' | 'staff' | 'member';
+  senderName: string | null;
+  preview: string;
+  createdAt: string;
+  unreadCount: number;
+} & ({ channel: 'deal'; orderId: string } | { channel: 'support'; ticketId: string });
+
 export const inboxApi = {
+  conversations: (page: number, signal?: AbortSignal) =>
+    apiRequest<{ items: StorefrontConversation[]; hasMore: boolean }>(
+      '/api/v1/support/conversations?page=' + page,
+      { signal },
+    ),
   unreadSummary: (signal?: AbortSignal) =>
     apiRequest<{
       unreadCount: number;

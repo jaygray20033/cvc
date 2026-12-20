@@ -8,7 +8,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PublicLayout } from '@/components/layout/PublicLayout';
-import { inboxApi } from '@/features/shared/inbox-api';
+import { inboxApi, type StorefrontConversation } from '@/features/shared/inbox-api';
 import { vi as labels } from '@/lib/i18n/locales/vi';
 
 const auth = vi.hoisted(() => ({
@@ -23,6 +23,28 @@ const counts = {
   supportCount: 1,
   orderId: 'order-1',
   ticketId: 'ticket-1',
+};
+const deal: StorefrontConversation = {
+  channel: 'deal',
+  orderId: 'order-1',
+  reference: 'CVC-001',
+  title: 'Trà',
+  sender: 'supplier',
+  senderName: '明茶',
+  preview: '茶 & coffee',
+  createdAt: '2026-12-20T01:00:00Z',
+  unreadCount: 1,
+};
+const support: StorefrontConversation = {
+  channel: 'support',
+  ticketId: 'ticket-1',
+  reference: 'T-01',
+  title: 'Hỏi về đơn hàng',
+  sender: 'staff',
+  senderName: null,
+  preview: 'Phản hồi riêng',
+  createdAt: '2026-12-19T01:00:00Z',
+  unreadCount: 1,
 };
 function open() {
   return render(
@@ -41,6 +63,9 @@ describe('J4.1 storefront header', () => {
   });
   it('separates the message count, bell and account menu and links to the right destinations', async () => {
     const user = userEvent.setup();
+    const conversations = vi
+      .spyOn(inboxApi, 'conversations')
+      .mockResolvedValue({ items: [deal, support], hasMore: false });
     vi.spyOn(inboxApi, 'unreadSummary').mockResolvedValue(counts);
     vi.spyOn(inboxApi, 'listNotifications').mockResolvedValue({
       items: [],
@@ -56,16 +81,19 @@ describe('J4.1 storefront header', () => {
       await screen.findByRole('link', { name: 'Thông báo của tôi (7 chưa đọc)' }),
     ).toHaveAttribute('href', '/app/buyer/notifications');
     expect(screen.getByTestId('public-account-trigger')).not.toHaveTextContent('7');
+    expect(conversations).not.toHaveBeenCalled();
     await user.click(button);
     const links = within(screen.getByRole('region', { name: labels.nav.inboxTitle }));
-    expect(links.getByRole('link', { name: /Deal Room/ })).toHaveAttribute(
-      'href',
-      '/app/buyer/orders/order-1?tab=deal',
-    );
-    expect(links.getByRole('link', { name: /Hộp thư hỗ trợ/ })).toHaveAttribute(
-      'href',
-      '/app/buyer/messages?ticketId=ticket-1',
-    );
+    const room = await links.findByRole('link', { name: /Deal Room/ });
+    expect(room).toHaveTextContent('CVC-001 · Trà');
+    expect(room).toHaveTextContent('明茶 · 茶 & coffee');
+    expect(room.querySelector('time')).toHaveAttribute('datetime', deal.createdAt);
+    expect(room).not.toHaveTextContent('Phản hồi riêng');
+    expect(room).toHaveAttribute('href', '/app/buyer/orders/order-1?tab=deal');
+    const ticket = links.getByRole('link', { name: /Hỗ trợ riêng/ });
+    expect(ticket).toHaveTextContent('Nhân viên CVC · Phản hồi riêng');
+    expect(ticket).not.toHaveTextContent('明茶');
+    expect(ticket).toHaveAttribute('href', '/app/buyer/messages?ticketId=ticket-1');
     await user.keyboard('{Escape}');
     expect(button).toHaveFocus();
     expect(button).toHaveAttribute('aria-expanded', 'false');
@@ -81,6 +109,10 @@ describe('J4.1 storefront header', () => {
   });
   it('caps the visible badge without losing the accessible count and omits buyer paths for retailers', async () => {
     auth.activeRole = Role.Retailer;
+    vi.spyOn(inboxApi, 'conversations').mockResolvedValue({
+      items: [support, deal],
+      hasMore: false,
+    });
     vi.spyOn(inboxApi, 'listNotifications').mockResolvedValue({
       items: [],
       unreadCount: 0,
@@ -100,13 +132,14 @@ describe('J4.1 storefront header', () => {
     expect(button).toHaveTextContent('99+');
     await userEvent.setup().click(button);
     const region = within(screen.getByRole('region', { name: labels.nav.inboxTitle }));
-    expect(region.getAllByRole('link')).toHaveLength(1);
+    expect(await region.findAllByRole('link')).toHaveLength(1);
     expect(region.getByRole('link')).toHaveAttribute(
       'href',
       '/app/retailer/messages?ticketId=ticket-1',
     );
   });
   it('offers a retry on failure and hides the count once empty', async () => {
+    vi.spyOn(inboxApi, 'conversations').mockResolvedValue({ items: [], hasMore: false });
     vi.spyOn(inboxApi, 'listNotifications').mockResolvedValue({
       items: [],
       unreadCount: 0,
@@ -128,6 +161,51 @@ describe('J4.1 storefront header', () => {
     });
     await user.click(screen.getByText(labels.dealRoom.retry));
     await screen.findByText(labels.nav.inboxCaughtUp);
+    await screen.findByText(labels.nav.inboxEmpty);
     expect(screen.queryByTestId('storefront-messages-count')).toBeNull();
+  });
+  it('J4.2 retries pagination without duplicating conversations or dropping read threads', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(inboxApi, 'listNotifications').mockResolvedValue({
+      items: [],
+      unreadCount: 0,
+      total: 0,
+      page: 1,
+      limit: 1,
+    });
+    vi.spyOn(inboxApi, 'unreadSummary').mockResolvedValue(counts);
+    const query = vi
+      .spyOn(inboxApi, 'conversations')
+      .mockResolvedValueOnce({ items: [deal], hasMore: true })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({
+        items: [
+          deal,
+          support,
+          {
+            ...deal,
+            orderId: 'other',
+            reference: 'CVC-002',
+            sender: 'self',
+            senderName: null,
+            unreadCount: 0,
+            preview: 'Đã nhận',
+          },
+        ],
+        hasMore: false,
+      });
+    open();
+    await user.click(screen.getByTestId('storefront-messages'));
+    const region = within(screen.getByRole('region', { name: labels.nav.inboxTitle }));
+    await user.click(await region.findByText(labels.nav.inboxMore));
+    await region.findByText(labels.nav.inboxListFailed);
+    expect(region.getAllByRole('link')).toHaveLength(1);
+    await user.click(region.getByText(labels.dealRoom.retry));
+    const readThread = await region.findByRole('link', { name: /CVC-002/ });
+    expect(readThread).toHaveTextContent('Bạn · Đã nhận');
+    expect(readThread).toHaveAttribute('href', '/app/buyer/orders/other?tab=deal');
+    expect(region.getAllByRole('link')).toHaveLength(3);
+    expect(query.mock.calls.map(([page]) => page)).toEqual([1, 2, 2]);
+    expect(region.queryByText(labels.nav.inboxMore)).toBeNull();
   });
 });

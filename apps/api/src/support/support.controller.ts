@@ -6,6 +6,8 @@ import { type AccessPayload, CurrentUser } from '../common/decorators/current-us
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
+  type ConversationQuery,
+  conversationQuerySchema,
   type CreateSupportMessageInput,
   createSupportMessageSchema,
   type CreateSupportTicketInput,
@@ -30,6 +32,17 @@ export class SupportController {
   @ApiOperation({ summary: 'Số tin chưa đọc trên trang chủ và đích đến mới nhất theo từng kênh' })
   unreadSummary(@CurrentUser() actor: AccessPayload) {
     return this.support.unreadSummary(actor);
+  }
+
+  @Get('conversations')
+  @Roles(Role.Buyer, Role.Participant, Role.Retailer)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Hội thoại Deal Room và hỗ trợ riêng của tôi, mới nhất trước' })
+  conversations(
+    @CurrentUser() actor: AccessPayload,
+    @Query(new ZodValidationPipe(conversationQuerySchema)) query: ConversationQuery,
+  ) {
+    return this.support.conversations(actor, query);
   }
 
   @Post('tickets/:id/read')

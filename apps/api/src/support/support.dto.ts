@@ -25,6 +25,14 @@ const limit = z.coerce.number().int().min(1).max(100).default(50);
 
 const attachmentFileIds = z.array(z.string().cuid()).max(5).optional();
 
+export const conversationQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).max(10000).default(1),
+    limit: z.coerce.number().int().min(1).max(30).default(12),
+  })
+  .strict();
+export type ConversationQuery = z.infer<typeof conversationQuerySchema>;
+
 export const readSupportMessagesSchema = z
   .object({
     messageIds: z.array(z.string().cuid()).min(1).max(100),
