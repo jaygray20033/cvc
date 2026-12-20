@@ -87,7 +87,9 @@ export class VnIntakeController {
     return this.vnIntake.proposalCandidates(user, requestId);
   }
 
+  @RequireWarehouse('costs')
   @Post(':requestId/proposals')
+  @ApiOperation({ summary: 'Gửi các phương án đã duyệt cho chủ phiếu (reviewed phải là true)' })
   publish(
     @CurrentUser() user: AccessPayload,
     @Param('requestId') requestId: string,

@@ -20,6 +20,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { RedisService } from '../redis/redis.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
+import { hasWarehouseEvidence } from '../sourcing-ops/sourcing-data-access';
 import { detectStorefrontContactViolation } from '../suppliers/suppliers.service';
 import type {
   ListDealRoomMessagesInput,
@@ -412,6 +413,8 @@ export class DealRoomMessagesService {
     if (files.some((file) => file.status !== 'READY')) {
       throw new BadRequestException('Tệp đính kèm chưa sẵn sàng.');
     }
+    if (await hasWarehouseEvidence(this.prisma, ids))
+      throw new ForbiddenException('Không được chuyển chứng từ nội bộ vào phòng giao dịch.');
   }
 
   private mapMessage(row: MessageRow, viewerId: string, roomId: string, viewerRole?: string) {

@@ -216,6 +216,7 @@ describeSourcingDb('H7 warehouse quotes and public data', () => {
         .post(f.vnPath(second) + '/proposals')
         .set(f.vn.auth)
         .send({
+          reviewed: true,
           options: [
             { quoteId: history[1].id, priceCny: '15', exchangeRate: '3500', notes: '', specs: [] },
           ],

@@ -1115,6 +1115,13 @@ export const vi = {
       certificates: 'Chứng nhận chất lượng',
       licence: 'Giấy phép kinh doanh tại TQ',
       verified: 'Đã thẩm định',
+      internalCost: 'Giá vốn nội bộ',
+      buyerPrice: 'Đơn giá gửi khách',
+      reviewOptions: 'Duyệt hồ sơ và bảng phương án',
+      reviewReminder:
+        'Kiểm tra giá, thông số, ghi chú và nội dung từng tệp trước khi gửi. Chỉ dùng tài liệu đã loại bỏ liên hệ, nguồn tìm và giá vốn.',
+      checkAmounts: 'Kiểm tra đơn giá CNY và tỷ giá. Cả hai phải lớn hơn 0.',
+      checkUpload: 'Tệp chưa qua kiểm tra an toàn. Thử lại sau hoặc chọn tệp khác.',
       publishOptions: 'Gửi bảng phương án cho khách hàng',
       optionsSent: 'Đã gửi bảng phương án',
       contactReminder: 'Báo thêm cho khách qua {{channels}}',

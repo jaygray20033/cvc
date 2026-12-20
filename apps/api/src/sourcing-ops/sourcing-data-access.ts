@@ -8,6 +8,22 @@ import {
 import { UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+// Even the uploader must not forward warehouse evidence into a customer conversation.
+export async function hasWarehouseEvidence(db: Prisma.TransactionClient, ids: string[]) {
+  if (!ids.length) return false;
+  const supplier = await db.warehouseSupplier.findFirst({
+    where: { OR: [{ businessCardFileId: { in: ids } }, { businessLicenseFileId: { in: ids } }] },
+    select: { id: true },
+  });
+  return (
+    !!supplier ||
+    !!(await db.warehouseQuoteHistory.findFirst({
+      where: { OR: ids.map((id) => ({ quoteAttachmentFileIds: { array_contains: [id] } })) },
+      select: { id: true },
+    }))
+  );
+}
+
 // A guest Deal Room can create an order-only company without any supplier account.
 export const CN_SUPPLIER_LINK_SELECT = {
   firstSourceChannel: true,
@@ -215,7 +231,6 @@ export const BUYER_OPTION_PROPOSAL_SELECT = Prisma.validator<Prisma.SourcingOpti
     displayUnitPriceCny: true,
     displayUnitPriceVnd: true,
     displayCurrency: true,
-    exchangeRateUsed: true,
     moq: true,
     incoterms: true,
     taxIncluded: true,
@@ -252,24 +267,45 @@ export function assertPiiFreeNotesForCn(notes: string | null | undefined): void 
   }
 }
 
-export function buildAnonymizedSupplierSummary(supplier: {
-  province?: string | null;
-  industrialCluster?: string | null;
-  establishedYear?: number | null;
-  factoryScale?: string | null;
-  certificationsSummary?: string | null;
-  legalVerificationStatus?: string | null;
-}): AnonymizedSupplierSummary {
-  const cleanText = (val: string | null | undefined): string | null => {
-    if (!val) return null;
-    const stripped = val
-      .replace(EMAIL_RE, '[redacted]')
-      .replace(DIRECT_URL_RE, '[redacted]')
-      .replace(WECHAT_HANDLE_RE, '[redacted]')
-      .replace(/(?:\+?\d[\d\s().-]{7,}\d)/g, '[redacted]')
-      .trim();
-    return stripped || null;
-  };
+// Only the public profile and buyer-facing text pass through this filter.
+// Omit a contaminated field as a whole, including any repeated identifiers.
+export function proposalText(
+  value: string | null | undefined,
+  secrets: (string | null | undefined)[] = [],
+): string | null {
+  if (!value?.trim()) return null;
+  const text = value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\u200b-\u200d\ufeff]/g, '');
+  if (
+    EMAIL_RE.test(text) ||
+    DIRECT_URL_RE.test(text) ||
+    WECHAT_HANDLE_RE.test(text) ||
+    ZALO_HANDLE_RE.test(text) ||
+    /(?:\+?\d[\d\s().-]{7,}\d)|(?:www\.|微信|weixin|wechat|giá vốn|giá gốc|成本价|出厂价)/iu.test(
+      text,
+    ) ||
+    secrets.some(
+      (secret) => secret?.trim() && text.includes(secret.trim().normalize('NFKC').toLowerCase()),
+    )
+  )
+    return null;
+  return value.trim();
+}
+
+export function buildAnonymizedSupplierSummary(
+  supplier: {
+    province?: string | null;
+    industrialCluster?: string | null;
+    establishedYear?: number | null;
+    factoryScale?: string | null;
+    certificationsSummary?: string | null;
+    legalVerificationStatus?: string | null;
+  },
+  secrets: (string | null | undefined)[] = [],
+): AnonymizedSupplierSummary {
+  const cleanText = (val: string | null | undefined) => proposalText(val, secrets);
 
   return {
     province: cleanText(supplier.province),

@@ -171,6 +171,7 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
         .post(f.vnPath(id) + '/proposals')
         .set(f.vn.auth)
         .send({
+          reviewed: true,
           options: quotes.map((quote) => ({
             quoteId: quote.id,
             priceCny: '15',

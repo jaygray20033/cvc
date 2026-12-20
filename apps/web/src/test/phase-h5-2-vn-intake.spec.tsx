@@ -8,7 +8,7 @@ import '@/lib/i18n';
 
 import { CN_SOURCING_TEAMS, EMPTY_INTAKE_CHECKLIST, Role } from '@cvc/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -29,6 +29,7 @@ import { getRoleNavItems } from '@/components/layout/role-nav';
 import { ToastProvider } from '@/components/ui';
 import { AuthProvider } from '@/features/auth/AuthContext';
 import { sessionStore } from '@/features/auth/session-store';
+import { PublishedOptionsTable } from '@/features/buyer/components/PublishedOptionsTable';
 import { writeCookieConsent } from '@/lib/cookie-consent';
 import { resetRealtimeSocketForTests } from '@/lib/realtime';
 
@@ -88,6 +89,58 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     );
   });
 
+  it('J5.5 opens the comparison from the buyer alert and navigates to the selected order', async () => {
+    const user = userEvent.setup();
+    const path = resolveNotificationTargetPath(Role.Buyer, 'sourcing.proposals_published', {
+      requestId: 'rfq-101',
+    });
+    expect(path).toBe('/app/buyer/rfqs/rfq-101');
+    sessionStore.setTokens('test-jwt-token', 'test-refresh-token-1234567890');
+    const select = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/select')) {
+          select(url);
+          return jsonResponse({ orderId: 'order-2', dealRoomId: 'room-2' });
+        }
+        return jsonResponse(
+          ['01', '02'].map((id) => ({
+            id,
+            optionLabel: 'NCC ' + id,
+            displayUnitPriceCny: '16',
+            displayUnitPriceVnd: '56000',
+            moq: 100,
+            incoterms: 'FOB',
+          })),
+        );
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={[path!]}>
+        <QueryClientProvider client={new QueryClient()}>
+          <LocationProbe />
+          <PublishedOptionsTable requestId="rfq-101" quantity={500} />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    const table = within(await screen.findByRole('table'));
+    expect(table.getByText('NCC 01')).toBeVisible();
+    await user.click(table.getAllByRole('button', { name: viLocale.buyer.rfq.openOption })[1]);
+    expect(select).not.toHaveBeenCalled();
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: viLocale.buyer.rfq.openOption,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('router-url')).toHaveTextContent('/app/buyer/orders/order-2'),
+    );
+    expect(select).toHaveBeenCalledWith(expect.stringContaining('/rfq-101/proposals/02/select'));
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['linked', 'missing', 'quoted', 'normal'])(
     'J1.2 intake route %s',
     checkIntakeRoute,
@@ -99,6 +152,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     const createdIso = new Date(Date.now() - 40 * 60 * 60 * 1000).toISOString();
 
     let claimAttemptCount = 0;
+    const published = vi.fn();
     let currentChecklist = { ...EMPTY_INTAKE_CHECKLIST };
     let currentTargetTeam: string | null = null;
     let currentStatus = scenario === 'quoted' ? 'CN_QUOTED' : 'IN_REVIEW';
@@ -352,7 +406,29 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
           }
           return jsonResponse(buildDetailPayload());
         }
-        if (url.includes('/proposal-candidates')) return jsonResponse([]);
+        if (url.includes('/proposal-candidates'))
+          return jsonResponse(
+            ['a', 'b'].map((id) => ({
+              id,
+              unitPriceCny: '11.9281',
+              quantity: 500,
+              unit: 'sets',
+              moq: 100,
+              incoterms: 'FOB',
+              warehouseSupplier: { legalNameZh: 'Factory ' + id },
+              sourceChannel: '1688',
+              sourceNote: 'internal-only',
+              anonymizedSupplierSummary: {
+                province: '广东',
+                factoryScale: '200 人',
+                legalVerified: true,
+              },
+            })),
+          );
+        if (url.endsWith('/proposals') && method === 'POST') {
+          published(JSON.parse(String(init?.body)));
+          return jsonResponse({ count: 2 }, 201);
+        }
         if (url.includes('/api/v1/staff/vn-intake/rfq-101')) {
           return jsonResponse(buildDetailPayload());
         }
@@ -422,6 +498,45 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
       renderAt(path!);
       if (scenario === 'quoted') {
         await waitFor(() => expect(document.getElementById('rfq-options')).toBeInTheDocument());
+        const pane = within(document.getElementById('rfq-options')!);
+        const labels = viLocale.buyer.rfq;
+        for (const box of await pane.findAllByRole('checkbox')) await user.click(box);
+        const prices = pane.getAllByLabelText(/Đơn giá gửi khách/);
+        expect(prices).toHaveLength(2);
+        for (const price of prices) {
+          expect(price).toHaveValue(null);
+          fireEvent.change(price, { target: { value: '16' } });
+        }
+        for (const rate of pane.getAllByLabelText(/VND \/ CNY/))
+          fireEvent.change(rate, { target: { value: '3500' } });
+        const review = () => user.click(pane.getByRole('button', { name: labels.reviewOptions }));
+        await review();
+        const preview = await pane.findByRole('table');
+        expect(preview).toHaveTextContent('56.000');
+        expect(preview).toHaveTextContent('广东');
+        expect(preview).not.toHaveTextContent(/internal-only|Factory|11[.,]9281|1688/);
+        expect(within(preview).queryByRole('button')).toBeNull();
+        await user.click(pane.getByRole('button', { name: viLocale.common.edit }));
+        expect(prices[0]).toHaveValue(16);
+        await review();
+        expect(published).not.toHaveBeenCalled();
+        await user.click(pane.getByRole('button', { name: labels.publishOptions }));
+        await waitFor(() =>
+          expect(published).toHaveBeenCalledWith(
+            expect.objectContaining({
+              reviewed: true,
+              options: ['a', 'b'].map((quoteId) =>
+                expect.objectContaining({
+                  quoteId,
+                  priceCny: '16',
+                  exchangeRate: '3500',
+                  mediaFileIds: [],
+                }),
+              ),
+            }),
+          ),
+        );
+        expect(published).toHaveBeenCalledTimes(1);
         return;
       }
       expect(

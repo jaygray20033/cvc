@@ -17,11 +17,12 @@ export function resolveIntlLocale(locale?: string): string {
  * Parse a money input (string | bigint | integer/decimal) into exact minor-unit
  * parts without binary floating-point drift.
  * - VND: 0 decimal places (integer dong)
- * - CNY: up to 2 decimal places (fen)
+ * - CNY: 2 decimal places for money, up to 4 for quoted unit prices
  */
 export function parseMoneyExact(
   raw: string | number | bigint,
   currency: Currency | 'VND' | 'CNY',
+  cnyScale: 2 | 4 = 2,
 ): { negative: boolean; whole: bigint; fraction: string } {
   const cleaned = String(raw).trim().replace(/,/g, '');
   if (!cleaned || !/^-?\d+(\.\d+)?$/.test(cleaned)) {
@@ -36,8 +37,7 @@ export function parseMoneyExact(
     return { negative, whole: roundedWhole, fraction: '' };
   }
 
-  const paddedFrac = `${fracPart}00`.slice(0, 2);
-  const trimmedFrac = paddedFrac.replace(/0+$/, '');
+  const trimmedFrac = fracPart.slice(0, cnyScale).replace(/0+$/, '');
   return { negative, whole: BigInt(wholePart), fraction: trimmedFrac };
 }
 
@@ -49,12 +49,13 @@ export function formatMoney(
   amount: string | number | bigint | null | undefined,
   currency: Currency | 'VND' | 'CNY' = Currency.VND,
   locale: string = 'vi',
+  cnyScale: 2 | 4 = 2,
 ): string {
   if (amount === null || amount === undefined || amount === '') {
     return currency === 'CNY' ? '0 CNY' : '0 ₫';
   }
   const intlLocale = resolveIntlLocale(locale);
-  const { negative, whole, fraction } = parseMoneyExact(amount, currency);
+  const { negative, whole, fraction } = parseMoneyExact(amount, currency, cnyScale);
   const groupedWhole = new Intl.NumberFormat(intlLocale, {
     maximumFractionDigits: 0,
   }).format(whole);

@@ -63,16 +63,22 @@ function harness() {
 
 describe('H6 sourcing option publication', () => {
   it('rejects duplicate candidates and invalid decimal inputs', () => {
-    expect(publishOptionsSchema.safeParse({ options: [option] }).success).toBe(true);
+    expect(publishOptionsSchema.safeParse({ options: [option] }).success).toBe(false);
+    expect(publishOptionsSchema.safeParse({ reviewed: true, options: [option] }).success).toBe(
+      true,
+    );
     for (const priceCny of ['0', '1e2', '-2', '1.00001'])
-      expect(publishOptionsSchema.safeParse({ options: [{ ...option, priceCny }] }).success).toBe(
-        false,
-      );
-    expect(publishOptionsSchema.safeParse({ options: [option, option] }).success).toBe(false);
+      expect(
+        publishOptionsSchema.safeParse({ reviewed: true, options: [{ ...option, priceCny }] })
+          .success,
+      ).toBe(false);
+    expect(
+      publishOptionsSchema.safeParse({ reviewed: true, options: [option, option] }).success,
+    ).toBe(false);
   });
   it('publishes decimal prices and reviewed specifications, then notifies the owner', async () => {
     const { service, tx, emit } = harness();
-    await service.publishOptions(actor, 'r', { options: [option] });
+    await service.publishOptions(actor, 'r', { reviewed: true, options: [option] });
     expect(tx.warehouseQuoteHistory.findMany.mock.calls[0]?.[0].where.rfqId).toBe('r');
     const data = tx.sourcingOptionProposal.create.mock.calls[0]?.[0].data;
     expect(data.displayUnitPriceVnd.toString()).toBe('4320.75');
@@ -96,15 +102,15 @@ describe('H6 sourcing option publication', () => {
   it('rejects stale publication and missing quote or specification before notifying', async () => {
     const { service, tx, emit } = harness();
     tx.sourcingIntakeSheet.updateMany.mockResolvedValueOnce({ count: 0 });
-    await expect(service.publishOptions(actor, 'r', { options: [option] })).rejects.toThrow(
-      ConflictException,
-    );
-    tx.warehouseQuoteHistory.findMany.mockResolvedValueOnce([]);
-    await expect(service.publishOptions(actor, 'r', { options: [option] })).rejects.toThrow(
-      UnprocessableEntityException,
-    );
     await expect(
-      service.publishOptions(actor, 'r', { options: [{ ...option, specs: [] }] }),
+      service.publishOptions(actor, 'r', { reviewed: true, options: [option] }),
+    ).rejects.toThrow(ConflictException);
+    tx.warehouseQuoteHistory.findMany.mockResolvedValueOnce([]);
+    await expect(
+      service.publishOptions(actor, 'r', { reviewed: true, options: [option] }),
+    ).rejects.toThrow(UnprocessableEntityException);
+    await expect(
+      service.publishOptions(actor, 'r', { reviewed: true, options: [{ ...option, specs: [] }] }),
     ).rejects.toThrow(UnprocessableEntityException);
     expect(emit).not.toHaveBeenCalled();
   });

@@ -9,6 +9,7 @@ const positiveAmount = (digits: number, scale: number) =>
 
 export const publishOptionsSchema = z
   .object({
+    reviewed: z.literal(true),
     options: z
       .array(
         z.object({

@@ -1,17 +1,24 @@
-﻿import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+﻿import { isCnQuotePrice } from '@cvc/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AsyncStateView, Button, Card, CardHeader, Notice, useToast } from '@/components/ui';
+import type { PublishedSourcingOption } from '@/features/buyer/api';
+import { OptionsComparison } from '@/features/buyer/components/PublishedOptionsTable';
 import { apiRequest } from '@/lib/api-client';
 import { uploadPlatformFile } from '@/lib/files-upload';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatMoney } from '@/lib/format';
 
 import type { VnIntakeDetailResponse } from '../vn-intake-api';
 import { QuoteSource } from './QuoteSource';
 
 interface Candidate {
   id: string;
+  quantity: number;
+  unit: string;
+  identityReviewRequired: boolean;
+  anonymizedSupplierSummary: PublishedSourcingOption['anonymizedSupplierSummary'];
   unitPriceCny: string;
   exchangeRateVnd: string | null;
   moq: number;
@@ -28,6 +35,24 @@ interface Candidate {
   quoteAttachmentFileIds: string[] | null;
 }
 
+type Draft = {
+  quoteId: string;
+  priceCny: string;
+  exchangeRate: string;
+  notes: string;
+  specs: Array<{ key: string; offered: string }>;
+};
+
+// Mirror the API's decimal multiplication and half-up rounding to two VND decimals.
+function priceVnd(price: string, rate: string) {
+  function scaled(value: string, places: number) {
+    const [whole, fraction = ''] = value.split('.');
+    return BigInt(whole + fraction.padEnd(places, '0'));
+  }
+  const cents = (scaled(price, 4) * scaled(rate, 2) + 5000n) / 10000n;
+  return String(cents / 100n) + '.' + String(cents % 100n).padStart(2, '0');
+}
+
 export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse }) {
   const { t, i18n } = useTranslation();
   const { pushToast } = useToast();
@@ -40,22 +65,37 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
   });
   const [files, setFiles] = useState<Record<string, File[]>>({});
   const [selected, setSelected] = useState<string[]>([]);
+  const [review, setReview] = useState<{
+    drafts: Draft[];
+    preview: PublishedSourcingOption[];
+  } | null>(null);
+  const [error, setError] = useState('');
+  const [uploads] = useState(() => new WeakMap<File, string>());
+  async function upload(file: File) {
+    const id = uploads.get(file) ?? (await uploadPlatformFile(file, 'general')).fileId;
+    uploads.set(file, id);
+    for (let n = 0; n < 20; n++) {
+      const result = await apiRequest<{ scanStatus: string }>(
+        '/api/v1/files/' + encodeURIComponent(id),
+      );
+      if (result.scanStatus === 'CLEAN') return id;
+      if (!['NOT_SCANNED', 'PENDING'].includes(result.scanStatus)) break;
+      await new Promise((resolve) => setTimeout(resolve, 750));
+    }
+    throw new Error(t('buyer.rfq.checkUpload'));
+  }
   const reminder = request.preferredReplyChannels
     .filter((c) => c === 'ZALO' || c === 'PHONE')
     .join(', ');
   const publish = useMutation({
-    mutationFn: async (drafts: Array<{ quoteId: string }>) => {
+    mutationFn: async (drafts: Draft[]) => {
       const options = await Promise.all(
         drafts.map(async (draft) => ({
           ...draft,
-          mediaFileIds: await Promise.all(
-            (files[draft.quoteId] ?? []).map(
-              async (file) => (await uploadPlatformFile(file, 'general')).fileId,
-            ),
-          ),
+          mediaFileIds: await Promise.all((files[draft.quoteId] ?? []).map(upload)),
         })),
       );
-      return apiRequest(base + '/proposals', { method: 'POST', body: { options } });
+      return apiRequest(base + '/proposals', { method: 'POST', body: { options, reviewed: true } });
     },
     onSuccess: () => {
       pushToast(
@@ -70,18 +110,57 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
   );
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (review || publish.isPending || publish.isSuccess) return;
+    setError('');
     const data = new FormData(event.currentTarget);
+    const read = (name: string) => String(data.get(name) ?? '').trim();
     const options = selected.map((id) => ({
       quoteId: id,
-      priceCny: data.get(id + '-price'),
-      exchangeRate: data.get(id + '-rate'),
-      notes: data.get(id + '-notes'),
+      priceCny: read(id + '-price'),
+      exchangeRate: read(id + '-rate'),
+      notes: read(id + '-notes'),
       specs: specs.map((_, i) => ({
         key: 'spec_' + (i + 1),
-        offered: data.get(id + '-spec-' + i),
+        offered: read(id + '-spec-' + i),
       })),
     }));
-    publish.mutate(options);
+    if (
+      !options.length ||
+      options.some(
+        (o) =>
+          !isCnQuotePrice(o.priceCny) ||
+          !/^\d{1,10}(?:\.\d{1,2})?$/.test(o.exchangeRate) ||
+          !/[1-9]/.test(o.exchangeRate),
+      )
+    ) {
+      setError(t('buyer.rfq.checkAmounts'));
+      return;
+    }
+    const preview: PublishedSourcingOption[] = options.map((draft, index) => {
+      const q = candidates.data!.find((c) => c.id === draft.quoteId)!;
+      return {
+        id: q.id,
+        status: 'DRAFT',
+        optionLabel: t('cnSourcing.optionCardHeading', { index: index + 1 }),
+        displayUnitPriceCny: draft.priceCny,
+        displayUnitPriceVnd: priceVnd(draft.priceCny, draft.exchangeRate),
+        moq: q.moq,
+        incoterms: q.incoterms,
+        leadTimeDays: q.leadTimeDays,
+        warrantyTerms: q.warrantyTerms,
+        cvcAdvisorNotes: draft.notes,
+        anonymizedSupplierSummary: q.anonymizedSupplierSummary,
+        specComparisonRows: specs.map((s, i) => ({
+          key: draft.specs[i].key,
+          label: s.label || s.name || '',
+          requested: s.value!.trim(),
+          offered: draft.specs[i].offered,
+          unit: s.unit || '',
+          matches: s.value!.trim() === draft.specs[i].offered,
+        })),
+      };
+    });
+    setReview({ drafts: options, preview });
   }
   return (
     <Card>
@@ -91,22 +170,48 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
         error={candidates.error}
         onRetry={() => void candidates.refetch()}
       >
-        <form onSubmit={submit} className="space-y-3">
+        {candidates.data?.length === 0 && (
+          <Notice variant="info">{t('buyer.rfq.compareEmpty')}</Notice>
+        )}
+        <form
+          onSubmit={submit}
+          className="space-y-3"
+          hidden={!!review || publish.isSuccess || !candidates.data?.length}
+        >
           {candidates.data?.map((q) => (
-            <fieldset key={q.id} className="space-y-2 rounded border p-3">
+            <fieldset
+              key={q.id}
+              className="min-w-0 space-y-2 rounded-lg border border-line p-3 [overflow-wrap:anywhere]"
+            >
               <label>
                 <input
                   type="checkbox"
                   checked={selected.includes(q.id)}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    if (!e.target.checked) setFiles((prev) => ({ ...prev, [q.id]: [] }));
                     setSelected(
                       e.target.checked ? [...selected, q.id] : selected.filter((id) => id !== q.id),
-                    )
-                  }
+                    );
+                  }}
                 />{' '}
-                {q.warehouseSupplier.legalNameZh} · {q.unitPriceCny} CNY · MOQ {q.moq} ·{' '}
-                {q.incoterms}
+                {q.warehouseSupplier.legalNameZh} · {t('buyer.rfq.internalCost')}{' '}
+                {formatMoney(q.unitPriceCny, 'CNY', i18n.language, 4)} · {q.quantity} {q.unit} · MOQ{' '}
+                {q.moq} · {q.incoterms}
               </label>
+              {q.identityReviewRequired && (
+                <Notice variant="warning">{t('cnSourcing.reviewIdentity')}</Notice>
+              )}
+              <p className="text-sm text-muted">
+                {[
+                  q.anonymizedSupplierSummary?.province,
+                  q.anonymizedSupplierSummary?.establishedYear,
+                  q.anonymizedSupplierSummary?.factoryScale,
+                  q.anonymizedSupplierSummary?.certificationsSummary,
+                  q.anonymizedSupplierSummary?.legalVerified ? t('buyer.rfq.verified') : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
               <QuoteSource channel={q.sourceChannel} note={q.sourceNote} />
               {q.validUntil && (
                 <p>
@@ -126,16 +231,15 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
               </p>
               <p>{[q.warrantyTerms, q.specDiffNotes].filter(Boolean).join(' · ')}</p>
               {selected.includes(q.id) && (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 [&_label]:min-w-0 [&_input]:mt-1 [&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:bg-surface [&_input]:p-2">
                   <label>
-                    {t('buyer.rfq.colUnitPrice')} (CNY){' '}
+                    {t('buyer.rfq.buyerPrice')} (CNY){' '}
                     <input
                       name={q.id + '-price'}
                       required
                       type="number"
                       step="0.0001"
                       min="0.0001"
-                      defaultValue={q.unitPriceCny}
                     />
                   </label>
                   <label>
@@ -167,18 +271,60 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                     </label>
                   ))}
                   <label>
-                    {t('buyer.rfq.advice')} <textarea name={q.id + '-notes'} maxLength={2000} />
+                    {t('buyer.rfq.advice')}{' '}
+                    <textarea
+                      className="mt-1 w-full rounded-md border border-line bg-surface p-2"
+                      name={q.id + '-notes'}
+                      maxLength={2000}
+                    />
                   </label>
                 </div>
               )}
             </fieldset>
           ))}
           {reminder && <p>{t('buyer.rfq.contactReminder', { channels: reminder })}</p>}
-          {publish.error && <Notice variant="danger">{publish.error.message}</Notice>}
+          {error && <Notice variant="danger">{error}</Notice>}
           <Button type="submit" disabled={!selected.length || publish.isPending}>
-            {t('buyer.rfq.publishOptions')}
+            {t('buyer.rfq.reviewOptions')}
           </Button>
         </form>
+        {review && !publish.isSuccess && (
+          <section className="space-y-4">
+            <Notice variant="info" title={t('buyer.rfq.reviewOptions')}>
+              {t('buyer.rfq.reviewReminder')}
+            </Notice>
+            <OptionsComparison
+              quantity={request.quantity}
+              options={review.preview}
+              fileNames={Object.fromEntries(
+                Object.entries(files).map(([id, list]) => [id, list.map((file) => file.name)]),
+              )}
+            />
+            {publish.error && <Notice variant="danger">{publish.error.message}</Notice>}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={publish.isPending}
+                onClick={() => {
+                  setReview(null);
+                  publish.reset();
+                }}
+              >
+                {t('common.edit')}
+              </Button>
+              <Button
+                type="button"
+                loading={publish.isPending}
+                disabled={publish.isPending}
+                onClick={() => publish.mutate(review.drafts)}
+              >
+                {t('buyer.rfq.publishOptions')}
+              </Button>
+            </div>
+          </section>
+        )}
+        {publish.isSuccess && <Notice variant="info">{t('buyer.rfq.optionsSent')}</Notice>}
       </AsyncStateView>
     </Card>
   );

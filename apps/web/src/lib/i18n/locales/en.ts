@@ -1129,6 +1129,13 @@ export const en: TranslationShape = {
       certificates: 'Certifications',
       licence: 'Chinese business licence',
       verified: 'Verified',
+      internalCost: 'Internal cost',
+      buyerPrice: 'Buyer unit price',
+      reviewOptions: 'Review supplier profiles and offers',
+      reviewReminder:
+        'Check prices, specifications, notes and each attachment. Remove contacts, sourcing channels and internal costs before sending.',
+      checkAmounts: 'Check the CNY unit price and exchange rate. Both must be positive.',
+      checkUpload: 'This file has not passed the safety check. Retry later or choose another file.',
       publishOptions: 'Send options to buyer',
       optionsSent: 'Supplier options sent',
       contactReminder: 'Follow up via {{channels}}',

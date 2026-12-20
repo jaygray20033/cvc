@@ -60,7 +60,7 @@ export function PublishedOptionsTable({
   requestId: string;
   quantity: number | null;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const client = useQueryClient();
   const [selected, setSelected] = useState<PublishedSourcingOption | null>(null);
@@ -77,12 +77,58 @@ export function PublishedOptionsTable({
   });
   const options = query.data ?? [];
   if (query.isSuccess && !options.length) return null;
+  return (
+    <Card>
+      <CardHeader title={t('buyer.rfq.optionHeading')} />
+      <AsyncStateView
+        isLoading={query.isLoading}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+      >
+        <OptionsComparison
+          requestId={requestId}
+          options={options}
+          quantity={quantity}
+          onSelect={setSelected}
+        />
+        {select.error && <Notice variant="danger">{select.error.message}</Notice>}
+        <ConfirmDialog
+          open={!!selected}
+          onClose={() => setSelected(null)}
+          loading={select.isPending}
+          title={t('buyer.rfq.openOption')}
+          description={selected?.optionLabel}
+          confirmLabel={t('buyer.rfq.openOption')}
+          onConfirm={() => {
+            if (selected) select.mutate(selected.id, { onError: () => setSelected(null) });
+          }}
+        />
+      </AsyncStateView>
+    </Card>
+  );
+}
+
+export function OptionsComparison({
+  requestId,
+  quantity,
+  options,
+  onSelect,
+  fileNames,
+}: {
+  requestId?: string;
+  quantity: number | null;
+  options: PublishedSourcingOption[];
+  onSelect?: (option: PublishedSourcingOption) => void;
+  fileNames?: Record<string, string[]>;
+}) {
+  const { t, i18n } = useTranslation();
   const rows: [string, (option: PublishedSourcingOption) => string | number | null | undefined][] =
     [
       [
         t('buyer.rfq.colUnitPrice'),
         (o) =>
-          o.displayUnitPriceCny && formatMoney(o.displayUnitPriceCny, Currency.CNY, i18n.language),
+          o.displayUnitPriceCny &&
+          formatMoney(o.displayUnitPriceCny, Currency.CNY, i18n.language, 4),
       ],
       [
         t('buyer.rfq.estimatedVnd'),
@@ -117,127 +163,105 @@ export function PublishedOptionsTable({
     ),
   );
   return (
-    <Card>
-      <CardHeader title={t('buyer.rfq.optionHeading')} />
-      <AsyncStateView
-        isLoading={query.isLoading}
-        error={query.error}
-        onRetry={() => void query.refetch()}
+    <div className="overflow-x-auto">
+      <table
+        style={{ minWidth: '100%', width: 'max-content' }}
+        className="border-separate border-spacing-0 text-left text-sm"
       >
-        <div className="overflow-x-auto">
-          <table
-            style={{ minWidth: '100%', width: 'max-content' }}
-            className="border-separate border-spacing-0 text-left text-sm"
-          >
-            <thead>
-              <tr>
-                <th style={{ left: 0, zIndex: 1 }} className="sticky bg-white p-3">
-                  {t('buyer.rfq.criterion')}
-                </th>
-                {options.map((o) => (
-                  <th key={o.id} scope="col" className="min-w-44 bg-surface-alt p-3">
-                    {o.optionLabel}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row" style={{ left: 0, zIndex: 1 }} className="sticky bg-white p-3">
-                  {t('buyer.rfq.proposalMedia')}
-                </th>
-                {options.map((o) => (
-                  <td className="p-3" key={o.id}>
-                    {o.mediaFileIds?.length
-                      ? o.mediaFileIds.map((fileId, index) => (
-                          <ProposalFile
-                            key={fileId}
-                            fileId={fileId}
-                            optionId={o.id}
-                            requestId={requestId}
-                            label={
-                              o.optionLabel +
-                              ' · ' +
-                              t('buyer.rfq.proposalMedia') +
-                              ' ' +
-                              (index + 1)
-                            }
-                          />
-                        ))
-                      : '—'}
-                  </td>
-                ))}
-              </tr>
-              {rows.map(([label, value]) => (
-                <tr key={label}>
-                  <th
-                    scope="row"
-                    style={{ left: 0, zIndex: 1 }}
-                    className="sticky max-w-36 border-b border-line bg-white p-3"
-                  >
-                    {label}
-                  </th>
-                  {options.map((o) => (
-                    <td key={o.id} className="border-b border-line p-3">
-                      {value(o) ?? '—'}
-                    </td>
-                  ))}
-                </tr>
+        <thead>
+          <tr>
+            <th style={{ left: 0, zIndex: 1 }} className="sticky bg-white p-3">
+              {t('buyer.rfq.criterion')}
+            </th>
+            {options.map((o) => (
+              <th key={o.id} scope="col" className="min-w-44 bg-surface-alt p-3">
+                {o.optionLabel}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row" style={{ left: 0, zIndex: 1 }} className="sticky bg-white p-3">
+              {t('buyer.rfq.proposalMedia')}
+            </th>
+            {options.map((o) => (
+              <td className="p-3" key={o.id}>
+                {!requestId
+                  ? fileNames?.[o.id]?.join(', ') || '—'
+                  : o.mediaFileIds?.length
+                    ? o.mediaFileIds.map((fileId, index) => (
+                        <ProposalFile
+                          key={fileId}
+                          fileId={fileId}
+                          optionId={o.id}
+                          requestId={requestId}
+                          label={
+                            o.optionLabel + ' · ' + t('buyer.rfq.proposalMedia') + ' ' + (index + 1)
+                          }
+                        />
+                      ))
+                    : '—'}
+              </td>
+            ))}
+          </tr>
+          {rows.map(([label, value]) => (
+            <tr key={label}>
+              <th
+                scope="row"
+                style={{ left: 0, zIndex: 1 }}
+                className="sticky max-w-36 border-b border-line bg-white p-3"
+              >
+                {label}
+              </th>
+              {options.map((o) => (
+                <td key={o.id} className="border-b border-line p-3">
+                  {value(o) ?? '—'}
+                </td>
               ))}
-              {Array.from(specLabels, ([key, label]) => (
-                <tr key={key}>
-                  <th
-                    scope="row"
-                    style={{ left: 0, zIndex: 1 }}
-                    className="sticky border-b bg-white p-3"
-                  >
-                    {label}
-                  </th>
-                  {options.map((option) => {
-                    const row = option.specComparisonRows?.find((s) => s.key === key);
-                    return (
-                      <td className="border-b p-3" key={option.id}>
-                        {row ? (
-                          <span className={row.matches ? 'bg-green-100 p-1' : 'bg-yellow-100 p-1'}>
-                            {t(row.matches ? 'buyer.rfq.specExact' : 'buyer.rfq.specDifferent')} ·{' '}
-                            {row.offered} {row.unit}
-                            {!row.matches && ` (← ${row.requested} ${row.unit})`}
-                          </span>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-              <tr>
-                <th scope="row" style={{ left: 0, zIndex: 1 }} className="sticky bg-white p-3">
-                  {t('common.actions')}
-                </th>
-                {options.map((option) => (
-                  <td key={option.id} className="p-3">
-                    <Button onClick={() => setSelected(option)}>{t('buyer.rfq.openOption')}</Button>
+            </tr>
+          ))}
+          {Array.from(specLabels, ([key, label]) => (
+            <tr key={key}>
+              <th
+                scope="row"
+                style={{ left: 0, zIndex: 1 }}
+                className="sticky border-b bg-white p-3"
+              >
+                {label}
+              </th>
+              {options.map((option) => {
+                const row = option.specComparisonRows?.find((s) => s.key === key);
+                return (
+                  <td className="max-w-72 border-b p-3 [overflow-wrap:anywhere]" key={option.id}>
+                    {row ? (
+                      <span className={row.matches ? 'bg-green-100 p-1' : 'bg-yellow-100 p-1'}>
+                        {t(row.matches ? 'buyer.rfq.specExact' : 'buyer.rfq.specDifferent')} ·{' '}
+                        {row.offered} {row.unit}
+                        {!row.matches && ` (← ${row.requested} ${row.unit})`}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
                   </td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        {select.error && <Notice variant="danger">{select.error.message}</Notice>}
-        <ConfirmDialog
-          open={!!selected}
-          onClose={() => setSelected(null)}
-          loading={select.isPending}
-          title={t('buyer.rfq.openOption')}
-          description={selected?.optionLabel}
-          confirmLabel={t('buyer.rfq.openOption')}
-          onConfirm={() => {
-            if (selected) select.mutate(selected.id, { onError: () => setSelected(null) });
-          }}
-        />
-      </AsyncStateView>
-    </Card>
+                );
+              })}
+            </tr>
+          ))}
+          {onSelect && (
+            <tr>
+              <th scope="row" style={{ left: 0, zIndex: 1 }} className="sticky bg-white p-3">
+                {t('common.actions')}
+              </th>
+              {options.map((option) => (
+                <td key={option.id} className="p-3">
+                  <Button onClick={() => onSelect(option)}>{t('buyer.rfq.openOption')}</Button>
+                </td>
+              ))}
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
   );
 }

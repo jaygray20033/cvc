@@ -33,7 +33,9 @@ import {
   assertPiiFreeNotesForCn,
   buildAnonymizedSupplierSummary,
   CN_SOURCING_TASK_SELECT,
+  hasWarehouseEvidence,
   normalizeAssignedCnTeams,
+  proposalText,
 } from './sourcing-data-access';
 import {
   SourcingDataSeparationService,
@@ -51,6 +53,24 @@ import type {
 } from './vn-intake.dto';
 
 const POST_SLA_STATUSES = new Set<string>(['PROPOSALS_PUBLISHED', 'DEAL_ROOM_OPENED']);
+
+type ReviewQuote = Prisma.WarehouseQuoteHistoryGetPayload<{ include: { warehouseSupplier: true } }>;
+
+function supplierSecrets(quote: ReviewQuote) {
+  const s = quote.warehouseSupplier;
+  return [
+    s.legalNameZh,
+    s.displayNameVi,
+    s.unifiedSocialCreditCode,
+    s.contactName,
+    s.contactPhone,
+    s.contactWechat,
+    s.websiteUrl,
+    s.source1688Url,
+    quote.sourceNote,
+    s.internalNotes,
+  ].filter((value) => value && value.trim().length >= 2);
+}
 
 function stripVietnameseDiacritics(input: string): string {
   return input
@@ -1266,30 +1286,48 @@ export class VnIntakeService {
   }
 
   async proposalCandidates(actor: AccessPayload, requestId: string) {
-    await this.requireVnActorContext(actor);
-    return this.prisma.warehouseQuoteHistory.findMany({
+    const ctx = await this.requireVnActorContext(actor);
+    const sheet = await this.prisma.sourcingIntakeSheet.findFirst({
+      where: { requestId, request: { deletedAt: null } },
+      select: { claimedByVnUserId: true, request: { select: { status: true } } },
+    });
+    if (!sheet) throw new NotFoundException('Không tìm thấy phiếu.');
+    if (!ctx.isVnLead && sheet.claimedByVnUserId !== actor.sub) throw new ForbiddenException();
+    this.assertCanMutateSheet(ctx, actor.sub, sheet);
+    const quotes = await this.prisma.warehouseQuoteHistory.findMany({
       where: { rfqId: requestId },
       orderBy: { quotedAt: 'desc' },
-      select: {
-        id: true,
-        unitPriceCny: true,
-        exchangeRateVnd: true,
-        moq: true,
-        incoterms: true,
-        leadTimeDays: true,
-        warrantyTerms: true,
-        specDiffNotes: true,
-        sourceChannel: true,
-        validUntil: true,
-        currency: true,
-        sourceNote: true,
-        quotedAt: true,
-        quotedByUserId: true,
-        cnTaskId: true,
-        quoteAttachmentFileIds: true,
+      include: {
         quotedByUser: { select: { profile: { select: { displayName: true } } } },
-        warehouseSupplier: { select: { legalNameZh: true } },
+        warehouseSupplier: true,
       },
+    });
+    return quotes.map((q) => {
+      const secrets = supplierSecrets(q);
+      return {
+        id: q.id,
+        unitPriceCny: q.unitPriceCny,
+        exchangeRateVnd: q.exchangeRateVnd,
+        quantity: q.quantity,
+        unit: q.unit,
+        moq: q.moq,
+        incoterms: q.incoterms,
+        leadTimeDays: q.leadTimeDays,
+        warrantyTerms: proposalText(q.warrantyTerms, secrets),
+        specDiffNotes: q.specDiffNotes,
+        sourceChannel: q.sourceChannel,
+        validUntil: q.validUntil,
+        currency: q.currency,
+        sourceNote: q.sourceNote,
+        quotedAt: q.quotedAt,
+        quotedByUserId: q.quotedByUserId,
+        cnTaskId: q.cnTaskId,
+        quoteAttachmentFileIds: q.quoteAttachmentFileIds,
+        quotedByUser: q.quotedByUser,
+        warehouseSupplier: { legalNameZh: q.warehouseSupplier.legalNameZh },
+        identityReviewRequired: q.warehouseSupplier.identityReviewRequired,
+        anonymizedSupplierSummary: buildAnonymizedSupplierSummary(q.warehouseSupplier, secrets),
+      };
     });
   }
 
@@ -1334,8 +1372,18 @@ export class VnIntakeService {
       if (quotes.length !== input.options.length)
         throw new UnprocessableEntityException('Invalid quotes for request');
       const specs = buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs);
+      const allSecrets = quotes.flatMap(supplierSecrets);
       for (const [index, option] of input.options.entries()) {
         const quote = quotes.find((q) => q.id === option.quoteId)!;
+        if (
+          [option.notes, ...option.specs.map((s) => s.offered)].some(
+            (value) => value && !proposalText(value, allSecrets),
+          )
+        )
+          throw new UnprocessableEntityException({
+            code: 'PROPOSAL_PRIVATE_DATA',
+            message: 'Hãy bỏ tên NCC, thông tin liên hệ và dữ liệu nội bộ khỏi nội dung gửi khách.',
+          });
         const price = new Prisma.Decimal(option.priceCny);
         const rate = new Prisma.Decimal(option.exchangeRate);
         const displayVnd = price.mul(rate).toDecimalPlaces(2);
@@ -1360,14 +1408,16 @@ export class VnIntakeService {
           const available = await tx.fileObject.count({
             where: {
               id: { in: mediaFileIds },
+              ownerType: 'user',
               ownerId: actor.sub,
               purpose: 'general',
+              isPublic: false,
               status: 'READY',
-              scanStatus: { notIn: ['INFECTED', 'ERROR'] },
+              scanStatus: 'CLEAN',
               declaredMime: { in: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
             },
           });
-          if (available !== mediaFileIds.length)
+          if (available !== mediaFileIds.length || (await hasWarehouseEvidence(tx, mediaFileIds)))
             throw new UnprocessableEntityException('Invalid proposal attachment');
         }
         const code = String(index + 1).padStart(2, '0');
@@ -1385,12 +1435,12 @@ export class VnIntakeService {
             incoterms: quote.incoterms,
             taxIncluded: quote.taxIncluded,
             leadTimeDays: quote.leadTimeDays,
-            warrantyTerms: quote.warrantyTerms,
+            warrantyTerms: proposalText(quote.warrantyTerms, allSecrets),
             specMatchStatus: quote.specMatchStatus,
             specComparisonRows: rows,
             mediaFileIds,
             anonymizedSupplierSummary: {
-              ...buildAnonymizedSupplierSummary(quote.warehouseSupplier),
+              ...buildAnonymizedSupplierSummary(quote.warehouseSupplier, allSecrets),
             },
             cvcAdvisorNotes: option.notes,
             publishedAt,

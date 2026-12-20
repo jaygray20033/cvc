@@ -108,6 +108,8 @@ describe('Phase 6A.1 static & foundation invariants (F8, F9, F12)', () => {
     expect(formatMoney('12500000', Currency.VND, 'en')).toBe('12,500,000 ₫');
     expect(formatMoney('999999999999999', Currency.VND, 'en')).toBe('999,999,999,999,999 ₫');
     expect(formatMoney('3680.50', Currency.CNY, 'vi')).toBe('3.680,5 CNY');
+    expect(formatMoney('11.9281', Currency.CNY, 'vi', 4)).toBe('11,9281 CNY');
+    expect(formatMoney('0.0001', Currency.CNY, 'zh', 4)).toBe('0.0001 CNY');
     expect(formatMoney('3680.25', Currency.CNY, 'en')).toBe('3,680.25 CNY');
     expect(formatMoney('3680.25', Currency.CNY, 'zh')).toBe('3,680.25 CNY');
   });

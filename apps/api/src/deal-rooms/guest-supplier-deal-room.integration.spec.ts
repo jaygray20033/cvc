@@ -17,6 +17,7 @@ describeSourcingDb('H7 guest supplier session', () => {
           .post(f.vnPath(id) + '/proposals')
           .set(f.vn.auth)
           .send({
+            reviewed: true,
             options: [
               { quoteId: quote.id, priceCny: '15', exchangeRate: '3500', notes: '', specs: [] },
             ],
