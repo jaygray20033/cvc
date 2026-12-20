@@ -1,5 +1,6 @@
 import type {
   CnIndustrialClusterEntry,
+  CnQuoteSource,
   CnSourcingChannel,
   CnSourcingTeamDefinition,
   CnTeamCode,
@@ -75,6 +76,9 @@ export interface CnSourcingQueueResponse {
 }
 
 export interface CnWarehouseSupplierOption {
+  account: 'linked' | 'external';
+  canUseInternal: boolean;
+  firstSourceChannel: string | null;
   id: string;
   legalNameZh: string;
   displayNameVi: string | null;
@@ -183,6 +187,7 @@ export interface CnSourcingTaskDetailResponse {
       nameZh: string | null;
       defaultUnit: string;
       quotes: Array<{
+        sourceChannel: string | null;
         id: string;
         quotedAt: string;
         unitPriceCny: string;
@@ -218,7 +223,7 @@ export interface CnSupplierOptionSubmissionPayload {
   businessLicenseFileId?: string | null;
   businessCardFileId?: string | null;
   legalVerificationConfirmed: boolean;
-  sourceChannel: CnSourcingChannel;
+  sourceChannel: CnQuoteSource;
   sourceNote?: string;
   validUntil?: string;
   unitPriceCny: string;
@@ -270,9 +275,14 @@ export const cnSourcingApi = {
       { signal },
     ),
 
-  searchSuppliers: (params: { q?: string; province?: string } = {}, signal?: AbortSignal) =>
+  searchSuppliers: (
+    params: { id?: string; q?: string; province?: string; account?: 'linked' | 'external' } = {},
+    signal?: AbortSignal,
+  ) =>
     apiRequest<{ items: CnWarehouseSupplierOption[] }>(
       `/api/v1/staff/cn-sourcing/suppliers${buildQuery({
+        account: params.account,
+        id: params.id,
         q: params.q,
         province: params.province,
         limit: 25,

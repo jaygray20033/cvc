@@ -71,7 +71,11 @@ describeSourcingDb('I5.1 admin → VN → CN → supplier warehouse', () => {
         .set(member.auth)
         .expect(200);
       const older = await db.warehouseSupplier.create({
-        data: { legalNameZh: f.supplierName, firstSourceChannel: 'FAIR_WECHAT' },
+        data: {
+          legalNameZh: f.supplierName,
+          firstSourceChannel: 'FAIR_WECHAT',
+          supplierId: (await f.registeredSupplier()).supplierId,
+        },
       });
       const names = [f.supplierName + '甲', f.supplierName + '乙'];
       f.supplierNames.push(...names);

@@ -3,6 +3,126 @@ import { CN_SOURCING_CHANNELS } from '@cvc/shared';
 import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
 
 describeSourcingDb('I2.1 internal supplier discovery', () => {
+  it('J5.2 separates a direct recontact from both TTH and the original discovery source', async () => {
+    const f = await createSourcingFixture();
+    try {
+      const first = await f.quote('12.50');
+      const original = await f.prisma.warehouseQuoteHistory.findFirstOrThrow({
+        where: { rfqId: first },
+      });
+      const id = original.warehouseSupplierId;
+      const search = (account: string) =>
+        f.api
+          .get('/api/v1/staff/cn-sourcing/suppliers')
+          .query({ q: f.key, account })
+          .set(f.cn.auth)
+          .expect(200);
+      const external = await search('external');
+      expect(external.body.items).toMatchObject([
+        {
+          id,
+          account: 'external',
+          canUseInternal: false,
+          firstSourceChannel: '1688',
+          supplierContactWechat: 'wx-' + f.key,
+        },
+      ]);
+      expect((await search('linked')).body.items).toHaveLength(0);
+      const next = await f.prepareQuote();
+      const submit = (path: string, sourceChannel: string, channels: string[], existing = true) =>
+        f.api
+          .post(path + '/submit-results')
+          .set(f.cn.auth)
+          .send({
+            sourcingChannelsUsed: channels,
+            options: [
+              {
+                sourceChannel,
+                quantity: 250,
+                unitPriceCny: '15',
+                sourceNote: 'private-contact',
+                ...(existing
+                  ? { existingWarehouseSupplierId: id }
+                  : { legalNameZh: f.supplierName }),
+              },
+            ],
+          });
+      await submit(next.taskPath, 'INTERNAL_DB', ['INTERNAL_DB']).expect(422);
+      await submit(next.taskPath, 'DIRECT_RECONTACT', ['DIRECT_RECONTACT']).expect(400);
+      await submit(next.taskPath, 'DIRECT_RECONTACT', [], false).expect(400);
+      await submit(next.taskPath, '1688', []).expect(400);
+      const direct = await submit(next.taskPath, 'DIRECT_RECONTACT', []).expect(200);
+      expect(direct.body.task.sourcingChannelsUsed).toEqual([]);
+      expect(direct.body.task.submittedQuotes).toMatchObject([
+        {
+          sourceChannel: 'DIRECT_RECONTACT',
+          supplier: { account: 'external', firstSourceChannel: '1688' },
+        },
+      ]);
+      const history = await f.prisma.warehouseQuoteHistory.findFirstOrThrow({
+        where: { rfqId: next.id },
+        include: { warehouseSupplier: true },
+      });
+      expect(history.warehouseSupplier).toMatchObject({
+        id,
+        firstSourceChannel: '1688',
+        supplierId: null,
+      });
+      const day = '2039-03-12';
+      await f.prisma.warehouseQuoteHistory.update({
+        where: { id: history.id },
+        data: { quotedAt: new Date(day + 'T10:00:00Z') },
+      });
+      const report = await f.api
+        .get('/api/v1/staff/sourcing-warehouse/reports/summary')
+        .set(f.vn.auth)
+        .query({ from: day, to: day, group: 'source' })
+        .expect(200);
+      expect(report.body.groups).toMatchObject([{ key: 'DIRECT_RECONTACT', quotes: 1, added: 0 }]);
+      const third = await f.prepareQuote();
+      const linked = await f.registeredSupplier();
+      await f.prisma.warehouseSupplier.update({
+        where: { id },
+        data: { supplierId: linked.supplierId },
+      });
+      expect((await search('external')).body.items).toHaveLength(0);
+      const found = await search('linked');
+      expect(found.body.items).toMatchObject([
+        { account: 'linked', canUseInternal: true, firstSourceChannel: '1688' },
+      ]);
+      expect(found.text).not.toMatch(/emailVerifiedAt|userRoles|accounts|_count/);
+      await submit(third.taskPath, 'DIRECT_RECONTACT', []).expect(422);
+      const account = { userId: linked.userId };
+      await f.prisma.supplierAccount.update({ where: account, data: { status: 'SUSPENDED' } });
+      expect((await search('linked')).body.items[0].canUseInternal).toBe(false);
+      await submit(third.taskPath, 'INTERNAL_DB', ['INTERNAL_DB']).expect(422);
+      await f.prisma.supplierAccount.update({ where: account, data: { status: 'ACTIVE' } });
+      await f.prisma.user.update({ where: { id: linked.userId }, data: { emailVerifiedAt: null } });
+      await submit(third.taskPath, 'INTERNAL_DB', ['INTERNAL_DB']).expect(422);
+      await f.prisma.user.update({
+        where: { id: linked.userId },
+        data: { emailVerifiedAt: new Date() },
+      });
+      await submit(third.taskPath, 'INTERNAL_DB', ['INTERNAL_DB']).expect(200);
+      expect(
+        await f.prisma.warehouseQuoteHistory.count({ where: { warehouseSupplierId: id } }),
+      ).toBe(3);
+      expect(
+        (await f.prisma.warehouseSupplier.findUniqueOrThrow({ where: { id } })).firstSourceChannel,
+      ).toBe('1688');
+      await f.prisma.warehouseAccess.create({
+        data: { userId: f.cn.id, contacts: false, costs: false, exportExcel: false },
+      });
+      const hidden = await search('linked');
+      expect(hidden.body.items[0].supplierContactWechat).toBeNull();
+      const masked = await f.api.get(third.taskPath).set(f.cn.auth).expect(200);
+      expect(masked.text).not.toContain('wx-' + f.key);
+      expect(masked.text).not.toContain('13801057719');
+    } finally {
+      await f.close();
+    }
+  }, 90000);
+
   it('J5.1 keeps checked channels separate from the actual sources and private notes', async () => {
     const f = await createSourcingFixture();
     try {
@@ -92,7 +212,10 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
       ]).expect(422);
       expect(await f.prisma.warehouseQuoteHistory.count({ where: { rfqId: id } })).toBe(0);
       const existing = await f.prisma.warehouseSupplier.create({
-        data: { legalNameZh: f.supplierName },
+        data: {
+          legalNameZh: f.supplierName,
+          supplierId: (await f.registeredSupplier()).supplierId,
+        },
       });
       const options = CN_SOURCING_CHANNELS.map((sourceChannel) => {
         const legalNameZh = f.supplierName + '-' + sourceChannel;

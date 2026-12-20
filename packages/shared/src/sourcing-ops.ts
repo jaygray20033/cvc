@@ -130,6 +130,10 @@ export const CN_SOURCING_CHANNELS = [
 
 export type CnSourcingChannel = (typeof CN_SOURCING_CHANNELS)[number];
 
+// A direct follow-up is an outcome on a quote, never a seventh discovery channel.
+export const CN_QUOTE_SOURCES = [...CN_SOURCING_CHANNELS, 'DIRECT_RECONTACT'] as const;
+export type CnQuoteSource = (typeof CN_QUOTE_SOURCES)[number];
+
 export function normalizeCnSourcingChannels(value: unknown): CnSourcingChannel[] {
   if (!Array.isArray(value)) return [];
   const valid = new Set<string>(CN_SOURCING_CHANNELS);

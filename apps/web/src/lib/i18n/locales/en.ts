@@ -3260,7 +3260,17 @@ export const en: TranslationShape = {
     colTeams: 'Teams',
     channelsSectionTitle: 'Check Reviewed Sourcing Channels (6 Standard Sources)',
     channelsSectionSubtitle:
-      'Check all channels searched. In step 3, select one actual source per option. Only authorized staff can see sources and notes.',
+      'Check the channels searched. For a direct follow-up only, choose a saved external supplier in step 3 and select Direct follow-up. Sources and notes are internal.',
+    channelDIRECT_RECONTACT: 'Direct follow-up',
+    externalSupplier: 'External supplier',
+    registeredSupplier: 'Registered with TTH',
+    unavailableLink: 'Linked · Ineligible for source 1',
+    quoteOrigin: 'Source of this quote',
+    searchWarehouse: 'Search by name, registration code or location',
+    allSuppliers: 'All suppliers',
+    lookupFailed: 'Could not load supplier records.',
+    noMatches: 'No matching suppliers.',
+    supplierContact: 'Supplier contact',
     reviewChannels: 'Review searched channels in step 2',
     channelINTERNAL_DB: 'Source 1 · Suppliers registered with TTH',
     channelINTERNAL_DBDesc:
@@ -3302,9 +3312,8 @@ export const en: TranslationShape = {
     cityPlaceholder: 'e.g., 中山市',
     clusterLabel: 'Industrial Cluster / Zone',
     clusterPlaceholder: 'e.g., 古镇灯饰产业带',
-    selectSource: 'Select a channel checked in step 2',
-    requireSource:
-      'Select a checked channel for each supplier. Internal sourcing requires an existing supplier.',
+    selectSource: 'Choose the source of this quote',
+    requireSource: 'Select a checked channel or a direct follow-up with a saved external supplier.',
     sourceNoteLabel: 'Source details (internal)',
     sourceHint: 'Link, platform, location or referrer',
     unconfirmedSource: 'Unverified source',
@@ -3353,7 +3362,8 @@ export const en: TranslationShape = {
       'e.g., Vetted 3 Guzhen factories; Option 2 offers best EXW price with verified license...',
     saveProgressAction: 'Save Channels & Draft',
     submitResultsAction: 'Submit Results to Vietnam / 提交寻源结果',
-    validationChannelRequired: 'Check at least 1 reviewed sourcing channel before submitting.',
+    validationChannelRequired:
+      'Check the channels searched or select Direct follow-up for an external supplier.',
     validationSupplierRequired:
       'Each option must pick a warehouse supplier or enter a Chinese legal name and valid CNY unit price.',
     validationSpecDiffRequired:

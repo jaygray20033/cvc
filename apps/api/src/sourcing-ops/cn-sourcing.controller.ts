@@ -54,7 +54,8 @@ export class CnSourcingController {
 
   @Get('suppliers')
   @ApiOperation({
-    summary: '检索数据仓已有供应商（防重录入）/ Tra cứu nhà cung cấp có sẵn trong kho nội bộ',
+    summary:
+      '检索已入驻及外部供应商 / Tra cứu NCC trong kho theo id, q, province và account (linked hoặc external)',
   })
   searchWarehouseSuppliers(
     @CurrentUser() user: AccessPayload,
@@ -112,7 +113,7 @@ export class CnSourcingController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      '每个方案须选择一个已核查的实际来源 / Mỗi phương án báo giá CNY phải có một nguồn trong các kênh đã tra cứu. Nguồn và ghi chú chỉ dùng nội bộ.',
+      '每个方案须选择已核查的渠道或直接回访 / Mỗi báo giá phải có nguồn đã tra cứu hoặc liên hệ lại trực tiếp NCC ngoài hệ thống. Nguồn và ghi chú chỉ dùng nội bộ.',
   })
   submitResultsToVn(
     @CurrentUser() user: AccessPayload,

@@ -140,6 +140,12 @@ function buildCnSourcingHarness() {
   }> = [];
 
   const warehouseSuppliers: Array<{
+    supplier?: {
+      status: string;
+      deletedAt: null;
+      _count: { accounts: number };
+      accounts: { status: string }[];
+    };
     id: string;
     legalNameZh: string;
     displayNameVi: string | null;
@@ -153,6 +159,12 @@ function buildCnSourcingHarness() {
   }> = [
     {
       id: 'wh-sup-existing-1',
+      supplier: {
+        status: 'ACTIVE',
+        deletedAt: null,
+        _count: { accounts: 1 },
+        accounts: [{ status: 'ACTIVE' }],
+      },
       legalNameZh: '中山市古镇光耀照明科技有限公司',
       displayNameVi: 'Quang Diệu Lighting Cổ Trấn',
       unifiedSocialCreditCode: '91442000MA5100001A',

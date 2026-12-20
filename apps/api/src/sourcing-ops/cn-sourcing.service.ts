@@ -32,7 +32,13 @@ import type {
   CnSubmitResultsInput,
   CnWarehouseSupplierSearchInput,
 } from './cn-sourcing.dto';
-import { assertNoCustomerPiiInCnPayload, CN_SOURCING_TASK_SELECT } from './sourcing-data-access';
+import {
+  assertNoCustomerPiiInCnPayload,
+  CN_SOURCING_TASK_SELECT,
+  CN_SUPPLIER_LINK_SELECT,
+  cnSupplierView,
+  warehouseContact,
+} from './sourcing-data-access';
 import {
   SourcingDataSeparationService,
   type StaffSourcingContext,
@@ -293,6 +299,9 @@ export class CnSourcingService {
     await this.requireCnActorContext(actor);
 
     const whereAnd: Prisma.WarehouseSupplierWhereInput[] = [];
+    if (query.id) whereAnd.push({ id: query.id });
+    const linked = { supplier: { is: { accounts: { some: {} } } } };
+    if (query.account) whereAnd.push(query.account === 'linked' ? linked : { NOT: linked });
     if (query.province) {
       whereAnd.push({ province: { contains: query.province } });
     }
@@ -311,7 +320,7 @@ export class CnSourcingService {
 
     const items = await this.prisma.warehouseSupplier.findMany({
       where: whereAnd.length > 0 ? { AND: whereAnd } : undefined,
-      orderBy: [{ updatedAt: 'desc' }],
+      orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
       take: query.limit,
       select: {
         id: true,
@@ -328,17 +337,12 @@ export class CnSourcingService {
         contactWechat: true,
         businessLicenseFileId: true,
         businessCardFileId: true,
-        legalVerificationStatus: true,
+        ...CN_SUPPLIER_LINK_SELECT,
       },
     });
 
     return assertNoCustomerPiiInCnPayload({
-      items: items.map(({ contactName, contactPhone, contactWechat, ...supplier }) => ({
-        ...supplier,
-        supplierContactName: contactName,
-        supplierContactPhone: contactPhone,
-        supplierContactWechat: contactWechat,
-      })),
+      items: items.map(warehouseContact),
     });
   }
 
@@ -387,7 +391,7 @@ export class CnSourcingService {
       technicalNotes: task.intakeSheet.internalNotesForCn,
     });
 
-    // Source 1 (Internal Warehouse TTH/CVC): surface historical quotes for the same category/product
+    // History includes registered suppliers and previously contacted external factories.
     const internalWarehouseMatches = task.intakeSheet.confirmedCategoryId
       ? await this.prisma.warehouseProductSpec.findMany({
           where: { categoryId: task.intakeSheet.confirmedCategoryId },
@@ -412,6 +416,7 @@ export class CnSourcingService {
                 taxIncluded: true,
                 leadTimeDays: true,
                 warrantyTerms: true,
+                sourceChannel: true,
                 warehouseSupplier: {
                   select: {
                     id: true,
@@ -422,8 +427,10 @@ export class CnSourcingService {
                     city: true,
                     industrialCluster: true,
                     source1688Url: true,
+                    contactName: true,
+                    contactPhone: true,
                     contactWechat: true,
-                    legalVerificationStatus: true,
+                    ...CN_SUPPLIER_LINK_SELECT,
                   },
                 },
               },
@@ -529,7 +536,7 @@ export class CnSourcingService {
           sourceChannel: q.sourceChannel,
           validUntil: q.validUntil?.toISOString().slice(0, 10) ?? null,
           sourceNote: q.sourceNote,
-          supplier: q.warehouseSupplier,
+          supplier: cnSupplierView(q.warehouseSupplier),
         })),
       },
       toolkit: {
@@ -553,7 +560,8 @@ export class CnSourcingService {
             taxIncluded: qh.taxIncluded,
             leadTimeDays: qh.leadTimeDays,
             warrantyTerms: qh.warrantyTerms,
-            supplier: qh.warehouseSupplier,
+            sourceChannel: qh.sourceChannel,
+            supplier: warehouseContact(qh.warehouseSupplier),
           })),
         })),
       },
@@ -969,9 +977,8 @@ export class CnSourcingService {
             where: { id: opt.existingWarehouseSupplierId },
             select: {
               id: true,
-              legalVerificationStatus: true,
               unifiedSocialCreditCode: true,
-              identityReviewRequired: true,
+              ...CN_SUPPLIER_LINK_SELECT,
             },
           });
           if (!existingSup) {
@@ -979,6 +986,19 @@ export class CnSourcingService {
               `数据仓供应商 (${opt.existingWarehouseSupplierId}) 不存在。`,
             );
           }
+          const membership = cnSupplierView(existingSup);
+          if (opt.sourceChannel === 'INTERNAL_DB' && !membership.canUseInternal)
+            throw new UnprocessableEntityException({
+              code: 'CN_SUPPLIER_LINK_REQUIRED',
+              message:
+                '渠道 1 需要有效的 TTH 供应商账号。/ Nguồn 1 yêu cầu liên kết NCC TTH còn hiệu lực.',
+            });
+          if (opt.sourceChannel === 'DIRECT_RECONTACT' && membership.account !== 'external')
+            throw new UnprocessableEntityException({
+              code: 'CN_RECONTACT_EXTERNAL_ONLY',
+              message:
+                '直接回访仅限未入驻的供应商。/ Chỉ liên hệ lại trực tiếp NCC ngoài hệ thống đã lưu.',
+            });
           supplierId = existingSup.id;
           changes.set(supplierId, 'updated');
           if (creditCode && existingSup.unifiedSocialCreditCode?.toUpperCase() !== creditCode)
@@ -1016,6 +1036,8 @@ export class CnSourcingService {
             },
           });
         } else {
+          if (opt.sourceChannel === 'INTERNAL_DB' || opt.sourceChannel === 'DIRECT_RECONTACT')
+            throw new UnprocessableEntityException('请选择已保存的供应商。/ Hãy chọn NCC đã lưu.');
           const legalNameZh = (opt.legalNameZh ?? '').trim();
           const source1688Url = opt.source1688Url?.trim() || null;
 

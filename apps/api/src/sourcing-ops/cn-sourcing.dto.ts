@@ -1,4 +1,5 @@
 import {
+  CN_QUOTE_SOURCES,
   CN_SOURCING_CHANNELS,
   isCnTeamCode,
   normalizeCnSourcingChannels,
@@ -30,6 +31,8 @@ export const cnSourcingQueueQuerySchema = z.object({
 export type CnSourcingQueueQueryInput = z.infer<typeof cnSourcingQueueQuerySchema>;
 
 export const cnWarehouseSupplierSearchSchema = z.object({
+  id: z.string().trim().min(1).max(64).optional(),
+  account: z.enum(['linked', 'external']).optional(),
   q: z.string().trim().max(120).optional(),
   province: z.string().trim().max(100).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
@@ -88,7 +91,7 @@ export const cnSupplierOptionSubmissionSchema = z
     businessLicenseFileId: z.string().trim().max(64).nullable().optional(),
     businessCardFileId: z.string().trim().max(64).nullable().optional(),
     legalVerificationConfirmed: z.boolean().default(false),
-    sourceChannel: z.enum(CN_SOURCING_CHANNELS),
+    sourceChannel: z.enum(CN_QUOTE_SOURCES),
     sourceNote: z.string().trim().max(300).optional(),
     validUntil: z.string().date().optional(),
     unitPriceCny: z
@@ -136,23 +139,29 @@ export type CnSupplierOptionSubmissionInput = z.infer<typeof cnSupplierOptionSub
 
 export const cnSubmitResultsSchema = z
   .object({
-    sourcingChannelsUsed: checkedChannels.min(1).transform(normalizeCnSourcingChannels),
+    sourcingChannelsUsed: checkedChannels.transform(normalizeCnSourcingChannels),
     cnResultNotes: z.string().trim().max(4000).nullable().optional(),
     options: z.array(cnSupplierOptionSubmissionSchema).min(1).max(10),
   })
   .superRefine(({ options, sourcingChannelsUsed }, ctx) => {
     options.forEach((opt, index) => {
-      if (!sourcingChannelsUsed.includes(opt.sourceChannel))
+      if (
+        opt.sourceChannel !== 'DIRECT_RECONTACT' &&
+        !sourcingChannelsUsed.includes(opt.sourceChannel)
+      )
         ctx.addIssue({
           code: 'custom',
           path: ['options', index, 'sourceChannel'],
           message: 'Chọn nguồn đã tra cứu cho từng nhà cung cấp.',
         });
-      if (opt.sourceChannel === 'INTERNAL_DB' && !opt.existingWarehouseSupplierId)
+      if (
+        (opt.sourceChannel === 'INTERNAL_DB' || opt.sourceChannel === 'DIRECT_RECONTACT') &&
+        !opt.existingWarehouseSupplierId
+      )
         ctx.addIssue({
           code: 'custom',
           path: ['options', index, 'existingWarehouseSupplierId'],
-          message: 'Nguồn nội bộ cần liên kết nhà cung cấp có trong kho.',
+          message: 'Cần chọn hồ sơ nhà cung cấp đã lưu trong kho.',
         });
     });
   });

@@ -44,7 +44,15 @@ export async function warehouseWorkbook(
     ]);
   }
   add('Tổng', report.total);
-  for (const row of report.groups) add(group === 'staff' ? row.key : row.label, row);
+  for (const row of report.groups)
+    add(
+      group === 'source' && row.key === 'DIRECT_RECONTACT'
+        ? 'Liên hệ lại trực tiếp'
+        : group === 'staff'
+          ? row.key
+          : row.label,
+      row,
+    );
   sheet.getColumn(7).numFmt = '0.00%';
   sheet.columns.forEach((column, i) => {
     column.width = i === 0 ? 35 : 24;

@@ -3250,7 +3250,17 @@ export const vi = {
     colTeams: 'Đội phụ trách',
     channelsSectionTitle: 'Đánh dấu các kênh đã rà soát (6 kênh tìm nguồn chuẩn)',
     channelsSectionSubtitle:
-      'Tích tất cả nơi đã tìm. Ở bước 3, chọn một nguồn thực tế cho từng phương án. Chỉ nhân viên được phân quyền thấy nguồn và ghi chú.',
+      'Tích những kênh đã tìm. Nếu chỉ hỏi lại NCC ngoài hệ thống đã lưu, sang bước 3 và chọn Liên hệ lại trực tiếp. Nguồn và ghi chú chỉ dùng nội bộ.',
+    channelDIRECT_RECONTACT: 'Liên hệ lại trực tiếp',
+    externalSupplier: 'NCC ngoài hệ thống',
+    registeredSupplier: 'Đã tham gia TTH',
+    unavailableLink: 'Đã liên kết · Chưa đủ điều kiện nguồn 1',
+    quoteOrigin: 'Nguồn lần báo giá này',
+    searchWarehouse: 'Tìm theo tên, mã doanh nghiệp hoặc địa phương',
+    allSuppliers: 'Tất cả hồ sơ',
+    lookupFailed: 'Không tải được hồ sơ NCC.',
+    noMatches: 'Không tìm thấy NCC phù hợp.',
+    supplierContact: 'Liên hệ NCC',
     reviewChannels: 'Xem và sửa các kênh đã tìm ở bước 2',
     channelINTERNAL_DB: 'Nguồn 1 · Nhà cung cấp đã tham gia TTH',
     channelINTERNAL_DBDesc:
@@ -3291,8 +3301,8 @@ export const vi = {
     cityPlaceholder: 'Ví dụ: 中山市',
     clusterLabel: 'Cụm công nghiệp / Chợ chuyên ngành',
     clusterPlaceholder: 'Ví dụ: 古镇灯饰产业带',
-    selectSource: 'Chọn nguồn đã tích ở bước 2',
-    requireSource: 'Chọn nguồn đã tra cứu cho từng NCC. Nếu dùng kho nội bộ, hãy chọn NCC có sẵn.',
+    selectSource: 'Chọn nguồn của lần báo giá này',
+    requireSource: 'Chọn kênh đã tìm hoặc liên hệ lại trực tiếp NCC ngoài hệ thống đã lưu.',
     sourceNoteLabel: 'Chi tiết nguồn (nội bộ)',
     sourceHint: 'Link, nền tảng, địa điểm hoặc người giới thiệu',
     unconfirmedSource: 'Nguồn chưa xác minh',
@@ -3342,7 +3352,8 @@ export const vi = {
       'Ví dụ: Đã thẩm định 3 xưởng gốc tại Cổ Trấn, Phương án 2 có giá EXW tốt nhất và đủ giấy phép kinh doanh...',
     saveProgressAction: 'Lưu kênh & bản nháp',
     submitResultsAction: 'Gửi kết quả về Việt Nam / 提交寻源结果',
-    validationChannelRequired: 'Vui lòng đánh dấu ít nhất 1 kênh tìm nguồn đã rà soát.',
+    validationChannelRequired:
+      'Tích kênh đã tìm hoặc chọn Liên hệ lại trực tiếp cho NCC ngoài hệ thống.',
     validationSupplierRequired:
       'Mỗi phương án cần chọn NCC trong kho hoặc nhập tên pháp lý công ty TQ và đơn giá CNY hợp lệ.',
     validationSpecDiffRequired:

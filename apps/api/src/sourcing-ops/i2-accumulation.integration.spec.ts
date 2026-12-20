@@ -42,7 +42,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
       const next = await f.prepareQuote();
       const linked = {
         existingWarehouseSupplierId: original.id,
-        sourceChannel: 'INTERNAL_DB',
+        sourceChannel: 'DIRECT_RECONTACT',
         quantity: 300,
         unitPriceCny: '16.0001',
       };

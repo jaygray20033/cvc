@@ -358,10 +358,14 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
             quotes: [
               {
                 id: 'wh-quote-1',
+                sourceChannel: 'ALIBABA',
                 unitPriceCny: '85.00',
                 unit: '套',
                 supplier: {
                   id: 'wh-sup-existing-1',
+                  firstSourceChannel: '1688',
+                  account: 'linked',
+                  canUseInternal: true,
                   legalNameZh: '中山市古镇光耀照明科技有限公司',
                   legalVerificationStatus: 'VERIFIED',
                 },
@@ -395,7 +399,25 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
           return jsonResponse({
             items: [
               {
+                id: 'outside',
+                legalNameZh: '外部工厂',
+                account: 'external',
+                canUseInternal: false,
+                firstSourceChannel: 'FAIR_WECHAT',
+                supplierContactWechat: 'contact-wechat',
+              },
+              {
+                id: 'inactive',
+                legalNameZh: '停用工厂',
+                account: 'linked',
+                canUseInternal: false,
+                firstSourceChannel: null,
+              },
+              {
                 id: 'wh-sup-existing-1',
+                firstSourceChannel: '1688',
+                account: 'linked',
+                canUseInternal: true,
                 legalNameZh: '中山市古镇光耀照明科技有限公司',
                 displayNameVi: null,
                 unifiedSocialCreditCode: '91442000MA5100001A',
@@ -539,7 +561,23 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
 
     // Fill Option 1 (Existing supplier from warehouse + ¥82.00)
     await user.click(screen.getAllByRole('button', { name: /从数据仓选择已有供应商/ })[0]);
-    await user.selectOptions(screen.getByLabelText(/选择数据仓已有供应商/), 'wh-sup-existing-1');
+    const picker = screen.getByLabelText(/选择数据仓已有供应商/);
+    await waitFor(() => expect(picker).toBeEnabled());
+    const firstSource = screen.getAllByLabelText(/该供应商发现渠道/)[0];
+    await user.selectOptions(picker, 'outside');
+    expect(firstSource.querySelector('option[value="INTERNAL_DB"]')).toBeNull();
+    expect(firstSource.querySelector('option[value="DIRECT_RECONTACT"]')).toHaveTextContent(
+      '直接回访',
+    );
+    expect(screen.getByText(/contact-wechat/)).toBeVisible();
+    await user.selectOptions(firstSource, 'DIRECT_RECONTACT');
+    await user.selectOptions(picker, 'inactive');
+    expect(firstSource).toHaveValue('');
+    expect(firstSource.querySelector('option[value="INTERNAL_DB"]')).toBeNull();
+    expect(firstSource.querySelector('option[value="DIRECT_RECONTACT"]')).toBeNull();
+    await user.selectOptions(picker, 'wh-sup-existing-1');
+    expect(firstSource.querySelector('option[value="DIRECT_RECONTACT"]')).toBeNull();
+    expect(firstSource.querySelector('option[value="INTERNAL_DB"]')).toBeInTheDocument();
 
     const priceInputs = screen.getAllByPlaceholderText('82.50');
     await user.type(priceInputs[0], '82.00');

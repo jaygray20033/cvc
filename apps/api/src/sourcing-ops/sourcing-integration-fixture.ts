@@ -80,6 +80,20 @@ export async function createSourcingFixture(
     };
   }
 
+  async function registeredSupplier() {
+    const owner = await user('supplier');
+    const company = await prisma.supplier.create({
+      data: {
+        name: supplierName,
+        status: 'ACTIVE',
+        country: 'CN',
+        accounts: { create: { userId: owner.id, isPrimary: true } },
+      },
+    });
+    extraSupplierIds.push(company.id);
+    return { supplierId: company.id, userId: owner.id };
+  }
+
   const buyer = await user('buyer');
   const vn = await user('sales', 'VN_INTAKE');
   const cn = await user('sales', 'CN_SOURCING');
@@ -227,6 +241,7 @@ export async function createSourcingFixture(
     privateContact,
     sheet,
     user,
+    registeredSupplier,
     createRequest,
     vnPath,
     cnPath,

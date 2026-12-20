@@ -1,6 +1,7 @@
 import {
   CN_SOURCING_CHANNELS,
   type CnMacroRegion,
+  type CnQuoteSource,
   type CnSourcingChannel,
   getProvincesForCnTeam,
   SOURCING_INCOTERMS,
@@ -51,12 +52,13 @@ import {
   type CnSupplierOptionSubmissionPayload,
   type CnWarehouseSupplierOption,
 } from '../cn-sourcing-api';
+import { CnSupplierLookup, SupplierOrigin } from './CnSupplierLookup';
 import { QuoteSource } from './QuoteSource';
 
 interface OptionDraftState {
   uid: string;
   mode: 'NEW' | 'EXISTING';
-  existingWarehouseSupplierId: string;
+  existingSupplier?: CnWarehouseSupplierOption;
   legalNameZh: string;
   unifiedSocialCreditCode: string;
   province: string;
@@ -65,8 +67,8 @@ interface OptionDraftState {
   establishedYear: string;
   factoryScale: string;
   certificationsSummary: string;
-  sourceChannel: CnSourcingChannel | '';
-  sourceNotes: Partial<Record<CnSourcingChannel, string>>;
+  sourceChannel: CnQuoteSource | '';
+  sourceNotes: Partial<Record<CnQuoteSource, string>>;
   validUntil: string;
   source1688Url: string;
   websiteUrl: string;
@@ -92,6 +94,15 @@ interface OptionDraftState {
   quoteAttachmentFileIds: string[];
 }
 
+function quoteSources(option: OptionDraftState, checked: CnSourcingChannel[]): CnQuoteSource[] {
+  const supplier = option.mode === 'EXISTING' ? option.existingSupplier : undefined;
+  const choices: CnQuoteSource[] = checked.filter(
+    (ch) => ch !== 'INTERNAL_DB' || supplier?.canUseInternal,
+  );
+  if (supplier?.account === 'external') choices.push('DIRECT_RECONTACT');
+  return choices;
+}
+
 const emptyFactory = { establishedYear: '', factoryScale: '', certificationsSummary: '' };
 function createEmptyOptionDraft(
   defaultQuantity: number | null,
@@ -101,7 +112,6 @@ function createEmptyOptionDraft(
   return {
     uid: `opt-${Date.now()}-${indexSeed}`,
     mode: 'NEW',
-    existingWarehouseSupplierId: '',
     legalNameZh: '',
     unifiedSocialCreditCode: '',
     province: '',
@@ -688,11 +698,6 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     queryFn: ({ signal }) => cnSourcingApi.getTaskDetail(taskId, signal),
   });
 
-  const suppliersQuery = useQuery({
-    queryKey: ['staff', 'cn-sourcing', 'warehouse-suppliers'],
-    queryFn: ({ signal }) => cnSourcingApi.searchSuppliers({}, signal),
-  });
-
   useRealtimeSubscription({
     enabled: true,
     onEvent: (event, payload) => {
@@ -792,12 +797,15 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
 
   const submitResultsMutation = useMutation({
     mutationFn: async () => {
-      if (checkedChannels.length === 0) {
+      if (
+        !checkedChannels.length &&
+        optionsDraft.some((opt) => opt.sourceChannel !== 'DIRECT_RECONTACT')
+      ) {
         throw new Error(t('cnSourcing.validationChannelRequired'));
       }
       const payloads: CnSupplierOptionSubmissionPayload[] = [];
       for (const [index, opt] of optionsDraft.entries()) {
-        const hasExisting = opt.mode === 'EXISTING' && opt.existingWarehouseSupplierId.trim();
+        const hasExisting = opt.mode === 'EXISTING' && opt.existingSupplier;
         const hasNewName = opt.mode === 'NEW' && opt.legalNameZh.trim().length >= 2;
         if (
           opt.establishedYear &&
@@ -805,11 +813,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
             Number(opt.establishedYear) > new Date().getUTCFullYear())
         )
           throw new Error(t('supplierDirectory.invalidYear'));
-        if (
-          !opt.sourceChannel ||
-          !checkedChannels.includes(opt.sourceChannel) ||
-          (opt.sourceChannel === 'INTERNAL_DB' && !hasExisting)
-        )
+        if (!opt.sourceChannel || !quoteSources(opt, checkedChannels).includes(opt.sourceChannel))
           throw new Error(
             t('cnSourcing.optionCardHeading', { index: index + 1 }) +
               ' · ' +
@@ -823,9 +827,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           throw new Error(t('cnSourcing.validationSpecDiffRequired'));
         }
         payloads.push({
-          existingWarehouseSupplierId: hasExisting
-            ? opt.existingWarehouseSupplierId.trim()
-            : undefined,
+          existingWarehouseSupplierId: hasExisting ? hasExisting.id : undefined,
           legalNameZh: opt.mode === 'NEW' ? opt.legalNameZh.trim() : undefined,
           unifiedSocialCreditCode: opt.unifiedSocialCreditCode.trim() || undefined,
           province: opt.province.trim() || undefined,
@@ -905,9 +907,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const applyWarehouseSupplierToDraft = (sup: CnWarehouseSupplierOption) => {
     // Reusing a supplier record says nothing about the source of this particular quote.
     setOptionsDraft((prev) => {
-      const firstEmptyIdx = prev.findIndex(
-        (o) => !o.existingWarehouseSupplierId && !o.legalNameZh.trim(),
-      );
+      const firstEmptyIdx = prev.findIndex((o) => !o.existingSupplier && !o.legalNameZh.trim());
       if (firstEmptyIdx >= 0) {
         return prev.map((o, idx) =>
           idx === firstEmptyIdx
@@ -915,7 +915,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                 ...o,
                 ...emptyFactory,
                 mode: 'EXISTING',
-                existingWarehouseSupplierId: sup.id,
+                existingSupplier: sup,
                 sourceChannel: '',
                 sourceNotes: {},
                 legalVerificationConfirmed: sup.legalVerificationStatus === 'VERIFIED',
@@ -933,7 +933,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         {
           ...next,
           mode: 'EXISTING',
-          existingWarehouseSupplierId: sup.id,
+          existingSupplier: sup,
           legalVerificationConfirmed: sup.legalVerificationStatus === 'VERIFIED',
         },
       ];
@@ -1257,6 +1257,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         {sq.supplier.legalVerificationStatus}
                       </Badge>
                     </div>
+                    <SupplierOrigin supplier={sq.supplier} />
+                    <div className="mt-2 text-xs">{t('cnSourcing.quoteOrigin')}</div>
                     <QuoteSource channel={sq.sourceChannel} note={sq.sourceNote} />
                     {sq.validUntil && (
                       <p>
@@ -1264,7 +1266,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       </p>
                     )}
                     <div className="mt-2 font-mono text-base font-bold text-teal">
-                      ¥{sq.unitPriceCny} / {sq.unit}
+                      {sq.unitPriceCny ? '¥' + sq.unitPriceCny + ' / ' + sq.unit : '—'}
                     </div>
                     <div className="mt-1 flex flex-wrap gap-1">
                       <Badge tone="gray">MOQ {sq.moq}</Badge>
@@ -1558,6 +1560,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                         <div className="font-semibold text-ink">
                                           {q.supplier.legalNameZh}
                                         </div>
+                                        <SupplierOrigin supplier={q.supplier} />
+                                        <div className="mt-2 text-xs">
+                                          {t('cnSourcing.quoteOrigin')}
+                                        </div>
+                                        <QuoteSource channel={q.sourceChannel} />
                                         <div className="text-[11px] text-muted">
                                           {[q.supplier.province, q.supplier.industrialCluster]
                                             .filter(Boolean)
@@ -1566,7 +1573,9 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                       </div>
                                       <div className="flex items-center gap-3">
                                         <span className="font-mono font-bold text-teal">
-                                          ¥{q.unitPriceCny} / {q.unit}
+                                          {q.unitPriceCny
+                                            ? '¥' + q.unitPriceCny + ' / ' + q.unit
+                                            : '—'}
                                         </span>
                                         {canEdit ? (
                                           <Button
@@ -1647,7 +1656,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                     ...(opt.mode === 'EXISTING'
                                       ? {
                                           ...emptyFactory,
-                                          existingWarehouseSupplierId: '',
+                                          existingSupplier: undefined,
                                           sourceChannel: '',
                                           sourceNotes: {},
                                         }
@@ -1688,38 +1697,20 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           </div>
 
                           {opt.mode === 'EXISTING' ? (
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                              <FormField
-                                label={t('cnSourcing.selectExistingSupplierLabel')}
-                                required
-                              >
-                                {(props) => (
-                                  <Select
-                                    {...props}
-                                    disabled={!canEdit}
-                                    value={opt.existingWarehouseSupplierId}
-                                    onChange={(e) =>
-                                      updateOption(idx, {
-                                        existingWarehouseSupplierId: e.target.value,
-                                        sourceChannel: '',
-                                        sourceNotes: {},
-                                        ...emptyFactory,
-                                      })
-                                    }
-                                    options={[
-                                      {
-                                        value: '',
-                                        label: t('cnSourcing.selectExistingSupplierPlaceholder'),
-                                      },
-                                      ...(suppliersQuery.data?.items ?? []).map((s) => ({
-                                        value: s.id,
-                                        label: `${s.legalNameZh}${s.province ? ` · ${s.province}` : ''} [${s.legalVerificationStatus}]`,
-                                      })),
-                                    ]}
-                                  />
-                                )}
-                              </FormField>
-                            </div>
+                            <CnSupplierLookup
+                              selected={opt.existingSupplier}
+                              disabled={!canEdit}
+                              onSelect={(s) =>
+                                updateOption(idx, {
+                                  existingSupplier: s,
+                                  sourceChannel: '',
+                                  sourceNotes: {},
+                                  ...emptyFactory,
+                                  legalVerificationConfirmed:
+                                    s?.legalVerificationStatus === 'VERIFIED',
+                                })
+                              }
+                            />
                           ) : (
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                               <FormField label={t('cnSourcing.legalNameZhLabel')} required>
@@ -1910,14 +1901,10 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                   }
                                   options={[
                                     { value: '', label: t('cnSourcing.selectSource') },
-                                    ...checkedChannels
-                                      .filter(
-                                        (ch) => ch !== 'INTERNAL_DB' || opt.mode === 'EXISTING',
-                                      )
-                                      .map((ch) => ({
-                                        value: ch,
-                                        label: t(`cnSourcing.channel${ch}`),
-                                      })),
+                                    ...quoteSources(opt, checkedChannels).map((ch) => ({
+                                      value: ch,
+                                      label: t(`cnSourcing.channel${ch}`),
+                                    })),
                                   ]}
                                 />
                               )}

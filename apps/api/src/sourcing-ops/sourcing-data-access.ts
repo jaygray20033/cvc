@@ -8,6 +8,67 @@ import {
 import { UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+// A guest Deal Room can create an order-only company without any supplier account.
+export const CN_SUPPLIER_LINK_SELECT = {
+  firstSourceChannel: true,
+  identityReviewRequired: true,
+  legalVerificationStatus: true,
+  supplier: {
+    select: {
+      status: true,
+      deletedAt: true,
+      _count: { select: { accounts: true } },
+      accounts: {
+        where: {
+          status: 'ACTIVE',
+          user: {
+            status: 'ACTIVE',
+            emailVerifiedAt: { not: null },
+            userRoles: { some: { role: 'supplier' } },
+          },
+        },
+        take: 1,
+        select: { status: true },
+      },
+    },
+  },
+} satisfies Prisma.WarehouseSupplierSelect;
+
+type SupplierLink = Prisma.WarehouseSupplierGetPayload<{ select: typeof CN_SUPPLIER_LINK_SELECT }>;
+
+export function cnSupplierView<T extends SupplierLink>(row: T) {
+  const { supplier, identityReviewRequired, ...fields } = row;
+  const linked = Boolean(supplier?._count.accounts);
+  return {
+    ...fields,
+    account: linked ? ('linked' as const) : ('external' as const),
+    canUseInternal: Boolean(
+      linked &&
+      supplier?.status === 'ACTIVE' &&
+      !supplier.deletedAt &&
+      supplier.accounts.length &&
+      !identityReviewRequired &&
+      row.legalVerificationStatus !== 'FLAGGED',
+    ),
+  };
+}
+
+export function warehouseContact<
+  T extends SupplierLink & {
+    contactName: string | null;
+    contactPhone: string | null;
+    contactWechat: string | null;
+  },
+>(row: T) {
+  const { contactName, contactPhone, contactWechat, ...fields } = cnSupplierView(row);
+  return {
+    ...fields,
+    supplierContactName: contactName,
+    supplierContactPhone: contactPhone,
+    supplierContactWechat: contactWechat,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // H5.1 — Strict Prisma `select` projections & data-separation guards
 // ---------------------------------------------------------------------------
@@ -137,7 +198,7 @@ export const CN_SOURCING_TASK_SELECT = Prisma.validator<Prisma.CnSourcingTaskSel
           province: true,
           city: true,
           industrialCluster: true,
-          legalVerificationStatus: true,
+          ...CN_SUPPLIER_LINK_SELECT,
         },
       },
     },
