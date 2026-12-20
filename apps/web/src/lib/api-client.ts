@@ -129,6 +129,8 @@ export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
         },
         body: JSON.stringify({ refreshToken }),
       });
+      // An old tab request must not restore a signed-out account or clear a new login.
+      if (sessionStore.getRefreshToken() !== refreshToken) return null;
       if (!response.ok) {
         sessionStore.clearAllTabs();
         return null;
@@ -137,11 +139,12 @@ export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
         accessToken?: string;
         refreshToken?: string;
       };
+      if (sessionStore.getRefreshToken() !== refreshToken) return null;
       if (!data.accessToken) {
         sessionStore.clearAllTabs();
         return null;
       }
-      sessionStore.setTokens(data.accessToken, data.refreshToken ?? refreshToken);
+      sessionStore.setTokens(data.accessToken, data.refreshToken ?? refreshToken, true);
       return data.accessToken;
     } catch {
       return null;

@@ -520,7 +520,7 @@ describe('Phase 6B.1 Buyer Screens & DoDs (F19 – F29)', () => {
           url.includes('/api/v1/deal-rooms/room-full-1/messages') &&
           (!init?.method || init.method === 'GET')
         ) {
-          return jsonResponse({ items: [] });
+          return jsonResponse({ viewerId: 'buyer-1', messages: [], nextCursor: null });
         }
         if (url.includes('/api/v1/deal-rooms/room-full-1/messages') && init?.method === 'POST') {
           // Simulate network error when sending message

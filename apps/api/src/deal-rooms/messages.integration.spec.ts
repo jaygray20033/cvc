@@ -305,6 +305,65 @@ describeDb('Deal Room chat (P4.13)', () => {
     expect((await summary(buyer).expect(200)).body.unreadCount).toBe(0);
   });
 
+  it('J4.3 counts supplier and assigned Sales messages independently of bell reads', async () => {
+    const first = await createRoom('count-supplier');
+    const second = await createRoom('count-sales');
+    await prisma.dealRoom.update({ where: { id: second }, data: { supportOwnerId: sales.id } });
+    const route = (room: string) => '/api/v1/deal-rooms/' + room;
+    const count = async (expected: number) => {
+      const response = await api()
+        .get('/api/v1/support/unread-summary')
+        .set(auth(buyer))
+        .expect(200);
+      expect(response.body.unreadCount).toBe(expected);
+    };
+    const socket = await connect(buyer.accessToken);
+    const send = async (room: string, who: TestUser) => {
+      const push = onceEvent(socket, 'inbox.changed');
+      const res = await api()
+        .post(route(room) + '/messages')
+        .set(auth(who))
+        .send({ body: 'Message for buyer' })
+        .expect(201);
+      expect(await push).toEqual({ channel: 'deal' });
+      return res.body.id as string;
+    };
+    await count(0);
+    const one = await send(first, supplierUser);
+    await count(1);
+    const call = await api()
+      .post(route(second) + '/support')
+      .set(auth(supplierUser))
+      .send({ requestKey: randomUUID() })
+      .expect(201);
+    const path = route(second) + '/support/' + call.body.callId;
+    await api()
+      .post(path + '/join')
+      .set(auth(sales))
+      .expect(201);
+    const two = await send(second, sales);
+    await api()
+      .post(path + '/leave')
+      .set(auth(sales))
+      .expect(201);
+    await count(2);
+    await api().post('/api/v1/notifications/read-all').set(auth(buyer)).expect(200);
+    await count(2);
+    await api()
+      .post(route(first) + '/read')
+      .set(auth(buyer))
+      .send({ messageIds: [one, two] })
+      .expect(200);
+    await count(1);
+    await api()
+      .post(route(second) + '/read')
+      .set(auth(buyer))
+      .send({ messageIds: [two] })
+      .expect(200);
+    await count(0);
+    socket.close();
+  });
+
   it('J4.2 pages visible conversations without exposing private notes, other users or read side effects', async () => {
     const roomId = await createRoom('conversation');
     const room = await prisma.dealRoom.findUniqueOrThrow({
@@ -414,6 +473,79 @@ describeDb('Deal Room chat (P4.13)', () => {
     });
     expect(list.body.items[1]).toEqual(first.body.items[0]);
     expect(list.text).not.toMatch(/Hidden|example\.com/);
+  });
+
+  it('J4.3 refreshes both personal sockets with channel-only signals and deduplicates visible receipts', async () => {
+    const roomId = await createRoom('visible');
+    const sockets = await Promise.all(
+      [buyer, buyer, outsider].map((user) => connect(user.accessToken)),
+    );
+    const signals = sockets.map((socket) => {
+      const events: unknown[] = [];
+      socket.on('inbox.changed', (event) => events.push(event));
+      return events;
+    });
+    const admin = await createUser(['admin', 'admin_support']);
+    const ticket = await api()
+      .post('/api/v1/support/tickets')
+      .set(auth(buyer))
+      .send({
+        subject: 'Personal inbox',
+        category: 'ORDER',
+        priority: 'NORMAL',
+        message: 'Waiting for a response',
+      })
+      .expect(201);
+    const id = ticket.body.id;
+    const reply = (internal: boolean) =>
+      api()
+        .post('/api/v1/admin/support/tickets/' + id + '/messages')
+        .set(auth(admin))
+        .send({ body: internal ? 'Hidden' : 'Support answer', internal })
+        .expect(201);
+    await reply(true);
+    const answer = await reply(false);
+    const replyId = answer.body.messages.find(
+      (m: { ownerUnread: boolean; fromStaff: boolean; internal: boolean }) =>
+        m.fromStaff && !m.internal,
+    ).id;
+    const readSupport = () =>
+      api()
+        .post('/api/v1/support/tickets/' + id + '/read')
+        .set(auth(buyer))
+        .send({ messageIds: [replyId] })
+        .expect(200);
+    await readSupport();
+    await readSupport();
+    const base = '/api/v1/deal-rooms/' + roomId;
+    const send = (body: string) =>
+      api()
+        .post(base + '/messages')
+        .set(auth(supplierUser))
+        .send({ body })
+        .expect(201);
+    const first = await send('Outside viewport');
+    const second = await send('Visible now');
+    const read = (user: TestUser, messageIds: string[]) =>
+      api()
+        .post(base + '/read')
+        .set(auth(user))
+        .send({ messageIds });
+    await read(outsider, [second.body.id]).expect(404);
+    await read(buyer, []).expect(400);
+    const responses = await Promise.all(
+      [1, 2].map(() => read(buyer, [second.body.id, second.body.id]).expect(200)),
+    );
+    expect(responses.map((result) => result.body.marked).sort()).toEqual([0, 1]);
+    expect(
+      await prisma.messageRead.count({ where: { messageId: first.body.id, userId: buyer.id } }),
+    ).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const expected = ['support', 'support', 'support', 'deal', 'deal', 'deal'].map((channel) => ({
+      channel,
+    }));
+    expect(signals).toEqual([expected, expected, []]);
+    for (const socket of sockets) socket.close();
   });
 
   it('J3.2 delivers a bilingual request as chat only until the supplier calls', async () => {

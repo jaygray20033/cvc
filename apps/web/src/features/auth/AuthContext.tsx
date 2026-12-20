@@ -13,6 +13,7 @@ import {
 
 import { apiRequest } from '@/lib/api-client';
 import { syncLocaleForUser } from '@/lib/i18n';
+import { disconnectRealtimeSocket } from '@/lib/realtime';
 
 import { authApi, type MeSummary } from './api';
 import { sessionStore } from './session-store';
@@ -50,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const resetIdentity = useCallback(() => {
     generation.current++;
     currentIdentity.current = null;
+    disconnectRealtimeSocket();
     client.clear();
     syncLocaleForUser();
   }, [client]);

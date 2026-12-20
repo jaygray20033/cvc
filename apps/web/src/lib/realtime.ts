@@ -5,6 +5,7 @@ import { sessionStore } from '@/features/auth/session-store';
 import { runtimeConfig } from '@/runtime-config';
 
 export type RealtimeEventName =
+  | 'inbox.changed'
   | 'notification.new'
   | 'support.changed'
   | 'notification.read'
@@ -20,6 +21,7 @@ export type RealtimeEventName =
   | 'sourcing.clarification';
 
 const ALL_EVENTS: readonly RealtimeEventName[] = [
+  'inbox.changed',
   'notification.new',
   'support.changed',
   'notification.read',
@@ -78,13 +80,15 @@ export function getOrCreateRealtimeSocket(): Socket | null {
   return sharedSocket;
 }
 
-export function resetRealtimeSocketForTests(): void {
+export function disconnectRealtimeSocket(): void {
   if (sharedSocket) {
     sharedSocket.disconnect();
     sharedSocket = null;
   }
   sharedToken = null;
 }
+
+export const resetRealtimeSocketForTests = disconnectRealtimeSocket;
 
 /**
  * Connects to `/ws`, joins `dealRoom:<dealRoomId>` (and re-joins automatically upon reconnect),
@@ -121,7 +125,10 @@ export function useRealtimeSubscription(options: {
           setConnected(reply.ok);
           if (reply.ok) readyRef.current?.();
         });
-      } else setConnected(socket.connected);
+      } else {
+        setConnected(socket.connected);
+        if (socket.connected) readyRef.current?.();
+      }
     };
 
     const handleConnect = () => {

@@ -15,6 +15,7 @@ import type { AccessPayload } from '../common/decorators/current-user.decorator'
 import { FilesService } from '../files/files.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { listConversations, unreadDealMessages, unreadReplies } from './conversations';
 import type {
   AdminCreateSupportMessageInput,
@@ -111,6 +112,7 @@ export class SupportService {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
     private readonly files: FilesService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   // ------------------------------------------------------- public contact (F17)
@@ -231,6 +233,7 @@ export class SupportService {
       where: { ...unreadReplies(actor.sub), ticketId: id, id: { in: messageIds } },
       data: { ownerUnread: false },
     });
+    if (count) this.realtime.toUser(actor.sub, 'inbox.changed', { channel: 'support' });
     return { marked: count };
   }
 
@@ -286,6 +289,7 @@ export class SupportService {
       userEmail: actor.email,
     });
 
+    this.realtime.toUser(actor.sub, 'inbox.changed', { channel: 'support' });
     return this.mapUserDetail(ticket);
   }
 
@@ -388,6 +392,7 @@ export class SupportService {
       });
     }
 
+    this.realtime.toUser(actor.sub, 'inbox.changed', { channel: 'support' });
     return this.mapUserDetail(updated);
   }
 
@@ -501,6 +506,7 @@ export class SupportService {
       });
     }
     if (!input.internal && updated.userId) {
+      this.realtime.toUser(updated.userId, 'inbox.changed', { channel: 'support' });
       await this.notifications.emit('support.ticket_replied', updated.userId, {
         ticketId: updated.id,
         ticketNo: updated.ticketNo,

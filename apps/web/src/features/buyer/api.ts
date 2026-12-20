@@ -847,10 +847,10 @@ export const buyerApi = {
     );
   },
 
-  markRoomRead(roomId: string, messageId: string) {
+  markRoomRead(roomId: string, messageIds: string[]) {
     return apiRequest<{ ok?: boolean }>(`/api/v1/deal-rooms/${encodeURIComponent(roomId)}/read`, {
       method: 'POST',
-      body: { messageId },
+      body: { messageIds },
     });
   },
 

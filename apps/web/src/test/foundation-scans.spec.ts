@@ -5,7 +5,7 @@ import { Currency } from '@cvc/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { sessionStore } from '@/features/auth/session-store';
-import { ApiClientError, apiRequest } from '@/lib/api-client';
+import { ApiClientError, apiRequest, refreshAccessTokenSingleFlight } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { en } from '@/lib/i18n/locales/en';
 import { vi as viLocale } from '@/lib/i18n/locales/vi';
@@ -48,6 +48,32 @@ describe('Phase 6A.1 static & foundation invariants (F8, F9, F12)', () => {
   afterEach(() => {
     sessionStore.clearAllTabs();
     vi.restoreAllMocks();
+  });
+
+  it('J4.3 ignores refreshes from another login or an in-flight request after logout', async () => {
+    const stop = sessionStore.subscribe(() => undefined);
+    const tab = new BroadcastChannel('cvc-auth-sync');
+    sessionStore.setTokens('old', 'previous-refresh');
+    const oldScope = sessionStorage.getItem('cvc.session.scope');
+    sessionStore.setTokens('new', 'current-refresh');
+    tab.postMessage({ type: 'SESSION_REFRESHED', scope: oldScope, refreshToken: 'stale-refresh' });
+    expect(sessionStore.getRefreshToken()).toBe('current-refresh');
+    tab.postMessage({
+      type: 'SESSION_REFRESHED',
+      scope: sessionStorage.getItem('cvc.session.scope'),
+      refreshToken: 'rotated',
+    });
+    expect(sessionStore.getRefreshToken()).toBe('rotated');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ accessToken: 'late', refreshToken: 'late-refresh' }),
+    );
+    const pending = refreshAccessTokenSingleFlight();
+    sessionStore.clearAllTabs();
+    expect(await pending).toBeNull();
+    expect(sessionStore.getAccessToken()).toBeNull();
+    expect(sessionStore.getRefreshToken()).toBeNull();
+    stop();
+    tab.close();
   });
 
   it('F9: maintains 100% translation key parity across vi, en, and zh', () => {

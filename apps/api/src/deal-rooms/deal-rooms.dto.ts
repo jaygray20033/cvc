@@ -33,9 +33,10 @@ export const sendDealRoomMessageSchema = z.object({
 });
 export type SendDealRoomMessageInput = z.infer<typeof sendDealRoomMessageSchema>;
 
-export const markDealRoomReadSchema = z.object({
-  messageId: z.string().cuid(),
-});
+export const markDealRoomReadSchema = z.union([
+  z.object({ messageId: z.string().cuid() }).strict(),
+  z.object({ messageIds: z.array(z.string().cuid()).min(1).max(100) }).strict(),
+]);
 export type MarkDealRoomReadInput = z.infer<typeof markDealRoomReadSchema>;
 
 // P4.14 / P5.22 — POST /messages/:id/translate?lang=vi|zh|en|zh-CN...

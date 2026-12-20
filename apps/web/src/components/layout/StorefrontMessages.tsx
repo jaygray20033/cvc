@@ -7,6 +7,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Icon } from '@/components/icons/Icon';
 import { Badge, Button } from '@/components/ui';
 import { inboxApi, type StorefrontConversation } from '@/features/shared/inbox-api';
+import { useInboxSync } from '@/features/shared/use-inbox-sync';
 import { ApiClientError } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 
@@ -19,6 +20,7 @@ export function StorefrontMessages({ userId, role }: { userId: string; role: Rol
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  useInboxSync('storefront');
   const summary = useQuery({
     queryKey: ['shared', 'message-counts', userId, role],
     queryFn: ({ signal }) => inboxApi.unreadSummary(signal),
@@ -97,11 +99,6 @@ export function StorefrontMessages({ userId, role }: { userId: string; role: Rol
               <span className="text-xs text-muted">{t('nav.inboxCaughtUp')}</span>
             )}
           </div>
-          {summary.isPending && (
-            <p role="status" className="px-3 py-2 text-xs text-muted">
-              {t('dealRoom.loading')}
-            </p>
-          )}
           {summary.isError && (
             <div role="alert" className="space-y-2 px-3 py-2 text-xs text-danger">
               <p>{t(denied ? 'nav.inboxDenied' : 'nav.inboxFailed')}</p>
@@ -139,13 +136,14 @@ function ConversationList({
     queryFn: ({ pageParam, signal }) => inboxApi.conversations(pageParam, signal),
     initialPageParam: 1,
     getNextPageParam: (last, pages) => (last.hasMore ? pages.length + 1 : undefined),
+    refetchInterval: 30000,
     gcTime: 0,
     retry: false,
   });
   if (query.isPending)
     return (
       <p role="status" className="px-3 py-2 text-muted">
-        {t('dealRoom.loading')}
+        {t(query.isPaused ? 'errors.offlineTitle' : 'dealRoom.loading')}
       </p>
     );
   if (query.error instanceof ApiClientError && [401, 403].includes(query.error.status))

@@ -82,6 +82,62 @@ describe('J3.2 buyer message template', () => {
       ]);
     },
   );
+  it('J4.3 acknowledges only intersecting incoming messages in a visible online tab', async () => {
+    let notify: (entries: Partial<IntersectionObserverEntry>[]) => void = () => undefined;
+    const observe = vi.fn();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(cb: typeof notify) {
+          notify = cb;
+        }
+        observe = observe;
+        disconnect = vi.fn();
+        unobserve = vi.fn();
+      },
+    );
+    const posts: unknown[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      if (init.method === 'POST') posts.push(JSON.parse(String(init.body)));
+      return Response.json({
+        ...page,
+        messages: [
+          { ...item, id: 'earlier', body: 'Earlier', readByMe: false },
+          {
+            ...item,
+            id: 'mine',
+            sender: { id: 'buyer', name: 'Me' },
+            body: 'My own',
+            readByMe: false,
+          },
+          { ...item, id: 'system', type: 'SYSTEM', body: 'System', readByMe: false },
+          { ...item, body: 'Visible', readByMe: false },
+        ],
+      });
+    });
+    open();
+    const target = (await screen.findByText('Visible')).closest('article')!;
+    await waitFor(() => expect(observe).toHaveBeenCalledTimes(2));
+    expect(observe).toHaveBeenCalledWith(target);
+    const entry = { target, isIntersecting: true, intersectionRect: new DOMRect(0, 0, 100, 20) };
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    try {
+      notify([entry]);
+      hidden.mockReturnValue(false);
+      online.mockReturnValue(false);
+      notify([entry]);
+      online.mockReturnValue(true);
+      notify([{ ...entry, isIntersecting: false }]);
+      expect(posts).toEqual([]);
+      notify([entry, entry]);
+      await waitFor(() => expect(posts).toEqual([{ messageIds: [item.id] }]));
+    } finally {
+      hidden.mockRestore();
+      online.mockRestore();
+    }
+  });
+
   it('preserves long drafts without clipping either language', async () => {
     vi.stubGlobal('fetch', async () => Response.json(page));
     const user = userEvent.setup();

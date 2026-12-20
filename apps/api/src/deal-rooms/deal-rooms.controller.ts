@@ -158,7 +158,9 @@ export class DealRoomsController {
 
   @Post(':id/read')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Đánh dấu đã đọc tới một tin nhắn' })
+  @ApiOperation({
+    summary: 'Đánh dấu đúng các tin đã xem (messageIds) hoặc tới một tin (messageId)',
+  })
   markRead(
     @CurrentUser() user: AccessPayload,
     @Param('id') id: string,

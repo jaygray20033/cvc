@@ -2,7 +2,7 @@ import '@/lib/i18n';
 
 import { Role } from '@cvc/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { inboxApi, type StorefrontConversation } from '@/features/shared/inbox-api';
 import { vi as labels } from '@/lib/i18n/locales/vi';
+import * as realtime from '@/lib/realtime';
 
 const auth = vi.hoisted(() => ({
   activeRole: 'buyer' as string | null,
@@ -60,6 +61,7 @@ describe('J4.1 storefront header', () => {
     vi.restoreAllMocks();
     auth.isAuthenticated = true;
     auth.activeRole = Role.Buyer;
+    auth.me.id = 'buyer-1';
   });
   it('separates the message count, bell and account menu and links to the right destinations', async () => {
     const user = userEvent.setup();
@@ -99,6 +101,46 @@ describe('J4.1 storefront header', () => {
     expect(button).toHaveAttribute('aria-expanded', 'false');
     expect(read).not.toHaveBeenCalled();
   });
+  it('J4.3 closes the previous inbox and drops its previews on account change', async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient();
+    const view = () => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <PublicLayout />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    vi.spyOn(inboxApi, 'listNotifications').mockResolvedValue({
+      items: [],
+      unreadCount: 0,
+      total: 0,
+      page: 1,
+      limit: 1,
+    });
+    const summary = vi.spyOn(inboxApi, 'unreadSummary').mockResolvedValue(counts);
+    const list = vi
+      .spyOn(inboxApi, 'conversations')
+      .mockResolvedValue({ items: [support], hasMore: false });
+    const { rerender } = render(view());
+    await user.click(await screen.findByRole('button', { name: 'Tin nhắn (2 chưa đọc)' }));
+    await screen.findByText(support.reference + ' · ' + support.title);
+    auth.me.id = 'buyer-2';
+    summary.mockResolvedValue({
+      unreadCount: 0,
+      dealCount: 0,
+      supportCount: 0,
+      orderId: null,
+      ticketId: null,
+    });
+    list.mockResolvedValue({ items: [], hasMore: false });
+    rerender(view());
+    expect(screen.queryByRole('region', { name: labels.nav.inboxTitle })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Tin nhắn (0 chưa đọc)' }));
+    await screen.findByText(labels.nav.inboxEmpty);
+    expect(screen.queryByText(/Phản hồi riêng/)).toBeNull();
+  });
+
   it('does not request personal counts on a signed-out visit', () => {
     auth.isAuthenticated = false;
     auth.activeRole = null;
@@ -106,6 +148,50 @@ describe('J4.1 storefront header', () => {
     open();
     expect(screen.queryByTestId('storefront-messages')).toBeNull();
     expect(query).not.toHaveBeenCalled();
+  });
+  it('J4.3 refreshes the open list and count from the server on duplicate signals, reconnect and tab resume', async () => {
+    const socket = vi
+      .spyOn(realtime, 'useRealtimeSubscription')
+      .mockReturnValue({ connected: true });
+    vi.spyOn(inboxApi, 'listNotifications').mockResolvedValue({
+      items: [],
+      unreadCount: 0,
+      total: 0,
+      page: 1,
+      limit: 1,
+    });
+    const summary = vi
+      .spyOn(inboxApi, 'unreadSummary')
+      .mockResolvedValue({ ...counts, unreadCount: 0 });
+    const list = vi
+      .spyOn(inboxApi, 'conversations')
+      .mockResolvedValue({ items: [], hasMore: false });
+    open();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Tin nhắn (0 chưa đọc)' }));
+    await screen.findByText(labels.nav.inboxEmpty);
+    const events = socket.mock.calls.at(-1)![0];
+    summary.mockResolvedValue({ ...counts, unreadCount: 1 });
+    list.mockResolvedValue({ items: [deal], hasMore: false });
+    act(() => {
+      events.onEvent?.('inbox.changed', { channel: 'deal' });
+      events.onEvent?.('inbox.changed', { channel: 'deal' });
+    });
+    await screen.findByRole('button', { name: 'Tin nhắn (1 chưa đọc)' });
+    await screen.findByText(deal.reference + ' · ' + deal.title);
+    expect(list).toHaveBeenCalledTimes(2);
+    summary.mockResolvedValue(counts);
+    list.mockResolvedValue({ items: [support, deal], hasMore: false });
+    act(() => events.onReady?.());
+    await screen.findByRole('button', { name: 'Tin nhắn (2 chưa đọc)' });
+    await screen.findByText(support.reference + ' · ' + support.title);
+    summary.mockResolvedValue({ ...counts, unreadCount: 1 });
+    act(() => window.dispatchEvent(new Event('online')));
+    await screen.findByRole('button', { name: 'Tin nhắn (1 chưa đọc)' });
+    summary.mockResolvedValue({ ...counts, unreadCount: 0 });
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(screen.queryByTestId('storefront-messages-count')).toBeNull());
+    expect(screen.getByText(labels.nav.inboxCaughtUp)).toBeVisible();
   });
   it('caps the visible badge without losing the accessible count and omits buyer paths for retailers', async () => {
     auth.activeRole = Role.Retailer;

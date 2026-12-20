@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import { Badge, Button, Card, Input, Notice } from '@/components/ui';
 import { buyerApi, type DealRoomMessageItem } from '@/features/buyer/api';
+import { useVisibleMessages } from '@/features/shared/use-visible-messages';
 import { ApiClientError, apiRequest, uploadToPresignedUrl } from '@/lib/api-client';
 import { uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime } from '@/lib/format';
@@ -67,7 +68,7 @@ export function RoomConversation({
   const post = <T,>(path: string, body?: unknown) =>
     apiRequest<T>(base + path, { ...options, method: 'POST', body, retries: 0 });
   const history = useInfiniteQuery({
-    queryKey: ['conversation', roomId, instance],
+    queryKey: ['conversation', roomId, instance, accountId],
     initialPageParam: '',
     queryFn: ({ pageParam, signal }) =>
       apiRequest<Page>(
@@ -88,30 +89,18 @@ export function RoomConversation({
   const latest = messages.at(-1);
   const log = useRef<HTMLDivElement>(null);
   const nearEnd = useRef(true);
-  const [visible, setVisible] = useState(!document.hidden);
-  useEffect(() => {
-    const update = () => setVisible(!document.hidden);
-    document.addEventListener('visibilitychange', update);
-    return () => document.removeEventListener('visibilitychange', update);
-  }, []);
-  const [atEnd, setAtEnd] = useState(true);
   useEffect(() => {
     if (active && nearEnd.current && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [active, latest?.id]);
-  const unread = messages
-    .slice()
-    .reverse()
-    .find((m) => m.readByMe === false);
   const mark = useMutation({
-    mutationFn: (id: string) =>
-      guestToken ? post('/messages/' + id + '/read', {}) : buyerApi.markRoomRead(roomId, id),
+    mutationFn: async (ids: string[]) => {
+      if (guestToken) await post('/messages/' + ids[ids.length - 1] + '/read', {});
+      else await buyerApi.markRoomRead(roomId, ids);
+    },
     retry: 1,
     onSuccess: () => void history.refetch(),
   });
-  const markRead = mark.mutate;
-  useEffect(() => {
-    if (active && atEnd && visible && unread && !readonly) markRead(unread.id);
-  }, [active, atEnd, visible, unread?.id, readonly, markRead]);
+  useVisibleMessages(log, active && !readonly && history.data, mark.mutate);
 
   // Keep the unsent draft in this account's in-memory cache when switching order tabs.
   const client = useQueryClient();
@@ -177,7 +166,6 @@ export function RoomConversation({
       attempt < 2 && error instanceof ApiClientError && (!error.status || error.status >= 500),
     onSuccess: () => {
       nearEnd.current = true;
-      setAtEnd(true);
       form.reset({ body: '' });
       setAttachments([]);
       void history.refetch();
@@ -252,7 +240,6 @@ export function RoomConversation({
         onScroll={(event) => {
           const el = event.currentTarget;
           nearEnd.current = el.scrollHeight - el.clientHeight - el.scrollTop < 40;
-          setAtEnd(nearEnd.current);
         }}
         className="min-h-40 max-h-[48vh] space-y-3 overflow-y-auto rounded-lg border border-line bg-surface-alt p-3 [overflow-wrap:anywhere]"
       >
@@ -270,6 +257,11 @@ export function RoomConversation({
           return (
             <article
               key={msg.id}
+              data-unread-message={
+                !mine && msg.type !== 'SYSTEM' && !msg.isSystem && msg.readByMe === false
+                  ? msg.id
+                  : undefined
+              }
               className={
                 'w-fit max-w-[96%] space-y-2 rounded-xl border p-3 text-sm sm:max-w-[88%] ' +
                 (mine ? 'ml-auto border-teal/25 bg-mint/60' : 'border-line bg-surface')
@@ -354,9 +346,11 @@ export function RoomConversation({
                     value={target}
                     onChange={(e) => setTarget(e.target.value)}
                   >
-                    <option value="vi">Tiếng Việt</option>
-                    <option value="zh">中文</option>
-                    <option value="en">English</option>
+                    {['vi', 'zh', 'en'].map((language) => (
+                      <option key={language} value={language}>
+                        {new Intl.DisplayNames([language], { type: 'language' }).of(language)}
+                      </option>
+                    ))}
                   </select>
                   <Input
                     maxLength={4000}

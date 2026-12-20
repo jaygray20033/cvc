@@ -267,39 +267,70 @@ export class DealRoomMessagesService {
     });
     const mapped = this.mapMessage(message, actor.sub, roomId, actor.role);
     this.realtime.toDealRoom(roomId, 'message.new', mapped);
+    this.notifyInbox(room);
     this.logger.log({ roomId, messageId: message.id, actor: actor.sub }, 'deal message sent');
     return mapped;
   }
 
-  // POST /deal-rooms/:id/read — marks every message up to `messageId` as read.
+  // Personal sockets need only a refresh hint. Never send chat content outside the room.
+  private notifyInbox(room: {
+    order: { buyerId: string } | null;
+    members: { userId: string; role: string }[];
+  }) {
+    const buyer = room.order?.buyerId;
+    if (buyer && room.members.some((m) => m.userId === buyer && m.role === 'buyer'))
+      this.realtime.toUser(buyer, 'inbox.changed', { channel: 'deal' });
+  }
+
+  // New viewers acknowledge only visible rows. Keep the cursor for legacy and guest clients.
   async markRead(actor: AccessPayload, roomId: string, input: MarkDealRoomReadInput) {
     await this.rooms.assertChat(actor, roomId);
-    const target = await this.prisma.message.findFirst({
-      where: { id: input.messageId, roomId },
-      select: { id: true, createdAt: true },
-    });
-    if (!target) throw new NotFoundException('Tin nhắn không tồn tại.');
-
+    let scope: Prisma.MessageWhereInput;
+    if ('messageIds' in input) {
+      scope = {
+        id: { in: input.messageIds },
+        senderId: { not: actor.sub },
+        type: { in: ['TEXT', 'OFFER'] },
+      };
+    } else {
+      const target = await this.prisma.message.findFirst({
+        where: { id: input.messageId, roomId },
+        select: { id: true, createdAt: true },
+      });
+      if (!target) throw new NotFoundException('Tin nhắn không tồn tại.');
+      scope = {
+        OR: [
+          { createdAt: { lt: target.createdAt } },
+          { createdAt: target.createdAt, id: { lte: target.id } },
+        ],
+      };
+    }
     const unread = await this.prisma.message.findMany({
       where: {
         roomId,
-        createdAt: { lte: target.createdAt },
+        ...scope,
         reads: { none: { userId: actor.sub } },
       },
       select: { id: true },
     });
-    if (unread.length > 0) {
-      await this.prisma.messageRead.createMany({
-        data: unread.map((message) => ({ messageId: message.id, userId: actor.sub })),
-        skipDuplicates: true,
-      });
+    const marked = unread.length
+      ? (
+          await this.prisma.messageRead.createMany({
+            data: unread.map((message) => ({ messageId: message.id, userId: actor.sub })),
+            skipDuplicates: true,
+          })
+        ).count
+      : 0;
+    if (marked) {
+      if (actor.role === 'buyer')
+        this.realtime.toUser(actor.sub, 'inbox.changed', { channel: 'deal' });
       this.realtime.toDealRoom(roomId, 'message.read', {
         roomId,
         userId: actor.sub,
         messageIds: unread.map((message) => message.id),
       });
     }
-    return { roomId, marked: unread.length, upToMessageId: target.id };
+    return { roomId, marked, ...('messageId' in input ? { upToMessageId: input.messageId } : {}) };
   }
 
   // GET /deal-rooms/:id/attachments/:attachmentId/download
@@ -333,9 +364,18 @@ export class DealRoomMessagesService {
     if (!sanitized) return;
     const message = await this.prisma.message.create({
       data: { roomId, senderId, type: 'OFFER', body: sanitized, data },
-      include: MESSAGE_INCLUDE,
+      include: {
+        ...MESSAGE_INCLUDE,
+        room: {
+          select: {
+            order: { select: { buyerId: true } },
+            members: { select: { userId: true, role: true } },
+          },
+        },
+      },
     });
     this.realtime.toDealRoom(roomId, 'message.new', this.mapMessage(message, senderId, roomId));
+    this.notifyInbox(message.room);
   }
 
   // ---------------------------------------------------------------- helpers

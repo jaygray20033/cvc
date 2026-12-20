@@ -7,11 +7,12 @@
 export type AuthSyncEvent =
   | { type: 'LOGOUT' }
   | { type: 'ROLE_SWITCHED'; activeRole: string }
-  | { type: 'SESSION_REFRESHED'; refreshToken: string };
+  | { type: 'SESSION_REFRESHED'; scope: string; refreshToken: string };
 
 type Listener = () => void;
 
 const REFRESH_STORAGE_KEY = 'cvc.session.refresh';
+const SCOPE_KEY = 'cvc.session.scope';
 const CHANNEL_NAME = 'cvc-auth-sync';
 
 let memoryAccessToken: string | null = null;
@@ -37,12 +38,15 @@ function ensureChannel(): BroadcastChannel | null {
         memoryAccessToken = null;
         try {
           window.sessionStorage.removeItem(REFRESH_STORAGE_KEY);
+          window.sessionStorage.removeItem(SCOPE_KEY);
         } catch {
           // Ignore storage errors.
         }
         notify();
       } else if (msg.type === 'SESSION_REFRESHED') {
         try {
+          // Only a tab cloned from this login may adopt a rotated token.
+          if (!msg.scope || msg.scope !== window.sessionStorage.getItem(SCOPE_KEY)) return;
           window.sessionStorage.setItem(REFRESH_STORAGE_KEY, msg.refreshToken);
         } catch {
           // Ignore storage errors.
@@ -77,18 +81,27 @@ export const sessionStore = {
     }
   },
 
-  setTokens(accessToken: string, refreshToken?: string | null): void {
+  setTokens(accessToken: string, refreshToken?: string | null, rotating = false): void {
     memoryAccessToken = accessToken;
-    if (typeof window !== 'undefined' && refreshToken) {
+    if (typeof window !== 'undefined') {
       try {
-        window.sessionStorage.setItem(REFRESH_STORAGE_KEY, refreshToken);
+        if (!rotating) window.sessionStorage.removeItem(SCOPE_KEY);
+        if (refreshToken) {
+          window.sessionStorage.setItem(REFRESH_STORAGE_KEY, refreshToken);
+          const scope = window.sessionStorage.getItem(SCOPE_KEY) ?? crypto.randomUUID();
+          window.sessionStorage.setItem(SCOPE_KEY, scope);
+          if (rotating)
+            ensureChannel()?.postMessage({
+              type: 'SESSION_REFRESHED',
+              scope,
+              refreshToken,
+            } satisfies AuthSyncEvent);
+        } else {
+          window.sessionStorage.removeItem(REFRESH_STORAGE_KEY);
+        }
       } catch {
         // Ignore storage errors.
       }
-      ensureChannel()?.postMessage({
-        type: 'SESSION_REFRESHED',
-        refreshToken,
-      } satisfies AuthSyncEvent);
     }
     notify();
   },
@@ -107,6 +120,7 @@ export const sessionStore = {
     if (typeof window !== 'undefined') {
       try {
         window.sessionStorage.removeItem(REFRESH_STORAGE_KEY);
+        window.sessionStorage.removeItem(SCOPE_KEY);
       } catch {
         // Ignore storage errors.
       }

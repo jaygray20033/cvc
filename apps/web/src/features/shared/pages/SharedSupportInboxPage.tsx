@@ -37,6 +37,8 @@ import {
   type SupportTicketPriority,
   type SupportTicketStatus,
 } from '../inbox-api';
+import { useInboxSync } from '../use-inbox-sync';
+import { useVisibleMessages } from '../use-visible-messages';
 
 const PAGE_SIZE = 15;
 
@@ -51,7 +53,8 @@ function resolveOrdersShortcut(role: Role | string | null | undefined): string |
 export default function SharedSupportInboxPage() {
   const { t, i18n } = useTranslation();
   const { pushToast } = useToast();
-  const { activeRole } = useAuth();
+  const { activeRole, me } = useAuth();
+  useInboxSync('support', isCustomerRole(activeRole));
   const [searchParams, setSearchParams] = useSearchParams();
 
   const isAdminQueue = activeRole === Role.Admin;
@@ -90,6 +93,7 @@ export default function SharedSupportInboxPage() {
       'shared',
       'support-tickets',
       isAdminQueue ? 'admin' : 'mine',
+      me?.id,
       { statusFilter, priorityFilter, searchQ, page },
     ],
     queryFn: ({ signal }) =>
@@ -130,12 +134,14 @@ export default function SharedSupportInboxPage() {
       'support-ticket-detail',
       isAdminQueue ? 'admin' : 'mine',
       selectedTicketId,
+      me?.id,
     ],
     queryFn: ({ signal }) =>
       isAdminQueue
         ? inboxApi.getAdminTicket(selectedTicketId, signal)
         : inboxApi.getTicket(selectedTicketId, signal),
     enabled: Boolean(selectedTicketId),
+    refetchInterval: isCustomerRole(activeRole) ? 30000 : false,
   });
 
   const handleUploadAttachment = async (file: File, target: 'create' | 'reply') => {
@@ -262,47 +268,20 @@ export default function SharedSupportInboxPage() {
   const messagesRef = useRef<HTMLDivElement>(null);
   const client = useQueryClient();
   const markVisible = useMutation({
-    mutationFn: ({ ticketId, ids }: { ticketId: string; ids: string[] }) =>
-      inboxApi.markRepliesRead(ticketId, ids),
+    mutationFn: (ids: string[]) => inboxApi.markRepliesRead(selectedTicketId, ids),
     retry: 1,
-    onSuccess: () => void client.invalidateQueries({ queryKey: ['shared', 'message-counts'] }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['shared', 'message-counts'] });
+      void client.invalidateQueries({
+        queryKey: ['shared', 'support-ticket-detail', 'mine', selectedTicketId],
+      });
+    },
   }).mutate;
-  useEffect(() => {
-    const list = messagesRef.current;
-    if (
-      !isCustomerRole(activeRole) ||
-      !list ||
-      !ticketDetail ||
-      ticketDetail.id !== selectedTicketId ||
-      typeof IntersectionObserver === 'undefined'
-    )
-      return;
-    // A ticket can be preselected offscreen on mobile. Only acknowledge visible replies.
-    const observer = new IntersectionObserver((entries) => {
-      if (document.hidden) return;
-      const visible = entries.filter(
-        (entry) => entry.isIntersecting && entry.intersectionRect.height > 0,
-      );
-      const ids: string[] = [];
-      for (const entry of visible) {
-        const messageId = entry.target.getAttribute('data-unread-reply');
-        if (messageId) ids.push(messageId);
-        observer.unobserve(entry.target);
-      }
-      if (ids.length) markVisible({ ticketId: ticketDetail.id, ids });
-    });
-    const observe = () => {
-      observer.disconnect();
-      if (!document.hidden)
-        list.querySelectorAll('[data-unread-reply]').forEach((node) => observer.observe(node));
-    };
-    observe();
-    document.addEventListener('visibilitychange', observe);
-    return () => {
-      document.removeEventListener('visibilitychange', observe);
-      observer.disconnect();
-    };
-  }, [activeRole, selectedTicketId, ticketDetail, markVisible]);
+  useVisibleMessages(
+    messagesRef,
+    isCustomerRole(activeRole) && ticketDetail?.id === selectedTicketId && ticketDetail,
+    markVisible,
+  );
 
   return (
     <div className="space-y-6">
@@ -552,7 +531,7 @@ export default function SharedSupportInboxPage() {
                     {ticketDetail.messages.map((msg) => (
                       <div
                         key={msg.id}
-                        data-unread-reply={
+                        data-unread-message={
                           msg.ownerUnread && msg.fromStaff && !msg.internal ? msg.id : undefined
                         }
                         className={
