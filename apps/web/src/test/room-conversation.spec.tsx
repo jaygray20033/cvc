@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,13 +27,85 @@ const page = {
   messages: [item],
   translationConfig: { autoTranslateEnabled: true },
 };
-function open(guestToken?: string) {
+function open(guestToken?: string, showSupportTemplate = false) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
-      <RoomConversation roomId={roomId} connected guestToken={guestToken} />
+      <RoomConversation
+        roomId={roomId}
+        connected
+        guestToken={guestToken}
+        showSupportTemplate={showSupportTemplate}
+      />
     </QueryClientProvider>,
   );
 }
+describe('J3.2 buyer message template', () => {
+  const text = labels.dealRoom.assistance;
+  const chinese = zh.dealRoom.assistance.message;
+  const both = text.message + '\n' + chinese;
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  it.each([
+    [text.vi, text.message],
+    [text.zh, chinese],
+    [text.both, both],
+  ])(
+    'previews and inserts %s without calling Sales or sending until confirmed',
+    async (label, template) => {
+      const posts: { url: string; body: string }[] = [];
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        if (init.method === 'POST') posts.push({ url, body: JSON.parse(String(init.body)).body });
+        return Response.json(page);
+      });
+      const user = userEvent.setup();
+      open(undefined, true);
+      await screen.findByText(page.productName);
+      const input = screen.getByLabelText(labels.dealRoom.compose);
+      await user.type(input, 'Đơn A4');
+      const toggle = screen.getByRole('button', { name: text.template });
+      await user.click(toggle);
+      expect(screen.getByText(chinese)).toBeVisible();
+      expect(screen.getByText(text.message)).toBeVisible();
+      await user.click(toggle);
+      expect(input).toHaveValue('Đơn A4');
+      await user.click(toggle);
+      await user.click(screen.getByRole('button', { name: label }));
+      expect(input).toHaveValue('Đơn A4\n' + template);
+      expect(input).toHaveFocus();
+      await user.type(input, ' OK');
+      expect(posts).toHaveLength(0);
+      await user.click(screen.getByText(labels.buyer.dealRoom.sendAction));
+      await waitFor(() => expect(input).toHaveValue(''));
+      expect(posts).toEqual([
+        { url: '/api/v1/deal-rooms/' + roomId + '/messages', body: 'Đơn A4\n' + template + ' OK' },
+      ]);
+    },
+  );
+  it('preserves long drafts without clipping either language', async () => {
+    vi.stubGlobal('fetch', async () => Response.json(page));
+    const user = userEvent.setup();
+    open(undefined, true);
+    await screen.findByText(page.productName);
+    const input = screen.getByLabelText(labels.dealRoom.compose);
+    const draft = 'x'.repeat(1999);
+    fireEvent.change(input, { target: { value: draft } });
+    await user.click(screen.getByText(text.template));
+    for (const label of [text.both, text.vi, text.zh])
+      expect(screen.getByRole('button', { name: label })).toBeDisabled();
+    expect(input).toHaveValue(draft);
+  });
+  it('hides the template for other roles and guests', async () => {
+    vi.stubGlobal('fetch', async () => Response.json(page));
+    const view = open();
+    await screen.findByText(page.productName);
+    expect(screen.queryByText(text.template)).toBeNull();
+    view.unmount();
+    open('temporary', true);
+    await screen.findByText(page.productName);
+    expect(screen.queryByText(zh.dealRoom.assistance.template)).toBeNull();
+  });
+});
 describe('J2.3 shared conversation', () => {
   afterEach(() => {
     vi.unstubAllGlobals();

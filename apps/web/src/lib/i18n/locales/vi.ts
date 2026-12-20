@@ -1,6 +1,14 @@
 export const vi = {
   dealRoom: {
     assistance: {
+      template: 'Nhờ nhà cung cấp gọi CVC hỗ trợ',
+      message:
+        'Mình cần hỗ trợ để hiểu rõ nội dung này. Anh/chị vui lòng bấm nút Cần CVC hỗ trợ giúp mình nhé.',
+      hint: 'Chọn nội dung để chèn vào cuối tin nhắn. Bạn có thể sửa trước khi gửi. Nhà cung cấp sẽ bấm nút để gọi CVC.',
+      both: 'Chèn cả hai',
+      vi: 'Tiếng Việt',
+      zh: 'Tiếng Trung',
+      limit: 'Tin nhắn tối đa {{max}} ký tự. Hãy rút ngắn bản nháp để chèn đủ mẫu.',
       idle: 'Khách hàng và nhà cung cấp đang trao đổi trực tiếp.',
       waiting: 'Đang chờ Sales phụ trách nhận hỗ trợ.',
       active: 'Sales CVC đang hỗ trợ trong phòng.',

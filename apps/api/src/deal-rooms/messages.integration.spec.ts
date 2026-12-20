@@ -214,6 +214,52 @@ describeDb('Deal Room chat (P4.13)', () => {
   const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.accessToken}` });
   const api = () => request(app.getHttpServer());
 
+  it('J3.2 delivers a bilingual request as chat only until the supplier calls', async () => {
+    const id = await createRoom('buyer-template');
+    await prisma.dealRoom.update({ where: { id }, data: { supportOwnerId: sales.id } });
+    const base = '/api/v1/deal-rooms/' + id;
+    const body =
+      'Mình cần hỗ trợ để hiểu rõ nội dung này. Anh/chị vui lòng bấm nút Cần CVC hỗ trợ giúp mình nhé.\n我需要协助确认一下这部分内容，请点击「请求 CVC 协助」邀请工作人员加入，谢谢！';
+    const notifications = () =>
+      prisma.notification.count({
+        where: {
+          userId: sales.id,
+          event: 'deal.support_requested',
+          data: { path: '$.roomId', equals: id },
+        },
+      });
+    await api()
+      .post(base + '/messages')
+      .set(auth(buyer))
+      .send({ body, clientMessageId: randomUUID() })
+      .expect(201);
+    const history = await api()
+      .get(base + '/messages')
+      .set(auth(supplierUser))
+      .expect(200);
+    expect(history.body.messages).toEqual([expect.objectContaining({ body, senderRole: 'buyer' })]);
+    expect(
+      (
+        await api()
+          .get(base + '/support')
+          .set(auth(supplierUser))
+          .expect(200)
+      ).body,
+    ).toMatchObject({ state: 'idle', canRequest: true });
+    expect(await prisma.dealSupportCall.count({ where: { roomId: id } })).toBe(0);
+    expect(await notifications()).toBe(0);
+    await api()
+      .get(base + '/messages')
+      .set(auth(sales))
+      .expect(404);
+    await api()
+      .post(base + '/support')
+      .set(auth(supplierUser))
+      .send({ requestKey: randomUUID() })
+      .expect(201);
+    expect(await notifications()).toBe(1);
+  });
+
   it('J3.1 scopes history, live events and retries to two separate support calls', async () => {
     const id = await createRoom('support');
     await prisma.dealRoom.update({ where: { id }, data: { supportOwnerId: sales.id } });

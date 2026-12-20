@@ -3,6 +3,13 @@ import type { TranslationShape } from './vi';
 export const zh: TranslationShape = {
   dealRoom: {
     assistance: {
+      template: '请供应商邀请 CVC 协助',
+      message: '我需要协助确认一下这部分内容，请点击「请求 CVC 协助」邀请工作人员加入，谢谢！',
+      hint: '选择要添加到草稿末尾的内容，发送前可以编辑。只有供应商点击协助按钮后才会通知 CVC。',
+      both: '插入双语',
+      vi: '越南语',
+      zh: '中文',
+      limit: '消息最多 {{max}} 个字符。请缩短草稿以插入完整模板。',
       idle: '买家和供应商可直接沟通。',
       waiting: '正在等待 CVC 业务员响应。',
       active: 'CVC 业务员已加入会话。',

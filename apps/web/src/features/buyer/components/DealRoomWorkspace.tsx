@@ -212,6 +212,12 @@ export function DealRoomWorkspace({
               roomId={roomId}
               connected={connected}
               coordinator={coordinator}
+              showSupportTemplate={
+                activeRole === 'buyer' &&
+                viewerRole === 'buyer' &&
+                support.state.isSuccess &&
+                support.state.data.state === 'idle'
+              }
             />
           )}
         </div>

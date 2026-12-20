@@ -26,10 +26,12 @@ type ChatProps = {
   connected: boolean;
   guestToken?: string;
   coordinator?: boolean;
+  showSupportTemplate?: boolean;
   readonly?: boolean;
   active?: boolean;
 };
-const draftSchema = z.object({ body: z.string().max(2000) });
+const maxBodyLength = 2000;
+const draftSchema = z.object({ body: z.string().max(maxBodyLength) });
 type Draft = z.infer<typeof draftSchema>;
 type Outgoing = { body: string; attachmentIds: string[]; clientMessageId: string };
 type Attachment = { name: string; fileId: string };
@@ -50,6 +52,7 @@ export function RoomConversation({
   connected,
   guestToken,
   coordinator,
+  showSupportTemplate = false,
   readonly = false,
   active = true,
 }: ChatProps) {
@@ -180,7 +183,8 @@ export function RoomConversation({
       void history.refetch();
     },
   });
-  const body = form.watch('body').trim();
+  const draft = form.watch('body');
+  const body = draft.trim();
   const submit = form.handleSubmit(({ body }) => {
     if (send.isPending || upload.isPending || failedFile || (!body.trim() && !attachments.length))
       return;
@@ -393,11 +397,21 @@ export function RoomConversation({
       )}
       {!readonly && (
         <form onSubmit={submit} className="grid min-w-0 gap-3">
+          {showSupportTemplate && !guestToken && !coordinator && (
+            <SupportTemplate
+              draft={draft}
+              disabled={send.isPending || !current}
+              onInsert={(text) => {
+                form.setValue('body', text, { shouldDirty: true, shouldValidate: true });
+                form.setFocus('body');
+              }}
+            />
+          )}
           <label className="grid min-w-0 gap-1 text-sm font-semibold">
             {t('dealRoom.compose')}
             <textarea
-              rows={2}
-              maxLength={2000}
+              rows={draft.includes('\n') || draft.length > 80 ? 5 : 2}
+              maxLength={maxBodyLength}
               {...form.register('body')}
               readOnly={send.isPending}
               placeholder={t('buyer.dealRoom.messagePlaceholder')}
@@ -476,5 +490,80 @@ export function RoomConversation({
         </form>
       )}
     </Card>
+  );
+}
+
+function SupportTemplate({
+  draft,
+  disabled,
+  onInsert,
+}: {
+  draft: string;
+  disabled: boolean;
+  onInsert: (text: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const vi = t('dealRoom.assistance.message', { lng: 'vi' });
+  const zh = t('dealRoom.assistance.message', { lng: 'zh' });
+  const prefix = draft && !draft.endsWith('\n') ? draft + '\n' : draft;
+  const both = vi + '\n' + zh;
+  const options = [
+    { label: t('dealRoom.assistance.both'), text: both },
+    { label: t('dealRoom.assistance.vi'), text: vi },
+    { label: t('dealRoom.assistance.zh'), text: zh },
+  ];
+  const fits = (text: string) => prefix.length + text.length <= maxBodyLength;
+  return (
+    <div className="min-w-0">
+      <Button
+        type="button"
+        size="sm"
+        variant="soft"
+        icon="message"
+        aria-expanded={open}
+        aria-controls={id}
+        disabled={disabled}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {t('dealRoom.assistance.template')}
+      </Button>
+      {open && (
+        <div
+          id={id}
+          className="mt-2 space-y-2 rounded-lg border border-line bg-surface-alt p-3 text-sm"
+        >
+          <p lang="vi">{vi}</p>
+          <p lang="zh" className="border-t border-line pt-2">
+            {zh}
+          </p>
+          <p className="text-xs text-muted">{t('dealRoom.assistance.hint')}</p>
+          <div className="flex flex-wrap gap-2">
+            {options.map(({ label, text }) => (
+              <Button
+                key={label}
+                type="button"
+                variant="secondary"
+                size="sm"
+                icon="plus"
+                disabled={disabled || !fits(text)}
+                onClick={() => {
+                  setOpen(false);
+                  onInsert(prefix + text);
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          {!fits(both) && (
+            <p role="status" className="text-xs text-danger">
+              {t('dealRoom.assistance.limit', { max: maxBodyLength })}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

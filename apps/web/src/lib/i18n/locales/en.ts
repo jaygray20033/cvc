@@ -3,6 +3,15 @@ import type { TranslationShape } from './vi';
 export const en: TranslationShape = {
   dealRoom: {
     assistance: {
+      template: 'Ask the supplier to request CVC assistance',
+      message:
+        'I need help understanding this part. Please click Request CVC assistance to invite a representative. Thank you!',
+      hint: 'Choose text to add to your draft. You can edit it before sending. Only the supplier can call CVC.',
+      both: 'Insert both',
+      vi: 'Vietnamese',
+      zh: 'Chinese',
+      limit:
+        'Messages can contain up to {{max}} characters. Shorten your draft to insert the full template.',
       idle: 'Buyer and supplier can chat directly.',
       waiting: 'Waiting for the assigned sales representative.',
       active: 'CVC Sales has joined the chat.',
