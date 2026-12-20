@@ -179,6 +179,14 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
     return created.body as { id: string; requestNo: string; status: string };
   }
 
+  async function assignSales(requestId: string) {
+    await api()
+      .post('/api/v1/admin/sourcing-requests/' + requestId + '/assign')
+      .set(auth(admin))
+      .send({ assigneeId: sales.id })
+      .expect(200);
+  }
+
   function quotePayload(overrides: Record<string, unknown> = {}) {
     return {
       unitPrice: 55_500,
@@ -232,6 +240,38 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
         ]),
       );
       expect(await prisma.order.count({ where: { sourcingRequestId: rfq.id } })).toBe(1);
+      const base = '/api/v1/deal-rooms/' + first.body.dealRoomId;
+      const lead = await createUser(['admin', 'admin_ops']);
+      const replacement = await createUser(['sales']);
+      const waiting = await api()
+        .post(base + '/support')
+        .set(auth(supA.user))
+        .send({ requestKey: randomUUID() })
+        .expect(201);
+      const call = base + '/support/' + waiting.body.callId;
+      await api()
+        .post(call + '/assign')
+        .set(auth(lead))
+        .send({ assigneeId: replacement.id })
+        .expect(201);
+      const assigned = await prisma.sourcingRequest.findUniqueOrThrow({
+        where: { id: rfq.id },
+        include: { intakeSheet: true },
+      });
+      expect(assigned.assignedToId).toBe(replacement.id);
+      expect(assigned.intakeSheet?.claimedByVnUserId).toBe(replacement.id);
+      await api()
+        .post(call + '/join')
+        .set(auth(sales))
+        .expect(404);
+      await api()
+        .post(call + '/join')
+        .set(auth(replacement))
+        .expect(201);
+      await api()
+        .post(call + '/leave')
+        .set(auth(replacement))
+        .expect(201);
     } finally {
       await prisma.warehouseSupplier.delete({ where: { id: warehouse.id } });
     }
@@ -356,6 +396,24 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
       const jwt = (a.status === 201 ? a : b).body.token;
       let guest = { Authorization: 'Bearer ' + jwt };
       const base = '/api/v1/guest/deals/' + roomId;
+      const support = await api()
+        .post(base + '/support')
+        .set(guest)
+        .send({ requestKey: randomUUID() })
+        .expect(201);
+      expect(support.body.state).toBe('waiting');
+      const help = '/api/v1/deal-rooms/' + roomId + '/support/' + support.body.callId;
+      await api()
+        .post(help + '/join')
+        .set(auth(sales))
+        .expect(201);
+      expect(
+        (
+          await api()
+            .get(base + '/support')
+            .set(guest)
+        ).body.state,
+      ).toBe('active');
       expect((await api().get(base).set(guest).expect(200)).body.guestName).toBe(
         'H6 guest factory · 代表',
       );
@@ -448,6 +506,32 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
           (m: { id: string }) => m.id === message.body.id,
         ).translations[0].text,
       ).toBe('Mẫu đã sẵn sàng');
+      await api()
+        .post(help + '/leave')
+        .set(auth(sales))
+        .expect(201);
+      expect(
+        (
+          await api()
+            .get(base + '/support')
+            .set(guest)
+        ).body.state,
+      ).toBe('idle');
+      await api()
+        .put('/api/v1/messages/' + message.body.id + '/translations/vi')
+        .set(auth(sales))
+        .send({ text: 'Sau khi rời' })
+        .expect(404);
+      await api()
+        .get(
+          '/api/v1/deal-rooms/' +
+            roomId +
+            '/attachments/' +
+            sent.body.attachments[0].id +
+            '/download',
+        )
+        .set(auth(sales))
+        .expect(404);
       const counter = await api()
         .post('/api/v1/deal-rooms/' + roomId + '/offers')
         .set(auth(sales))
@@ -484,6 +568,34 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
       ).toBe('630000');
       const orderId = opened.body.orderId as string;
       const invitePath = '/api/v1/deal-rooms/' + roomId + '/guest-invite';
+      const again = await api()
+        .post(base + '/support')
+        .set(guest)
+        .send({ requestKey: randomUUID() })
+        .expect(201);
+      expect(again.body.callId).not.toBe(support.body.callId);
+      const recalled = '/api/v1/deal-rooms/' + roomId + '/support/' + again.body.callId;
+      await api()
+        .post(recalled + '/join')
+        .set(auth(sales))
+        .expect(201);
+      await api()
+        .post('/api/v1/deal-rooms/' + roomId + '/messages')
+        .set(auth(sales))
+        .send({ body: 'Hỗ trợ lần hai' })
+        .expect(201);
+      expect(
+        (
+          await api()
+            .get(base + '/messages')
+            .set(guest)
+            .expect(200)
+        ).body.messages.at(-1).body,
+      ).toBe('Hỗ trợ lần hai');
+      await api()
+        .post(recalled + '/leave')
+        .set(auth(sales))
+        .expect(201);
       const disconnected = guestEvent('disconnect');
       await api()
         .post(invitePath + '/revoke')
@@ -771,6 +883,7 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
     expect(beforeInvite.status).toBe(200);
     expect(beforeInvite.body.items.map((item: { id: string }) => item.id)).not.toContain(requestId);
 
+    await assignSales(requestId);
     const invited = await api()
       .post(`/api/v1/admin/sourcing-requests/${requestId}/invite`)
       .set(auth(sales))
@@ -812,6 +925,7 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
 
   it('validates quotes, updates once per supplier, withdraws and re-quotes', async () => {
     const requestId = (await createRequest()).id;
+    await assignSales(requestId);
     await api()
       .post(`/api/v1/admin/sourcing-requests/${requestId}/invite`)
       .set(auth(sales))
@@ -901,6 +1015,7 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
         categoryId,
       })
     ).id;
+    await assignSales(requestId);
     await api()
       .post(`/api/v1/admin/sourcing-requests/${requestId}/invite`)
       .set(auth(sales))
@@ -943,14 +1058,11 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
 
   it('buyer compares quotes and selects one → one order + deal room (DoD idempotent)', async () => {
     const requestId = (await createRequest({ categoryId })).id;
+    await assignSales(requestId);
     await api()
       .post(`/api/v1/admin/sourcing-requests/${requestId}/invite`)
       .set(auth(sales))
       .send({ supplierIds: [supA.id] });
-    await api()
-      .post(`/api/v1/admin/sourcing-requests/${requestId}/assign`)
-      .set(auth(admin))
-      .send({ assigneeId: sales.id, slaDueAt: new Date(Date.now() + 3_600_000).toISOString() });
 
     const quoteA = await api()
       .post(`/api/v1/supplier/requests/${requestId}/quotes`)

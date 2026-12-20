@@ -2,6 +2,18 @@ import type { TranslationShape } from './vi';
 
 export const en: TranslationShape = {
   dealRoom: {
+    assistance: {
+      idle: 'Buyer and supplier can chat directly.',
+      waiting: 'Waiting for the assigned sales representative.',
+      active: 'CVC Sales has joined the chat.',
+      closed: 'This deal is closed.',
+      request: 'Request CVC assistance',
+      join: 'Accept and join chat',
+      leave: 'Finish assistance and leave chat',
+      assign: 'Assign a sales representative',
+      choose: 'Choose a representative',
+      error: 'Could not update assistance. Please check and retry.',
+    },
     state: {
       PENDING: 'Pending',
       ACCEPTED: 'Accepted',

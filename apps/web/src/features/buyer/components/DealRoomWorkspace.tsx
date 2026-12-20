@@ -19,6 +19,7 @@ import {
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoomContractReview } from '@/features/deal-room/RoomContractReview';
 import { RoomConversation } from '@/features/deal-room/RoomConversation';
+import { RoomSupport, useRoomSupport } from '@/features/deal-room/RoomSupport';
 import {
   type EditableTerms,
   ThreePartyDealRoomView,
@@ -37,7 +38,10 @@ export function DealRoomWorkspace({
   orderCurrency: string;
 }) {
   const { t, i18n } = useTranslation();
-  const { me } = useAuth();
+  const { me, activeRole } = useAuth();
+  const support = useRoomSupport(roomId);
+  const isSales = activeRole === 'sales';
+  const chatting = !isSales || (!support.state.isError && !!support.state.data?.canLeave);
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
 
@@ -70,12 +74,17 @@ export function DealRoomWorkspace({
   const orderId = termsQuery.data?.orderId;
 
   const { connected } = useRealtimeSubscription({
-    dealRoomId: roomId,
+    dealRoomId: chatting ? roomId : null,
     onReady: () => {
+      void queryClient.invalidateQueries({ queryKey: ['room-support', roomId] });
       void queryClient.invalidateQueries({ queryKey: ['conversation', roomId] });
       void queryClient.invalidateQueries({ queryKey: ['buyer', 'deal-room', roomId] });
     },
     onEvent: (event) => {
+      if (event === 'support.changed' || event === 'order.status') {
+        void queryClient.invalidateQueries({ queryKey: ['room-support', roomId] });
+        void queryClient.invalidateQueries({ queryKey: ['buyer', 'deal-room', roomId, 'members'] });
+      }
       if (event === 'message.new' || event === 'message.read' || event === 'message.translated') {
         void queryClient.invalidateQueries({
           queryKey: ['conversation', roomId],
@@ -109,7 +118,7 @@ export function DealRoomWorkspace({
     ? offersQuery.data
     : (offersQuery.data?.offers ?? offersQuery.data?.items ?? []);
 
-  const viewerRole = members.find((member) => member.userId === me?.id)?.role;
+  const viewerRole = isSales ? 'sales' : members.find((member) => member.userId === me?.id)?.role;
   const coordinator = viewerRole === 'sales' || viewerRole === 'admin';
   const party = viewerRole === 'buyer' || viewerRole === 'supplier';
   const submitOfferMutation = useMutation({
@@ -194,13 +203,18 @@ export function DealRoomWorkspace({
       {actionError ? <Notice variant="danger">{actionError.message}</Notice> : null}
 
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(240px,28%)]">
-        <RoomConversation
-          key={roomId + '-' + me?.id}
-          accountId={me?.id}
-          roomId={roomId}
-          connected={connected}
-          coordinator={coordinator}
-        />
+        <div className="min-w-0 space-y-3">
+          <RoomSupport key={roomId} support={support} />
+          {chatting && (
+            <RoomConversation
+              key={roomId + '-' + me?.id + (isSales ? support.state.data?.callId : '')}
+              accountId={me?.id}
+              roomId={roomId}
+              connected={connected}
+              coordinator={coordinator}
+            />
+          )}
+        </div>
         <div className="min-w-0 space-y-4">
           <Card>
             <CardHeader title={t('buyer.dealRoom.membersHeading', { count: members.length })} />

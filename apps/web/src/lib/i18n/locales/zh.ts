@@ -2,6 +2,18 @@ import type { TranslationShape } from './vi';
 
 export const zh: TranslationShape = {
   dealRoom: {
+    assistance: {
+      idle: '买家和供应商可直接沟通。',
+      waiting: '正在等待 CVC 业务员响应。',
+      active: 'CVC 业务员已加入会话。',
+      closed: '交易已结束。',
+      request: '请求 CVC 协助',
+      join: '接受请求并加入会话',
+      leave: '结束协助并退出会话',
+      assign: '指派业务员',
+      choose: '选择业务员',
+      error: '更新失败，请检查后重试。',
+    },
     state: {
       PENDING: '待处理',
       ACCEPTED: '已接受',

@@ -71,7 +71,13 @@ export default function SalesPipelinePage({
 
   const [noteBody, setNoteBody] = useState('');
   const [selectedSuppliers, setSelectedSuppliers] = useState<string[]>([]);
-  const [activeDealRoomId, setActiveDealRoomId] = useState('');
+  const activeDealRoomId = searchParams.get('roomId') ?? '';
+  const setActiveDealRoomId = (id: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (id) next.set('roomId', id);
+    else next.delete('roomId');
+    setSearchParams(next, { replace: true });
+  };
   const [pageError, setPageError] = useState<string | null>(null);
 
   // Campaign draft state
@@ -366,7 +372,7 @@ export default function SalesPipelinePage({
             </Button>
           </div>
           <SupplierInvitation key={activeDealRoomId} roomId={activeDealRoomId} />
-          <DealRoomWorkspace roomId={activeDealRoomId} orderCurrency="VND" />
+          <DealRoomWorkspace key={activeDealRoomId} roomId={activeDealRoomId} orderCurrency="VND" />
         </Card>
       ) : null}
 

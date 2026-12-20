@@ -2,18 +2,23 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Server, Socket } from 'socket.io';
 
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
+import { activeCall } from '../deal-rooms/support-policy';
+import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 
 // Room name shapes handled by the gateway (P2.20). New domain rooms extend
 // this policy; unknown prefixes are always denied.
-type RoomDecision = { ok: true } | { ok: false; reason: string };
+type RoomDecision = { ok: true; supportId?: string } | { ok: false; reason: string };
 
 @Injectable()
 export class RealtimeService {
   private readonly logger = new Logger(RealtimeService.name);
   private server: Server | null = null;
 
-  constructor(private readonly redis: RedisService) {}
+  constructor(
+    private readonly redis: RedisService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   // Called by the gateway once the underlying HTTP server is up.
   setServer(server: Server | null): void {
@@ -45,6 +50,12 @@ export class RealtimeService {
     try {
       this.server.to(`dealRoom:${dealRoomId}`).emit(event, payload);
       this.server.to('guest-updates:' + dealRoomId).emit('deal.changed');
+      // Sales only receive an invalidation for their current call. Never publish
+      // message content to the operational assignment or a previous call.
+      if (event.startsWith('message.') || event === 'order.status')
+        void this.notifySupport(dealRoomId, event).catch(() =>
+          this.logger.warn('Support refresh unavailable'),
+        );
     } catch (err) {
       this.logger.warn(
         { dealRoomId, event, err: err instanceof Error ? err.message : String(err) },
@@ -55,6 +66,20 @@ export class RealtimeService {
 
   disconnectGuest(roomId: string) {
     this.server?.in('guest-updates:' + roomId).disconnectSockets(true);
+  }
+
+  private async notifySupport(roomId: string, event: string) {
+    const call = await this.prisma.dealSupportCall.findUnique({ where: { openRoomId: roomId } });
+    if (
+      call?.assignedToId &&
+      call.joinedAt &&
+      (await activeCall(this.prisma, roomId, call.assignedToId)) === call.id
+    )
+      this.server?.to('support:' + call.id).emit(event, { roomId });
+  }
+
+  endSupport(id: string) {
+    this.server?.in('support:' + id).socketsLeave('support:' + id);
   }
 
   // Deal room membership is stored in Redis so future modules (P3.4) can
@@ -74,6 +99,16 @@ export class RealtimeService {
     const dealRoomMatch = /^dealRoom:([A-Za-z0-9_-]+)$/.exec(room);
     if (dealRoomMatch) {
       if (user.role === 'admin') return { ok: true };
+      const roomId = dealRoomMatch[1];
+      if (user.role === 'sales') {
+        const supportId = await activeCall(this.prisma, roomId, user.sub);
+        return supportId ? { ok: true, supportId } : { ok: false, reason: 'Chưa nhận hỗ trợ.' };
+      }
+      const seat = await this.prisma.dealRoomMember.findUnique({
+        where: { roomId_userId: { roomId, userId: user.sub } },
+        select: { role: true },
+      });
+      if (seat?.role === 'sales') return { ok: false, reason: 'Chưa nhận hỗ trợ.' };
       const member = await this.redis.isMember(
         `realtime:dealroom:${dealRoomMatch[1]}:members`,
         user.sub,

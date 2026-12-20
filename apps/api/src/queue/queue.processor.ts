@@ -12,6 +12,7 @@ import { catalogTranslationEnabled } from '../catalog/catalog-translations.servi
 import { ConservationService } from '../common/ledger/conservation.service';
 import { type MailQueueJobPayload, MailService } from '../common/mail/mail.service';
 import { ContractsService } from '../contracts/contracts.service';
+import { DealSupportService } from '../deal-rooms/deal-support.service';
 import { FilesService } from '../files/files.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -53,6 +54,7 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly contracts: ContractsService,
     private readonly redis: RedisService,
     private readonly sourcing: SourcingRequestsService,
+    private readonly dealSupport: DealSupportService,
     private readonly payments: PaymentsService,
     private readonly shipments: ShipmentsService,
     private readonly payouts: PayoutsService,
@@ -149,6 +151,8 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
           'kyc.sla-sweep': () => this.sweepKycSla(),
           'files.rescan-stuck': () => this.rescanStuckFiles(),
           'sourcing.sla-remind': () => this.remindSourcingSla(),
+          'deal.support-sweep': () =>
+            this.lock.withLock('deal-support-sweep', 55000, () => this.dealSupport.sweep()),
           'payments.expire': () => this.expirePayments(),
           'shipping.remind-stale': () => this.remindStaleShipments(),
           'payouts.auto-confirm': () => this.autoConfirmPayouts(),
@@ -261,6 +265,11 @@ export class QueueProcessor implements OnModuleInit, OnModuleDestroy {
       'files.rescan-stuck',
       {},
       { repeat: { pattern: '*/5 * * * *' }, jobId: 'cron-files-rescan' },
+    );
+    await cron.add(
+      'deal.support-sweep',
+      {},
+      { repeat: { pattern: '* * * * *' }, jobId: 'cron-deal-support-sweep' },
     );
     await cron.add(
       'sourcing.sla-remind',

@@ -10,6 +10,7 @@ import { TokenService } from '../auth/token.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { RedisService } from '../redis/redis.service';
+import { DealSupportService } from './deal-support.service';
 import { DealRoomMessagesService } from './messages.service';
 
 // Integration tests for P4.13 (Deal Room chat): cursor pagination, attachment
@@ -212,6 +213,180 @@ describeDb('Deal Room chat (P4.13)', () => {
 
   const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.accessToken}` });
   const api = () => request(app.getHttpServer());
+
+  it('J3.1 scopes history, live events and retries to two separate support calls', async () => {
+    const id = await createRoom('support');
+    await prisma.dealRoom.update({ where: { id }, data: { supportOwnerId: sales.id } });
+    const base = '/api/v1/deal-rooms/' + id;
+    const other = await createUser(['sales']);
+    const socket = await connect(sales.accessToken);
+    const channel = 'dealRoom:' + id;
+    const ask = (requestKey: string) =>
+      api()
+        .post(base + '/support')
+        .set(auth(supplierUser))
+        .send({ requestKey })
+        .expect(201);
+    const send = (who: TestUser, body: string) =>
+      api()
+        .post(base + '/messages')
+        .set(auth(who))
+        .send({ body });
+    const roster = async () =>
+      (
+        await api()
+          .get(base + '/members')
+          .set(auth(buyer))
+          .expect(200)
+      ).body.members as { userId: string }[];
+    const history = () =>
+      api()
+        .get(base + '/messages')
+        .set(auth(sales));
+    expect((await joinRoom(socket, channel)).ok).toBe(false);
+    await history().expect(404);
+    await api()
+      .post(base + '/support')
+      .set(auth(buyer))
+      .send({ requestKey: randomUUID() })
+      .expect(403);
+    const earlier = await send(buyer, 'earlier').expect(201);
+    for (const round of [1, 2]) {
+      const key = randomUUID();
+      const responses = await Promise.all([ask(key), ask(key), ask(randomUUID())]);
+      const callId = responses[0].body.callId;
+      expect(responses.every((r) => r.body.state === 'waiting' && r.body.callId === callId)).toBe(
+        true,
+      );
+      expect((await roster()).some((m) => m.userId === sales.id)).toBe(false);
+      const path = base + '/support/' + callId;
+      await api()
+        .post(path + '/join')
+        .set(auth(other))
+        .expect(404);
+      await history().expect(404);
+      await api()
+        .post(path + '/join')
+        .set(auth(sales))
+        .expect(201);
+      expect((await roster()).some((m) => m.userId === sales.id)).toBe(true);
+      expect((await history().expect(200)).body.messages[0].id).toBe(earlier.body.id);
+      expect((await joinRoom(socket, channel)).ok).toBe(true);
+      const reconnected = await connect(sales.accessToken);
+      expect((await joinRoom(reconnected, channel)).ok).toBe(true);
+      const push = onceEvent(reconnected, 'message.new');
+      await send(sales, 'support ' + round).expect(201);
+      expect(await push).toEqual({ roomId: id });
+      await api()
+        .post(path + '/leave')
+        .set(auth(sales))
+        .expect(201);
+      expect((await ask(key)).body.state).toBe('idle');
+      expect((await roster()).some((m) => m.userId === sales.id)).toBe(false);
+      await history().expect(404);
+      await send(sales, 'after').expect(404);
+      await api()
+        .post(base + '/read')
+        .set(auth(sales))
+        .send({ messageId: earlier.body.id })
+        .expect(404);
+      await api()
+        .post('/api/v1/messages/' + earlier.body.id + '/translate?lang=zh')
+        .set(auth(sales))
+        .expect(404);
+      expect((await joinRoom(socket, channel)).ok).toBe(false);
+      const unexpected = jest.fn();
+      socket.on('message.new', unexpected);
+      reconnected.on('message.new', unexpected);
+      await send(supplierUser, 'after ' + round).expect(201);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(unexpected).not.toHaveBeenCalled();
+      socket.off('message.new', unexpected);
+      reconnected.disconnect();
+      expect(
+        await prisma.dealSupportEvent.count({
+          where: { callId, actorId: sales.id, action: { in: ['joined', 'left'] } },
+        }),
+      ).toBe(2);
+    }
+    expect(
+      await prisma.notification.count({
+        where: {
+          userId: sales.id,
+          event: 'deal.support_requested',
+          data: { path: '$.roomId', equals: id },
+        },
+      }),
+    ).toBe(2);
+  });
+
+  it('J3.1 escalates once, hands over waiting calls and closes access on completion', async () => {
+    const admin = await createUser(['admin', 'admin_ops']);
+    const superAdmin = await createUser(['admin', 'admin_super']);
+    const finance = await createUser(['admin', 'admin_finance']);
+    const second = await createUser(['sales']);
+    const id = await createRoom('unassigned');
+    const base = '/api/v1/deal-rooms/' + id;
+    const {
+      body: { callId },
+    } = await api()
+      .post(base + '/support')
+      .set(auth(supplierUser))
+      .send({ requestKey: randomUUID() })
+      .expect(201);
+    const path = base + '/support/' + callId;
+    const count = (u: TestUser) =>
+      prisma.notification.count({
+        where: {
+          userId: u.id,
+          event: 'deal.support_unassigned',
+          data: { path: '$.roomId', equals: id },
+        },
+      });
+    expect(await Promise.all([count(admin), count(superAdmin), count(finance)])).toEqual([1, 1, 0]);
+    const assign = (u: TestUser, to: TestUser) =>
+      api()
+        .post(path + '/assign')
+        .set(auth(u))
+        .send({ assigneeId: to.id });
+    await assign(finance, sales).expect(404);
+    await assign(admin, sales).expect(201);
+    const service = app.get(DealSupportService);
+    await service.sweep();
+    expect(await count(admin)).toBe(1);
+    await prisma.dealSupportCall.update({
+      where: { id: callId },
+      data: { assignedAt: new Date(Date.now() - 901000) },
+    });
+    await Promise.all([service.sweep(), service.sweep()]);
+    expect(await count(admin)).toBe(2);
+    await assign(superAdmin, second).expect(201);
+    await api()
+      .post(path + '/join')
+      .set(auth(sales))
+      .expect(404);
+    await api()
+      .get(base + '/support')
+      .set(auth(sales))
+      .expect(404);
+    await api()
+      .post(path + '/join')
+      .set(auth(second))
+      .expect(201);
+    await assign(admin, sales).expect(409);
+    await prisma.dealRoom.update({ where: { id }, data: { status: 'CLOSED' } });
+    await api()
+      .get(base + '/messages')
+      .set(auth(second))
+      .expect(404);
+    await api()
+      .post(base + '/support')
+      .set(auth(supplierUser))
+      .send({ requestKey: randomUUID() })
+      .expect(409);
+    await service.sweep();
+    expect(await prisma.dealSupportCall.findUnique({ where: { openRoomId: id } })).toBeNull();
+  });
 
   it('sends sanitised text and hides the room from outsiders', async () => {
     const roomId = await createRoom('text');

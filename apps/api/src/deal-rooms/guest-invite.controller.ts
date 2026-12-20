@@ -45,6 +45,7 @@ import {
   sendDealRoomMessageSchema,
 } from './deal-rooms.dto';
 import { DealRoomsService } from './deal-rooms.service';
+import { DealSupportService, requestSupportSchema } from './deal-support.service';
 import { GuestInviteService } from './guest-invite.service';
 import { DealRoomMessagesService } from './messages.service';
 import { OffersService } from './offers.service';
@@ -99,7 +100,23 @@ export class GuestRoomController {
     private readonly prisma: PrismaService,
     private readonly samples: SamplesService,
     private readonly production: ProductionService,
+    private readonly support: DealSupportService,
   ) {}
+  @Get(':id/support')
+  @Header('Cache-Control', 'private, no-store')
+  async supportState(@Param('id') id: string, @Headers('authorization') header: string) {
+    const { actor } = await this.invites.session(header, id, false);
+    return this.support.state(actor, id);
+  }
+  @Post(':id/support')
+  async requestHelp(
+    @Param('id') id: string,
+    @Headers('authorization') header: string,
+    @Body(new ZodValidationPipe(requestSupportSchema)) body: z.infer<typeof requestSupportSchema>,
+  ) {
+    const { actor } = await this.invites.session(header, id, true);
+    return this.support.change(actor, id, { kind: 'request', requestKey: body.requestKey });
+  }
   @Post('preview')
   preview(@Body(new ZodValidationPipe(previewSchema)) input: z.infer<typeof previewSchema>) {
     return this.invites.preview(input.token);

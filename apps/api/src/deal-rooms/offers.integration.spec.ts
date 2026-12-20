@@ -205,7 +205,8 @@ describeDb('Offers and locked terms (P4.15)', () => {
     expect(event).not.toBeNull();
 
     // Offer traffic is visible as OFFER messages in the room timeline.
-    const timeline = await api().get(`/api/v1/deal-rooms/${roomId}/messages`).set(auth(sales));
+    await api().get(`/api/v1/deal-rooms/${roomId}/messages`).set(auth(sales)).expect(404);
+    const timeline = await api().get(`/api/v1/deal-rooms/${roomId}/messages`).set(auth(buyer));
     expect(timeline.status).toBe(200);
     const offerMessages = (timeline.body.messages as Array<{ type: string }>).filter(
       (row) => row.type === 'OFFER',

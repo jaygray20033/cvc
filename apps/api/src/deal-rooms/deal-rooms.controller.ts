@@ -32,6 +32,11 @@ import {
   sendDealRoomMessageSchema,
 } from './deal-rooms.dto';
 import { DealRoomsService } from './deal-rooms.service';
+import {
+  assignSupportSchema,
+  DealSupportService,
+  requestSupportSchema,
+} from './deal-support.service';
 import { DealRoomMessagesService } from './messages.service';
 import { OffersService } from './offers.service';
 
@@ -53,7 +58,60 @@ export class DealRoomsController {
     private readonly rooms: DealRoomsService,
     private readonly messages: DealRoomMessagesService,
     private readonly offers: OffersService,
+    private readonly support: DealSupportService,
   ) {}
+
+  @Get(':id/support')
+  @Roles(Role.Supplier, Role.Buyer, Role.Sales, Role.Admin)
+  @ApiOperation({ summary: 'Trạng thái hỗ trợ của Deal Room' })
+  supportState(@CurrentUser() user: AccessPayload, @Param('id') id: string) {
+    return this.support.state(user, id);
+  }
+
+  @Post(':id/support')
+  @Roles(Role.Supplier)
+  @ApiOperation({ summary: 'NCC gọi Sales phụ trách' })
+  requestHelp(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(requestSupportSchema)) body: { requestKey: string },
+  ) {
+    return this.support.change(user, id, { kind: 'request', requestKey: body.requestKey });
+  }
+
+  @Post(':id/support/:callId/join')
+  @Roles(Role.Sales)
+  @ApiOperation({ summary: 'Nhận hỗ trợ và vào chat' })
+  joinSupport(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') id: string,
+    @Param('callId') callId: string,
+  ) {
+    return this.support.change(user, id, { kind: 'join', callId });
+  }
+
+  @Post(':id/support/:callId/leave')
+  @Roles(Role.Sales)
+  @ApiOperation({ summary: 'Kết thúc lượt hỗ trợ' })
+  leaveSupport(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') id: string,
+    @Param('callId') callId: string,
+  ) {
+    return this.support.change(user, id, { kind: 'leave', callId });
+  }
+
+  @Post(':id/support/:callId/assign')
+  @Roles(Role.Admin)
+  @ApiOperation({ summary: 'Bàn giao yêu cầu đang chờ cho Sales khác' })
+  assignSupport(
+    @CurrentUser() user: AccessPayload,
+    @Param('id') id: string,
+    @Param('callId') callId: string,
+    @Body(new ZodValidationPipe(assignSupportSchema)) body: { assigneeId: string },
+  ) {
+    return this.support.change(user, id, { kind: 'assign', callId, assigneeId: body.assigneeId });
+  }
 
   @Get(':id')
   @ApiOperation({ summary: 'Chi tiết phòng thương lượng (chỉ thành viên)' })

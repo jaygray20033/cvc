@@ -6,6 +6,7 @@ import { runtimeConfig } from '@/runtime-config';
 
 export type RealtimeEventName =
   | 'notification.new'
+  | 'support.changed'
   | 'notification.read'
   | 'message.new'
   | 'message.read'
@@ -20,6 +21,7 @@ export type RealtimeEventName =
 
 const ALL_EVENTS: readonly RealtimeEventName[] = [
   'notification.new',
+  'support.changed',
   'notification.read',
   'message.new',
   'message.read',

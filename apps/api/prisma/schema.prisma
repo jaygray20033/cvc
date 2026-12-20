@@ -1942,12 +1942,48 @@ model DealRoom {
   members  DealRoomMember[]
   messages Message[]
   offers   Offer[]
+  supportCalls DealSupportCall[]
+  supportOwnerId String? // Order-only rooms without an RFQ
 
   termsDraft        DealTermsDraft?
   termConfirmations DealTermsConfirmation[]
 
   @@index([status])
   @@map("deal_rooms")
+}
+
+model DealSupportCall {
+  id String @id @default(cuid())
+  roomId String
+  room DealRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  // Unique while waiting or joined. Closing frees the slot for the next call.
+  openRoomId String? @unique
+  requestKey String @db.VarChar(36)
+  requestedBy String
+  assignedToId String?
+  assignedAt DateTime @default(now())
+  escalatedAt DateTime?
+  joinedAt DateTime?
+  endedAt DateTime?
+  createdAt DateTime @default(now())
+  events DealSupportEvent[]
+
+  @@unique([roomId, requestKey])
+  @@index([endedAt, escalatedAt, assignedAt])
+  @@map("deal_support_calls")
+}
+
+model DealSupportEvent {
+  id String @id @default(cuid())
+  callId String
+  call DealSupportCall @relation(fields: [callId], references: [id], onDelete: Cascade)
+  action String @db.VarChar(24)
+  actorId String?
+  assignedToId String?
+  createdAt DateTime @default(now())
+
+  @@index([callId, createdAt])
+  @@map("deal_support_events")
 }
 
 enum GuestInviteStatus {

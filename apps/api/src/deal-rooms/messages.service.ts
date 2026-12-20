@@ -29,6 +29,7 @@ import type {
 import { DealRoomsService } from './deal-rooms.service';
 import { roomDisplayName } from './guest-name';
 import { sanitizeMessageBody } from './messages.sanitize';
+import { activeCall, activeSales, lockSupportRoom } from './support-policy';
 import { formatTranslationLabel } from './translations.service';
 
 // P4.13 — Deal Room chat. Text is sanitized on write, attachments must be the
@@ -96,7 +97,7 @@ export class DealRoomMessagesService {
 
   // GET /deal-rooms/:id/messages?cursor=&limit=
   async list(actor: AccessPayload, roomId: string, query: ListDealRoomMessagesInput) {
-    const { room } = await this.rooms.assertMember(actor, roomId);
+    const { room } = await this.rooms.assertChat(actor, roomId);
     const limit = query.limit ?? 30;
 
     let before: Prisma.MessageWhereInput | null = null;
@@ -127,6 +128,11 @@ export class DealRoomMessagesService {
     page.reverse();
 
     const activeProvider = (await this.settings.get<string>('translate.provider')) ?? 'off';
+    if (
+      actor.role === 'sales' &&
+      (await activeCall(this.prisma, roomId, actor.sub)) !== room.supportCalls[0]?.id
+    )
+      throw new NotFoundException();
 
     return {
       roomId,
@@ -151,7 +157,7 @@ export class DealRoomMessagesService {
     input: SendDealRoomMessageInput,
     guestName?: string | null,
   ) {
-    await this.rooms.assertMember(actor, roomId);
+    const { room } = await this.rooms.assertChat(actor, roomId);
     await this.enforceSendRate(actor, roomId);
 
     const body = sanitizeMessageBody(input.body);
@@ -184,6 +190,11 @@ export class DealRoomMessagesService {
       : undefined;
     const created = await this.prisma
       .$transaction(async (tx) => {
+        if (actor.role === 'sales') {
+          await lockSupportRoom(tx, roomId);
+          if ((await activeCall(tx, roomId, actor.sub)) !== room.supportCalls[0]?.id)
+            throw new NotFoundException();
+        }
         const message = await tx.message.create({
           data: {
             id: stableId,
@@ -235,10 +246,10 @@ export class DealRoomMessagesService {
       return this.mapMessage(created.existing, actor.sub, roomId, actor.role);
 
     if (contactMatch) {
-      const salesMembers = await this.prisma.dealRoomMember.findMany({
-        where: { roomId, role: { in: ['sales', 'admin'] } },
-        select: { userId: true },
-      });
+      const current = await this.rooms.assertMember(actor, roomId);
+      const salesMembers = current.room.members.filter(
+        (m) => m.role === 'admin' || (m.role === 'sales' && m.userId === activeSales(current.room)),
+      );
       for (const sm of salesMembers) {
         await this.notifications
           .emit('deal.contact_flagged', sm.userId, {
@@ -262,7 +273,7 @@ export class DealRoomMessagesService {
 
   // POST /deal-rooms/:id/read — marks every message up to `messageId` as read.
   async markRead(actor: AccessPayload, roomId: string, input: MarkDealRoomReadInput) {
-    await this.rooms.assertMember(actor, roomId);
+    await this.rooms.assertChat(actor, roomId);
     const target = await this.prisma.message.findFirst({
       where: { id: input.messageId, roomId },
       select: { id: true, createdAt: true },
@@ -293,7 +304,7 @@ export class DealRoomMessagesService {
 
   // GET /deal-rooms/:id/attachments/:attachmentId/download
   async downloadAttachment(actor: AccessPayload, roomId: string, attachmentId: string) {
-    await this.rooms.assertMember(actor, roomId);
+    await this.rooms.assertChat(actor, roomId);
     // FilesService re-checks membership and only signs READY + CLEAN files.
     return this.files.downloadRoomAttachment(actor, roomId, attachmentId);
   }

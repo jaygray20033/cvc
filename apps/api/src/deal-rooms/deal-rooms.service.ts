@@ -17,6 +17,7 @@ import type {
   DealRoomMemberRole,
 } from './deal-rooms.dto';
 import { roomDisplayName } from './guest-name';
+import { activeCall, activeSales, owner, supportInclude } from './support-policy';
 
 // P4.12 — private negotiation room per deal. Every read checks membership:
 // non-members get 404 (not 403) so the room's existence is not leaked; admins
@@ -41,8 +42,12 @@ export class DealRoomsService {
       title: room.title,
       status: room.status,
       viewerRole: membership?.role ?? Role.Admin,
-      memberCount: room._count.members,
-      messageCount: room._count.messages,
+      memberCount: room.members.filter((m) => m.role !== 'sales' || m.userId === activeSales(room))
+        .length,
+      messageCount:
+        (actor.role === 'sales' || membership?.role === 'sales') && activeSales(room) !== actor.sub
+          ? undefined
+          : room._count.messages,
       createdAt: room.createdAt,
       updatedAt: room.updatedAt,
       order: room.order
@@ -58,12 +63,20 @@ export class DealRoomsService {
             createdAt: room.order.createdAt,
           }
         : null,
-      request: room.sourcingRequest,
+      request: room.sourcingRequest
+        ? {
+            id: room.sourcingRequest.id,
+            title: room.sourcingRequest.title,
+            status: room.sourcingRequest.status,
+            requestNo: room.sourcingRequest.requestNo,
+          }
+        : null,
     };
   }
 
   async listMembers(actor: AccessPayload, roomId: string) {
-    await this.loadRoom(actor, roomId);
+    const { room } = await this.loadRoom(actor, roomId);
+    const sales = activeSales(room);
     const members = await this.prisma.dealRoomMember.findMany({
       where: { roomId },
       orderBy: { joinedAt: 'asc' },
@@ -81,13 +94,15 @@ export class DealRoomsService {
     });
     return {
       roomId,
-      members: members.map((member) => ({
-        userId: member.userId,
-        role: member.role,
-        // Display name only: member emails stay out of the room API.
-        name: roomDisplayName(member.user),
-        joinedAt: member.joinedAt,
-      })),
+      members: members
+        .filter((member) => member.role !== 'sales' || member.userId === sales)
+        .map((member) => ({
+          userId: member.userId,
+          role: member.role,
+          // Display name only: member emails stay out of the room API.
+          name: roomDisplayName(member.user),
+          joinedAt: member.role === 'sales' ? room.supportCalls[0].joinedAt : member.joinedAt,
+        })),
     };
   }
 
@@ -107,6 +122,8 @@ export class DealRoomsService {
       throw new BadRequestException('Người dùng không tồn tại hoặc chưa kích hoạt.');
     }
     this.assertRoleFits(room, input.role, user);
+    if (user.userRoles.some((r) => r.role === 'sales') && input.role !== 'sales')
+      throw new ForbiddenException();
 
     const existing = await this.prisma.dealRoomMember.findUnique({
       where: { roomId_userId: { roomId, userId: user.id } },
@@ -119,7 +136,7 @@ export class DealRoomsService {
       select: { userId: true, role: true, joinedAt: true },
     });
     // Keep the realtime join allow-list in sync (P2.20 sockets).
-    await this.realtime.grantDealRoomAccess(roomId, user.id);
+    if (input.role !== 'sales') await this.realtime.grantDealRoomAccess(roomId, user.id);
 
     this.logger.log(
       { roomId, userId: user.id, role: input.role, actor: actor.sub, created: !existing },
@@ -182,12 +199,22 @@ export class DealRoomsService {
     return this.loadRoom(actor, roomId);
   }
 
+  async assertChat(actor: AccessPayload, roomId: string) {
+    const result = await this.loadRoom(actor, roomId);
+    if (actor.role === 'sales' || result.membership?.role === 'sales') {
+      if (actor.role !== 'sales' || !(await activeCall(this.prisma, roomId, actor.sub)))
+        throw new NotFoundException(ROOM_NOT_FOUND);
+    }
+    return result;
+  }
+
   // ---------------------------------------------------------------- helpers
 
   private async loadRoom(actor: AccessPayload, roomId: string) {
     const room = await this.prisma.dealRoom.findUnique({
       where: { id: roomId },
       include: {
+        supportCalls: supportInclude.supportCalls,
         members: {
           select: { userId: true, role: true },
           orderBy: { joinedAt: 'asc' as const },
@@ -207,13 +234,17 @@ export class DealRoomsService {
             supplier: { select: { id: true, name: true } },
           },
         },
-        sourcingRequest: { select: { id: true, requestNo: true, title: true, status: true } },
+        sourcingRequest: {
+          select: { ...supportInclude.sourcingRequest.select, requestNo: true, status: true },
+        },
         _count: { select: { members: true, messages: true } },
       },
     });
     if (!room) throw new NotFoundException(ROOM_NOT_FOUND);
 
     const membership = room.members.find((member) => member.userId === actor.sub) ?? null;
+    if (membership?.role === 'sales' && owner(room) && owner(room) !== actor.sub)
+      throw new NotFoundException(ROOM_NOT_FOUND);
     // DoD: outsiders get 404; admins may inspect any room.
     if (!membership && actor.role !== Role.Admin) {
       this.logger.warn({ roomId, actor: actor.sub }, 'deal room access denied');

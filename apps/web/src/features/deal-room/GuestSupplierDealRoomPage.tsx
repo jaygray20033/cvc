@@ -12,6 +12,7 @@ import { resolveWsOrigin } from '@/lib/realtime';
 import { GuestEntry, GuestFailure, readSession, sessionKey } from './GuestEntry';
 import { type RoomContract, RoomContractReview } from './RoomContractReview';
 import { RoomConversation } from './RoomConversation';
+import { RoomSupport, useRoomSupport } from './RoomSupport';
 import { type EditableTerms, ThreePartyDealRoomView } from './ThreePartyDealRoomView';
 
 interface GuestSession {
@@ -23,7 +24,7 @@ interface GuestView {
   currency: string;
   readonly: boolean;
   orderStatus?: string;
-  members: Array<{ userId: string; role: string }>;
+  members: Array<{ userId: string; role: string; name?: string | null }>;
   payments: Array<{ id: string; kind: string; amount: string; currency: string; status: string }>;
   samples: Array<{
     id: string;
@@ -79,6 +80,7 @@ function GuestChat({ session }: { session: GuestSession }) {
   const client = useQueryClient();
   const [connected, setConnected] = useState(false);
   const base = '/api/v1/guest/deals';
+  const support = useRoomSupport(session.roomId, session.token);
   const room = base + '/' + encodeURIComponent(session?.roomId ?? '');
   const options = {
     skipAuth: true,
@@ -107,6 +109,7 @@ function GuestChat({ session }: { session: GuestSession }) {
       auth: { token: session.token, guestRoom: session.roomId },
     });
     const refresh = () => {
+      void client.invalidateQueries({ queryKey: ['room-support', session.roomId] });
       void client.invalidateQueries({ queryKey: ['conversation', session.roomId] });
       void refetchRoom();
     };
@@ -191,7 +194,22 @@ function GuestChat({ session }: { session: GuestSession }) {
         </Button>
       </div>
       {error && <GuestFailure error={error} />}
-      <div hidden={details}>
+      <div hidden={details} className="space-y-3">
+        {!view.data.readonly && <RoomSupport support={support} />}
+        <ul
+          className="flex flex-wrap gap-2 text-xs"
+          aria-label={t('buyer.dealRoom.membersHeading', { count: view.data.members.length })}
+        >
+          {view.data.members.map((member) => (
+            <li
+              key={member.userId}
+              className="max-w-full break-words rounded-md bg-surface-alt px-3 py-2"
+            >
+              {member.name && <strong>{member.name} · </strong>}
+              {t('roles.' + member.role)}
+            </li>
+          ))}
+        </ul>
         <RoomConversation
           roomId={session.roomId}
           guestToken={session.token}

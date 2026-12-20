@@ -1,5 +1,17 @@
 export const vi = {
   dealRoom: {
+    assistance: {
+      idle: 'Khách hàng và nhà cung cấp đang trao đổi trực tiếp.',
+      waiting: 'Đang chờ Sales phụ trách nhận hỗ trợ.',
+      active: 'Sales CVC đang hỗ trợ trong phòng.',
+      closed: 'Giao dịch đã đóng.',
+      request: 'Cần CVC hỗ trợ',
+      join: 'Nhận hỗ trợ và vào chat',
+      leave: 'Kết thúc hỗ trợ và rời chat',
+      assign: 'Phân công Sales hỗ trợ',
+      choose: 'Chọn Sales phụ trách',
+      error: 'Không thể cập nhật hỗ trợ. Vui lòng kiểm tra và thử lại.',
+    },
     state: {
       PENDING: 'Đang chờ',
       ACCEPTED: 'Đã chấp nhận',

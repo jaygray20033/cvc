@@ -119,13 +119,25 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       this.realtime.logClientError(user.sub, `join denied: ${room}`);
       return { ok: false, reason: decision.reason };
     }
-    await client.join(room);
+    if (decision.supportId) {
+      const channels: Map<string, string> = (client.data.supportChannels ??= new Map<
+        string,
+        string
+      >());
+      const channel = 'support:' + decision.supportId;
+      channels.set(room, channel);
+      await client.join(channel);
+    } else await client.join(room);
     return { ok: true };
   }
 
   @SubscribeMessage('room:leave')
   async onLeave(client: Socket, data: { room?: string }): Promise<{ ok: boolean }> {
-    if (data?.room) await client.leave(data.room);
+    if (data?.room) {
+      const channels = client.data.supportChannels as Map<string, string> | undefined;
+      await client.leave(channels?.get(data.room) ?? data.room);
+      channels?.delete(data.room);
+    }
     return { ok: true };
   }
 }

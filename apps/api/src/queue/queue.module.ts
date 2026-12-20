@@ -4,6 +4,7 @@ import { CampaignsModule } from '../campaigns/campaigns.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { LedgerModule } from '../common/ledger/ledger.module';
 import { ContractsModule } from '../contracts/contracts.module';
+import { DealRoomsModule } from '../deal-rooms/deal-rooms.module';
 import { FilesModule } from '../files/files.module';
 import { InvoicesModule } from '../invoices/invoices.module';
 import { PaymentsModule } from '../payments/payments.module';
@@ -26,6 +27,7 @@ import { QueueService } from './queue.service';
 @Global()
 @Module({
   imports: [
+    DealRoomsModule,
     CatalogModule,
     FilesModule,
     InvoicesModule,

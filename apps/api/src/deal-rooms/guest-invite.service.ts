@@ -41,6 +41,9 @@ export class GuestInviteService {
       select: {
         status: true,
         sourcingRequestId: true,
+        sourcingRequest: {
+          select: { assignedToId: true, intakeSheet: { select: { claimedByVnUserId: true } } },
+        },
         order: {
           select: {
             status: true,
@@ -59,7 +62,10 @@ export class GuestInviteService {
         },
       },
     });
+    const owner =
+      room?.sourcingRequest?.intakeSheet?.claimedByVnUserId ?? room?.sourcingRequest?.assignedToId;
     if (
+      (actor.role === 'sales' && owner && owner !== actor.sub) ||
       !room?.order ||
       !room.sourcingRequestId ||
       room.order.sourcingRequestId !== room.sourcingRequestId

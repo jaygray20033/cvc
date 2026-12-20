@@ -156,6 +156,11 @@ export function resolveNotificationTargetPath(
   const str = (key: string) =>
     typeof data[key] === 'string' && String(data[key]).trim() ? String(data[key]).trim() : null;
 
+  const supportRoom = str('roomId');
+  if (event === 'deal.support_requested' && role === Role.Sales && supportRoom)
+    return '/app/staff/orders?tab=orders&roomId=' + encodeURIComponent(supportRoom);
+  if (event === 'deal.support_unassigned' && role === Role.Admin && supportRoom)
+    return '/admin/deal-support/' + encodeURIComponent(supportRoom);
   if (event.startsWith('support.')) {
     const base = roleMessagesPath(role);
     const ticketId = str('ticketId');

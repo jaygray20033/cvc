@@ -133,6 +133,7 @@ const AdminCampaignsPage = lazy(() => import('@/features/admin/pages/AdminCampai
 const AdminFinancePage = lazy(() => import('@/features/admin/pages/AdminFinancePage'));
 const AdminOperationsPage = lazy(() => import('@/features/admin/pages/AdminOperationsPage'));
 const AdminSettingsPage = lazy(() => import('@/features/admin/pages/AdminSettingsPage'));
+const SupportAssignmentPage = lazy(() => import('@/features/deal-room/RoomSupport'));
 const AdminReportsPage = lazy(() => import('@/features/admin/pages/AdminReportsPage'));
 
 // Route old bookmarks before mounting any staff page or starting its queries.
@@ -373,6 +374,7 @@ export function AppRouter() {
           <Route path="audit" element={<AdminSettingsPage defaultTab="audit" />} />
           <Route path="reports" element={<AdminReportsPage />} />
           <Route path="notifications" element={<BuyerNotificationsPage />} />
+          <Route path="deal-support/:roomId" element={<SupportAssignmentPage />} />
           <Route path="messages" element={<BuyerSupportPage />} />
           <Route path="*" element={<Navigate to="/admin/overview" replace />} />
         </Route>

@@ -5,6 +5,7 @@ import { ProductionModule } from '../production/production.module';
 import { SamplesModule } from '../samples/samples.module';
 import { DealRoomsController } from './deal-rooms.controller';
 import { DealRoomsService } from './deal-rooms.service';
+import { DealSupportService } from './deal-support.service';
 import { GuestInviteController, GuestRoomController } from './guest-invite.controller';
 import { GuestInviteModule } from './guest-invite.module';
 import { MessagesController } from './messages.controller';
@@ -28,12 +29,19 @@ import { TranslationsService } from './translations.service';
     OffersController,
   ],
   providers: [
+    DealSupportService,
     DealRoomsService,
     DealRoomMessagesService,
     OffersService,
     TranslationsService,
     { provide: TRANSLATION_PROVIDER, useClass: StubTranslationProvider },
   ],
-  exports: [DealRoomsService, DealRoomMessagesService, OffersService, TranslationsService],
+  exports: [
+    DealRoomsService,
+    DealRoomMessagesService,
+    OffersService,
+    TranslationsService,
+    DealSupportService,
+  ],
 })
 export class DealRoomsModule {}

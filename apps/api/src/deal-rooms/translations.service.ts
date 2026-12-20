@@ -90,7 +90,7 @@ export class TranslationsService {
       select: { id: true, roomId: true, body: true },
     });
     if (!message) throw new NotFoundException('Tin nhắn không tồn tại.');
-    await this.rooms.assertMember(actor, message.roomId);
+    await this.rooms.assertChat(actor, message.roomId);
 
     const [rows, config] = await Promise.all([
       this.prisma.translation.findMany({
@@ -122,7 +122,7 @@ export class TranslationsService {
     });
     if (!message) throw new NotFoundException('Tin nhắn không tồn tại.');
     // Non-members always get 404 (anti-IDOR).
-    await this.rooms.assertMember(actor, message.roomId);
+    await this.rooms.assertChat(actor, message.roomId);
 
     // Inside the room: only the message sender OR CVC sales/admin may write a manual translation.
     const isSender = Boolean(message.senderId && message.senderId === actor.sub);
@@ -186,7 +186,7 @@ export class TranslationsService {
     if (!message || (roomId && message.roomId !== roomId))
       throw new NotFoundException('Tin nhắn không tồn tại.');
     // Same room policy as chat: outsiders get 404.
-    await this.rooms.assertMember(actor, message.roomId);
+    await this.rooms.assertChat(actor, message.roomId);
 
     // P5.22 / B3: when `translate.provider` is 'off', NEVER call any external
     // provider or spend quota.

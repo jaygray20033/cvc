@@ -178,7 +178,7 @@ describeDb('Deal Room (P4.12)', () => {
     expect(buyerView.body.viewerRole).toBe('buyer');
     expect(Number(buyerView.body.order.totalAmount)).toBe(15_000_000);
     expect(buyerView.body.order.supplier.name).toContain(SUPPLIER_PREFIX);
-    expect(buyerView.body.memberCount).toBe(3);
+    expect(buyerView.body.memberCount).toBe(2);
 
     for (const member of [supplierUser, sales]) {
       expect((await api().get(`/api/v1/deal-rooms/${roomId}`).set(auth(member))).status).toBe(200);
@@ -208,7 +208,7 @@ describeDb('Deal Room (P4.12)', () => {
     );
     expect(roles.get(buyer.id)).toBe('buyer');
     expect(roles.get(supplierUser.id)).toBe('supplier');
-    expect(roles.get(sales.id)).toBe('sales');
+    expect(roles.has(sales.id)).toBe(false);
     expect(JSON.stringify(listed.body)).not.toContain('@');
 
     expect(
@@ -216,7 +216,7 @@ describeDb('Deal Room (P4.12)', () => {
     ).toBe(404);
   });
 
-  it('lets the sales member invite colleagues, idempotently, and syncs realtime access', async () => {
+  it('keeps operational invitations idempotent without granting Sales chat access', async () => {
     // Non-member sales cannot invite anyone.
     const denied = await api()
       .post(`/api/v1/deal-rooms/${roomId}/members`)
@@ -242,7 +242,7 @@ describeDb('Deal Room (P4.12)', () => {
     expect(added.body.created).toBe(true);
     expect(added.body.member.role).toBe('sales');
 
-    // New member can read the room and join the realtime room.
+    // Operational access alone cannot authorize the chat socket.
     expect((await api().get(`/api/v1/deal-rooms/${roomId}`).set(auth(otherSales))).status).toBe(
       200,
     );
@@ -250,7 +250,7 @@ describeDb('Deal Room (P4.12)', () => {
       { sub: otherSales.id, email: otherSales.email, sid: 'test', role: 'sales' },
       `dealRoom:${roomId}`,
     );
-    expect(join).toEqual({ ok: true });
+    expect(join.ok).toBe(false);
 
     // Repeating the invite is idempotent.
     const again = await api()
