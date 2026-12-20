@@ -4887,12 +4887,15 @@ model SupportMessage {
   fromStaff Boolean       @default(false)
   // Staff-only note; never returned to the ticket owner.
   internal  Boolean       @default(false)
+  // One owner per ticket. Only new public replies to that owner start unread.
+  ownerUnread Boolean     @default(false)
   body      String        @db.Text
   createdAt DateTime      @default(now())
 
   attachments SupportMessageAttachment[]
 
   @@index([ticketId, createdAt])
+  @@index([ticketId, ownerUnread])
   @@map("support_messages")
 }
 

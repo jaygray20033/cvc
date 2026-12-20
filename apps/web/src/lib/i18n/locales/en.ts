@@ -190,6 +190,11 @@ export const en: TranslationShape = {
     chooserAria: 'Choose CVC service',
   },
   nav: {
+    inboxTitle: 'Messages',
+    inboxUnread: 'Messages ({{count}} unread)',
+    inboxCaughtUp: 'All read',
+    inboxFailed: 'Could not load unread counts.',
+    inboxDenied: 'You do not have access to these messages.',
     mainAria: 'Primary navigation',
     sidebarAria: 'Role workspace navigation',
     mobileAria: 'Mobile quick navigation',

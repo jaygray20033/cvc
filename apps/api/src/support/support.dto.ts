@@ -25,6 +25,12 @@ const limit = z.coerce.number().int().min(1).max(100).default(50);
 
 const attachmentFileIds = z.array(z.string().cuid()).max(5).optional();
 
+export const readSupportMessagesSchema = z
+  .object({
+    messageIds: z.array(z.string().cuid()).min(1).max(100),
+  })
+  .strict();
+
 export const createSupportTicketSchema = z.object({
   subject: z.string().trim().min(3).max(200),
   category: supportTicketCategorySchema.default('OTHER'),

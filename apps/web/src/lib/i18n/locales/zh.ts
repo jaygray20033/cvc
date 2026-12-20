@@ -178,6 +178,11 @@ export const zh: TranslationShape = {
     chooserAria: '选择 CVC 服务',
   },
   nav: {
+    inboxTitle: '消息',
+    inboxUnread: '消息（{{count}} 条未读）',
+    inboxCaughtUp: '已全部阅读',
+    inboxFailed: '无法加载未读消息数。',
+    inboxDenied: '您无权查看这些消息。',
     mainAria: '主导航',
     sidebarAria: '角色功能导航',
     mobileAria: '移动端快捷导航',

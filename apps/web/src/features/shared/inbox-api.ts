@@ -51,6 +51,7 @@ export interface SupportAttachmentItem {
 
 export interface SupportMessageItem {
   id: string;
+  ownerUnread?: boolean;
   authorId: string | null;
   author: { id: string; email: string } | null;
   fromStaff: boolean;
@@ -264,6 +265,19 @@ export function resolveNotificationTargetPath(
 }
 
 export const inboxApi = {
+  unreadSummary: (signal?: AbortSignal) =>
+    apiRequest<{
+      unreadCount: number;
+      dealCount: number;
+      supportCount: number;
+      orderId: string | null;
+      ticketId: string | null;
+    }>('/api/v1/support/unread-summary', { signal }),
+  markRepliesRead: (ticketId: string, messageIds: string[]) =>
+    apiRequest<{ marked: number }>(
+      '/api/v1/support/tickets/' + encodeURIComponent(ticketId) + '/read',
+      { method: 'POST', body: { messageIds } },
+    ),
   // ---- Notifications ----
   listNotifications: (
     params: {

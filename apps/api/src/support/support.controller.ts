@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Role } from '@cvc/shared';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
@@ -11,6 +12,7 @@ import {
   createSupportTicketSchema,
   type ListSupportTicketsQueryInput,
   listSupportTicketsQuerySchema,
+  readSupportMessagesSchema,
 } from './support.dto';
 import { SupportService } from './support.service';
 
@@ -21,6 +23,26 @@ import { SupportService } from './support.service';
 @Controller('support')
 export class SupportController {
   constructor(private readonly support: SupportService) {}
+
+  @Get('unread-summary')
+  @Roles(Role.Buyer, Role.Participant, Role.Retailer)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Số tin chưa đọc trên trang chủ và đích đến mới nhất theo từng kênh' })
+  unreadSummary(@CurrentUser() actor: AccessPayload) {
+    return this.support.unreadSummary(actor);
+  }
+
+  @Post('tickets/:id/read')
+  @HttpCode(200)
+  @Roles(Role.Buyer, Role.Participant, Role.Retailer)
+  @ApiOperation({ summary: 'Đánh dấu các phản hồi của CVC đã xem trong ticket của tôi' })
+  readMessages(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(readSupportMessagesSchema)) input: { messageIds: string[] },
+  ) {
+    return this.support.markRepliesRead(actor, id, input.messageIds);
+  }
 
   @Post('tickets')
   @ApiOperation({ summary: 'Mở ticket hỗ trợ mới (kèm tin nhắn đầu tiên)' })

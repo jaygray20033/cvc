@@ -182,6 +182,11 @@ export const vi = {
     chooserAria: 'Chọn dịch vụ CVC',
   },
   nav: {
+    inboxTitle: 'Tin nhắn',
+    inboxUnread: 'Tin nhắn ({{count}} chưa đọc)',
+    inboxCaughtUp: 'Đã đọc hết',
+    inboxFailed: 'Không tải được số tin chưa đọc.',
+    inboxDenied: 'Bạn chưa có quyền xem tin nhắn.',
     mainAria: 'Điều hướng chính',
     sidebarAria: 'Menu chức năng theo vai trò',
     mobileAria: 'Điều hướng nhanh trên điện thoại',

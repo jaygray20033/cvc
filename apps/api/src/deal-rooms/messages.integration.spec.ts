@@ -214,6 +214,97 @@ describeDb('Deal Room chat (P4.13)', () => {
   const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.accessToken}` });
   const api = () => request(app.getHttpServer());
 
+  it('J4.1 counts only personal unread messages, independently of the notification bell', async () => {
+    const id = await createRoom('header');
+    const room = await prisma.dealRoom.findUniqueOrThrow({ where: { id } });
+    const admin = await createUser(['admin', 'admin_support']);
+    const summary = (who: TestUser) => api().get('/api/v1/support/unread-summary').set(auth(who));
+    const base = '/api/v1/deal-rooms/' + id;
+    const ticket = await api()
+      .post('/api/v1/support/tickets')
+      .set(auth(buyer))
+      .send({
+        subject: 'Kiểm tra đơn hàng',
+        category: 'ORDER',
+        priority: 'NORMAL',
+        message: 'Xin kiểm tra tình trạng đơn hàng này.',
+      })
+      .expect(201);
+    const ticketId = ticket.body.id;
+    const reply = (internal: boolean) =>
+      api()
+        .post('/api/v1/admin/support/tickets/' + ticketId + '/messages')
+        .set(auth(admin))
+        .send({ body: 'CVC đã tiếp nhận.', internal })
+        .expect(201);
+    const read = (who: TestUser, ids: string[]) =>
+      api()
+        .post('/api/v1/support/tickets/' + ticketId + '/read')
+        .set(auth(who))
+        .send({ messageIds: ids });
+    await reply(true);
+    await api()
+      .post(base + '/messages')
+      .set(auth(buyer))
+      .send({ body: 'My message' })
+      .expect(201);
+    await messages.postSystemMessage(id, 'System event');
+    await summary(sales).expect(403);
+    await summary(buyer).expect(200, {
+      unreadCount: 0,
+      dealCount: 0,
+      supportCount: 0,
+      ticketId: null,
+      orderId: null,
+    });
+    const sent = await api()
+      .post(base + '/messages')
+      .set(auth(supplierUser))
+      .send({ body: '有货' })
+      .expect(201);
+    expect((await summary(buyer).expect(200)).body).toMatchObject({
+      unreadCount: 1,
+      dealCount: 1,
+      orderId: room.orderId,
+    });
+    const staff = await reply(false);
+    const staffId = staff.body.messages.find(
+      (m: { fromStaff: boolean; internal: boolean }) => m.fromStaff && !m.internal,
+    ).id;
+    const both = { unreadCount: 2, dealCount: 1, supportCount: 1, ticketId, orderId: room.orderId };
+    await summary(buyer).expect(200, both);
+    await summary(outsider).expect(200, {
+      unreadCount: 0,
+      dealCount: 0,
+      supportCount: 0,
+      ticketId: null,
+      orderId: null,
+    });
+    await read(outsider, [staffId]).expect(404);
+    await read(buyer, []).expect(400);
+    await api().post('/api/v1/notifications/read-all').set(auth(buyer)).expect(200);
+    await api()
+      .get('/api/v1/support/tickets/' + ticketId)
+      .set(auth(buyer))
+      .expect(200);
+    await summary(buyer).expect(200, both);
+    await api()
+      .post(base + '/read')
+      .set(auth(buyer))
+      .send({ messageId: sent.body.id })
+      .expect(200);
+    await summary(buyer).expect(200, {
+      unreadCount: 1,
+      dealCount: 0,
+      supportCount: 1,
+      ticketId,
+      orderId: null,
+    });
+    await read(buyer, [staffId, staffId]).expect(200, { marked: 1 });
+    await read(buyer, [staffId]).expect(200, { marked: 0 });
+    expect((await summary(buyer).expect(200)).body.unreadCount).toBe(0);
+  });
+
   it('J3.2 delivers a bilingual request as chat only until the supplier calls', async () => {
     const id = await createRoom('buyer-template');
     await prisma.dealRoom.update({ where: { id }, data: { supportOwnerId: sales.id } });

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
+import { Role } from '@cvc/shared';
 import {
   BadRequestException,
   ConflictException,
@@ -186,6 +187,63 @@ export class SupportService {
   }
 
   // ---------------------------------------------------------------- user
+
+  private unreadReplies(userId: string): Prisma.SupportMessageWhereInput {
+    return {
+      ticket: { userId },
+      ownerUnread: true,
+      fromStaff: true,
+      internal: false,
+      OR: [{ authorId: null }, { authorId: { not: userId } }],
+    };
+  }
+
+  async unreadSummary(actor: AccessPayload) {
+    const userId = actor.sub;
+    const support = this.unreadReplies(userId);
+    // Only buyer seats in orders the caller owns have storefront Deal Room links.
+    // Never count a staff seat, including past support calls on a multi-role account.
+    const deal: Prisma.MessageWhereInput = {
+      room: { order: { buyerId: userId }, members: { some: { userId, role: 'buyer' } } },
+      senderId: { not: userId },
+      type: { in: ['TEXT', 'OFFER'] },
+      reads: { none: { userId } },
+    };
+    return this.prisma.$transaction(async (tx) => {
+      const supportCount = await tx.supportMessage.count({ where: support });
+      const ticket = supportCount
+        ? await tx.supportMessage.findFirst({
+            where: support,
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            select: { ticketId: true },
+          })
+        : null;
+      const dealCount = actor.role === Role.Buyer ? await tx.message.count({ where: deal }) : 0;
+      const message = dealCount
+        ? await tx.message.findFirst({
+            where: deal,
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            select: { room: { select: { orderId: true } } },
+          })
+        : null;
+      return {
+        unreadCount: dealCount + supportCount,
+        dealCount,
+        supportCount,
+        orderId: message?.room.orderId ?? null,
+        ticketId: ticket?.ticketId ?? null,
+      };
+    });
+  }
+
+  async markRepliesRead(actor: AccessPayload, id: string, messageIds: string[]) {
+    await this.requireOwnTicket(actor, id);
+    const { count } = await this.prisma.supportMessage.updateMany({
+      where: { ...this.unreadReplies(actor.sub), ticketId: id, id: { in: messageIds } },
+      data: { ownerUnread: false },
+    });
+    return { marked: count };
+  }
 
   async create(actor: AccessPayload, input: CreateSupportTicketInput) {
     const fileIds = await this.validateAttachments(actor, input.attachmentFileIds);
@@ -419,6 +477,7 @@ export class SupportService {
             authorId: actor.sub,
             fromStaff: true,
             internal: input.internal,
+            ownerUnread: !input.internal && !!ticket.userId && ticket.userId !== actor.sub,
             body: input.body,
             ...(fileIds.length > 0
               ? {
@@ -727,6 +786,7 @@ export class SupportService {
     authorId: string | null;
     author: { id: string; email: string } | null;
     fromStaff: boolean;
+    ownerUnread: boolean;
     internal: boolean;
     body: string;
     createdAt: Date;
@@ -749,6 +809,7 @@ export class SupportService {
       authorId: message.authorId,
       author: message.author,
       fromStaff: message.fromStaff,
+      ownerUnread: message.ownerUnread,
       internal: message.internal,
       body: message.body,
       attachments: (message.attachments ?? []).map((att) => ({

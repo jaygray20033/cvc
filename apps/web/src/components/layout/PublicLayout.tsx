@@ -21,6 +21,7 @@ export function PublicLayout() {
   const { isAuthenticated, activeRole } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const isCustomer = isCustomerRole(activeRole);
+  const showCustomerTools = isAuthenticated && isCustomer;
 
   // New page → start at the top (query-string changes keep the scroll position).
   useEffect(() => {
@@ -59,11 +60,16 @@ export function PublicLayout() {
       <header className="sticky top-0 z-30 border-b border-line bg-surface">
         <nav
           aria-label={t('nav.mainAria')}
-          className="mx-auto flex h-[68px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6"
+          className="mx-auto flex h-[68px] max-w-7xl items-center justify-between gap-1 px-2 sm:gap-4 sm:px-6"
         >
           <div className="flex items-center gap-6">
             <Logo />
-            <div className="hidden items-center gap-5 lg:flex">
+            <div
+              className={cn(
+                'hidden items-center gap-4',
+                showCustomerTools ? 'min-[1240px]:flex' : 'lg:flex',
+              )}
+            >
               {publicLinks.map((item) => (
                 <NavLink
                   key={item.to}
@@ -82,9 +88,9 @@ export function PublicLayout() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1 sm:gap-2.5">
             <ThemeAndLocaleControls />
-            {isAuthenticated && isCustomer ? (
+            {showCustomerTools ? (
               <PublicAccountMenu />
             ) : isAuthenticated ? (
               <Link to={roleHomePath(activeRole)} className="hidden sm:inline-flex">
@@ -109,7 +115,7 @@ export function PublicLayout() {
             <IconButton
               icon="menu"
               aria-label={t('nav.openMenu')}
-              className="lg:hidden"
+              className={showCustomerTools ? 'min-[1240px]:hidden' : 'lg:hidden'}
               onClick={() => setDrawerOpen(true)}
             />
           </div>
@@ -171,7 +177,7 @@ export function PublicLayout() {
             </NavLink>
           ))}
           <div className="mt-4 flex flex-col gap-2 border-t border-line pt-4">
-            {isAuthenticated && isCustomer ? (
+            {showCustomerTools ? (
               <PublicAccountDrawerLinks onNavigate={() => setDrawerOpen(false)} />
             ) : isAuthenticated ? (
               <Link to={roleHomePath(activeRole)} onClick={() => setDrawerOpen(false)}>

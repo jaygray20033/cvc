@@ -1,6 +1,6 @@
 import { Role } from '@cvc/shared';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { type FormEvent, useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 
@@ -25,6 +25,7 @@ import {
   useToast,
 } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
+import { isCustomerRole } from '@/features/auth/post-login';
 import { ApiClientError } from '@/lib/api-client';
 import { type UploadedFileResult, uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime } from '@/lib/format';
@@ -258,6 +259,50 @@ export default function SharedSupportInboxPage() {
 
   const ordersShortcut = resolveOrdersShortcut(activeRole);
   const ticketDetail = detailQuery.data;
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const client = useQueryClient();
+  const markVisible = useMutation({
+    mutationFn: ({ ticketId, ids }: { ticketId: string; ids: string[] }) =>
+      inboxApi.markRepliesRead(ticketId, ids),
+    retry: 1,
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['shared', 'message-counts'] }),
+  }).mutate;
+  useEffect(() => {
+    const list = messagesRef.current;
+    if (
+      !isCustomerRole(activeRole) ||
+      !list ||
+      !ticketDetail ||
+      ticketDetail.id !== selectedTicketId ||
+      typeof IntersectionObserver === 'undefined'
+    )
+      return;
+    // A ticket can be preselected offscreen on mobile. Only acknowledge visible replies.
+    const observer = new IntersectionObserver((entries) => {
+      if (document.hidden) return;
+      const visible = entries.filter(
+        (entry) => entry.isIntersecting && entry.intersectionRect.height > 0,
+      );
+      const ids: string[] = [];
+      for (const entry of visible) {
+        const messageId = entry.target.getAttribute('data-unread-reply');
+        if (messageId) ids.push(messageId);
+        observer.unobserve(entry.target);
+      }
+      if (ids.length) markVisible({ ticketId: ticketDetail.id, ids });
+    });
+    const observe = () => {
+      observer.disconnect();
+      if (!document.hidden)
+        list.querySelectorAll('[data-unread-reply]').forEach((node) => observer.observe(node));
+    };
+    observe();
+    document.addEventListener('visibilitychange', observe);
+    return () => {
+      document.removeEventListener('visibilitychange', observe);
+      observer.disconnect();
+    };
+  }, [activeRole, selectedTicketId, ticketDetail, markVisible]);
 
   return (
     <div className="space-y-6">
@@ -500,10 +545,16 @@ export default function SharedSupportInboxPage() {
                     </Notice>
                   ) : null}
 
-                  <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-md bg-surface-alt/60 p-3">
+                  <div
+                    ref={messagesRef}
+                    className="max-h-[420px] space-y-3 overflow-y-auto rounded-md bg-surface-alt/60 p-3"
+                  >
                     {ticketDetail.messages.map((msg) => (
                       <div
                         key={msg.id}
+                        data-unread-reply={
+                          msg.ownerUnread && msg.fromStaff && !msg.internal ? msg.id : undefined
+                        }
                         className={
                           msg.internal
                             ? 'rounded-lg border border-amber-400/60 bg-amber-50/70 p-3 dark:bg-amber-950/30'
