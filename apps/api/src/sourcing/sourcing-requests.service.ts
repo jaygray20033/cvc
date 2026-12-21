@@ -381,6 +381,24 @@ export class SourcingRequestsService {
 
   // ----------------------------------------------------- sales/admin (P4.8)
 
+  // Intake owns the running 48-hour clock. Only pre-intake RFQs use the old deadline.
+  private overdueSla(now: Date): Prisma.SourcingRequestWhereInput {
+    return {
+      status: { in: ['OPEN', 'QUOTED'] },
+      deletedAt: null,
+      OR: [
+        { intakeSheet: null, slaDueAt: { lt: now } },
+        {
+          intakeSheet: {
+            slaDueAt: { lt: now },
+            slaPausedAt: null,
+            status: { notIn: ['WAITING_CUSTOMER_INFO', 'PROPOSALS_PUBLISHED', 'DEAL_ROOM_OPENED'] },
+          },
+        },
+      ],
+    };
+  }
+
   async listAdmin(query: AdminSourcingRequestQueryInput, actor?: AccessPayload) {
     await this.dataSeparation.assertVnIntakeOrAdmin(actor);
     await this.expireDue();
@@ -395,12 +413,7 @@ export class SourcingRequestsService {
     const where: Record<string, unknown> = {
       deletedAt: null,
       ...(query.status ? { status: query.status } : {}),
-      ...(query.overdueOnly === 'true'
-        ? {
-            slaDueAt: { lt: new Date() },
-            status: { in: ['OPEN', 'QUOTED'] },
-          }
-        : {}),
+      ...(query.overdueOnly === 'true' ? { AND: [this.overdueSla(new Date())] } : {}),
     };
 
     if (isSales) {
@@ -512,29 +525,50 @@ export class SourcingRequestsService {
   // Cron sweep (queue 'cron'): remind assignees of overdue requests once per
   // SLA assignment (slaRemindedAt guards against duplicate pings).
   async remindOverdueSla(now = new Date()): Promise<{ reminded: number }> {
+    const overdue = this.overdueSla(now);
     const due = await this.prisma.sourcingRequest.findMany({
       where: {
-        deletedAt: null,
-        status: { in: ['OPEN', 'QUOTED'] },
-        slaDueAt: { lt: now },
+        ...overdue,
         slaRemindedAt: null,
         assignedToId: { not: null },
       },
       take: 100,
       select: { id: true, requestNo: true, title: true, assignedToId: true },
     });
+    let reminded = 0;
     for (const request of due) {
-      await this.notifications.emit('sourcing.sla_overdue', request.assignedToId as string, {
-        requestId: request.id,
-        requestNo: request.requestNo,
-        title: request.title,
-      });
-      await this.prisma.sourcingRequest.update({
-        where: { id: request.id },
+      const assignedToId = request.assignedToId;
+      if (!assignedToId) continue;
+      // Recheck the owner and clock when claiming a reminder, including concurrent sweeps.
+      const owner = { id: request.id, assignedToId };
+      const claimed = await this.prisma.sourcingRequest.updateMany({
+        where: {
+          ...owner,
+          ...overdue,
+          slaRemindedAt: null,
+          AND: [
+            { OR: [{ intakeSheet: null }, { intakeSheet: { claimedByVnUserId: assignedToId } }] },
+          ],
+        },
         data: { slaRemindedAt: now },
       });
+      if (!claimed.count) continue;
+      try {
+        await this.notifications.emit('sourcing.sla_overdue', assignedToId, {
+          requestId: request.id,
+          requestNo: request.requestNo,
+          title: request.title,
+        });
+        reminded++;
+      } catch (error) {
+        await this.prisma.sourcingRequest.updateMany({
+          where: { ...owner, slaRemindedAt: now },
+          data: { slaRemindedAt: null },
+        });
+        throw error;
+      }
     }
-    return { reminded: due.length };
+    return { reminded };
   }
 
   // ---------------------------------------------------------------- helpers
@@ -614,7 +648,7 @@ export class SourcingRequestsService {
   private adminInclude() {
     return {
       buyer: { select: { id: true, email: true } },
-      intakeSheet: { select: { status: true } },
+      intakeSheet: { select: { status: true, slaDueAt: true } },
       assignedTo: { select: { id: true, email: true } },
       category: { select: { id: true, name: true } },
       sourceStore: { select: { slug: true, name: true, verifiedBadge: true } },
@@ -752,7 +786,7 @@ export class SourcingRequestsService {
     createdAt: Date;
     updatedAt: Date;
     buyer: { id: string; email: string };
-    intakeSheet?: { status: string } | null;
+    intakeSheet?: { status: string; slaDueAt: Date } | null;
     assignedTo: { id: string; email: string } | null;
     category?: { id: string; name: string } | null;
     workflow?: string;
@@ -796,7 +830,7 @@ export class SourcingRequestsService {
       contactName: request.contactName ?? null,
       contactPhone: request.contactPhone ?? null,
       referenceProduct: request.referenceProduct ?? null,
-      slaDueAt: request.slaDueAt,
+      slaDueAt: request.intakeSheet?.slaDueAt ?? request.slaDueAt,
       slaRemindedAt: request.slaRemindedAt,
       internalNotes: request.internalNotes,
       quotes: (request.quotes ?? []).map((q) => ({

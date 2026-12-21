@@ -279,13 +279,17 @@ describeDb('Sourcing requests (P4.7/P4.8)', () => {
       .send({ assigneeId: sales.id, slaDueAt: new Date(Date.now() + 3_600_000).toISOString() });
     expect(assigned.status).toBe(200);
     expect(assigned.body.assignedTo.id).toBe(sales.id);
-    expect(assigned.body.slaDueAt).toBeTruthy();
+    // An old client sending its own deadline cannot shorten the 48-hour intake window.
+    expect(Date.parse(assigned.body.slaDueAt) - Date.parse(created.body.createdAt)).toBe(
+      48 * 3_600_000,
+    );
 
     const badAssignee = await request(app.getHttpServer())
       .post(`/api/v1/admin/sourcing-requests/${id}/assign`)
       .set(auth(admin))
       .send({ assigneeId: buyer.id });
-    expect(badAssignee.status).toBe(400);
+    expect(badAssignee.status).toBe(422);
+    expect(badAssignee.body.code).toBe('INVALID_VN_INTAKE_ASSIGNEE');
 
     const byAssignee = await request(app.getHttpServer())
       .get(`/api/v1/admin/sourcing-requests?assignee=${sales.id}`)
@@ -324,29 +328,83 @@ describeDb('Sourcing requests (P4.7/P4.8)', () => {
       .send(validPayload({ title: 'SLA quá hạn' }));
     const id = created.body.id as string;
 
-    await request(app.getHttpServer())
-      .post(`/api/v1/admin/sourcing-requests/${id}/assign`)
-      .set(auth(sales))
-      .send({ assigneeId: sales.id, slaDueAt: new Date(Date.now() - 60_000).toISOString() });
-
-    const first = await requestsService.remindOverdueSla();
-    expect(first.reminded).toBeGreaterThanOrEqual(1);
-    const overdueNote = await prisma.notification.findFirst({
-      where: { userId: sales.id, event: 'sourcing.sla_overdue' },
-      orderBy: { createdAt: 'desc' },
+    const assign = (actor: TestUser, target: TestUser) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/admin/sourcing-requests/${id}/assign`)
+        .set(auth(actor))
+        .send({ assigneeId: target.id });
+    const reminders = (userId: string) =>
+      prisma.notification.count({
+        where: { userId, event: 'sourcing.sla_overdue', data: { path: '$.requestId', equals: id } },
+      });
+    const overdue = async () => {
+      const list = await request(app.getHttpServer())
+        .get('/api/v1/admin/sourcing-requests?overdueOnly=true&assignedOnly=true')
+        .set(auth(sales))
+        .expect(200);
+      return list.body.items.map((row: { id: string }) => row.id);
+    };
+    await assign(sales, sales).expect(403);
+    await assign(admin, sales).expect(200);
+    const due = new Date(Date.now() - 60_000);
+    // A stale legacy deadline must not override a running or paused intake clock.
+    await prisma.sourcingRequest.update({ where: { id }, data: { slaDueAt: due } });
+    expect(await overdue()).not.toContain(id);
+    await prisma.sourcingIntakeSheet.update({
+      where: { requestId: id },
+      data: { slaDueAt: due, slaPausedAt: new Date(due.getTime() - 1000) },
     });
-    expect(overdueNote).toBeTruthy();
+    expect(await overdue()).not.toContain(id);
+    await requestsService.remindOverdueSla();
+    expect(await reminders(sales.id)).toBe(0);
+    await prisma.sourcingIntakeSheet.update({
+      where: { requestId: id },
+      data: { slaPausedAt: null },
+    });
+    expect(await overdue()).toContain(id);
+    await Promise.all([requestsService.remindOverdueSla(), requestsService.remindOverdueSla()]);
+    await assign(admin, sales).expect(200);
+    await requestsService.remindOverdueSla();
+    expect(await reminders(sales.id)).toBe(1);
 
-    const second = await requestsService.remindOverdueSla();
-    expect(second.reminded).toBe(0);
+    const next = await createUser(['sales']);
+    // A historical ownership mismatch must never notify the wrong employee.
+    await prisma.sourcingRequest.update({
+      where: { id },
+      data: { assignedToId: next.id, slaRemindedAt: null },
+    });
+    await requestsService.remindOverdueSla();
+    expect(await reminders(next.id)).toBe(0);
+    await prisma.sourcingRequest.update({
+      where: { id },
+      data: { assignedToId: sales.id, slaRemindedAt: new Date() },
+    });
+    const transfer = await assign(admin, next).expect(200);
+    expect(transfer.body.slaDueAt).toBe(due.toISOString());
+    expect(await overdue()).not.toContain(id);
+    await requestsService.remindOverdueSla();
+    expect(await reminders(next.id)).toBe(1);
+    expect(await reminders(sales.id)).toBe(1);
+  });
 
-    // Re-assigning re-arms the reminder.
-    await request(app.getHttpServer())
-      .post(`/api/v1/admin/sourcing-requests/${id}/assign`)
-      .set(auth(sales))
-      .send({ assigneeId: sales.id, slaDueAt: new Date(Date.now() - 30_000).toISOString() });
-    const third = await requestsService.remindOverdueSla();
-    expect(third.reminded).toBeGreaterThanOrEqual(1);
+  it('J7.2 uses the RFQ deadline only for legacy requests without an intake sheet', async () => {
+    const { id } = await prisma.sourcingRequest.create({
+      data: {
+        requestNo: 'J72-' + randomUUID().slice(0, 12),
+        title: 'Legacy SLA',
+        buyerId: buyer.id,
+        assignedToId: sales.id,
+        status: 'OPEN',
+        slaDueAt: new Date(Date.now() - 60_000),
+      },
+    });
+    await requestsService.remindOverdueSla();
+    const legacy = await prisma.sourcingRequest.findUniqueOrThrow({
+      where: { id },
+      include: { intakeSheet: true },
+    });
+    expect(legacy.intakeSheet).toBeNull();
+    expect(legacy.slaRemindedAt).not.toBeNull();
   });
 
   it('H4: persists the 4-part form, attachment kinds and immutable customer snapshot (DoD)', async () => {

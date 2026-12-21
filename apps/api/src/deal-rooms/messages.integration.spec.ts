@@ -630,7 +630,16 @@ describeDb('Deal Room chat (P4.13)', () => {
       .set(auth(buyer))
       .send({ requestKey: randomUUID() })
       .expect(403);
-    const earlier = await send(buyer, 'earlier').expect(201);
+    const file = await createFile(buyer, 'before-support');
+    const earlier = await api()
+      .post(base + '/messages')
+      .set(auth(buyer))
+      .send({ body: 'earlier', attachmentIds: [file] })
+      .expect(201);
+    // J7.2: a known attachment ID must follow the same access window as history.
+    const attachment = base + '/attachments/' + earlier.body.attachments[0].id + '/download';
+    const download = () => api().get(attachment).set(auth(sales));
+    await download().expect(404);
     for (const round of [1, 2]) {
       const key = randomUUID();
       const responses = await Promise.all([ask(key), ask(key), ask(randomUUID())]);
@@ -645,12 +654,15 @@ describeDb('Deal Room chat (P4.13)', () => {
         .set(auth(other))
         .expect(404);
       await history().expect(404);
+      await download().expect(404);
       await api()
         .post(path + '/join')
         .set(auth(sales))
         .expect(201);
       expect((await roster()).some((m) => m.userId === sales.id)).toBe(true);
       expect((await history().expect(200)).body.messages[0].id).toBe(earlier.body.id);
+      await download().expect(200);
+      await api().get(attachment).set(auth(other)).expect(404);
       expect((await joinRoom(socket, channel)).ok).toBe(true);
       const reconnected = await connect(sales.accessToken);
       expect((await joinRoom(reconnected, channel)).ok).toBe(true);
@@ -664,6 +676,7 @@ describeDb('Deal Room chat (P4.13)', () => {
       expect((await ask(key)).body.state).toBe('idle');
       expect((await roster()).some((m) => m.userId === sales.id)).toBe(false);
       await history().expect(404);
+      await download().expect(404);
       await send(sales, 'after').expect(404);
       await api()
         .post(base + '/read')

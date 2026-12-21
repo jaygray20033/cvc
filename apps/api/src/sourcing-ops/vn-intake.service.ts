@@ -1103,7 +1103,7 @@ export class VnIntakeService {
       if (result.count)
         await tx.sourcingRequest.update({
           where: { id: requestId, assignedToId: null, deletedAt: null },
-          data: { assignedToId: actor.sub },
+          data: { assignedToId: actor.sub, slaRemindedAt: null },
         });
       return result;
     });
@@ -1247,7 +1247,7 @@ export class VnIntakeService {
           deletedAt: null,
           status: sheet.request.status,
         },
-        data: { assignedToId: assignee.id },
+        data: { assignedToId: assignee.id, slaRemindedAt: null },
       }),
     ]);
 

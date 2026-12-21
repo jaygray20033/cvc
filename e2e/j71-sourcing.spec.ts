@@ -118,6 +118,10 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
           );
           const path = '/staff/vn-intake/' + id;
           await sales.api(path + '/claim', {});
+          const claimed = await sales.api<{ createdAt: string; slaDueAt: string }>(
+            '/admin/sourcing-requests/' + id,
+          );
+          expect(Date.parse(claimed.slaDueAt) - Date.parse(claimed.createdAt)).toBe(48 * 3_600_000);
           await sales.api(
             path,
             {
@@ -215,6 +219,52 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
           const deal = await buyer.api<{ dealRoomId: string; orderId: string }>(select, {});
           expect(await buyer.api(select, {})).toEqual(deal);
           const room = '/deal-rooms/' + deal.dealRoomId;
+          async function sendAcrossReconnect(page: Page, body: string, lang: 'vi' | 'zh') {
+            await test.step(
+              'J7.2 ' + lang + ' chat at 360/1280 px and offline delivery',
+              async () => {
+                const box = page.getByRole('textbox', {
+                  name: lang === 'vi' ? 'Nhập tin nhắn' : '输入消息',
+                  exact: true,
+                });
+                const form = box.locator('xpath=ancestor::form');
+                const submit = form.locator('button[type=submit]');
+                const viewport = page.viewportSize()!;
+                for (const width of [viewport.width === 360 ? 1280 : 360, viewport.width]) {
+                  await page.setViewportSize({ width, height: viewport.height });
+                  await expect(box).toBeVisible();
+                  await expect(submit).toBeVisible();
+                  await expect
+                    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+                    .toBeLessThanOrEqual(width);
+                }
+                const copies = async () => {
+                  const history = await buyer.api<{ messages: { body: string }[] }>(
+                    room + '/messages',
+                  );
+                  return history.messages.filter((m) => m.body === body).length;
+                };
+                // Browser offline mode leaves the separate APIRequestContext online.
+                await page.context().setOffline(true);
+                try {
+                  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+                  await box.fill(body);
+                  await submit.click();
+                  await expect(form.getByRole('status')).toHaveText(
+                    lang === 'vi' ? 'Chờ có mạng để gửi…' : '网络恢复后将自动发送…',
+                  );
+                  await expect(box).toHaveValue(body);
+                  await expect(submit).toBeDisabled();
+                  expect(await copies()).toBe(0);
+                } finally {
+                  await page.context().setOffline(false);
+                }
+                await expect(box).toHaveValue('', { timeout: 30000 });
+                await expect(form.getByRole('status')).toHaveCount(0);
+                expect(await copies()).toBe(1);
+              },
+            );
+          }
           const vendorRoom = guest ? '/guest/deals/' + deal.dealRoomId : room;
           const vendorPage = guest ? guestPage : member.page;
           let vendor = member.api;
@@ -252,7 +302,8 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
           const hello = '样品已准备 ' + mode;
           await enter(sales.page, '/app' + path);
           await expect(sales.page.getByText(requestNo, { exact: false }).first()).toBeVisible();
-          await send(vendorPage, hello);
+          if (guest) await sendAcrossReconnect(vendorPage, hello, 'zh');
+          else await send(vendorPage, hello);
           await expect.poll(unread).toBe(1);
           await enter(buyer.page, '/');
           const inbox = buyer.page.getByRole('button', { name: /Tin nhắn \(1 chưa đọc\)/ }).first();
@@ -269,7 +320,8 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
           await expect(buyer.page.getByText(hello, { exact: true }).first()).toBeVisible();
           await expect.poll(unread).toBe(0);
           const response = 'Đã nhận mẫu ' + mode;
-          await send(buyer.page, response);
+          if (guest) await send(buyer.page, response);
+          else await sendAcrossReconnect(buyer.page, response, 'vi');
           await expect(vendorPage.getByText(response, { exact: true }).first()).toBeVisible({
             timeout: 30000,
           });
