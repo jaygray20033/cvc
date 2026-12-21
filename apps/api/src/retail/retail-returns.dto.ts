@@ -29,7 +29,7 @@ export type RetailReturnLineInput = z.infer<typeof retailReturnLineSchema>;
 
 export const createRetailReturnSchema = z.object({
   storeId: z.string().cuid(),
-  saleId: z.string().cuid().optional(),
+  saleId: z.string().cuid(),
   reason: z.string().trim().min(3).max(1000),
   // Uploaded files are referenced by id/url; photos are mandatory (P4.45).
   photos: z.array(z.string().trim().min(1).max(500)).min(1).max(10),

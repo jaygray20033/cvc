@@ -1916,6 +1916,7 @@ export const zh: TranslationShape = {
       submitDisputeAction: '提交对账申诉',
       disputedToast: '对账单已转为异议申诉状态（DISPUTED）并附带证据。',
       returnFormTitle: '申报门店残次 / 顾客退货商品（必须上传实拍图）',
+      returnSaleLabel: '原销售单',
       returnSkuLabel: '商品 SKU 编码',
       returnQtyLabel: '退回数量（件）',
       returnUnitPriceLabel: '销售单价 (VND)',

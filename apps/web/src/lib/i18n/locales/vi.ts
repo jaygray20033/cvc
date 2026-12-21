@@ -2038,6 +2038,7 @@ export const vi = {
       submitDisputeAction: 'Gửi khiếu nại đối soát',
       disputedToast: 'Kỳ đối soát đã chuyển sang trạng thái KHIẾU NẠI kèm bằng chứng.',
       returnFormTitle: 'Báo hàng lỗi / Khách trả hàng tại điểm bán (bắt buộc kèm ảnh)',
+      returnSaleLabel: 'Hóa đơn bán gốc',
       returnSkuLabel: 'Mã SKU hàng lỗi / trả lại',
       returnQtyLabel: 'Số lượng trả (ĐV)',
       returnUnitPriceLabel: 'Đơn giá bán (VND)',

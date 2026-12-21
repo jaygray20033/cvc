@@ -685,6 +685,7 @@ describe('Phase 6B.3 Retailer Screens & DoDs (F38 – F42)', () => {
   it('F42: Disputing a period settlement attaches uploaded evidenceFileIds and transitions status to DISPUTED; Reports display slow-moving stock', async () => {
     const user = userEvent.setup();
     let settlementStatus = 'PENDING';
+    let returnBody: unknown;
     let capturedDisputeBody: Record<string, unknown> | undefined;
 
     // Force uploadToPresignedUrl to use fetch() in jsdom
@@ -760,7 +761,28 @@ describe('Phase 6B.3 Retailer Screens & DoDs (F38 – F42)', () => {
           });
         }
 
+        if (url.includes('/api/v1/retail/sales?'))
+          return jsonResponse({
+            items: [
+              {
+                id: 'sale1',
+                saleNo: 'SALE-01',
+                storeId: 'store-q1',
+                soldAt: '2026-11-01T01:00:00.000Z',
+                status: 'COMPLETED',
+                kind: 'SALE',
+                totalAmount: 240000,
+                currency: 'VND',
+                lines: [{ productId: 'prd-1', sku: 'SKU-01', quantity: 2, unitPrice: 120000 }],
+              },
+            ],
+            total: 1,
+          });
         if (url.includes('/api/v1/retail/returns')) {
+          if (init?.method === 'POST') {
+            returnBody = JSON.parse(String(init.body));
+            return jsonResponse({ id: 'ret1' });
+          }
           return jsonResponse({ items: [], total: 0 });
         }
 
@@ -830,6 +852,35 @@ describe('Phase 6B.3 Retailer Screens & DoDs (F38 – F42)', () => {
     expect(await screen.findByText('DISPUTED')).toBeInTheDocument();
 
     view.unmount();
+
+    const returnsView = renderRetailerApp('/app/retailer/settlements?store=store-q1');
+    const labels = viLocale.retailer.settlements;
+    await user.click(await screen.findByText(labels.tabReturns));
+    await screen.findByRole('option', { name: /SALE-01/ });
+    await user.selectOptions(screen.getByLabelText(/Hóa đơn bán gốc/), 'sale1');
+    await user.selectOptions(screen.getByLabelText(/Mã SKU hàng lỗi/), 'prd-1');
+    const price = screen.getByLabelText(
+      new RegExp(labels.returnUnitPriceLabel.replace(/[()]/g, '.')),
+    );
+    expect(price).toHaveAttribute('readonly');
+    expect((price as HTMLInputElement).value.replace(/\D/g, '')).toBe('120000');
+    fireEvent.change(returnsView.container.querySelector('textarea')!, {
+      target: { value: 'Hàng móp vỏ' },
+    });
+    await user.upload(returnsView.container.querySelector('input[type=file]')!, evidenceFile);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: labels.submitReturnAction })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole('button', { name: labels.submitReturnAction }));
+    await waitFor(() =>
+      expect(returnBody).toMatchObject({
+        storeId: 'store-q1',
+        saleId: 'sale1',
+        lines: [{ productId: 'prd-1', quantity: 1 }],
+      }),
+    );
+    expect(JSON.stringify(returnBody)).not.toContain('unitPrice');
+    returnsView.unmount();
 
     // Verify F42 slow-moving report rendering
     renderRetailerApp('/app/retailer/reports');

@@ -15,6 +15,7 @@ import { LedgerService } from '../common/ledger/ledger.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
+import { lockRetailStore, retailUnitShare, saleLots } from './retail-sale-lots';
 import type {
   ApproveSettlementInput,
   DisputeSettlementInput,
@@ -58,51 +59,50 @@ export class RetailSettlementsService {
     const store = await this.loadStore(input.storeId);
     const periodType =
       input.periodType ?? (await this.settings.get<'WEEKLY' | 'MONTHLY'>('settlements.periodType'));
-    const overlap = await this.prisma.settlement.findFirst({
-      where: {
-        storeId: store.id,
-        status: { not: 'CANCELLED' },
-        periodStart: { lt: input.periodEnd },
-        periodEnd: { gt: input.periodStart },
-      },
-      select: { id: true, settlementNo: true },
-    });
-    if (overlap) {
-      throw this.conflict(
-        'SETTLEMENT_PERIOD_OVERLAP',
-        `Kỳ này trùng với đối soát ${overlap.settlementNo ?? overlap.id}.`,
-        { settlementId: overlap.id },
-      );
-    }
+    const { settlement, figures } = await this.prisma.$transaction(async (tx) => {
+      await lockRetailStore(tx, store.id);
+      const overlap = await tx.settlement.findFirst({
+        where: {
+          storeId: store.id,
+          status: { not: 'CANCELLED' },
+          periodStart: { lte: input.periodEnd },
+          periodEnd: { gte: input.periodStart },
+        },
+        select: { id: true, settlementNo: true },
+      });
+      if (overlap) {
+        throw this.conflict(
+          'SETTLEMENT_PERIOD_OVERLAP',
+          `Kỳ này trùng với đối soát ${overlap.settlementNo ?? overlap.id}.`,
+          { settlementId: overlap.id },
+        );
+      }
 
-    const figures = await this.computeFigures(
-      this.prisma,
-      store.id,
-      input.periodStart,
-      input.periodEnd,
-    );
-    const settlement = await this.prisma.settlement.create({
-      data: {
-        settlementNo: this.nextNo(),
-        ownerType: 'retailer',
-        ownerId: store.ownerId ?? store.id,
-        storeId: store.id,
-        periodStart: input.periodStart,
-        periodEnd: input.periodEnd,
-        periodType,
-        amount: figures.amountDue,
-        salesRevenue: figures.salesRevenue,
-        retailerEarning: figures.retailerEarning,
-        returnAmount: figures.returnAmount,
-        debtAmount: figures.amountDue,
-        saleCount: figures.saleCount,
-        currency: 'VND',
-        status: 'DRAFT',
-        note: input.note?.slice(0, 500) ?? null,
-      },
-      select: { id: true },
-    });
+      const figures = await this.computeFigures(tx, store.id, input.periodStart, input.periodEnd);
+      const settlement = await tx.settlement.create({
+        data: {
+          settlementNo: this.nextNo(),
+          ownerType: 'retailer',
+          ownerId: store.ownerId ?? store.id,
+          storeId: store.id,
+          periodStart: input.periodStart,
+          periodEnd: input.periodEnd,
+          periodType,
+          amount: figures.amountDue,
+          salesRevenue: figures.salesRevenue,
+          retailerEarning: figures.retailerEarning,
+          returnAmount: figures.returnAmount,
+          debtAmount: figures.amountDue,
+          saleCount: figures.saleCount,
+          currency: 'VND',
+          status: 'DRAFT',
+          note: input.note?.slice(0, 500) ?? null,
+        },
+        select: { id: true },
+      });
 
+      return { settlement, figures };
+    });
     if (store.ownerId) {
       await this.notifications.emit('retail.settlement_ready', store.ownerId, {
         settlementId: settlement.id,
@@ -183,15 +183,38 @@ export class RetailSettlementsService {
     const settlement = await this.load(settlementId);
     await this.assertAccess(actor, settlement);
     this.assertTransition(settlement, 'CONFIRMED_BY_RETAILER', actor);
-    const updated = await this.prisma.settlement.update({
-      where: { id: settlement.id },
-      data: {
-        status: 'CONFIRMED_BY_RETAILER',
-        confirmedById: actor.sub,
-        confirmedAt: new Date(),
-      },
-      select: { id: true },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (settlement.storeId) {
+        await lockRetailStore(tx, settlement.storeId);
+        const current = await tx.settlement.findUniqueOrThrow({ where: { id: settlement.id } });
+        if (current.status !== settlement.status)
+          throw this.conflict('INVALID_SETTLEMENT_STATE', 'Kỳ đối soát vừa được xử lý.');
+        await this.recompute(tx, settlement.id);
+        const refreshed = await tx.settlement.findUniqueOrThrow({ where: { id: settlement.id } });
+        if (
+          !refreshed.amount.eq(settlement.amount) ||
+          !refreshed.retailerEarning.eq(settlement.retailerEarning) ||
+          !refreshed.salesRevenue.eq(settlement.salesRevenue) ||
+          !refreshed.returnAmount.eq(settlement.returnAmount) ||
+          refreshed.saleCount !== settlement.saleCount
+        )
+          return null;
+      }
+      return tx.settlement.update({
+        where: { id: settlement.id, status: settlement.status },
+        data: {
+          status: 'CONFIRMED_BY_RETAILER',
+          confirmedById: actor.sub,
+          confirmedAt: new Date(),
+        },
+        select: { id: true },
+      });
     });
+    if (!updated)
+      throw this.conflict(
+        'SETTLEMENT_REFRESHED',
+        'Số liệu đã thay đổi. Vui lòng tải lại và kiểm tra trước khi xác nhận.',
+      );
     await this.notifyAdmins('retail.settlement_confirmed', {
       settlementId: settlement.id,
       settlementNo: settlement.settlementNo,
@@ -269,8 +292,9 @@ export class RetailSettlementsService {
     const settlement = await this.load(settlementId);
     this.assertTransition(settlement, 'APPROVED', actor);
     const result = await this.prisma.$transaction(async (tx) => {
+      if (settlement.storeId) await lockRetailStore(tx, settlement.storeId);
       const changed = await tx.settlement.updateMany({
-        where: { id: settlement.id, status: settlement.status },
+        where: { id: settlement.id, status: settlement.status, updatedAt: settlement.updatedAt },
         data: {
           status: 'APPROVED',
           approvedById: actor.sub,
@@ -488,47 +512,68 @@ export class RetailSettlementsService {
     periodStart: Date,
     periodEnd: Date,
   ): Promise<SettlementFigures> {
-    const [sales, returns] = await Promise.all([
-      db.sale.findMany({
-        where: {
-          storeId,
-          status: 'COMPLETED',
-          kind: 'SALE',
-          soldAt: { gte: periodStart, lte: periodEnd },
-        },
-        select: {
-          totalAmount: true,
-          campaign: { select: { retailerShareRate: true } },
-        },
-      }),
-      db.retailReturn.findMany({
-        where: {
-          storeId,
-          status: 'APPROVED',
-          decidedAt: { gte: periodStart, lte: periodEnd },
-        },
-        select: { refundAmount: true },
-      }),
-    ]);
-    let salesRevenue = new Prisma.Decimal(0);
-    let grossEarning = new Prisma.Decimal(0);
+    // Attribute refunds to the original sale period, never to the date of the
+    // decision. A late refund on a closed period has its own ledger correction.
+    const sales = await db.sale.findMany({
+      where: {
+        storeId,
+        status: 'COMPLETED',
+        kind: 'SALE',
+        soldAt: { gte: periodStart, lte: periodEnd },
+      },
+      select: {
+        id: true,
+        totalAmount: true,
+        lines: { select: { productId: true, quantity: true, unitPrice: true } },
+      },
+    });
+    const ids = sales.map((sale) => sale.id);
+    const lots = await saleLots(db, storeId, ids);
+    const returns = await db.retailReturn.findMany({
+      where: { storeId, saleId: { in: ids }, status: 'APPROVED', ledgerTransactionId: null },
+      orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }],
+      select: {
+        saleId: true,
+        refundAmount: true,
+        resolution: true,
+        lines: { select: { productId: true, quantity: true } },
+      },
+    });
+    let netRevenue = new Prisma.Decimal(0);
+    let netEarning = new Prisma.Decimal(0);
+    let returnAmount = new Prisma.Decimal(0);
+    const prices = new Map<string, Prisma.Decimal>();
     for (const sale of sales) {
-      const amount = new Prisma.Decimal(sale.totalAmount);
-      salesRevenue = salesRevenue.plus(amount);
-      const rate = sale.campaign?.retailerShareRate ?? new Prisma.Decimal(0);
-      grossEarning = grossEarning.plus(amount.mul(rate));
+      netRevenue = netRevenue.plus(sale.totalAmount);
+      for (const line of sale.lines) {
+        prices.set(sale.id + ':' + line.productId, line.unitPrice);
+        for (const part of lots(sale.id, line.productId, 0, line.quantity)) {
+          netEarning = netEarning.plus(
+            retailUnitShare(line.unitPrice, part.campaign).mul(part.quantity),
+          );
+        }
+      }
     }
-    const returnAmount = returns.reduce(
-      (sum, row) => sum.plus(row.refundAmount),
-      new Prisma.Decimal(0),
-    );
-    const rawNetRevenue = salesRevenue.minus(returnAmount);
-    const netRevenue = rawNetRevenue.gt(0) ? rawNetRevenue : new Prisma.Decimal(0);
-    const earningRate = salesRevenue.gt(0) ? grossEarning.div(salesRevenue) : new Prisma.Decimal(0);
-    const rawNetEarning = grossEarning.minus(returnAmount.mul(earningRate));
-    const netEarning = rawNetEarning.gt(0) ? rawNetEarning : new Prisma.Decimal(0);
-    const rawAmountDue = netRevenue.minus(netEarning);
-    const amountDue = rawAmountDue.gt(0) ? rawAmountDue : new Prisma.Decimal(0);
+    const used = new Map<string, number>();
+    for (const row of returns) {
+      if (!row.saleId) continue;
+      returnAmount = returnAmount.plus(row.refundAmount);
+      for (const line of row.lines) {
+        const key = row.saleId + ':' + line.productId;
+        const skip = used.get(key) ?? 0;
+        used.set(key, skip + line.quantity);
+        if (row.resolution === 'EXCHANGE') continue;
+        const price = prices.get(key);
+        if (!price) throw this.conflict('SALE_LINE_MISSING', 'Cần kiểm tra dòng hóa đơn gốc.');
+        for (const part of lots(row.saleId, line.productId, skip, line.quantity)) {
+          netEarning = netEarning.minus(retailUnitShare(price, part.campaign).mul(part.quantity));
+        }
+      }
+    }
+    netRevenue = netRevenue.minus(returnAmount);
+    const amountDue = netRevenue.minus(netEarning);
+    if (amountDue.lt(0) || netEarning.lt(0))
+      throw this.conflict('INVALID_SETTLEMENT_TOTAL', 'Cần kiểm tra lại doanh thu và hàng trả.');
     return {
       saleCount: sales.length,
       salesRevenue: this.money(netRevenue),

@@ -14,6 +14,7 @@ import { MovementType, Prisma, SaleSource } from '@prisma/client';
 import { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { lockRetailStore } from './retail-sale-lots';
 import type {
   CreateSaleInput,
   ImportSalesInput,
@@ -468,6 +469,18 @@ export class RetailSalesService {
     let reversalId: string;
     try {
       reversalId = await this.prisma.$transaction(async (tx) => {
+        await lockRetailStore(tx, sale.storeId);
+        if (
+          await tx.retailReturn.findFirst({
+            where: { saleId: sale.id, status: { in: ['REQUESTED', 'APPROVED'] } },
+            select: { id: true },
+          })
+        ) {
+          throw this.conflict(
+            'SALE_HAS_RETURNS',
+            'Giao dịch đã có phiếu trả đang chờ hoặc được duyệt.',
+          );
+        }
         const movements = await tx.inventoryMovement.findMany({
           where: {
             referenceType: 'sale',

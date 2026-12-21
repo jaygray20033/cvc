@@ -15,7 +15,7 @@ import {
   Input,
   Modal,
   Notice,
-  NumberInput,
+  Select,
   StatusBadge,
   Table,
   Tabs,
@@ -45,9 +45,29 @@ export default function RetailerSettlementsPage() {
   const [disputeUploadPct, setDisputeUploadPct] = useState<number | null>(null);
 
   // Faulty goods return form state
-  const [returnSku, setReturnSku] = useState('');
+  const [salePage, setSalePage] = useState(1);
+  const [saleId, setSaleId] = useState('');
+  const [returnProduct, setReturnProduct] = useState('');
   const [returnQty, setReturnQty] = useState(1);
-  const [returnPriceRaw, setReturnPriceRaw] = useState('150000');
+  const saleQuery = useQuery({
+    queryKey: ['retailer', 'return-sales', activeStoreId, salePage],
+    queryFn: ({ signal }) =>
+      retailerApi.listSales(
+        { storeId: activeStoreId, status: 'COMPLETED', limit: 25, page: salePage },
+        signal,
+      ),
+    enabled: !!activeStoreId && tab === 'returns',
+  });
+  const sales = (saleQuery.data?.items ?? []).filter(
+    (row) => row.storeId === activeStoreId && row.status === 'COMPLETED' && row.kind === 'SALE',
+  );
+  const selectedSale = sales.find((row) => row.id === saleId);
+  const selectedLine = selectedSale?.lines.find((line) => line.productId === returnProduct);
+  const selectSale = (id: string) => {
+    setSaleId(id);
+    setReturnProduct('');
+    setReturnQty(1);
+  };
   const [returnReason, setReturnReason] = useState('');
   const [returnPhotos, setReturnPhotos] = useState<UploadedFileResult[]>([]);
   const [returnUploadPct, setReturnUploadPct] = useState<number | null>(null);
@@ -101,20 +121,19 @@ export default function RetailerSettlementsPage() {
     mutationFn: () =>
       retailerApi.createReturn({
         storeId: activeStoreId,
+        saleId,
         reason: returnReason.trim(),
         photos: returnPhotos.map((p) => p.fileId),
         lines: [
           {
-            sku: returnSku.trim(),
+            productId: returnProduct,
             quantity: returnQty,
-            unitPrice: Number(returnPriceRaw || '0'),
           },
         ],
       }),
     onSuccess: () => {
       setPageError(null);
-      setReturnSku('');
-      setReturnQty(1);
+      selectSale('');
       setReturnReason('');
       setReturnPhotos([]);
       pushToast(t('retailer.settlements.returnCreatedToast'));
@@ -161,7 +180,9 @@ export default function RetailerSettlementsPage() {
     e.preventDefault();
     if (
       !activeStoreId ||
-      !returnSku.trim() ||
+      !selectedLine ||
+      returnQty > selectedLine.quantity ||
+      returnUploadPct !== null ||
       returnReason.trim().length < 3 ||
       returnPhotos.length === 0 ||
       createReturnMutation.isPending
@@ -297,13 +318,91 @@ export default function RetailerSettlementsPage() {
           className="grid grid-cols-1 gap-4 md:grid-cols-3"
           noValidate
         >
+          <div className="col-span-full space-y-2">
+            <FormField label={t('retailer.settlements.returnSaleLabel')} required>
+              {(props) => (
+                <Select
+                  {...props}
+                  value={selectedSale?.id ?? ''}
+                  onChange={(e) => selectSale(e.target.value)}
+                  disabled={!sales.length || saleQuery.isError}
+                  options={[
+                    {
+                      value: '',
+                      label: saleQuery.isLoading
+                        ? t('common.loading')
+                        : !sales.length
+                          ? t('common.noResults')
+                          : t('retailer.settlements.returnSaleLabel'),
+                    },
+                    ...sales.map((sale) => ({
+                      value: sale.id,
+                      label: [
+                        sale.saleNo ?? sale.id,
+                        formatDate(sale.soldAt, i18n.language),
+                        formatMoney(sale.totalAmount, sale.currency, i18n.language),
+                      ].join(' · '),
+                    })),
+                  ]}
+                />
+              )}
+            </FormField>
+            {saleQuery.isError && (
+              <Notice variant="danger">
+                {saleQuery.error instanceof ApiClientError
+                  ? saleQuery.error.message
+                  : t('errors.unexpectedError')}{' '}
+                <Button type="button" onClick={() => void saleQuery.refetch()}>
+                  {t('common.retry')}
+                </Button>
+              </Notice>
+            )}
+            {(salePage > 1 || (saleQuery.data?.total ?? 0) > 25) && (
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  disabled={salePage === 1}
+                  onClick={() => {
+                    selectSale('');
+                    setSalePage((p) => p - 1);
+                  }}
+                >
+                  {t('common.previousPage')}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={salePage * 25 >= (saleQuery.data?.total ?? 0)}
+                  onClick={() => {
+                    selectSale('');
+                    setSalePage((p) => p + 1);
+                  }}
+                >
+                  {t('common.nextPage')}
+                </Button>
+              </div>
+            )}
+          </div>
           <FormField label={t('retailer.settlements.returnSkuLabel')} required>
             {(props) => (
-              <Input
+              <Select
                 {...props}
-                value={returnSku}
-                onChange={(e) => setReturnSku(e.target.value)}
-                placeholder="CVC-001"
+                disabled={!selectedSale}
+                value={selectedLine?.productId ?? ''}
+                onChange={(e) => {
+                  setReturnProduct(e.target.value);
+                  setReturnQty(1);
+                }}
+                options={[
+                  { value: '', label: t('retailer.settlements.returnSkuLabel') },
+                  ...(selectedSale?.lines ?? []).map((line) => ({
+                    value: line.productId,
+                    label: [
+                      line.sku ?? line.productId,
+                      line.productName,
+                      '× ' + line.quantity,
+                    ].join(' '),
+                  })),
+                ]}
               />
             )}
           </FormField>
@@ -314,6 +413,7 @@ export default function RetailerSettlementsPage() {
                 {...props}
                 type="number"
                 min={1}
+                max={selectedLine?.quantity}
                 value={returnQty}
                 onChange={(e) => setReturnQty(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
               />
@@ -322,11 +422,14 @@ export default function RetailerSettlementsPage() {
 
           <FormField label={t('retailer.settlements.returnUnitPriceLabel')} required>
             {(props) => (
-              <NumberInput
+              <Input
                 {...props}
-                currency={Currency.VND}
-                value={returnPriceRaw}
-                onChange={setReturnPriceRaw}
+                readOnly
+                value={
+                  selectedLine
+                    ? formatMoney(selectedLine.unitPrice, Currency.VND, i18n.language)
+                    : ''
+                }
               />
             )}
           </FormField>
@@ -369,7 +472,9 @@ export default function RetailerSettlementsPage() {
               type="submit"
               disabled={
                 !activeStoreId ||
-                !returnSku.trim() ||
+                !selectedLine ||
+                returnQty > selectedLine.quantity ||
+                returnUploadPct !== null ||
                 returnReason.trim().length < 3 ||
                 returnPhotos.length === 0 ||
                 createReturnMutation.isPending
@@ -430,7 +535,13 @@ export default function RetailerSettlementsPage() {
       <StoreSelectorBar
         stores={stores}
         activeStoreId={activeStoreId}
-        onSelectStore={setActiveStoreId}
+        onSelectStore={(id) => {
+          selectSale('');
+          setSalePage(1);
+          setReturnReason('');
+          setReturnPhotos([]);
+          setActiveStoreId(id);
+        }}
       />
 
       {pageError ? <Notice variant="danger">{pageError}</Notice> : null}

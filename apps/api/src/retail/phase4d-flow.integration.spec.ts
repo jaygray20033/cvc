@@ -715,9 +715,9 @@ describeDb('Phase 4D end-to-end consignment flow', () => {
       status: 'DRAFT',
       saleCount: 2,
       salesRevenue: 480_000,
-      retailerEarning: 48_000,
-      amountDue: 432_000,
-      debtAmount: 432_000,
+      retailerEarning: 7_200,
+      amountDue: 472_800,
+      debtAmount: 472_800,
     });
 
     const saleRows = await prisma.sale.findMany({
@@ -761,8 +761,8 @@ describeDb('Phase 4D end-to-end consignment flow', () => {
       paymentTransactionRef: `E2E-BANK-${RUN}`,
     });
     const paidLedger = await ledgerBalance(paid.body.paymentLedgerTransactionId as string);
-    expect(paidLedger.debit).toBe(432_000);
-    expect(paidLedger.credit).toBe(432_000);
+    expect(paidLedger.debit).toBe(472_800);
+    expect(paidLedger.credit).toBe(472_800);
 
     const report = await api()
       .get(
@@ -777,14 +777,14 @@ describeDb('Phase 4D end-to-end consignment flow', () => {
       ]),
     );
     expect(summary.netSales).toBe('480000.00');
-    expect(summary.earnings).toBe('48000.00');
+    expect(summary.earnings).toBe('7200.00');
     expect(summary.reconciledRevenue).toBe('480000.00');
     expect(summary.stockUnits).toBe(3);
 
     const settlement = await prisma.settlement.findUniqueOrThrow({ where: { id: settlementId } });
     expect(settlement.status).toBe('PAID');
     expect(Number(settlement.debtAmount)).toBe(0);
-    expect(Number(settlement.retailerEarning)).toBe(48_000);
+    expect(Number(settlement.retailerEarning)).toBe(7_200);
     expect(depositPaymentId).toBeTruthy();
   }, 90_000);
 });

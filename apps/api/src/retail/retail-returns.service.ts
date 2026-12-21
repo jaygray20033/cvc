@@ -21,6 +21,7 @@ import type {
   ListRetailReturnsQueryInput,
   RejectRetailReturnInput,
 } from './retail-returns.dto';
+import { lockRetailStore, saleLots } from './retail-sale-lots';
 import { RetailSettlementsService } from './retail-settlements.service';
 import { moveStock } from './retail-stock';
 
@@ -52,42 +53,40 @@ export class RetailReturnsService {
   async create(actor: AccessPayload, input: CreateRetailReturnInput) {
     const store = await this.loadStore(input.storeId);
     this.assertStoreAccess(actor, store);
-    const sale = input.saleId
-      ? await this.prisma.sale.findUnique({
-          where: { id: input.saleId },
-          include: { lines: true },
-        })
-      : null;
-    if (input.saleId && !sale) throw new NotFoundException('Giao dịch bán không tồn tại.');
-    if (sale && sale.storeId !== store.id) {
-      throw new BadRequestException('Giao dịch bán không thuộc điểm bán này.');
-    }
-
-    const lines = await this.resolveLines(input, sale);
-    const refundAmount = lines.reduce((sum, line) => sum.plus(line.amount), new Prisma.Decimal(0));
-    const created = await this.prisma.retailReturn.create({
-      data: {
-        returnNo: this.nextNo(),
-        storeId: store.id,
-        saleId: sale?.id ?? null,
-        reason: input.reason.slice(0, 1000),
-        photos: input.photos as unknown as Prisma.InputJsonValue,
-        status: 'REQUESTED',
-        refundAmount,
-        currency: 'VND',
-        requestedById: actor.sub,
-        lines: {
-          create: lines.map((line) => ({
-            productId: line.productId,
-            quantity: line.quantity,
-            unitPrice: line.unitPrice,
-            amount: line.amount,
-          })),
+    const { created, refundAmount, sale, lines } = await this.prisma.$transaction(async (tx) => {
+      await lockRetailStore(tx, store.id);
+      const sale = await this.originalSale(tx, store.id, input.saleId);
+      const lines = await this.resolveLines(tx, input, sale);
+      await this.checkAvailable(tx, sale, lines, true);
+      const refundAmount = lines.reduce(
+        (sum, line) => sum.plus(line.amount),
+        new Prisma.Decimal(0),
+      );
+      const created = await tx.retailReturn.create({
+        data: {
+          returnNo: this.nextNo(),
+          storeId: store.id,
+          saleId: sale.id,
+          reason: input.reason.slice(0, 1000),
+          photos: input.photos as unknown as Prisma.InputJsonValue,
+          status: 'REQUESTED',
+          refundAmount,
+          currency: 'VND',
+          requestedById: actor.sub,
+          lines: {
+            create: lines.map((line) => ({
+              productId: line.productId,
+              quantity: line.quantity,
+              unitPrice: line.unitPrice,
+              amount: line.amount,
+            })),
+          },
         },
-      },
-      select: { id: true },
-    });
+        select: { id: true },
+      });
 
+      return { created, refundAmount, sale, lines };
+    });
     await this.notifyAdmins('retail.return_requested', {
       returnId: created.id,
       storeName: store.name,
@@ -102,7 +101,7 @@ export class RetailReturnsService {
       entityId: created.id,
       after: {
         storeId: store.id,
-        saleId: sale?.id ?? null,
+        saleId: sale.id,
         reason: input.reason,
         lines: lines.map((line) => ({
           productId: line.productId,
@@ -121,23 +120,25 @@ export class RetailReturnsService {
       throw this.conflict('INVALID_RETURN_STATE', 'Yêu cầu trả hàng không còn chờ duyệt.');
     }
     const store = await this.loadStore(record.storeId);
-    const sale = record.saleId
-      ? await this.prisma.sale.findUnique({
-          where: { id: record.saleId },
-          select: { id: true, campaignId: true, soldAt: true },
-        })
-      : null;
     const restock = input.resolution === 'RESTOCK' || input.resolution === 'EXCHANGE';
     const refundAmount =
       input.resolution === 'EXCHANGE' ? new Prisma.Decimal(0) : record.refundAmount;
-    const at = sale?.soldAt ?? record.createdAt;
-
     const settlementId = await this.prisma.$transaction(async (tx) => {
-      if (restock) {
-        await this.restockLines(tx, record, sale?.campaignId ?? null, actor.sub);
+      await lockRetailStore(tx, store.id);
+      const sale = await this.originalSale(tx, store.id, record.saleId);
+      const at = sale.soldAt;
+      const lines = await tx.retailReturnLine.findMany({ where: { retailReturnId: record.id } });
+      const used = await this.checkAvailable(tx, sale, lines, false);
+      if (
+        !lines.length ||
+        !lines
+          .reduce((sum, line) => sum.plus(line.unitPrice.mul(line.quantity)), new Prisma.Decimal(0))
+          .eq(record.refundAmount)
+      ) {
+        throw this.conflict('RETURN_PRICE_MISMATCH', 'Cần rà soát số tiền trả trên hóa đơn gốc.');
       }
-      await tx.retailReturn.update({
-        where: { id: record.id },
+      const changed = await tx.retailReturn.updateMany({
+        where: { id: record.id, status: 'REQUESTED' },
         data: {
           status: 'APPROVED',
           resolution: input.resolution,
@@ -149,6 +150,30 @@ export class RetailReturnsService {
         },
       });
 
+      if (!changed.count)
+        throw this.conflict('INVALID_RETURN_STATE', 'Yêu cầu trả hàng đã được xử lý.');
+      if (restock) {
+        const allocate = await saleLots(tx, store.id, [sale.id]);
+        for (const line of lines) {
+          for (const part of allocate(
+            sale.id,
+            line.productId,
+            used.get(line.productId) ?? 0,
+            line.quantity,
+          )) {
+            await moveStock(tx, {
+              lotId: part.lotId,
+              storeId: store.id,
+              type: MovementType.RETURN,
+              quantity: part.quantity,
+              referenceType: 'retail_return',
+              referenceId: record.id,
+              note: `Nhập lại hàng trả ${record.returnNo}`,
+              actorId: actor.sub,
+            });
+          }
+        }
+      }
       // Open settlements are recomputed from the sales/returns source of truth,
       // so no extra ledger entry is needed. An already-approved settlement is
       // immutable and gets a correcting entry below.
@@ -234,8 +259,8 @@ export class RetailReturnsService {
       throw this.conflict('INVALID_RETURN_STATE', 'Yêu cầu trả hàng không còn chờ duyệt.');
     }
     const store = await this.loadStore(record.storeId);
-    await this.prisma.retailReturn.update({
-      where: { id: record.id },
+    const changed = await this.prisma.retailReturn.updateMany({
+      where: { id: record.id, status: 'REQUESTED' },
       data: {
         status: 'REJECTED',
         decidedById: actor.sub,
@@ -243,6 +268,8 @@ export class RetailReturnsService {
         decisionNote: input.reason.slice(0, 1000),
       },
     });
+    if (!changed.count)
+      throw this.conflict('INVALID_RETURN_STATE', 'Yêu cầu trả hàng đã được xử lý.');
     if (store.ownerId) {
       await this.notifications.emit('retail.return_rejected', store.ownerId, {
         returnId: record.id,
@@ -303,23 +330,78 @@ export class RetailReturnsService {
 
   // ------------------------------------------------------------------ helpers
 
+  private async originalSale(tx: Prisma.TransactionClient, storeId: string, saleId: string | null) {
+    if (!saleId)
+      throw this.conflict(
+        'RETURN_SALE_REQUIRED',
+        'Phiếu cũ thiếu hóa đơn gốc. Cần nhân viên rà soát.',
+      );
+    const sale = await tx.sale.findUnique({ where: { id: saleId }, include: { lines: true } });
+    if (!sale || sale.storeId !== storeId)
+      throw new NotFoundException('Không tìm thấy giao dịch tại điểm bán.');
+    if (sale.kind !== 'SALE' || sale.status !== 'COMPLETED')
+      throw this.conflict(
+        'INVALID_RETURN_SALE',
+        'Chỉ được trả hàng theo hóa đơn bán còn hiệu lực.',
+      );
+    return sale;
+  }
+
+  private async checkAvailable(
+    tx: Prisma.TransactionClient,
+    sale: {
+      id: string;
+      lines: Array<{ productId: string; unitPrice: Prisma.Decimal; quantity: number }>;
+    },
+    lines: ResolvedReturnLine[],
+    reserve: boolean,
+  ) {
+    const totals = await tx.retailReturnLine.groupBy({
+      by: ['productId'],
+      where: {
+        retailReturn: {
+          saleId: sale.id,
+          status: { in: reserve ? ['REQUESTED', 'APPROVED'] : ['APPROVED'] },
+        },
+      },
+      _sum: { quantity: true },
+    });
+    const used = new Map(totals.map((t) => [t.productId, t._sum.quantity ?? 0]));
+    for (const line of lines) {
+      const original = sale.lines.find((item) => item.productId === line.productId);
+      if (
+        !original ||
+        !original.unitPrice.eq(line.unitPrice) ||
+        !line.amount.eq(line.unitPrice.mul(line.quantity))
+      )
+        throw this.conflict('RETURN_PRICE_MISMATCH', 'Cần rà soát đơn giá theo hóa đơn gốc.');
+      if ((used.get(line.productId) ?? 0) + line.quantity > original.quantity)
+        throw this.conflict(
+          'RETURN_QUANTITY_EXCEEDED',
+          'Tổng số lượng trả và chờ duyệt vượt số lượng đã bán.',
+        );
+    }
+    return used;
+  }
+
   private async resolveLines(
+    tx: Prisma.TransactionClient,
     input: CreateRetailReturnInput,
     sale: {
       lines: Array<{ productId: string; quantity: number; unitPrice: Prisma.Decimal }>;
-    } | null,
+    },
   ): Promise<ResolvedReturnLine[]> {
     const ids = input.lines.map((line) => line.productId).filter((id): id is string => Boolean(id));
     const skus = input.lines
       .map((line) => line.sku?.trim())
       .filter((sku): sku is string => Boolean(sku));
-    const products = await this.prisma.product.findMany({
+    const products = await tx.product.findMany({
       where: { deletedAt: null, OR: [{ id: { in: ids } }, { sku: { in: skus } }] },
-      select: { id: true, sku: true, priceRef: true },
+      select: { id: true, sku: true },
     });
     const byId = new Map(products.map((product) => [product.id, product]));
     const bySku = new Map(products.map((product) => [product.sku, product]));
-    const saleLines = new Map((sale?.lines ?? []).map((line) => [line.productId, line]));
+    const saleLines = new Map(sale.lines.map((line) => [line.productId, line]));
     const seen = new Set<string>();
     const resolved: ResolvedReturnLine[] = [];
     for (const line of input.lines) {
@@ -336,24 +418,17 @@ export class RetailReturnsService {
       }
       seen.add(product.id);
       const saleLine = saleLines.get(product.id);
-      if (sale && !saleLine) {
+      if (!saleLine) {
         throw new BadRequestException('Sản phẩm trả không có trong giao dịch bán đã chọn.');
       }
-      if (saleLine && line.quantity > saleLine.quantity) {
+      if (line.quantity > saleLine.quantity) {
         throw new BadRequestException(
           `Số lượng trả của ${product.sku} vượt số lượng đã bán (${saleLine.quantity}).`,
         );
       }
-      const price =
-        line.unitPrice !== undefined
-          ? new Prisma.Decimal(line.unitPrice.toFixed(2))
-          : (saleLine?.unitPrice ??
-            (product.priceRef ? new Prisma.Decimal(product.priceRef) : new Prisma.Decimal(0)));
-      if (price.lte(0)) {
-        throw new BadRequestException(
-          `Chưa có đơn giá cho ${product.sku}; vui lòng nhập đơn giá trả lại.`,
-        );
-      }
+      const price = saleLine.unitPrice;
+      if (line.unitPrice !== undefined && !price.eq(String(line.unitPrice)))
+        throw new BadRequestException('Đơn giá trả phải khớp hóa đơn gốc.');
       resolved.push({
         productId: product.id,
         quantity: line.quantity,
@@ -362,49 +437,6 @@ export class RetailReturnsService {
       });
     }
     return resolved;
-  }
-
-  private async restockLines(
-    tx: Prisma.TransactionClient,
-    record: RetailReturn,
-    campaignId: string | null,
-    actorId: string,
-  ): Promise<void> {
-    const lines = await tx.retailReturnLine.findMany({ where: { retailReturnId: record.id } });
-    for (const line of lines) {
-      const lot = await this.resolveReturnLot(tx, line.productId, campaignId);
-      await moveStock(tx, {
-        lotId: lot.id,
-        storeId: record.storeId,
-        type: MovementType.RETURN,
-        quantity: line.quantity,
-        referenceType: 'retail_return',
-        referenceId: record.id,
-        note: `Nhập lại hàng trả ${record.returnNo}`,
-        actorId,
-      });
-    }
-  }
-
-  private async resolveReturnLot(
-    tx: Prisma.TransactionClient,
-    productId: string,
-    campaignId: string | null,
-  ): Promise<{ id: string }> {
-    const existing = await tx.inventoryLot.findFirst({
-      where: { productId, ...(campaignId ? { campaignId } : {}) },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true },
-    });
-    if (existing) return existing;
-    return tx.inventoryLot.create({
-      data: {
-        productId,
-        campaignId,
-        lotNo: `RET-${randomBytes(4).toString('hex').toUpperCase()}`,
-      },
-      select: { id: true },
-    });
   }
 
   private async load(returnId: string): Promise<RetailReturn> {

@@ -1,5 +1,12 @@
 # CVC · Kế hoạch triển khai và theo dõi tiến độ Phase H & I
 
+## J7.6 · Mua hộ, Bán giùm và đối soát · 21/12/2026
+
+- [x] Tính hoa hồng theo D4 trên từng đơn vị theo giá bán thực tế và lô xuất. Trừ vốn và chi phí, trừ phí CVC đã làm tròn rồi mới tính phần cửa hàng, làm tròn half-up theo VND. Lỗ hoặc hòa vốn thì hoa hồng bằng 0. Ví dụ bán 120.000đ, chi phí 100.000đ, phí CVC 10%, tỷ lệ cửa hàng 10% thì cửa hàng hưởng 1.800đ.
+- [x] `POST /retail/returns` yêu cầu `saleId`. Chọn hóa đơn và mặt hàng tại đúng điểm bán, đơn giá chỉ đọc. Khóa theo cửa hàng, kiểm tra số lượng đã trả và đang chờ, chống duyệt trùng và đảo giao dịch đã có phiếu trả còn hiệu lực. Phiếu cũ thiếu hóa đơn cần rà soát thủ công.
+- [x] Dùng các lần xuất của hóa đơn để xác định lô, theo thứ tự thời điểm xuất rồi ID khi cùng mã hàng. Tính lại theo kỳ bán gốc, kiểm tra lại khi xác nhận nháp. Giữ nguyên kỳ đã duyệt hoặc đã nộp, lập bút toán điều chỉnh giảm đủ khoản phải thu và giữ nguyên hoa hồng. Không đổi schema.
+- [x] Docker MySQL riêng, backend 313/313 (37 bộ), giao diện 19/19 (5 bộ), Chromium 3/3 trên bản build. Bao gồm kiểm tra trả hàng 45 ngày, tồn kho, duyệt đồng thời, báo cáo và sổ cái. Không giao dịch thật.
+
 ## J7.5 · Bảo vệ chứng từ thanh toán trên MySQL
 
 - [x] Migration `20261221090000_j75_payment_proof_guards` bổ sung 12 trigger. Bản ghi chứng từ, tệp đính kèm và mã giao dịch chỉ được thêm mới. Chặn xóa hoặc đổi khóa của bản ghi cha nếu làm mất liên kết, chặn đổi vị trí hoặc mã băm tệp đã dùng. Vẫn cho phép nộp bổ sung, duyệt, từ chối và đối soát.

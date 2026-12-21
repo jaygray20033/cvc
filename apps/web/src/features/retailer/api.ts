@@ -781,7 +781,7 @@ export const retailerApi = {
   createReturn: (
     body: {
       storeId: string;
-      saleId?: string;
+      saleId: string;
       reason: string;
       photos: string[];
       lines: Array<{ productId?: string; sku?: string; quantity: number; unitPrice?: number }>;

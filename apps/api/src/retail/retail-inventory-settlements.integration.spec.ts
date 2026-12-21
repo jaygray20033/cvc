@@ -421,9 +421,9 @@ describeDb('Inventory ops + settlements + store returns (P4.43–P4.45)', () => 
       status: 'DRAFT',
       saleCount: 1,
       salesRevenue: 240_000,
-      retailerEarning: 24_000,
-      amountDue: 216_000,
-      debtAmount: 216_000,
+      retailerEarning: 3_600,
+      amountDue: 236_400,
+      debtAmount: 236_400,
     });
     // Matches the Sale row exactly.
     const saleRow = await prisma.sale.findUniqueOrThrow({ where: { id: sale.body.id } });
@@ -471,6 +471,40 @@ describeDb('Inventory ops + settlements + store returns (P4.43–P4.45)', () => 
       paymentTransactionRef: `BANK-${RUN}-SETTLE`,
     });
     expect(paid.body.paymentLedgerTransactionId).toBeTruthy();
+    const late = await api()
+      .post('/api/v1/retail/returns')
+      .set(auth(retailer))
+      .set(idempotency())
+      .send({
+        storeId: storeA,
+        saleId: sale.body.id,
+        reason: 'Trả sau khi nộp',
+        photos: ['file-late'],
+        lines: [{ productId, quantity: 1 }],
+      })
+      .expect(201);
+    await approveReturn(late.body.id).expect(200);
+    const correction = await prisma.ledgerTransaction.findFirstOrThrow({
+      where: { refType: 'retail_return', refId: late.body.id },
+      include: { entries: true },
+    });
+    expect(correction.entries.map((e) => [e.side, e.amount.toFixed(2)]).sort()).toEqual([
+      ['CREDIT', '120000.00'],
+      ['DEBIT', '120000.00'],
+    ]);
+    expect(
+      (
+        await api()
+          .get('/api/v1/retail/settlements/' + generated.body.id)
+          .set(auth(retailer))
+          .expect(200)
+      ).body,
+    ).toMatchObject({
+      status: 'PAID',
+      salesRevenue: 240_000,
+      retailerEarning: 3600,
+      debtAmount: 0,
+    });
   });
 
   it('opens a dispute with a reason', async () => {
@@ -499,6 +533,14 @@ describeDb('Inventory ops + settlements + store returns (P4.43–P4.45)', () => 
       disputeReason: 'Số liệu doanh thu chưa khớp',
     });
   });
+
+  function approveReturn(id: string) {
+    return api()
+      .post('/api/v1/admin/retail-returns/' + id + '/approve')
+      .set(auth(ops))
+      .set(idempotency())
+      .send({ resolution: 'RESTOCK' });
+  }
 
   it('restocks an approved return and recomputes the open settlement', async () => {
     // storeC keeps this scenario isolated from the settlement already created
@@ -557,9 +599,82 @@ describeDb('Inventory ops + settlements + store returns (P4.43–P4.45)', () => 
     expect(after.body).toMatchObject({
       salesRevenue: 120_000,
       returnAmount: 120_000,
-      retailerEarning: 12_000,
-      amountDue: 108_000,
+      retailerEarning: 1_800,
+      amountDue: 118_200,
     });
+  });
+
+  it('uses invoice prices, actual lot costs and sale period across returns and concurrent requests', async () => {
+    const productId = await makeProduct('multi');
+    const extra = await makeProduct('loss');
+    const second = await makeCampaign({
+      retailerShareRate: 0.25,
+      logisticsCost: 2000,
+      storageCost: 1000,
+      otherCost: 1000,
+    });
+    const lotId = await seedStock({ productId, storeId: storeC, quantity: 3, campaignId: second });
+    await seedStock({ productId: extra, storeId: storeC, quantity: 2, campaignId });
+    const soldAt = new Date(Date.now() - 7 * 86400000).toISOString();
+    const sale = await createSale(retailer, {
+      storeId: storeC,
+      soldAt,
+      lines: [
+        { productId, quantity: 2, unitPrice: 124000 },
+        { productId: extra, quantity: 1, unitPrice: 95000 },
+      ],
+    }).expect(201);
+    const period = {
+      storeId: storeC,
+      periodStart: new Date(Date.now() - 8 * 86400000).toISOString(),
+      periodEnd: new Date(Date.now() - 6 * 86400000).toISOString(),
+    };
+    const generated = await generateSettlement(ops, period).expect(201);
+    expect(generated.body).toMatchObject({
+      salesRevenue: 343000,
+      retailerEarning: 9000,
+      amountDue: 334000,
+    });
+    const submit = (qty: number, price?: number, saleId: string | null = sale.body.id) =>
+      api()
+        .post('/api/v1/retail/returns')
+        .set(auth(retailer))
+        .set(idempotency())
+        .send({
+          storeId: storeC,
+          saleId: saleId ?? undefined,
+          reason: 'Trả hàng sau kỳ bán',
+          photos: ['file-return'],
+          lines: [{ productId, quantity: qty, unitPrice: price }],
+        });
+    await submit(1, undefined, null).expect(400);
+    await submit(1, 150000).expect(400);
+    const first = await submit(1).expect(201);
+    await submit(2).expect(409);
+    const approvals = await Promise.all([
+      approveReturn(first.body.id),
+      approveReturn(first.body.id),
+    ]);
+    expect(approvals.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await balanceAt(lotId, storeC)).toBe(2);
+    const after = await api()
+      .get('/api/v1/retail/settlements/' + generated.body.id)
+      .set(auth(retailer))
+      .expect(200);
+    expect(after.body).toMatchObject({
+      salesRevenue: 219000,
+      returnAmount: 124000,
+      retailerEarning: 4500,
+      amountDue: 214500,
+    });
+    const attempts = await Promise.all([submit(1), submit(1)]);
+    expect(attempts.map((r) => r.status).sort()).toEqual([201, 409]);
+    await api()
+      .post('/api/v1/retail/sales/' + sale.body.id + '/reverse')
+      .set(auth(retailer))
+      .set(idempotency())
+      .send({ reason: 'Đã có phiếu trả' })
+      .expect(409);
   });
 
   it('rejects a return without touching stock', async () => {

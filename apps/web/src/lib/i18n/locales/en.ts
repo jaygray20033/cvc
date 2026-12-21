@@ -2052,6 +2052,7 @@ export const en: TranslationShape = {
       submitDisputeAction: 'Submit settlement dispute',
       disputedToast: 'Settlement moved to DISPUTED status with attached evidence.',
       returnFormTitle: 'Report Faulty / Returned Store Goods (photo required)',
+      returnSaleLabel: 'Original sales receipt',
       returnSkuLabel: 'Product SKU',
       returnQtyLabel: 'Return quantity (units)',
       returnUnitPriceLabel: 'Unit sale price (VND)',
