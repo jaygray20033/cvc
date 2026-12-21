@@ -276,6 +276,11 @@ export function RoomConversation({
                   {formatDateTime(msg.createdAt, locale)}
                 </time>
               </header>
+              {coordinator && !guestToken && msg.contactWarning && (
+                <p className="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-950">
+                  {t('buyer.dealRoom.contactWarning')}
+                </p>
+              )}
               <div className={translations.length ? 'grid gap-3 md:grid-cols-2' : ''}>
                 <div className="min-w-0">
                   {translations.length > 0 && (

@@ -1,8 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 
 import { expect, type Page } from '@playwright/test';
@@ -14,7 +11,6 @@ export const MAILPIT_BASE = process.env.E2E_MAILPIT_URL ?? 'http://localhost:802
 export interface AuthSession {
   accessToken: string;
   refreshToken: string;
-  _cacheKey?: string;
   user?: {
     id: string;
     email: string;
@@ -30,30 +26,10 @@ export interface ApiResponse<T = Record<string, unknown>> {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const sessionCache = new Map<string, AuthSession>();
-const SESSION_CACHE_FILE = path.join(os.tmpdir(), 'cvc-playwright-e2e-sessions.json');
+// API sessions are local to one test worker. Browser refresh rotation must
+// never invalidate another tab or persist credentials across runs.
+const browserLogins = new WeakMap<AuthSession, () => Promise<AuthSession>>();
 let reqCounter = 1;
-
-function loadDiskSessions(): Record<string, { savedAt: number; session: AuthSession }> {
-  try {
-    if (!fs.existsSync(SESSION_CACHE_FILE)) return {};
-    return JSON.parse(fs.readFileSync(SESSION_CACHE_FILE, 'utf8')) as Record<
-      string,
-      { savedAt: number; session: AuthSession }
-    >;
-  } catch {
-    return {};
-  }
-}
-
-function saveDiskSession(key: string, session: AuthSession): void {
-  try {
-    const all = loadDiskSessions();
-    all[key] = { savedAt: Date.now(), session };
-    fs.writeFileSync(SESSION_CACHE_FILE, JSON.stringify(all), 'utf8');
-  } catch {
-    // ignore cache write issues
-  }
-}
 
 function nextClientIp(): string {
   const n = reqCounter++;
@@ -159,54 +135,33 @@ export async function loginViaOtp(email: string): Promise<AuthSession> {
 }
 
 export async function loginApi(email: string, password = 'Dev@123456'): Promise<AuthSession> {
-  const cacheKey = `${email.toLowerCase()}::${password}`;
-  const cached = sessionCache.get(cacheKey);
-  if (cached) {
-    cached._cacheKey = cacheKey;
-    return cached;
-  }
-  const disk = loadDiskSessions()[cacheKey];
-  if (disk && Date.now() - disk.savedAt < 10 * 60_000) {
-    disk.session._cacheKey = cacheKey;
-    sessionCache.set(cacheKey, disk.session);
-    return disk.session;
-  }
+  const key = createHash('sha256')
+    .update(email.toLowerCase() + '\\0' + password)
+    .digest('hex');
+  const cached = sessionCache.get(key);
+  if (cached) return cached;
+  const fresh = () => loginFresh(email, password);
+  const session = await fresh();
+  browserLogins.set(session, fresh);
+  sessionCache.set(key, session);
+  return session;
+}
+
+async function loginFresh(email: string, password: string): Promise<AuthSession> {
   const res = await apiFetch<AuthSession>('/api/v1/auth/login', {
     method: 'POST',
     body: { email, password },
   });
   if (res.status === 403) {
-    const otpSession = await loginViaOtp(email);
-    otpSession._cacheKey = cacheKey;
-    sessionCache.set(cacheKey, otpSession);
-    saveDiskSession(cacheKey, otpSession);
-    return otpSession;
+    return loginViaOtp(email);
   }
-  if (!res.ok) {
-    throw new Error(`Login failed for ${email}: ${res.status} ${JSON.stringify(res.body)}`);
-  }
-  res.body._cacheKey = cacheKey;
-  sessionCache.set(cacheKey, res.body);
-  saveDiskSession(cacheKey, res.body);
+  if (!res.ok) throw new Error('E2E login failed: HTTP ' + res.status);
   return res.body;
 }
 
 export async function mountBrowserSession(page: Page, session: AuthSession): Promise<void> {
-  // For non-OTP accounts, mint a fresh dedicated login token so browser refresh rotation never invalidates cached tokens
-  let activeRefresh = session.refreshToken;
-  const key = session._cacheKey ?? '';
-  const emailPart = key.split('::')[0] ?? '';
-  const isStaffOtp = /^(admin|sales|inspector)@/i.test(emailPart);
-  if (emailPart && !isStaffOtp && key.endsWith('::Dev@123456')) {
-    const fresh = await apiFetch<AuthSession>('/api/v1/auth/login', {
-      method: 'POST',
-      body: { email: emailPart, password: 'Dev@123456' },
-    });
-    if (fresh.ok && fresh.body.refreshToken) {
-      activeRefresh = fresh.body.refreshToken;
-    }
-  }
-
+  const fresh = browserLogins.get(session);
+  const activeRefresh = (fresh ? await fresh() : session).refreshToken;
   await page.context().clearCookies();
   await page.context().addCookies([
     {
@@ -222,14 +177,6 @@ export async function mountBrowserSession(page: Page, session: AuthSession): Pro
     window.sessionStorage.setItem('cvc.session.refresh', refreshToken);
   }, activeRefresh);
   await page.reload({ waitUntil: 'networkidle' });
-  const rotatedRefresh = await page.evaluate(() =>
-    window.sessionStorage.getItem('cvc.session.refresh'),
-  );
-  if (isStaffOtp && rotatedRefresh && key) {
-    session.refreshToken = rotatedRefresh;
-    sessionCache.set(key, session);
-    saveDiskSession(key, session);
-  }
 }
 
 export async function createOpenCampaign(token: string, label: string) {

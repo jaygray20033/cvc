@@ -1209,6 +1209,7 @@ export const zh: TranslationShape = {
       sendAction: '发送',
       readByCount: '已读 ({{count}})',
       markReadDone: '已标记已读',
+      contactWarning: '仅内部可见 · 此消息可能包含联系方式。请核实后再提醒客户。',
       translateToggle: '翻译',
       manualTranslationLabel: '录入人工翻译 ({{lang}})',
       saveTranslation: '保存译文',

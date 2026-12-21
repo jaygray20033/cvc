@@ -291,6 +291,7 @@ export interface MessageTranslationItem {
 }
 
 export interface DealRoomMessageItem {
+  contactWarning?: { flaggedAt: string };
   id: string;
   roomId: string;
   sender?: { id: string; name: string | null } | null;

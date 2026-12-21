@@ -1,3 +1,5 @@
+import { ConfigService } from '@nestjs/config';
+
 import {
   createSourcingFixture,
   describeSourcingDb,
@@ -6,7 +8,11 @@ import { CatalogTranslationsService } from './catalog-translations.service';
 
 describeSourcingDb('I4.1 versioned catalog text', () => {
   it('captures only published product fields, isolates edits and rejects old worker results', async () => {
-    const f = await createSourcingFixture();
+    // This test drives the worker transitions itself. I4.2 exercises the queue.
+    const f = await createSourcingFixture((app) => {
+      const catalog = app.get(ConfigService).getOrThrow<{ provider: string }>('catalogTranslate');
+      jest.replaceProperty(catalog, 'provider', 'off');
+    });
     const db = f.prisma;
     const service = f.app.get(CatalogTranslationsService);
     const sku = 'I41-' + f.key;

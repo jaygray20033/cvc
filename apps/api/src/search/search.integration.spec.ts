@@ -81,7 +81,8 @@ describeDb('Search (integration: P2.23)', () => {
     expect(res.status).toBe(200);
     expect(res.body.tookMs).toBeLessThan(200);
     const titles = (res.body.items as Array<{ title: string }>).map((i) => i.title);
-    expect(titles[0]).toContain('Áo mưa');
+    // A matching storefront can rank ahead of products in a seeded catalog.
+    expect(titles[0]).toMatch(/áo mưa/iu);
     expect(titles.some((t) => t.includes('Áo mưa gấp gọn'))).toBe(true);
     // Draft is excluded.
     expect(titles.some((t) => t.includes('bản nháp'))).toBe(false);

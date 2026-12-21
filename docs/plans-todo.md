@@ -1,5 +1,13 @@
 # CVC · Kế hoạch triển khai và theo dõi tiến độ Phase H & I
 
+## J7.7 · Rà soát các luồng và giao diện Deal Room · 21/12/2026
+
+- [x] Hiện cảnh báo nội bộ G7 trên tin nhắn được API đánh dấu cho người điều phối có quyền xem. Khách và NCC vẫn gửi được tin và không thấy cảnh báo. Kiểm tra cả trước khi Sales tham gia, trong phiên và sau khi rời phòng.
+- [x] Cập nhật kiểm thử theo quy trình duyệt phương án, tách PIN khỏi lời mời, mở thẳng chat sau kích hoạt, gọi Sales, dịch thủ công, tải tệp và hợp đồng qua phiên khách mời, duyệt đặt cọc. Mỗi trình duyệt lấy phiên riêng, không lưu mật khẩu và phiên Playwright xuống đĩa.
+- [x] Docker với MySQL riêng, Redis, kho tệp nội bộ, Mailpit và dịch giả lập. Jest đạt 158/158 bộ theo danh sách tệp, gồm 114 bộ trước khi tiến trình chạm giới hạn bộ nhớ và 44 bộ chạy tiếp. Đã chạy cả hai ca MySQL J1.1/J1.2. Vitest đạt 126/126 ca sau chạy lại bộ H5.3 bị quá thời gian (7/7). Chromium đạt 20/20 trên bản build và 1/1 bài J7.1 có cả hai loại NCC. Đã kiểm tra ESLint, TypeScript, Prettier và build web.
+- [x] J1.1 kiểm tra chỉ đọc trên production, 6 cặp phiếu và hồ sơ tiếp nhận khớp người phụ trách, 0 sai lệch tại thời điểm kiểm tra.
+- [ ] Cần môi trường phù hợp để xác minh mạng Trung Quốc đại lục, nhà cung cấp dịch thật, chuyển khoản thực, tải cao và khôi phục trên máy chủ sạch. Chưa nghiệm thu khớp từng chi tiết với bộ thiết kế gốc.
+
 ## J7.6 · Mua hộ, Bán giùm và đối soát · 21/12/2026
 
 - [x] Tính hoa hồng theo D4 trên từng đơn vị theo giá bán thực tế và lô xuất. Trừ vốn và chi phí, trừ phí CVC đã làm tròn rồi mới tính phần cửa hàng, làm tròn half-up theo VND. Lỗ hoặc hòa vốn thì hoa hồng bằng 0. Ví dụ bán 120.000đ, chi phí 100.000đ, phí CVC 10%, tỷ lệ cửa hàng 10% thì cửa hàng hưởng 1.800đ.

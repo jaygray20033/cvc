@@ -401,6 +401,17 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
                 await capture(buyerLog, 'buyer-vi', [buyerLog.locator('strong')]);
               }
             }
+            if (attempt === 2) {
+              // A possible contact detail stays visible. Only the active coordinator sees the flag.
+              const flagged = 'Kiểm tra mã vận đơn 1234567890';
+              await send(buyer.page, flagged);
+              await expect(vendorPage.getByText(flagged, { exact: true })).toBeVisible();
+              await expect(sales.page.getByText(flagged, { exact: true })).toBeVisible();
+              await expect(sales.page.getByText(/Chỉ nội bộ · Tin nhắn/)).toBeVisible();
+              for (const page of [vendorPage, buyer.page]) {
+                await expect(page.getByText(/Chỉ nội bộ · Tin nhắn|仅内部可见/)).toHaveCount(0);
+              }
+            }
             await sales.page.getByRole('button', { name: 'Kết thúc hỗ trợ và rời chat' }).click();
             await expect.poll(async () => (await getSupport()).state).toBe('idle');
             await expect(sales.page.locator('textarea[name=body]')).toHaveCount(0);

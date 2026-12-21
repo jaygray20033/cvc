@@ -1288,6 +1288,8 @@ export const vi = {
       sendAction: 'Gửi tin',
       readByCount: 'Đã xem ({{count}})',
       markReadDone: 'Đã đánh dấu đã đọc',
+      contactWarning:
+        'Chỉ nội bộ · Tin nhắn có thể chứa thông tin liên hệ. Hãy kiểm tra trước khi nhắc khách.',
       translateToggle: 'Dịch tin nhắn',
       manualTranslationLabel: 'Nhập bản dịch thủ công ({{lang}})',
       saveTranslation: 'Lưu bản dịch',

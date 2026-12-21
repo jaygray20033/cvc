@@ -485,6 +485,7 @@ describeDb(
       const room = await prisma.dealRoom.create({
         data: {
           title: 'Test G7 Contact Flag Room',
+          supportOwnerId: salesActor.id,
           status: 'OPEN',
           members: {
             create: [
@@ -502,11 +503,30 @@ describeDb(
       expect(msgSend.status).toBe(201);
       expect(msgSend.body.contactWarning).toBeUndefined();
 
-      const salesRoomRead = await api()
-        .get(`/api/v1/deal-rooms/${room.id}/messages`)
-        .set(auth(salesActor));
-      expect(salesRoomRead.status).toBe(200);
+      const roomPath = `/api/v1/deal-rooms/${room.id}`;
+      const readAsSales = () =>
+        api()
+          .get(roomPath + '/messages')
+          .set(auth(salesActor));
+      await readAsSales().expect(404);
+      const call = await api()
+        .post(roomPath + '/support')
+        .set(auth(supplierActorA))
+        .send({ requestKey: randomUUID() })
+        .expect(201);
+      const support = roomPath + '/support/' + call.body.callId;
+      await readAsSales().expect(404);
+      await api()
+        .post(support + '/join')
+        .set(auth(salesActor))
+        .expect(201);
+      const salesRoomRead = await readAsSales().expect(200);
       expect(salesRoomRead.body.messages[0].contactWarning).toBeDefined();
+      await api()
+        .post(support + '/leave')
+        .set(auth(salesActor))
+        .expect(201);
+      await readAsSales().expect(404);
 
       // 3. Public violation report -> Admin resolves & suspends -> vanishes immediately (404)
       const reportRes = await api().post(`/api/v1/public/stores/${storeASlug}/report`).send({

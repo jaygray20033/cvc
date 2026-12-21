@@ -362,6 +362,7 @@ describeDb(
         data: {
           orderId: order.id,
           title: 'Phòng đàm phán P5.22',
+          supportOwnerId: sales.id,
           members: {
             create: [
               { userId: buyer.id, role: 'buyer' },
@@ -425,6 +426,23 @@ describeDb(
       expect(senderManual.body.originalText).toBe('最小起订量 500 件，交货期 12 天');
       expect(senderManual.body.label).toBe(`Bản dịch do ${supplierUser.name} nhập`);
 
+      const translateAsSales = () =>
+        api()
+          .put(`/api/v1/messages/${messageId}/translations/vi`)
+          .set(auth(sales))
+          .send({ text: 'Chưa vào phòng' });
+      await translateAsSales().expect(404);
+      const support = `/api/v1/deal-rooms/${room.id}/support`;
+      const call = await api()
+        .post(support)
+        .set(auth(supplierUser))
+        .send({ requestKey: randomUUID() })
+        .expect(201);
+      const path = support + '/' + call.body.callId;
+      await api()
+        .post(path + '/join')
+        .set(auth(sales))
+        .expect(201);
       const salesManual = await api()
         .put(`/api/v1/messages/${messageId}/translations/vi`)
         .set(auth(sales))
@@ -433,6 +451,12 @@ describeDb(
       expect(salesManual.body.text).not.toContain('<script>');
       expect(salesManual.body.text).toContain('&lt;script&gt;');
       expect(salesManual.body.label).toBe(`Bản dịch do ${sales.name} nhập`);
+
+      await api()
+        .post(path + '/leave')
+        .set(auth(sales))
+        .expect(201);
+      await translateAsSales().expect(404);
 
       // Deal Room message feed preserves original text + returns manual translations + hides auto-translate button.
       const feed = await api().get(`/api/v1/deal-rooms/${room.id}/messages`).set(auth(buyer));

@@ -27,18 +27,46 @@ const page = {
   messages: [item],
   translationConfig: { autoTranslateEnabled: true },
 };
-function open(guestToken?: string, showSupportTemplate = false) {
+function open(guestToken?: string, showSupportTemplate = false, coordinator = false) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <RoomConversation
         roomId={roomId}
         connected
+        coordinator={coordinator}
         guestToken={guestToken}
         showSupportTemplate={showSupportTemplate}
       />
     </QueryClientProvider>,
   );
 }
+describe('G7 contact warning', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  it.each([
+    { coordinator: true, guest: undefined, visible: true },
+    { coordinator: false, guest: undefined, visible: false },
+    { coordinator: false, guest: 'guest-test', visible: false },
+  ])(
+    'keeps messages visible and restricts flags to staff ($visible)',
+    async ({ coordinator, guest, visible }) => {
+      vi.stubGlobal('fetch', async () =>
+        Response.json({
+          ...page,
+          messages: [{ ...item, contactWarning: { flaggedAt: item.createdAt } }],
+        }),
+      );
+      open(guest, false, coordinator);
+      expect(await screen.findByText('工厂 & 买家')).toBeVisible();
+      const flag = screen.queryByText(labels.buyer.dealRoom.contactWarning);
+      if (visible) expect(flag).toBeVisible();
+      else expect(flag).not.toBeInTheDocument();
+      expect(screen.queryByText(zh.buyer.dealRoom.contactWarning)).not.toBeInTheDocument();
+    },
+  );
+});
+
 describe('J3.2 buyer message template', () => {
   const text = labels.dealRoom.assistance;
   const chinese = zh.dealRoom.assistance.message;

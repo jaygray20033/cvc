@@ -1302,6 +1302,8 @@ export const en: TranslationShape = {
       sendAction: 'Send',
       readByCount: 'Seen ({{count}})',
       markReadDone: 'Marked as read',
+      contactWarning:
+        'Staff only · This message may contain contact details. Check before notifying the customer.',
       translateToggle: 'Translations',
       manualTranslationLabel: 'Enter manual translation ({{lang}})',
       saveTranslation: 'Save translation',

@@ -142,8 +142,9 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
   try {
     await mountBrowserSession(staff, vn);
     await staff.goto('/app' + vnPath);
-    await staff.getByRole('button', { name: 'Chỉ dùng thiết yếu' }).click();
-    await expect(staff.getByRole('main')).toBeVisible();
+    await expect(staff.getByRole('button', { name: 'Nhận xử lý phiếu' }).first()).toBeVisible();
+    const staffConsent = staff.getByRole('button', { name: 'Chỉ dùng thiết yếu' });
+    if (await staffConsent.isVisible()) await staffConsent.click();
     const claim = staff.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
@@ -199,8 +200,9 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     await china.addInitScript(() => localStorage.setItem('cvc.ui.locale', 'zh'));
     await china.goto('/app' + cnPath);
     await expect(china.locator('html')).toHaveAttribute('lang', 'zh');
-    await china.getByRole('button', { name: '仅使用必要项' }).click();
     await expect(china.getByText(normalizedZh, { exact: false }).first()).toBeVisible();
+    const cnConsent = china.getByRole('button', { name: '仅使用必要项' });
+    if (await cnConsent.isVisible()) await cnConsent.click();
     const acceptTask = china.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
@@ -271,11 +273,16 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
       await expect(option).toContainText(index === 0 ? '1688.com' : 'Alibaba.com');
       await expect(option).toContainText('internal-' + key + '-' + index);
       await option.getByRole('checkbox').check();
+      await option.getByLabel(/Đơn giá gửi khách/).fill(index === 0 ? '100' : '102');
       await option.getByLabel('VND / CNY').fill('3500');
       if (index === 1) {
         await option.locator('input[name$="-spec-0"]').fill('AC110V');
       }
     }
+    await staff.getByRole('button', { name: 'Duyệt hồ sơ và bảng phương án' }).click();
+    await expect(
+      staff.getByRole('button', { name: 'Gửi bảng phương án cho khách hàng' }),
+    ).toBeVisible();
     const published = staff.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
@@ -301,42 +308,47 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     const orderPath = '/orders/' + orderId;
     const order = await send<{ dealRoomId: string; orderNo: string }>(buyer, 'GET', orderPath);
     const roomId = order.dealRoomId;
-    await staff.goto('/app/staff/orders');
-    await staff
-      .getByRole('row')
-      .filter({ has: staff.getByText(order.orderNo, { exact: true }) })
-      .getByRole('button', { name: 'Deal Room' })
-      .click();
+    await staff.reload();
     await staff.getByRole('button', { name: 'Tạo link tham gia 1 lần cho Nhà cung cấp' }).click();
-    await expect(staff.getByText(/gửi trực tiếp cho nhà cung cấp qua WeChat/)).toBeVisible();
-    const invitation = staff.getByRole('textbox', { name: 'Lời mời song ngữ' });
-    await expect(invitation).toHaveValue(/\/guest\/deal\/[^\s]+\nPIN: \d{6}$/);
-    const invitationLines = (await invitation.inputValue()).split('\n');
-    const guestUrl = invitationLines.find((line) => line.startsWith(baseURL + '/guest/deal/'))!;
-    const pin = invitationLines.at(-1)!.slice('PIN: '.length);
+    const link = staff.getByRole('textbox', { name: 'Sao chép link' });
+    await expect(link).toBeVisible();
+    const guestUrl = await link.inputValue();
+    const pin = await link.locator('xpath=ancestor::section[1]').locator('code').innerText();
+    expect(
+      new URL(guestUrl).origin === baseURL && new URL(guestUrl).pathname.startsWith('/guest/deal/'),
+    ).toBe(true);
+    expect(/^\d{6}$/.test(pin)).toBe(true);
+    const invitation = await staff.getByRole('textbox', { name: 'Lời mời song ngữ' }).inputValue();
+    expect(invitation.includes(pin)).toBe(false);
     await guest.goto(guestUrl);
-    await guest.getByLabel('代表姓名').fill('供应商代表');
-    await guest.getByLabel(/PIN/).fill(pin);
+    await guest.locator('input[name=name]').fill('供应商代表');
+    await guest.locator('input[name=pin]').fill(pin);
     const claimed = guest.waitForResponse(
       (response) => new URL(response.url()).pathname === api + '/guest/deals/claim',
     );
-    await guest.getByRole('button', { name: '加入洽谈室' }).click();
+    await guest.locator('button[type=submit]').click();
     const guestSession = (await (await claimed).json()) as { token: string };
     const guestActor = { accessToken: guestSession.token };
     const authenticated = '/deal-rooms/' + roomId;
     const scoped = '/guest/deals/' + roomId;
+    await guest.waitForURL('**/guest/deal/session');
+    await expect(guest.getByRole('button', { name: '与买家聊天' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(guest.getByRole('button', { name: '提交报价' })).toBeHidden();
     const posted = guest.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
         new URL(response.url()).pathname === api + scoped + '/messages',
     );
     const sampleImage = makeUniquePngBuffer().buffer;
-    await guest.getByLabel('技术资料').setInputFiles({
+    await guest.getByLabel(/选择图片、视频或 PDF/).setInputFiles({
       name: 'sample-' + key + '.png',
       mimeType: 'image/png',
       buffer: sampleImage,
     });
-    await guest.getByLabel('留言').fill('样品已准备 ' + key);
+    await guest.locator('textarea[name=body]').fill('样品已准备 ' + key);
     await guest.getByRole('button', { name: '发送', exact: true }).click();
     await expect(guest.getByText('样品已准备 ' + key, { exact: true })).toBeVisible();
     await expect(guest.getByRole('button', { name: '下载附件 image/png' })).toBeVisible();
@@ -356,40 +368,41 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
         return view.messages.find((item) => item.id === message.id)?.attachments[0]?.scanStatus;
       })
       .toBe('CLEAN');
-    const attachment = await send<{ url: string }>(
-      guestActor,
-      'GET',
-      scoped + '/attachments/' + message.attachments[0].id,
-    );
-    const downloaded = await fetch(attachment.url);
-    expect(downloaded.ok).toBe(true);
-    expect(downloaded.headers.get('content-type')).toContain('image/');
-    const fileUrl = new URL(attachment.url);
-    if (fileUrl.pathname.startsWith('/signed-media/')) {
-      expect(fileUrl.origin).toBe(new URL(baseURL!).origin);
-      expect(downloaded.headers.get('cache-control')).toContain('no-store');
-      expect(downloaded.headers.get('content-security-policy')).toContain('sandbox');
-      const unsigned = fileUrl.origin + fileUrl.pathname;
-      expect((await fetch(unsigned)).status).toBe(403);
-      expect((await fetch(unsigned.replace('/signed-media/', '/'))).status).toBe(403);
-      fileUrl.searchParams.set('X-Amz-Signature', '0'.repeat(64));
-      expect((await fetch(fileUrl)).status).toBe(403);
-    }
+    const guestFile = async (path: string, type: string) => {
+      const url = baseURL + api + scoped + path;
+      const unauthorized = await fetch(url);
+      expect([401, 403, 404]).toContain(unauthorized.status);
+      await unauthorized.body?.cancel();
+      const file = await fetch(url, {
+        headers: { Authorization: 'Bearer ' + guestActor.accessToken },
+        redirect: 'error',
+      });
+      expect(file.status).toBe(200);
+      expect(file.headers.get('cache-control')).toContain('no-store');
+      expect(file.headers.get('content-disposition')).toContain('attachment');
+      expect(file.headers.get('content-type')).toContain(type);
+      return Buffer.from(await file.arrayBuffer());
+    };
+    const downloaded = await guestFile('/attachments/' + message.attachments[0].id, 'image/');
+    expect(downloaded.length).toBeGreaterThan(0);
+    await guest.getByRole('button', { name: '请求 CVC 协助' }).click();
+    await staff.getByRole('button', { name: 'Nhận hỗ trợ và vào chat' }).click();
     await staff
       .getByText('样品已准备 ' + key, { exact: true })
-      .locator('..')
+      .locator('xpath=ancestor::article[1]')
       .getByRole('button', { name: 'Dịch tin nhắn' })
       .click();
     await staff.getByPlaceholder('Nhập bản dịch thủ công (vi)').fill('Mẫu đã sẵn sàng ' + key);
     await staff.getByRole('button', { name: 'Lưu bản dịch' }).click();
     await send(buyer, 'POST', authenticated + '/messages', { body: 'Khách xác nhận ' + key });
-    await staff
-      .getByRole('textbox', { name: 'Trao đổi trực tiếp trong Deal Room' })
-      .fill('CVC đã kiểm tra ' + key);
+    await staff.locator('textarea[name=body]').fill('CVC đã kiểm tra ' + key);
     await staff.getByRole('button', { name: 'Gửi tin' }).click();
     for (const text of ['Mẫu đã sẵn sàng ', 'Khách xác nhận ', 'CVC đã kiểm tra ']) {
       await expect(guest.getByText(text + key, { exact: true })).toBeVisible();
     }
+    await staff.getByRole('button', { name: 'Kết thúc hỗ trợ và rời chat' }).click();
+    await expect(staff.locator('textarea[name=body]')).toHaveCount(0);
+    await guest.getByRole('button', { name: '报价与交易详情' }).click();
     const offer = await send<{ id: string }>(buyer, 'POST', authenticated + '/offers', {
       unitPrice: 350000,
       quantity: 100,
@@ -438,14 +451,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     );
     const contractPath = '/admin/contracts/' + contract.id;
     await send(vn, 'POST', contractPath + '/render', { reviewVersion: 1, locale: 'vi-en' });
-    const doc = await send<{ url: string }>(
-      guestActor,
-      'GET',
-      scoped + '/contracts/' + contract.id + '/document',
-    );
-    const pdf = await fetch(doc.url);
-    expect(pdf.ok).toBe(true);
-    const bytes = Buffer.from(await pdf.arrayBuffer());
+    const bytes = await guestFile('/contracts/' + contract.id + '/document', 'application/pdf');
     expect(bytes.subarray(0, 4).toString()).toBe('%PDF');
     const signedBytes = Buffer.concat([bytes, Buffer.from('\n% H7 manual signing fixture ' + key)]);
     const signed = await send<{ fileId: string; uploadUrl: string }>(
@@ -459,6 +465,15 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
       },
     );
     expect(await putPresignedS3(signed.uploadUrl, signedBytes, 'application/pdf')).toBe(200);
+    const fileUrl = new URL(signed.uploadUrl);
+    if (fileUrl.pathname.startsWith('/signed-media/')) {
+      expect(fileUrl.origin).toBe(baseURL);
+      const unsigned = fileUrl.origin + fileUrl.pathname;
+      expect((await fetch(unsigned)).status).toBe(403);
+      expect((await fetch(unsigned.replace('/signed-media/', '/'))).status).toBe(403);
+      fileUrl.searchParams.set('X-Amz-Signature', '0'.repeat(64));
+      expect((await fetch(fileUrl)).status).toBe(403);
+    }
     await send(admin, 'POST', '/files/' + signed.fileId + '/confirm', {});
     await send(vn, 'POST', contractPath + '/send', {});
     await send(admin, 'POST', contractPath + '/signed-file', { fileId: signed.fileId });
@@ -496,7 +511,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
         settledInBankStatement: true,
       },
     });
-    await expect(guest.getByText(/定金.*APPROVED/)).toBeVisible();
+    await expect(guest.getByText(/定金.*已批准/)).toBeVisible();
   } finally {
     await Promise.all([staff.close(), china.close(), guest.close()]);
   }
