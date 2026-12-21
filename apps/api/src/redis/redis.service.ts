@@ -23,6 +23,45 @@ export class RedisService implements OnModuleDestroy {
     return count;
   }
 
+  // Record both counters atomically. The IP window tracks only the most recent
+  // failure per identifier. Successful coworkers must not clear this history.
+  async recordLoginFailure(input: {
+    accountKey: string;
+    ipKey: string | null;
+    accountHash: string;
+    windowSec: number;
+    accountLimit: number;
+    distinctLimit: number;
+  }): Promise<void> {
+    const keys = [input.accountKey];
+    if (input.ipKey) keys.push(input.ipKey, input.ipKey + ':distinct');
+    await this.client.eval(
+      `local window = tonumber(ARGV[1])
+       local count = redis.call('INCR', KEYS[1])
+       if count == 1 or count == tonumber(ARGV[2]) then
+         redis.call('EXPIRE', KEYS[1], window)
+       end
+       if #KEYS == 1 then return count end
+       local limit = tonumber(ARGV[3])
+       if tonumber(redis.call('GET', KEYS[2]) or '0') >= limit then return count end
+       local clock = redis.call('TIME')
+       local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+       redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', now - window * 1000)
+       redis.call('ZADD', KEYS[3], now, ARGV[4])
+       redis.call('EXPIRE', KEYS[3], window)
+       if redis.call('ZCARD', KEYS[3]) >= limit then
+         redis.call('SET', KEYS[2], limit, 'EX', window)
+       end
+       return count`,
+      keys.length,
+      ...keys,
+      input.windowSec,
+      input.accountLimit,
+      input.distinctLimit,
+      input.accountHash,
+    );
+  }
+
   async reserveQuota(key: string, units: number, limit: number, ttlSeconds: number) {
     const result = await this.client.eval(
       `local used = tonumber(redis.call('GET', KEYS[1]) or '0')

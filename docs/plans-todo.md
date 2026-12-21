@@ -1,5 +1,12 @@
 # CVC · Kế hoạch triển khai và theo dõi tiến độ Phase H & I
 
+## J7.10 · Đăng nhập đồng thời qua Wi-Fi dùng chung · 21/12/2026
+
+- [x] Tái hiện trên MySQL, Redis và Mailpit riêng. Trong 27 tài khoản nhân viên CN01–CN09 đăng nhập cùng IP, 12 lượt bị HTTP 429 trước bước xác thực hai lớp.
+- [x] Áp dụng 15 lượt đăng nhập mật khẩu/phút/email và 100 lượt/phút/IP. Khóa riêng tài khoản sai 5 lần. Khóa IP khi có 5 email khác nhau nhập sai trong 15 phút gần nhất. Giữ hạn mức OTP email theo quyết định J7.10.
+- [x] Sau sửa, 27/27 tài khoản qua mật khẩu, mã TOTP và GET /api/v1/me với đúng danh tính. Đã thử trường hợp gõ sai lặp lại, email viết hoa, đăng nhập đúng xen kẽ, hết hạn và vượt giới hạn theo phút. 69/69 ca xác thực đạt trên Docker QA. ESLint, Prettier, TypeScript và build API đạt.
+- [x] Chromium J7.9 trên bản build với DB riêng xác nhận các phiên dùng cùng IP tự phục hồi và nhân viên TQ vẫn đăng nhập được. Chưa đo qua mạng thực tế tại Trung Quốc. Không tạo tải thử trên production.
+
 ## J7.9 · Dùng chung IP và khôi phục phiên khi gặp HTTP 429 · 21/12/2026
 
 - [x] API xác minh chữ ký trước khi tính giới hạn theo tài khoản trên các tuyến cần đăng nhập. Các phiên cùng tài khoản dùng chung hạn mức của từng tuyến. Riêng POST /api/v1/auth/refresh tính theo mã phiên đã xác minh, giữ nguyên hạn mức qua các lần xoay token. Các tuyến công khai khác và thông tin xác thực không hợp lệ vẫn theo IP. Giữ giới hạn đăng nhập, OTP, quên mật khẩu và kiểm tra quyền hiện hành.

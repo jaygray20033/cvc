@@ -4,10 +4,13 @@ import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
 
 import { AppModule } from '../app.module';
+import { encryptAesGcm } from '../common/utils/encryption';
 import { MeService } from '../me/me.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
+import { TotpService } from './totp.service';
 
 // Integration tests against the real dev stack (MySQL + Redis + Mailpit).
 // They only run where the stack is reachable: RUN_DB_TESTS=1 (api container/CI).
@@ -442,7 +445,7 @@ describeDb('Auth API (integration: P2.1–P2.4)', () => {
       expect(sessions.body).toHaveLength(0);
     });
 
-    it('temporary lockout after repeated failures (account + IP)', async () => {
+    it('J7.10 locks only the mistaken account after five failures on shared Wi-Fi', async () => {
       const email = makeEmail();
       await registerAndLogin(email);
 
@@ -459,7 +462,57 @@ describeDb('Auth API (integration: P2.1–P2.4)', () => {
       expect(locked.status).toBe(429);
       expect(locked.body.code).toBe('AUTH_LOCKED');
       expect(locked.body.message).toContain('phút');
+      expect(await redis.ttl('auth:login:fail:email:' + email)).toBeGreaterThan(880);
+      await registerAndLogin(makeEmail());
     });
+
+    it('J7.10 locks the IP after five distinct failures even with an intervening success', async () => {
+      const colleague = makeEmail();
+      await registerAndLogin(colleague);
+      const fail = (email: string) =>
+        request(app.getHttpServer())
+          .post('/api/v1/auth/login')
+          .send({ email, password: 'Nope-Nope-123!' })
+          .expect(401);
+      const first = makeEmail();
+      await Promise.all(
+        [first, first.toUpperCase(), ' ' + first + ' ', makeEmail(), makeEmail(), makeEmail()].map(
+          fail,
+        ),
+      );
+      const login = () =>
+        request(app.getHttpServer())
+          .post('/api/v1/auth/login')
+          .send({ email: colleague, password: PASSWORD });
+      await login().expect(200);
+      await fail(makeEmail());
+      const blocked = await login().expect(429);
+      expect(blocked.body.code).toBe('AUTH_LOCKED');
+      expect(blocked.body.message).toContain('IP');
+    });
+
+    it('J7.10 expires distinct failures independently and releases the IP after the lock', async () => {
+      const ipKey = 'auth:test:short:ip';
+      const record = (accountHash: string) =>
+        redis.recordLoginFailure({
+          accountKey: 'auth:test:short:' + accountHash,
+          ipKey,
+          accountHash,
+          windowSec: 2,
+          accountLimit: 5,
+          distinctLimit: 3,
+        });
+      await record('a');
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await record('b');
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await record('c');
+      expect(await redis.count(ipKey)).toBe(0);
+      await record('d');
+      expect(await redis.count(ipKey)).toBe(3);
+      await new Promise((resolve) => setTimeout(resolve, 2100));
+      expect(await redis.count(ipKey)).toBe(0);
+    }, 10000);
   });
 
   // ------------------------------------------------------------- P2.4 flows
@@ -833,6 +886,70 @@ describeDb('Auth API (integration: P2.1–P2.4)', () => {
   // ------------------------------------------------------------ P2.6 rate limit
 
   describe('P2.6 rate limiting', () => {
+    it('J7.10 still bounds the entire IP at 100 login requests per minute', async () => {
+      const incomplete = () =>
+        request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: makeEmail() });
+      for (let i = 0; i < 100; i += 1) await incomplete().expect(400);
+      const blocked = await incomplete().expect(429);
+      expect(blocked.headers['retry-after']).toBeDefined();
+      expect(blocked.body.code).toBe('RATE_LIMITED');
+    }, 15000);
+
+    it('J7.10 signs in 27 CN staff on one IP concurrently, including TOTP and /me', async () => {
+      const passwordHash = await app.get(PasswordService).hashPassword(PASSWORD);
+      const accounts = await Promise.all(
+        Array.from({ length: 27 }, async (_, index) => {
+          const email = makeEmail();
+          const secret = app.get(TotpService).generateSecretBase32();
+          const user = await prisma.user.create({
+            data: {
+              email,
+              passwordHash,
+              status: 'ACTIVE',
+              emailVerifiedAt: new Date(),
+              userRoles: { create: { role: 'sales' } },
+              sourcingStaffProfile: {
+                create: { sourcingRole: 'CN_SOURCING', cnTeamCodes: ['CN0' + ((index % 9) + 1)] },
+              },
+              totpSecret: {
+                create: {
+                  secretEnc: encryptAesGcm(secret, process.env.ENCRYPTION_KEY!),
+                  enabledAt: new Date(),
+                },
+              },
+            },
+          });
+          return { email, secret, id: user.id };
+        }),
+      );
+      const results = await Promise.all(
+        accounts.map(({ email }) =>
+          request(app.getHttpServer())
+            .post('/api/v1/auth/login')
+            .send({ email, password: PASSWORD }),
+        ),
+      );
+      expect(results.filter((r) => r.status === 429).length).toBe(0);
+      expect(
+        results.filter((r) => r.status === 200 && r.body.twoFactorRequired && !r.body.accessToken)
+          .length,
+      ).toBe(accounts.length);
+      const ids = await Promise.all(
+        accounts.map(async ({ secret }, i) => {
+          const verified = await request(app.getHttpServer())
+            .post('/api/v1/auth/2fa/verify')
+            .send({ pendingToken: results[i]!.body.pendingToken, code: totpCode(secret) })
+            .expect(200);
+          const me = await request(app.getHttpServer())
+            .get('/api/v1/me')
+            .set('Authorization', 'Bearer ' + verified.body.accessToken)
+            .expect(200);
+          return me.body.id;
+        }),
+      );
+      expect(ids).toEqual(accounts.map(({ id }) => id));
+    }, 45000);
+
     it('J7.9 isolates verified users on one IP and still limits one user across sessions', async () => {
       const email = makeEmail();
       const a = await registerAndLogin(email);
@@ -885,7 +1002,7 @@ describeDb('Auth API (integration: P2.1–P2.4)', () => {
       const throttled = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
         .set('Authorization', 'Bearer ' + accessToken)
-        .send({ email, password: PASSWORD });
+        .send({ email: ' ' + email.toUpperCase() + ' ', password: PASSWORD });
       expect(throttled.status).toBe(429);
       expect(throttled.headers['retry-after']).toBeDefined();
       expect(throttled.body.code).toBe('RATE_LIMITED');

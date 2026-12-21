@@ -225,7 +225,13 @@ export class AuthService {
 
   async login(input: LoginInput, meta: RequestMeta): Promise<LoginResult> {
     await this.throwIfLocked(`auth:login:fail:email:${input.email}`, 'tài khoản');
-    await this.throwIfLocked(`auth:login:fail:ip:${meta.ip ?? 'unknown'}`, 'IP');
+    if (meta.ip) {
+      await this.throwIfLocked(
+        `auth:login:fail:ip:${meta.ip}`,
+        'IP',
+        AUTH_LIMITS.loginMaxDistinctFailuresPerIp,
+      );
+    }
 
     const user = await this.prisma.user.findUnique({ where: { email: input.email } });
     const passwordOk =
@@ -267,7 +273,6 @@ export class AuthService {
     }
 
     await this.redis.reset(`auth:login:fail:email:${input.email}`);
-    await this.redis.reset(`auth:login:fail:ip:${meta.ip ?? 'unknown'}`);
     const session = await this.createSession(user, meta);
     await this.prisma.user.update({
       where: { id: user.id },
@@ -585,6 +590,7 @@ export class AuthService {
         message: 'Tài khoản đã bị khóa.',
       });
     }
+    await this.redis.reset(`auth:login:fail:email:${user.email}`);
     const session = await this.createSession(user, meta);
     await this.prisma.user.update({
       where: { id: user.id },
@@ -953,9 +959,13 @@ export class AuthService {
   }
 
   // 429 with the remaining lock window once failures exceed the limit.
-  private async throwIfLocked(key: string, label: string): Promise<void> {
+  private async throwIfLocked(
+    key: string,
+    label: string,
+    limit: number = AUTH_LIMITS.loginMaxFailures,
+  ): Promise<void> {
     const count = await this.redis.count(key);
-    if (count >= AUTH_LIMITS.loginMaxFailures) {
+    if (count >= limit) {
       const ttl = await this.redis.ttl(key);
       const minutes =
         ttl > 0 ? Math.ceil(ttl / 60) : Math.ceil(AUTH_LIMITS.loginLockWindowSec / 60);
@@ -970,13 +980,14 @@ export class AuthService {
   }
 
   private async countLoginFailure(email: string, ip: string | null): Promise<void> {
-    await this.redis.incrementWithTtl(
-      `auth:login:fail:email:${email}`,
-      AUTH_LIMITS.loginLockWindowSec,
-    );
-    if (ip) {
-      await this.redis.incrementWithTtl(`auth:login:fail:ip:${ip}`, AUTH_LIMITS.loginLockWindowSec);
-    }
+    await this.redis.recordLoginFailure({
+      accountKey: `auth:login:fail:email:${email}`,
+      ipKey: ip ? `auth:login:fail:ip:${ip}` : null,
+      accountHash: this.tokens.hashToken(email),
+      windowSec: AUTH_LIMITS.loginLockWindowSec,
+      accountLimit: AUTH_LIMITS.loginMaxFailures,
+      distinctLimit: AUTH_LIMITS.loginMaxDistinctFailuresPerIp,
+    });
   }
 
   // Send limit for OTP/forgot-password: throws 429 once any key exceeds its cap.

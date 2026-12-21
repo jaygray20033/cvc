@@ -1,20 +1,46 @@
 import type { ExecutionContext } from '@nestjs/common';
 import { HttpException, HttpStatus, Inject, Injectable, SetMetadata } from '@nestjs/common';
-import type { ThrottlerLimitDetail } from '@nestjs/throttler';
+import type { ThrottlerLimitDetail, ThrottlerRequest } from '@nestjs/throttler';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 
+import { AUTH_LIMITS } from '../../auth/auth.constants';
+import { emailSchema } from '../../auth/auth.dto';
 import { TokenService } from '../../auth/token.service';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
 const REFRESH_TRACKER = Symbol('refreshTracker');
 export const ThrottleByRefreshSession = () => SetMetadata(REFRESH_TRACKER, true);
+const SHARED_LOGIN = Symbol('sharedLogin');
+export const ThrottleSharedLogin = () => SetMetadata(SHARED_LOGIN, true);
 
 // ThrottlerGuard answering 429 with the shared error envelope ({ code, message })
 // and a proper Retry-After header, instead of the library's plain message (P2.6).
 @Injectable()
 export class RetryAfterThrottlerGuard extends ThrottlerGuard {
   @Inject(TokenService) private readonly tokens!: TokenService;
+
+  protected override async handleRequest(props: ThrottlerRequest): Promise<boolean> {
+    const { context } = props;
+    if (!this.reflector.get<boolean>(SHARED_LOGIN, context.getHandler())) {
+      return super.handleRequest(props);
+    }
+    // Bound all attempts from this IP before creating any per-address bucket.
+    // Keep the route's tighter quota for each normalized login identifier.
+    const network = AUTH_LIMITS.throttleDefault;
+    await super.handleRequest({
+      ...props,
+      ...network,
+      blockDuration: network.ttl,
+      getTracker: async (req) => 'network:' + (await super.getTracker(req)),
+    });
+    const request = context.switchToHttp().getRequest<Request>();
+    const email = emailSchema.safeParse(request.body?.email);
+    return super.handleRequest({
+      ...props,
+      getTracker: () => (email.success ? 'login:' + email.data : 'invalid-login:' + request.ip),
+    });
+  }
 
   protected override async getTracker(
     req: Record<string, unknown>,

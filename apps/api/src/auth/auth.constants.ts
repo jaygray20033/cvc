@@ -1,8 +1,9 @@
 // Auth limits and stable error codes. Values chosen to balance security/UX;
 // expose via SystemSetting later (P2.22) if ops need to tune them.
 export const AUTH_LIMITS = {
-  /** Failed logins per account/IP before temporary lockout (P2.3). */
+  /** Count password failures per account and distinct failed accounts per IP. */
   loginMaxFailures: 5,
+  loginMaxDistinctFailuresPerIp: 5,
   loginLockWindowSec: 15 * 60,
   /** OTP codes (P2.2, delivered by email/Gmail — no SMS, see D13 cost decision). */
   otpLength: 6,

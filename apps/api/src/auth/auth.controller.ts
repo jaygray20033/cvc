@@ -16,7 +16,7 @@ import type { Request } from 'express';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
-import { ThrottleByRefreshSession } from '../common/guards/throttler.guard';
+import { ThrottleByRefreshSession, ThrottleSharedLogin } from '../common/guards/throttler.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { AUTH_LIMITS, readRequestMeta, type RequestMeta } from './auth.constants';
 import {
@@ -66,10 +66,12 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
+  @ThrottleSharedLogin()
   @Throttle({ default: { ...AUTH_LIMITS.throttleLogin } })
   @ApiOperation({ summary: 'Đăng nhập email + mật khẩu' })
   login(@Body(new ZodValidationPipe(LoginDto.schema)) dto: LoginDto, @Req() req: Request) {
-    return this.auth.login(dto, this.meta(req));
+    // Match the throttler's IP resolved by Express through our trusted proxy.
+    return this.auth.login(dto, { ...this.meta(req), ip: req.ip ?? null });
   }
 
   // ------------------------------------------------------------ P2.2 email OTP
