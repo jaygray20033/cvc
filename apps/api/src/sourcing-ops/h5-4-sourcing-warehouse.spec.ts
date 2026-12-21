@@ -229,7 +229,7 @@ function buildWarehouseHarness(targetCnTeamCode = 'CN01') {
     warehouseSupplier: {
       findUnique: jest.fn(async ({ where }: { where: { id?: string; supplierId?: string } }) => {
         if (where.id) return suppliers.find((s) => s.id === where.id) ?? null;
-        if (where.supplierId) return null;
+        if (where.supplierId === 'supplier-entity-1') return suppliers[0];
         return null;
       }),
       findFirst: jest.fn(async ({ where }: { where: { legalNameZh?: string; OR?: unknown[] } }) => {
@@ -474,6 +474,20 @@ describe('H5.4 — Sourcing Warehouse accumulation & 1-click time-based re-quote
 
     expect(first.recorded).toBe(true);
     expect(second.recorded).toBe(true);
+    expect(
+      await service.recordDealRoomFinalPrice({
+        roomId: 'room-1',
+        orderId: 'order-1',
+        requestId: 'rfq-101',
+        supplierEntityId: 'ambiguous',
+        supplierName: '中山市古镇光耀照明科技有限公司',
+        offerId: 'offer-3',
+        unitPrice: '36',
+        currency: 'CNY',
+        quantity: 1500,
+        actorUserId: 'buyer-1',
+      }),
+    ).toEqual({ recorded: false, reason: 'SUPPLIER_LINK_REQUIRED' });
     expect(quotes).toHaveLength(before + 2);
     const appended = quotes.slice(before) as Array<{ unitPriceCny: Prisma.Decimal }>;
     expect(appended[0].unitPriceCny.toString()).toBe('36.2');

@@ -73,6 +73,7 @@ export default function AdminCatalogPage() {
   // Create supplier & account state
   const [supName, setSupName] = useState('');
   const [supCountry, setSupCountry] = useState('CN');
+  const [supCode, setSupCode] = useState('');
   const [accSupplierId, setAccSupplierId] = useState('');
   const [accEmail, setAccEmail] = useState('');
 
@@ -193,9 +194,11 @@ export default function AdminCatalogPage() {
       adminApi.createSupplier({
         name: supName.trim(),
         country: supCountry,
+        businessRegNo: supCode.trim() || undefined,
       }),
     onSuccess: () => {
       setSupName('');
+      setSupCode('');
       void suppliersQuery.refetch();
     },
     onError: (err) => {
@@ -686,6 +689,16 @@ export default function AdminCatalogPage() {
             <FormField label={t('supplier.products.colName')} required>
               {(props) => (
                 <Input {...props} value={supName} onChange={(e) => setSupName(e.target.value)} />
+              )}
+            </FormField>
+            <FormField label={t('supplier.profile.businessRegLabel')}>
+              {(props) => (
+                <Input
+                  {...props}
+                  maxLength={64}
+                  value={supCode}
+                  onChange={(e) => setSupCode(e.target.value)}
+                />
               )}
             </FormField>
             <FormField label="Country">

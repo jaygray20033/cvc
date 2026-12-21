@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { type AuditEntry, AuditService } from '../common/audit/audit.service';
 import { SETTING_DEFINITIONS } from '../settings/setting-schemas';
+import { ensureSupplierWarehouse, lockSupplier } from '../suppliers/supplier-warehouse';
 
 const ARGON2_OPTIONS = { timeCost: 2, memoryCost: 19456, parallelism: 1 } as const;
 const SETUP_TOKEN_TTL_HOURS = 24;
@@ -526,14 +527,30 @@ export async function provisionInitialAccounts(
     });
 
     let supplierId: string | undefined;
+    let warehouse: Awaited<ReturnType<typeof ensureSupplierWarehouse>> = null;
     if (spec.role === 'supplier' && spec.supplier) {
-      const code = spec.supplier.code?.trim();
-      const foundSupplier = await db.supplier.findFirst({
+      const code = spec.supplier.code?.trim().toUpperCase();
+      const current = await db.supplierAccount.findUnique({ where: { userId } });
+      const matches = await db.supplier.findMany({
         where: {
           deletedAt: null,
-          OR: [...(code ? [{ businessRegNo: code }] : []), { name: spec.supplier.name }],
+          country: spec.supplier.country,
+          ...(code
+            ? { OR: [{ businessRegNo: code }, { taxId: code }] }
+            : current
+              ? { id: current.supplierId }
+              : { name: spec.supplier.name }),
         },
+        take: 2,
       });
+      const foundSupplier = matches[0];
+      if (
+        matches.length > 1 ||
+        (current && current.supplierId !== foundSupplier?.id) ||
+        (!code && !current && foundSupplier)
+      ) {
+        throw new Error('Cần đối chiếu pháp nhân trước khi cấp tài khoản NCC.');
+      }
       const savedSupplier = foundSupplier
         ? await db.supplier.update({
             where: { id: foundSupplier.id },
@@ -558,15 +575,19 @@ export async function provisionInitialAccounts(
           });
       supplierId = savedSupplier.id;
 
-      await db.supplierAccount.upsert({
-        where: { userId },
-        update: { supplierId: savedSupplier.id, status: 'ACTIVE' },
-        create: {
-          userId,
-          supplierId: savedSupplier.id,
-          isPrimary: true,
-          status: 'ACTIVE',
-        },
+      warehouse = await db.$transaction(async (tx) => {
+        await lockSupplier(tx, savedSupplier.id);
+        await tx.supplierAccount.upsert({
+          where: { userId },
+          update: { supplierId: savedSupplier.id, status: 'ACTIVE' },
+          create: {
+            userId,
+            supplierId: savedSupplier.id,
+            isPrimary: true,
+            status: 'ACTIVE',
+          },
+        });
+        return ensureSupplierWarehouse(tx, savedSupplier.id);
       });
     }
 
@@ -610,6 +631,7 @@ export async function provisionInitialAccounts(
         roles: rolesToAssign,
         created,
         supplierId: supplierId ?? null,
+        warehouse,
         setupTokenIssued: shouldIssueToken,
         totpRequired,
       },

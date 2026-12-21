@@ -8,6 +8,8 @@ import { AppModule } from '../app.module';
 import { TokenService } from '../auth/token.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { CN_SUPPLIER_LINK_SELECT, cnSupplierView } from '../sourcing-ops/sourcing-data-access';
+import { ensureSupplierWarehouse, lockSupplier } from './supplier-warehouse';
 
 // Integration tests for P4.4 (supplier portal: own listings, admin approval)
 // and P4.5 (supplier accounts: invite, lock/unlock). RUN_DB_TESTS=1 required.
@@ -112,6 +114,9 @@ describeDb('Suppliers (P4A.2: portal P4.4 + accounts P4.5)', () => {
     });
     await prisma.product.deleteMany({ where: { category } });
     await prisma.category.deleteMany({ where: category });
+    await prisma.warehouseSupplier.deleteMany({
+      where: { legalNameZh: { startsWith: supplierPrefix } },
+    });
     await prisma.supplier.deleteMany({ where: { name: { startsWith: supplierPrefix } } });
     await prisma.user.deleteMany({ where: { email: { startsWith: EMAIL_PREFIX } } });
     await redis.deleteByPattern('catalog:public:*');
@@ -280,6 +285,97 @@ describeDb('Suppliers (P4A.2: portal P4.4 + accounts P4.5)', () => {
     );
   });
 
+  it('J7.4 serializes registration, preserves existing sources and never links by name', async () => {
+    const { supplierId } = await createSupplierWithAccount('warehouse');
+    const company = await prisma.supplier.findUniqueOrThrow({ where: { id: supplierId } });
+    const sync = () =>
+      prisma.$transaction(async (tx) => {
+        await lockSupplier(tx, supplierId);
+        return ensureSupplierWarehouse(tx, supplierId);
+      });
+    expect(await sync()).toBeNull(); // user is still pending verification
+    const account = await prisma.supplierAccount.findFirstOrThrow({ where: { supplierId } });
+    await prisma.user.update({ where: { id: account.userId }, data: { status: 'ACTIVE' } });
+    const external = await prisma.warehouseSupplier.create({
+      data: { legalNameZh: company.name, firstSourceChannel: '1688' },
+    });
+    expect(await sync()).toBeNull();
+    expect(await prisma.warehouseSupplier.findUnique({ where: { id: external.id } })).toMatchObject(
+      {
+        supplierId: null,
+        firstSourceChannel: '1688',
+      },
+    );
+    await prisma.supplier.update({
+      where: { id: supplierId },
+      data: { name: company.name + '-distinct' },
+    });
+    expect((await Promise.all([sync(), sync()])).filter(Boolean)).toHaveLength(1);
+    await prisma.warehouseSupplier.update({
+      where: { supplierId },
+      data: {
+        firstSourceChannel: 'ALIBABA',
+        legalVerificationStatus: 'FLAGGED',
+        internalNotes: 'review',
+      },
+    });
+    expect(await sync()).toBeNull();
+    expect(await prisma.warehouseSupplier.findUnique({ where: { supplierId } })).toMatchObject({
+      firstSourceChannel: 'ALIBABA',
+      legalVerificationStatus: 'FLAGGED',
+      internalNotes: 'review',
+    });
+  });
+
+  it('J7.4 links only one eligible company by normalized registration code on invitation', async () => {
+    const admin = { Authorization: `Bearer ${adminToken}` };
+    const code = 'CN' + randomUUID().replaceAll('-', '').toUpperCase();
+    const old = await prisma.warehouseSupplier.create({
+      data: {
+        legalNameZh: supplierPrefix + 'factory',
+        unifiedSocialCreditCode: code,
+        firstSourceChannel: '1688',
+        legalVerificationStatus: 'FLAGGED',
+      },
+    });
+    const company = await request(app.getHttpServer())
+      .post('/api/v1/admin/suppliers')
+      .set(admin)
+      .send({ name: supplierPrefix + 'account', businessRegNo: code.toLowerCase() })
+      .expect(201);
+    const supplierId = company.body.id as string;
+    const invite = await request(app.getHttpServer())
+      .post('/api/v1/admin/supplier-accounts')
+      .set(admin)
+      .send({ supplierId, email: makeEmail() })
+      .expect(201);
+    const find = () => prisma.warehouseSupplier.findUniqueOrThrow({ where: { id: old.id } });
+    expect((await find()).supplierId).toBeNull();
+    const other = await createSupplierWithAccount('same-code');
+    await prisma.user.update({ where: { id: other.userId }, data: { status: 'ACTIVE' } });
+    await prisma.supplier.update({ where: { id: other.supplierId }, data: { taxId: code } });
+    const activate = () =>
+      request(app.getHttpServer())
+        .patch('/api/v1/admin/supplier-accounts/' + invite.body.id + '/status')
+        .set(admin)
+        .send({ status: 'ACTIVE' })
+        .expect(200);
+    await prisma.warehouseSupplier.update({
+      where: { id: old.id },
+      data: { legalVerificationStatus: 'VERIFIED' },
+    });
+    await activate();
+    expect((await find()).supplierId).toBeNull();
+    await prisma.supplier.update({ where: { id: other.supplierId }, data: { taxId: null } });
+    await activate();
+    expect(await find()).toMatchObject({
+      supplierId,
+      firstSourceChannel: '1688',
+      legalVerificationStatus: 'VERIFIED',
+    });
+    expect(await prisma.warehouseSupplier.count({ where: { supplierId } })).toBe(1);
+  });
+
   it('P4.5 accounts: invite email → set password → lock blocks login → unlock restores', async () => {
     const admin = { Authorization: `Bearer ${adminToken}` };
 
@@ -296,6 +392,22 @@ describeDb('Suppliers (P4A.2: portal P4.4 + accounts P4.5)', () => {
       .send({ supplierId: supplier.body.id, email, title: 'Sales', isPrimary: true });
     expect(account.status).toBe(201);
     expect(account.body.status).toBe('ACTIVE');
+    const warehouse = async () =>
+      cnSupplierView(
+        await prisma.warehouseSupplier.findUniqueOrThrow({
+          where: { supplierId: supplier.body.id },
+          select: { ...CN_SUPPLIER_LINK_SELECT, id: true, legalNameZh: true, province: true },
+        }),
+      );
+    const original = await warehouse();
+    expect(original).toMatchObject({
+      legalNameZh: supplier.body.name,
+      province: 'Quảng Châu',
+      firstSourceChannel: 'INTERNAL_DB',
+      legalVerificationStatus: 'PENDING',
+      account: 'linked',
+      canUseInternal: true,
+    });
 
     // Row checks: supplier role + account link exist.
     const user = await prisma.user.findUniqueOrThrow({ where: { email } });
@@ -342,6 +454,7 @@ describeDb('Suppliers (P4A.2: portal P4.4 + accounts P4.5)', () => {
       .set(admin)
       .send({ status: 'SUSPENDED' });
     expect(lock.status).toBe(200);
+    expect(await warehouse()).toMatchObject({ id: original.id, canUseInternal: false });
     expect(lock.body.status).toBe('SUSPENDED');
 
     const loginLocked = await request(app.getHttpServer())
@@ -363,6 +476,7 @@ describeDb('Suppliers (P4A.2: portal P4.4 + accounts P4.5)', () => {
       .set(admin)
       .send({ status: 'ACTIVE' });
     expect(unlock.status).toBe(200);
+    expect(await warehouse()).toMatchObject({ id: original.id, canUseInternal: true });
     const loginAgain = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email, password: PASSWORD });

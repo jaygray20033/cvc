@@ -2,11 +2,16 @@ import {
   createSourcingFixture,
   describeSourcingDb,
 } from '../sourcing-ops/sourcing-integration-fixture';
+import { ensureSupplierWarehouse, lockSupplier } from '../suppliers/supplier-warehouse';
 
 describeSourcingDb('H7 guest supplier session', () => {
-  it.each(['COMPLETED', 'CANCELLED'] as const)(
-    'limits guest access when the deal is %s',
-    async (status) => {
+  it.each([
+    ['COMPLETED', 'manual'],
+    ['COMPLETED', 'automatic'],
+    ['CANCELLED', 'none'],
+  ] as const)(
+    'limits guest access when the deal is %s (link: %s)',
+    async (status, mode) => {
       const f = await createSourcingFixture();
       try {
         const id = await f.quote('12');
@@ -138,8 +143,23 @@ describeSourcingDb('H7 guest supplier session', () => {
             (await f.api.get(profile).set(admin.auth).expect(200)).body.candidate,
           ).toMatchObject(body);
           expect((await f.api.get(profile).set(f.vn.auth).expect(200)).body.candidate).toBeNull();
-          const attempts = await Promise.all([link(admin.auth), link(admin.auth)]);
-          expect(attempts.map((a) => a.status).sort()).toEqual([200, 409]);
+          if (mode === 'automatic') {
+            const result = await f.prisma.$transaction(async (tx) => {
+              await lockSupplier(tx, company.id);
+              return ensureSupplierWarehouse(tx, company.id);
+            });
+            expect(result).toEqual({
+              id: quote.warehouseSupplierId,
+              previousId: oldOrder.supplierId,
+              action: 'linked',
+            });
+            expect(
+              await f.prisma.warehouseQuoteHistory.findUnique({ where: { id: quote.id } }),
+            ).toEqual(quote);
+          } else {
+            const attempts = await Promise.all([link(admin.auth), link(admin.auth)]);
+            expect(attempts.map((a) => a.status).sort()).toEqual([200, 409]);
+          }
           expect((await f.api.get(profile).set(f.vn.auth).expect(200)).body).toMatchObject({
             account: 'linked',
             firstSourceChannel: '1688',

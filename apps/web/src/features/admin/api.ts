@@ -737,8 +737,12 @@ export const adminApi = {
       signal,
     }),
 
-  createSupplier: (body: { name: string; province?: string; country?: string }) =>
-    apiRequest('/api/v1/admin/suppliers', { method: 'POST', body }),
+  createSupplier: (body: {
+    name: string;
+    province?: string;
+    country?: string;
+    businessRegNo?: string;
+  }) => apiRequest('/api/v1/admin/suppliers', { method: 'POST', body }),
 
   createSupplierAccount: (body: { supplierId: string; email: string; isPrimary?: boolean }) =>
     apiRequest('/api/v1/admin/supplier-accounts', { method: 'POST', body }),

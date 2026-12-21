@@ -15,6 +15,7 @@ import { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { ErrorCode } from '../common/errors/error-codes';
 import { PrismaService } from '../prisma/prisma.service';
+import { linkCandidate } from '../suppliers/supplier-warehouse';
 import { assertNoCustomerPiiInCnPayload } from './sourcing-data-access';
 import {
   SourcingDataSeparationService,
@@ -33,74 +34,6 @@ import { warehouseWorkbook } from './warehouse-excel';
 import { type ReportQuery, warehouseReport } from './warehouse-report';
 
 const accountCounts = { select: { _count: { select: { accounts: true } } } } as const;
-
-// A Deal Room may have created an order-only supplier. Never replace an actual account.
-async function linkCandidate(db: Prisma.TransactionClient, id: string) {
-  const row = await db.warehouseSupplier.findUnique({
-    where: { id },
-    select: {
-      identityReviewRequired: true,
-      legalVerificationStatus: true,
-      unifiedSocialCreditCode: true,
-      supplierId: true,
-      supplier: accountCounts,
-    },
-  });
-  const code = row?.unifiedSocialCreditCode?.trim().toUpperCase();
-  if (
-    !row ||
-    !code ||
-    row.identityReviewRequired ||
-    row.legalVerificationStatus === 'FLAGGED' ||
-    row.supplier?._count.accounts
-  )
-    return null;
-  if (row.supplierId) {
-    const guestOrder = await db.sourcingOptionProposal.findFirst({
-      where: {
-        warehouseSupplierId: id,
-        status: 'SELECTED',
-        request: { dealRoom: { order: { supplierId: row.supplierId } } },
-      },
-      select: { id: true },
-    });
-    if (!guestOrder) return null;
-  }
-  const companies = await db.supplier.findMany({
-    where: {
-      deletedAt: null,
-      status: 'ACTIVE',
-      country: 'CN',
-      warehouseSupplier: null,
-      OR: [{ businessRegNo: code }, { taxId: code }],
-      accounts: {
-        some: {
-          status: 'ACTIVE',
-          user: {
-            status: 'ACTIVE',
-            emailVerifiedAt: { not: null },
-            userRoles: { some: { role: 'supplier' } },
-          },
-        },
-      },
-    },
-    select: { id: true, name: true, businessRegNo: true, taxId: true },
-    take: 2,
-  });
-  const company = companies[0];
-  if (
-    companies.length !== 1 ||
-    !company ||
-    ![company.businessRegNo, company.taxId].some((v) => v?.trim().toUpperCase() === code)
-  )
-    return null;
-  return {
-    previousId: row.supplierId,
-    companyId: company.id,
-    name: company.name,
-    creditCode: code,
-  };
-}
 
 interface WarehouseSupplierView {
   firstSourceChannel: string | null;
@@ -1172,46 +1105,8 @@ export class SourcingWarehouseService {
         select: { id: true },
       });
       warehouseSupplierId = linked?.id ?? null;
-      if (!warehouseSupplierId) {
-        const supplier = await this.prisma.supplier.findUnique({
-          where: { id: input.supplierEntityId },
-          select: {
-            id: true,
-            name: true,
-            province: true,
-            contactName: true,
-            contactPhone: true,
-            contactWechat: true,
-            taxId: true,
-          },
-        });
-        if (supplier) {
-          const byCode = supplier.taxId
-            ? await this.prisma.warehouseSupplier.findUnique({
-                where: { unifiedSocialCreditCode: supplier.taxId },
-                select: { id: true },
-              })
-            : null;
-          warehouseSupplierId =
-            byCode?.id ??
-            (
-              await this.prisma.warehouseSupplier.create({
-                data: {
-                  supplierId: supplier.id,
-                  legalNameZh: supplier.name,
-                  displayNameVi: supplier.name,
-                  unifiedSocialCreditCode: supplier.taxId ?? null,
-                  province: supplier.province,
-                  contactName: supplier.contactName,
-                  contactPhone: supplier.contactPhone,
-                  contactWechat: supplier.contactWechat,
-                  legalVerificationStatus: 'PENDING',
-                },
-                select: { id: true },
-              })
-            ).id;
-        }
-      }
+      // Do not bypass account eligibility or attribute a disputed price by name/tax ID.
+      if (!warehouseSupplierId) return { recorded: false, reason: 'SUPPLIER_LINK_REQUIRED' };
     }
 
     if (!warehouseSupplierId && input.supplierName) {

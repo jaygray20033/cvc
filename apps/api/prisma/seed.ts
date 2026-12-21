@@ -12,6 +12,7 @@ import {
   isProductionSeedMode,
   runProductionSeed,
 } from '../src/admin/admin-bootstrap.helpers';
+import { ensureSupplierWarehouse } from '../src/suppliers/supplier-warehouse';
 
 export {
   ensureContractTemplates,
@@ -703,6 +704,8 @@ async function seedDevDataset(): Promise<void> {
       status: 'ACTIVE',
     },
   });
+
+  await prisma.$transaction((tx) => ensureSupplierWarehouse(tx, suppliers[0].id));
 
   // 4b) H3 — suppliers named in the Excel `Nhà cung cấp` column. Their
   // internal cost rows are created together with the products below.

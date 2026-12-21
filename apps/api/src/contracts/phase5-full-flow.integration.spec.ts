@@ -896,6 +896,7 @@ describeDb('Phase 5 Full-Flow & DoD Verification (P5.1 – P5.23)', () => {
       data: {
         orderId: order.id,
         title: `Deal Room ${order.orderNo}`,
+        supportOwnerId: sales.id,
         members: {
           create: [
             { userId: buyer.id, role: 'buyer' },
@@ -1040,12 +1041,28 @@ describeDb('Phase 5 Full-Flow & DoD Verification (P5.1 – P5.23)', () => {
       .send({ body: '货物已生产完毕，准备发往河内仓库' });
     expect(chatMsg.status).toBe(201);
 
+    // J3.1: Sales may translate only during a support call from the supplier.
+    const support = `/api/v1/deal-rooms/${room.id}/support`;
+    const call = await api()
+      .post(support)
+      .set(auth(supplierUser))
+      .send({ requestKey: randomUUID() })
+      .expect(201);
+    const path = support + '/' + call.body.callId;
+    await api()
+      .post(path + '/join')
+      .set(auth(sales))
+      .expect(201);
     const manualTrans = await api()
       .put(`/api/v1/messages/${chatMsg.body.id as string}/translations/vi`)
       .set(auth(sales))
       .send({ text: 'Hàng đã sản xuất xong, chuẩn bị gửi về kho Hà Nội' });
     expect(manualTrans.status).toBe(200);
     expect(manualTrans.body.label).toBe(`Bản dịch do ${sales.name} nhập`);
+    await api()
+      .post(path + '/leave')
+      .set(auth(sales))
+      .expect(201);
 
     expect(
       (

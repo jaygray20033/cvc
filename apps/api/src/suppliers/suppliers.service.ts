@@ -37,6 +37,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { SearchService } from '../search/search.service';
+import { ensureSupplierWarehouse, lockSupplier } from './supplier-warehouse';
 import type {
   AdminStoreReportQueryInput,
   AdminSupplierQueryInput,
@@ -2367,20 +2368,27 @@ export class SuppliersService {
       where: { id: supplierId, deletedAt: null },
     });
     if (!existing) throw new NotFoundException('Nhà cung cấp không tồn tại.');
-    const updated = await this.prisma.supplier.update({
-      where: { id: supplierId },
-      data: {
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.province !== undefined ? { province: input.province } : {}),
-        ...(input.country !== undefined ? { country: input.country } : {}),
-        ...(input.contactName !== undefined ? { contactName: input.contactName } : {}),
-        ...(input.contactPhone !== undefined ? { contactPhone: input.contactPhone } : {}),
-        ...(input.contactWechat !== undefined ? { contactWechat: input.contactWechat } : {}),
-        ...(input.address !== undefined ? { address: input.address } : {}),
-        ...(input.notes !== undefined ? { notes: input.notes } : {}),
-        ...(input.status !== undefined ? { status: input.status } : {}),
-      },
+    const { updated, warehouse } = await this.prisma.$transaction(async (tx) => {
+      await lockSupplier(tx, supplierId);
+      const updated = await tx.supplier.update({
+        where: { id: supplierId },
+        data: {
+          businessRegNo: input.businessRegNo,
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.province !== undefined ? { province: input.province } : {}),
+          ...(input.country !== undefined ? { country: input.country } : {}),
+          ...(input.contactName !== undefined ? { contactName: input.contactName } : {}),
+          ...(input.contactPhone !== undefined ? { contactPhone: input.contactPhone } : {}),
+          ...(input.contactWechat !== undefined ? { contactWechat: input.contactWechat } : {}),
+          ...(input.address !== undefined ? { address: input.address } : {}),
+          ...(input.notes !== undefined ? { notes: input.notes } : {}),
+          ...(input.status !== undefined ? { status: input.status } : {}),
+        },
+      });
+      const warehouse = await ensureSupplierWarehouse(tx, supplierId);
+      return { updated, warehouse };
     });
+    await this.auditWarehouse(actor, supplierId, warehouse);
     await this.audit.log({
       actorId: actor.sub,
       actorRole: actor.role,
@@ -2423,6 +2431,7 @@ export class SuppliersService {
         name: input.name,
         province: input.province,
         country: input.country ?? 'CN',
+        businessRegNo: input.businessRegNo,
         contactName: input.contactName,
         contactPhone: input.contactPhone,
         contactWechat: input.contactWechat,
@@ -2443,7 +2452,8 @@ export class SuppliersService {
     });
     if (!supplier) throw new NotFoundException('Nhà cung cấp không tồn tại.');
 
-    const { account, user } = await this.prisma.$transaction(async (tx) => {
+    const { account, user, warehouse } = await this.prisma.$transaction(async (tx) => {
+      await lockSupplier(tx, supplier.id);
       // No password yet: the invite link below lets them choose one.
       const createdUser = await tx.user.create({
         data: {
@@ -2463,8 +2473,10 @@ export class SuppliersService {
           isPrimary: input.isPrimary ?? false,
         },
       });
-      return { account: createdAccount, user: createdUser };
+      const warehouse = await ensureSupplierWarehouse(tx, supplier.id);
+      return { account: createdAccount, user: createdUser, warehouse };
     });
+    await this.auditWarehouse(actor, supplier.id, warehouse);
 
     const token = randomBytes(32).toString('hex');
     await this.prisma.verificationToken.create({
@@ -2515,24 +2527,24 @@ export class SuppliersService {
     if (!account) throw new NotFoundException('Tài khoản nhà cung cấp không tồn tại.');
 
     const suspended = input.status === 'SUSPENDED';
-    await this.prisma.$transaction([
-      this.prisma.supplierAccount.update({
+    const warehouse = await this.prisma.$transaction(async (tx) => {
+      await lockSupplier(tx, account.supplierId);
+      await tx.supplierAccount.update({
         where: { id: accountId },
         data: { status: input.status },
-      }),
-      this.prisma.user.update({
+      });
+      await tx.user.update({
         where: { id: account.userId },
         data: { status: suspended ? 'DISABLED' : 'ACTIVE' },
-      }),
-      ...(suspended
-        ? [
-            this.prisma.session.updateMany({
-              where: { userId: account.userId, revokedAt: null },
-              data: { revokedAt: new Date() },
-            }),
-          ]
-        : []),
-    ]);
+      });
+      if (!suspended) return ensureSupplierWarehouse(tx, account.supplierId);
+      await tx.session.updateMany({
+        where: { userId: account.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return null;
+    });
+    await this.auditWarehouse(actor, account.supplierId, warehouse);
     this.logger.log(
       { accountId, status: input.status, actor: actor.sub },
       'supplier account status changed',
@@ -2541,6 +2553,23 @@ export class SuppliersService {
   }
 
   // ---------------------------------------------------------------- helpers
+
+  private async auditWarehouse(
+    actor: AccessPayload,
+    supplierId: string,
+    result: Awaited<ReturnType<typeof ensureSupplierWarehouse>>,
+  ) {
+    if (!result) return;
+    await this.audit.log({
+      actorId: actor.sub,
+      actorRole: actor.role,
+      action: 'sourcing.warehouse.supplier.auto_link',
+      entityType: 'WarehouseSupplier',
+      entityId: result.id,
+      before: { supplierId: result.previousId },
+      after: { supplierId, action: result.action },
+    });
+  }
 
   private async resolveSupplierId(userId: string): Promise<string> {
     const account = await this.prisma.supplierAccount.findUnique({

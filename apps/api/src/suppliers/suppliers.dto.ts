@@ -4,6 +4,7 @@ import { z } from 'zod';
 // P4A.2 — supplier portal DTOs (P4.4) and admin supplier/account management (P4.5).
 
 export const createSupplierSchema = z.object({
+  businessRegNo: z.string().trim().min(1).max(64).toUpperCase().optional(),
   name: z.string().trim().min(1).max(191),
   province: z.string().trim().max(100).optional(),
   country: z.string().trim().length(2).optional(),

@@ -4,7 +4,7 @@ import { orderStageIndex, parseVietQrPayload } from '@cvc/shared';
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { type OrderStatus, Prisma } from '@prisma/client';
+import { type OrderStatus, Prisma, PrismaClient } from '@prisma/client';
 import sharp from 'sharp';
 import request from 'supertest';
 
@@ -76,12 +76,21 @@ async function createUser(roles: string[]): Promise<TestUser> {
 }
 
 async function withUnlock<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SET @cvc_ledger_unlocked = 1`;
-    const result = await fn(tx);
-    await tx.$executeRaw`SET @cvc_ledger_unlocked = NULL`;
-    return result;
-  });
+  // MySQL session variables outlive transactions. Never return a maintenance
+  // connection to the application pool, even if fixture cleanup throws.
+  const maintenance = new PrismaClient();
+  try {
+    return await maintenance.$transaction(async (tx) => {
+      await tx.$executeRaw`SET @cvc_ledger_unlocked = 1`;
+      try {
+        return await fn(tx);
+      } finally {
+        await tx.$executeRaw`SET @cvc_ledger_unlocked = NULL`;
+      }
+    });
+  } finally {
+    await maintenance.$disconnect();
+  }
 }
 
 async function makePngBuffer(width: number, height: number, seed: number): Promise<Buffer> {
@@ -543,6 +552,10 @@ describeDb('Payment references, server-side VietQR & 1..N proof submission (P5.1
     await expect(
       prisma.paymentProofFile.delete({ where: { id: proofFileRow.id } }),
     ).rejects.toThrow(/PAYMENT_PROOF_IMMUTABLE/);
+    expect(await prisma.paymentProof.findUnique({ where: { id: proofId } })).toBeTruthy();
+    expect(
+      await prisma.paymentProofFile.findUnique({ where: { id: proofFileRow.id } }),
+    ).toBeTruthy();
 
     // User reviews their submitted payments & downloads proof file cleanly (supplier 403, outsider 404).
     const myList = await api().get('/api/v1/me/payments?status=PROOF_SUBMITTED').set(auth(buyer));
