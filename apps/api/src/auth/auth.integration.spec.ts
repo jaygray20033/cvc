@@ -833,6 +833,42 @@ describeDb('Auth API (integration: P2.1–P2.4)', () => {
   // ------------------------------------------------------------ P2.6 rate limit
 
   describe('P2.6 rate limiting', () => {
+    it('J7.9 isolates verified users on one IP and still limits one user across sessions', async () => {
+      const email = makeEmail();
+      const a = await registerAndLogin(email);
+      const b = await registerAndLogin(makeEmail());
+      const second = await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({ email, password: PASSWORD })
+        .expect(200);
+      const me = (token: string) =>
+        request(app.getHttpServer())
+          .get('/api/v1/me')
+          .set('Authorization', 'Bearer ' + token);
+      const first = await me(a.accessToken).expect(200);
+      const limit = Number(first.headers['x-ratelimit-limit']);
+      expect(limit).toBe(100);
+      for (let i = 1; i < limit; i++) await me(a.accessToken).expect(200);
+      const blocked = await me(second.body.accessToken).expect(429);
+      expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+      await me(b.accessToken).expect(200);
+    }, 45000);
+
+    it('J7.9 shares the limit across refresh rotations but isolates other sessions', async () => {
+      const a = await registerAndLogin(makeEmail());
+      const b = await registerAndLogin(makeEmail());
+      const rotate = (refreshToken: string) =>
+        request(app.getHttpServer())
+          .post('/api/v1/auth/refresh')
+          .send({ refreshToken })
+          .expect(200);
+      const first = await rotate(a.refreshToken);
+      const next = await rotate(first.body.refreshToken);
+      const other = await rotate(b.refreshToken);
+      expect(next.headers['x-ratelimit-remaining']).toBe('98');
+      expect(other.headers['x-ratelimit-remaining']).toBe('99');
+    }, 30000);
+
     it('login returns 429 with Retry-After and code RATE_LIMITED past the limit', async () => {
       const email = makeEmail();
       const { accessToken } = await registerAndLogin(email); // counts as attempt #1
@@ -848,6 +884,7 @@ describeDb('Auth API (integration: P2.1–P2.4)', () => {
 
       const throttled = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
+        .set('Authorization', 'Bearer ' + accessToken)
         .send({ email, password: PASSWORD });
       expect(throttled.status).toBe(429);
       expect(throttled.headers['retry-after']).toBeDefined();

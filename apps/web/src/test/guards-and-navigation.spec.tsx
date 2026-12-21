@@ -56,6 +56,78 @@ describe('Role navigation & route protection guards (F5, F6, F7)', () => {
     expect(await screen.findByTestId('login-screen')).toBeInTheDocument();
   });
 
+  it.each(['me', 'auth/refresh'])(
+    'J7.9 keeps the current route during a 429 on %s',
+    async (path) => {
+      vi.useFakeTimers();
+      try {
+        sessionStore.setTokens(path === 'me' ? 'access' : '', 'original');
+        let hits = 0;
+        const clear = vi.spyOn(sessionStore, 'clearAllTabs');
+        vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.endsWith('/api/v1/' + path) && ++hits === 1)
+            return new Response('Busy', { status: 429, headers: { 'Retry-After': '2' } });
+          if (url.endsWith('/auth/refresh'))
+            return Response.json({ accessToken: 'fresh', refreshToken: 'rotated' });
+          if (url.endsWith('/me'))
+            return Response.json({ id: 'one', roles: ['buyer'], activeRole: 'buyer' });
+          return Response.json([]);
+        });
+        await act(async () => {
+          render(
+            <MemoryRouter initialEntries={['/app/buyer/orders/one']}>
+              <AuthProvider>
+                <Routes>
+                  <Route path="/login" element={<div>Login</div>} />
+                  <Route path="/app/buyer/orders/:id" element={<RequireAuth>Order</RequireAuth>} />
+                </Routes>
+              </AuthProvider>
+            </MemoryRouter>,
+          );
+        });
+        expect(clear).not.toHaveBeenCalled();
+        expect(sessionStore.getRefreshToken()).toBe('original');
+        expect(screen.queryByText('Login')).not.toBeInTheDocument();
+        expect(screen.queryByText('Order')).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('2');
+        await act(async () => vi.advanceTimersByTimeAsync(1999));
+        expect(hits).toBe(1);
+        await act(async () => vi.advanceTimersByTimeAsync(1));
+        expect(screen.getByText('Order')).toBeInTheDocument();
+        expect(hits).toBe(2);
+        expect(clear).not.toHaveBeenCalled();
+        expect(sessionStore.getRefreshToken()).toBe(path === 'me' ? 'original' : 'rotated');
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('J7.9 cancels a delayed identity retry on logout in another tab', async () => {
+    vi.useFakeTimers();
+    try {
+      sessionStore.setTokens('access', 'original');
+      const request = vi.fn(async () => new Response(null, { status: 429 }));
+      vi.stubGlobal('fetch', request);
+      await act(async () => {
+        render(
+          <MemoryRouter>
+            <AuthProvider>Page</AuthProvider>
+          </MemoryRouter>,
+        );
+      });
+      expect(screen.getByRole('status')).toHaveTextContent('60');
+      await act(async () => sessionStore.clearAllTabs());
+      await act(async () => vi.advanceTimersByTimeAsync(61000));
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(sessionStore.getRefreshToken()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('J2.1: waits for the active session before opening a supplier room on reload', async () => {
     sessionStore.setTokens('valid-token', 'refresh-token-123456789012345');
     let finish!: () => void;

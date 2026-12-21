@@ -28,6 +28,7 @@ import { TotpService } from './totp.service';
     }),
   ],
   controllers: [AuthController],
+  exports: [TokenService],
   providers: [
     AuthService,
     TokenService,

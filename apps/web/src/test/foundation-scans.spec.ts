@@ -76,6 +76,22 @@ describe('Phase 6A.1 static & foundation invariants (F8, F9, F12)', () => {
     tab.close();
   });
 
+  it('J7.9 propagates 429 from refresh without replaying a write, but clears revoked credentials', async () => {
+    sessionStore.setTokens('expired', 'valid-refresh');
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '3' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await expect(
+      apiRequest('/api/v1/retail/sales', { method: 'POST', body: {} }),
+    ).rejects.toMatchObject({ status: 429, retryAfterSeconds: 3 });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(sessionStore.getRefreshToken()).toBe('valid-refresh');
+    await expect(refreshAccessTokenSingleFlight()).resolves.toBeNull();
+    expect(sessionStore.getRefreshToken()).toBeNull();
+  });
+
   it('F9: maintains 100% translation key parity across vi, en, and zh', () => {
     const viKeys = collectLeafPaths(viLocale as unknown as Record<string, unknown>);
     const enKeys = collectLeafPaths(en as unknown as Record<string, unknown>);

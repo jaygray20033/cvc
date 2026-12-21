@@ -10,8 +10,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 
-import { apiRequest } from '@/lib/api-client';
+import { ApiClientError, apiRequest } from '@/lib/api-client';
 import { syncLocaleForUser } from '@/lib/i18n';
 import { disconnectRealtimeSocket } from '@/lib/realtime';
 
@@ -45,11 +46,16 @@ function extractPlatformRoles(rawRoles: string[]): Role[] {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   const client = useQueryClient();
+  const [retryIn, setRetryIn] = useState(0);
+  const cancelWait = useRef<(() => void) | null>(null);
   const currentIdentity = useRef<string | null>(null);
   const generation = useRef(0);
   const resetIdentity = useCallback(() => {
     generation.current++;
+    cancelWait.current?.();
+    setRetryIn(0);
     currentIdentity.current = null;
     disconnectRealtimeSocket();
     client.clear();
@@ -62,6 +68,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loadIdentity = useCallback(async (): Promise<MeSummary | null> => {
     const seq = ++generation.current;
+    cancelWait.current?.();
+    setRetryIn(0);
     const hasAnyToken = Boolean(sessionStore.getAccessToken() || sessionStore.getRefreshToken());
     if (!hasAnyToken) {
       setMe(null);
@@ -71,7 +79,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      const meData = await authApi.getMe();
+      // Keep protected routes pending until the server verifies this identity.
+      // Never replay the login, role change or other write that led here.
+      let meData: MeSummary;
+      for (;;) {
+        try {
+          meData = await authApi.getMe();
+          break;
+        } catch (error) {
+          if (seq !== generation.current) return null;
+          if (!(error instanceof ApiClientError) || error.status !== 429) throw error;
+          let seconds = error.retryAfterSeconds ?? 60;
+          setRetryIn(seconds);
+          await new Promise<void>((resolve) => {
+            const timer = window.setInterval(() => {
+              setRetryIn(--seconds);
+              if (seconds === 0) finish();
+            }, 1000);
+            function finish() {
+              window.clearInterval(timer);
+              cancelWait.current = null;
+              resolve();
+            }
+            cancelWait.current = finish;
+          });
+          if (seq !== generation.current) return null;
+        }
+      }
       if (seq !== generation.current) return null;
       const identity = JSON.stringify([meData.id, meData.activeRole, meData.roles]);
       if (currentIdentity.current && currentIdentity.current !== identity) client.clear();
@@ -119,6 +153,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       active = false;
+      generation.current++;
+      cancelWait.current?.();
       unsubscribe();
     };
   }, [loadIdentity, resetIdentity]);
@@ -204,7 +240,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {retryIn > 0 && (
+        <div
+          role="status"
+          className="fixed inset-x-0 top-0 z-50 border-b border-line bg-surface p-4 text-center text-sm text-ink shadow-card"
+        >
+          {t('errors.sessionBusy', { seconds: retryIn })}
+        </div>
+      )}
+      {(initialized || !retryIn) && children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthContextValue {

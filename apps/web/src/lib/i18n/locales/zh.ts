@@ -420,6 +420,7 @@ export const zh: TranslationShape = {
     statusFailed: '待核查',
   },
   errors: {
+    sessionBusy: '当前请求过多，系统将在 {{seconds}} 秒后重新验证登录状态。',
     forbiddenTitle: '403 — 无访问权限',
     forbiddenBody: '您当前使用的角色无权访问此页面。如账户拥有多个角色，请在顶部切换角色。',
     notFoundTitle: '404 — 页面不存在',

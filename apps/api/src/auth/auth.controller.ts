@@ -16,6 +16,7 @@ import type { Request } from 'express';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
+import { ThrottleByRefreshSession } from '../common/guards/throttler.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { AUTH_LIMITS, readRequestMeta, type RequestMeta } from './auth.constants';
 import {
@@ -176,6 +177,7 @@ export class AuthController {
   // -------------------------------------------------------- P2.4 JWT & sessions
 
   @Public()
+  @ThrottleByRefreshSession()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Xoay vòng refresh token; phát hiện tái sử dụng → thu hồi chuỗi' })

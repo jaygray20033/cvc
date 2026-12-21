@@ -443,6 +443,7 @@ export const en: TranslationShape = {
     statusFailed: 'Needs attention',
   },
   errors: {
+    sessionBusy: 'Session check temporarily limited. Retrying in {{seconds}}s.',
     forbiddenTitle: '403 — Access denied',
     forbiddenBody:
       'Your active role does not have permission to open this page. If your account holds multiple roles, switch roles in the top bar.',

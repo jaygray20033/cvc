@@ -6,6 +6,7 @@ import { runtimeConfig } from '@/runtime-config';
 export type { ApiPaths };
 
 export interface ApiErrorShape {
+  retryAfterSeconds?: number;
   status: number;
   code: string;
   message: string;
@@ -14,6 +15,7 @@ export interface ApiErrorShape {
 }
 
 export class ApiClientError extends Error implements ApiErrorShape {
+  readonly retryAfterSeconds?: number;
   readonly status: number;
   readonly code: string;
   readonly details?: unknown;
@@ -26,6 +28,7 @@ export class ApiClientError extends Error implements ApiErrorShape {
     this.code = shape.code;
     this.details = shape.details;
     this.requestId = shape.requestId;
+    this.retryAfterSeconds = shape.retryAfterSeconds;
   }
 }
 
@@ -131,6 +134,7 @@ export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
       });
       // An old tab request must not restore a signed-out account or clear a new login.
       if (sessionStore.getRefreshToken() !== refreshToken) return null;
+      if (response.status === 429) throw await parseErrorResponse(response);
       if (!response.ok) {
         sessionStore.clearAllTabs();
         return null;
@@ -146,7 +150,8 @@ export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
       }
       sessionStore.setTokens(data.accessToken, data.refreshToken ?? refreshToken, true);
       return data.accessToken;
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiClientError) throw error;
       return null;
     } finally {
       inflightRefresh = null;
@@ -154,6 +159,14 @@ export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
   })();
 
   return inflightRefresh;
+}
+
+function retryAfterSeconds(value: string | null): number {
+  if (!value) return 60;
+  const seconds = /^\d+$/.test(value)
+    ? Number(value)
+    : Math.ceil((Date.parse(value) - Date.now()) / 1000);
+  return Number.isFinite(seconds) && seconds >= 0 && seconds <= 86400 ? Math.max(1, seconds) : 60;
 }
 
 async function parseErrorResponse(res: Response): Promise<ApiClientError> {
@@ -186,6 +199,8 @@ async function parseErrorResponse(res: Response): Promise<ApiClientError> {
 
   return new ApiClientError({
     status: res.status,
+    retryAfterSeconds:
+      res.status === 429 ? retryAfterSeconds(res.headers.get('Retry-After')) : undefined,
     code,
     message,
     details: payload?.details,

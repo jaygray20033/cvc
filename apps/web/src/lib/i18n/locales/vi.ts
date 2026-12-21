@@ -435,6 +435,8 @@ export const vi = {
     statusFailed: 'Cần kiểm tra',
   },
   errors: {
+    sessionBusy:
+      'Tạm thời có quá nhiều yêu cầu. Hệ thống sẽ kiểm tra lại phiên sau {{seconds}} giây.',
     forbiddenTitle: '403 — Không đủ quyền truy cập',
     forbiddenBody:
       'Vai trò hiện tại của bạn không được phép mở trang này. Nếu tài khoản có nhiều vai trò, hãy chuyển đúng vai trò ở thanh trên.',

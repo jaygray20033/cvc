@@ -1,5 +1,13 @@
 # CVC · Kế hoạch triển khai và theo dõi tiến độ Phase H & I
 
+## J7.9 · Dùng chung IP và khôi phục phiên khi gặp HTTP 429 · 21/12/2026
+
+- [x] API xác minh chữ ký trước khi tính giới hạn theo tài khoản trên các tuyến cần đăng nhập. Các phiên cùng tài khoản dùng chung hạn mức của từng tuyến. Riêng POST /api/v1/auth/refresh tính theo mã phiên đã xác minh, giữ nguyên hạn mức qua các lần xoay token. Các tuyến công khai khác và thông tin xác thực không hợp lệ vẫn theo IP. Giữ giới hạn đăng nhập, OTP, quên mật khẩu và kiểm tra quyền hiện hành.
+- [x] Khi tải danh tính gặp 429, giữ phiên và đường dẫn, hiển thị thời gian chờ theo Retry-After (mặc định 60 giây) rồi kiểm tra lại. Hủy chờ khi đăng xuất hoặc đổi phiên. Không tự phát lại giao dịch. Phiên bị thu hồi vẫn phải đăng nhập lại.
+- [x] MySQL và Redis riêng. Hai ca API và hai ca giao diện tái hiện lỗi trước khi sửa. Sau sửa đạt 39/39 ca tích hợp xác thực và 26/26 ca giao diện liên quan. Kiểm thử Chromium J7.9 dùng ba phiên từ cùng IP. Khách và Sales bị giới hạn ở hai tuyến riêng, tự phục hồi sau 60 giây, nhân viên TQ truy cập được trong lúc chờ.
+- [x] 25/25 kịch bản Chromium trên bản build production với DB riêng, gồm J7.9, J7.1 và 23 kịch bản desktop/mobile. ESLint, Prettier, TypeScript và build API/web đạt.
+- Chạy lại trong Docker QA với DB và Redis riêng đã seed. Chỉ bật RUN_J79=1 cho e2e/j79-shared-ip.spec.ts với E2E_APP_URL=http://127.0.0.1:5173 và E2E_DEMO_PASSWORD của DB thử. Đặt NODE_ENV=production khi build web và VITE_PUBLIC_SITE_URL=https://muahobangium.com khi xuất HTML tĩnh. Không chạy bài tạo tải trên production.
+
 ## J7.8 · Kiểm tra màn hình và sửa giao diện mobile · 21/12/2026
 
 - [x] Sửa nền thông báo cookie, thanh tìm kiếm và tab cố định ở cả hai giao diện sáng/tối. Nút cài đặt dùng được khi xoay ngang. Hiệu chỉnh khoảng cách thanh điều hướng, PIN và nút tạo link mời NCC trên điện thoại.
