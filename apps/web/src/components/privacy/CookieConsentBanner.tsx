@@ -59,11 +59,11 @@ export function CookieConsentBanner() {
       role="region"
       aria-label={t('privacy.bannerTitle')}
       data-testid="cookie-consent-banner"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 p-4 shadow-modal backdrop-blur-xs"
+      className="fixed inset-x-0 bottom-0 z-40 max-h-[90dvh] overflow-y-auto overscroll-contain border-t border-line bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-modal"
     >
       <div className="mx-auto max-w-6xl space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-3xl space-y-1">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+          <div className="min-w-0 max-w-3xl space-y-1">
             <h2 className="text-sm font-extrabold text-ink">{t('privacy.bannerTitle')}</h2>
             <p className="text-xs leading-relaxed text-muted">{t('privacy.bannerBody')}</p>
             <Link
@@ -74,8 +74,14 @@ export function CookieConsentBanner() {
             </Link>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setCustomizing((prev) => !prev)}>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:shrink-0 [&>button]:min-h-11">
+            <Button
+              size="sm"
+              variant="secondary"
+              className="col-span-2"
+              aria-expanded={customizing}
+              onClick={() => setCustomizing((prev) => !prev)}
+            >
               {t('privacy.customizeAction')}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => persistChoice(false, false)}>
@@ -88,7 +94,7 @@ export function CookieConsentBanner() {
         </div>
 
         {customizing ? (
-          <div className="grid grid-cols-1 gap-3 rounded-md border border-line bg-surface-alt/60 p-3 text-xs md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 rounded-md border border-line bg-surface-alt p-3 text-xs md:grid-cols-3">
             <div className="space-y-1">
               <Switch
                 checked
@@ -118,7 +124,11 @@ export function CookieConsentBanner() {
             </div>
 
             <div className="col-span-full flex justify-end pt-1">
-              <Button size="sm" onClick={() => persistChoice(functional, analytics)}>
+              <Button
+                size="sm"
+                className="min-h-11"
+                onClick={() => persistChoice(functional, analytics)}
+              >
                 {t('privacy.savePreferencesAction')}
               </Button>
             </div>

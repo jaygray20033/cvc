@@ -12,7 +12,8 @@
   /* #516072 achieves 6.45:1 contrast on #ffffff and 5.95:1 on #f7f9fc. */
   --color-muted: #516072;
   --color-line: #dce4ee;
-  --color-surface: #ffffff;
+  --surface-rgb: 255 255 255;
+  --color-surface: rgb(var(--surface-rgb));
   --color-surface-alt: #f2f6fa;
   --color-bg: #f7f9fc;
 
@@ -52,7 +53,8 @@
   --color-ink: #edf2f7;
   --color-muted: #a8b6c8;
   --color-line: #27364b;
-  --color-surface: #121d2f;
+  --surface-rgb: 18 29 47;
+  --color-surface: rgb(var(--surface-rgb));
   --color-surface-alt: #18263d;
   --color-bg: #0b1320;
 

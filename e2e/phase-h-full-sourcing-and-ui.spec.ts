@@ -308,8 +308,28 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     const orderPath = '/orders/' + orderId;
     const order = await send<{ dealRoomId: string; orderNo: string }>(buyer, 'GET', orderPath);
     const roomId = order.dealRoomId;
+    await staff.setViewportSize({ width: 360, height: 800 });
     await staff.reload();
-    await staff.getByRole('button', { name: 'Tạo link tham gia 1 lần cho Nhà cung cấp' }).click();
+    const createLink = staff.getByRole('button', {
+      name: 'Tạo link tham gia 1 lần cho Nhà cung cấp',
+    });
+    await expect(createLink).toBeVisible();
+    const pinLabel = staff.getByText('PIN', { exact: true });
+    await expect(pinLabel).toBeVisible();
+    const pinBounds = await pinLabel.boundingBox();
+    expect((await createLink.boundingBox())!.y).toBeGreaterThan(pinBounds!.y + pinBounds!.height);
+    const quickNav = staff.getByRole('navigation', { name: 'Điều hướng nhanh trên điện thoại' });
+    await expect(quickNav).toBeVisible();
+    expect(
+      await quickNav.evaluate((el) =>
+        Array.from(el.querySelectorAll('a span')).every(
+          (label) =>
+            label.getBoundingClientRect().width <=
+            label.closest('a')!.getBoundingClientRect().width,
+        ),
+      ),
+    ).toBe(true);
+    await createLink.click();
     const link = staff.getByRole('textbox', { name: 'Sao chép link' });
     await expect(link).toBeVisible();
     const guestUrl = await link.inputValue();
@@ -517,6 +537,34 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
   }
   expect([...external, ...chinaExternal, ...guestExternal]).toEqual([]);
 });
+
+for (const width of [360, 390, 1440]) {
+  test('Cookie choices and search remain legible at ' + width + ' px', async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    const banner = page.getByTestId('cookie-consent-banner');
+    await expect(banner).toBeVisible();
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
+      await expect(banner).toHaveCSS('background-color', /^rgb\(/);
+    }
+    await banner.getByRole('button', { name: 'Tùy chỉnh từng nhóm' }).click();
+    if (width === 360) await page.setViewportSize({ width: 640, height: 360 });
+    const save = banner.getByRole('button', { name: 'Lưu lựa chọn Cookie' });
+    await save.scrollIntoViewIfNeeded();
+    await expect(save).toBeInViewport({ ratio: 0.99 });
+    await save.click();
+    await expect(banner).toBeHidden();
+    await page.setViewportSize({ width, height: 800 });
+    await page.reload();
+    await expect(page.getByTestId('sourcing-product-tile').first()).toBeVisible();
+    await expect(banner).toBeHidden();
+    await page.evaluate(() => window.scrollTo(0, 1200));
+    const sticky = page.getByTestId('discovery-sticky-search');
+    await expect(sticky).toBeVisible();
+    await expect(sticky).toHaveCSS('background-color', /^rgba?\(.*(?:0\.95\)|255\))$/);
+  });
+}
 
 for (const width of [390, 360]) {
   test('H7 public pages fit at ' + width + ' px', async ({ page }) => {

@@ -166,7 +166,9 @@ export async function mountBrowserSession(page: Page, session: AuthSession): Pro
   await page.context().addCookies([
     {
       name: 'cvc_cookie_consent',
-      value: 'essential',
+      value: encodeURIComponent(
+        JSON.stringify({ necessary: true, functional: false, analytics: false }),
+      ),
       url: APP_BASE,
     },
   ]);

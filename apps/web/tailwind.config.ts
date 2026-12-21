@@ -31,7 +31,7 @@ const config: Config = {
         muted: 'var(--color-muted)',
         line: 'var(--color-line)',
         surface: {
-          DEFAULT: 'var(--color-surface)',
+          DEFAULT: 'rgb(var(--surface-rgb) / <alpha-value>)',
           alt: 'var(--color-surface-alt)',
         },
         bg: 'var(--color-bg)',

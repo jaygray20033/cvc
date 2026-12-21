@@ -1,5 +1,12 @@
 # CVC · Kế hoạch triển khai và theo dõi tiến độ Phase H & I
 
+## J7.8 · Kiểm tra màn hình và sửa giao diện mobile · 21/12/2026
+
+- [x] Sửa nền thông báo cookie, thanh tìm kiếm và tab cố định ở cả hai giao diện sáng/tối. Nút cài đặt dùng được khi xoay ngang. Hiệu chỉnh khoảng cách thanh điều hướng, PIN và nút tạo link mời NCC trên điện thoại.
+- [x] Đối chiếu 39 màn hình theo vai trò tại 360, 390 và 1440 px trên Chromium. Không tràn ngang toàn trang. Kiểm tra thêm mở phiếu từ Pipeline, hồ sơ NCC động, hộp thư, kho, lịch sử giá, báo cáo, chọn 9 đội TQ trên tài khoản thử và đổi ngôn ngữ. Không cấp thêm quyền trên production.
+- [x] MySQL Docker riêng. Chromium đạt 23/23 và J7.1 đạt 1/1, gồm hai loại NCC và gọi Sales hai lần. Vitest đạt 126/126 sau khi chạy riêng hai bộ quá thời gian khi máy tải cao. Kiểm tra ESLint, Prettier, TypeScript và build. Đặt VITE_PUBLIC_SITE_URL=https://muahobangium.com khi tạo HTML tĩnh.
+- [ ] Khi nhiều trình duyệt thử chung IP vượt giới hạn, API trả 429 và một số phiên chuyển về đăng nhập. Kiểm tra lại theo lượt đạt. Giữ nguyên giới hạn và cơ chế xác thực. Chưa kiểm tra trên máy thật, Safari hay mạng đại lục.
+
 ## J7.7 · Rà soát các luồng và giao diện Deal Room · 21/12/2026
 
 - [x] Hiện cảnh báo nội bộ G7 trên tin nhắn được API đánh dấu cho người điều phối có quyền xem. Khách và NCC vẫn gửi được tin và không thấy cảnh báo. Kiểm tra cả trước khi Sales tham gia, trong phiên và sau khi rời phòng.

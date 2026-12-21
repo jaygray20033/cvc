@@ -245,7 +245,7 @@ export function AppLayout() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="min-w-0 px-4 pt-5 pb-24 sm:px-6 lg:px-8 lg:pb-12"
+          className="min-w-0 px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:pb-12"
         >
           <Breadcrumb items={breadcrumbs} />
           <Outlet />
@@ -264,7 +264,7 @@ export function AppLayout() {
       {/* F5 — One-handed mobile bottom bar with safe-area padding. */}
       <nav
         aria-label={t('nav.mobileAria')}
-        className="pb-safe fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-line bg-surface px-2 pt-2 lg:hidden"
+        className="pb-safe fixed inset-x-0 bottom-0 z-30 flex gap-1 border-t border-line bg-surface px-2 pt-2 lg:hidden"
       >
         {mobileQuickItems.map((item) => (
           <NavLink
@@ -272,26 +272,26 @@ export function AppLayout() {
             to={item.to}
             className={({ isActive }) =>
               cn(
-                'flex min-w-[60px] flex-col items-center gap-1 py-1 text-[10px] font-semibold',
+                'flex min-w-0 flex-1 flex-col items-center gap-1 py-1 text-center text-[11px] leading-tight font-semibold',
                 isActive ? 'text-teal' : 'text-muted',
               )
             }
           >
             <Icon name={item.icon} size={18} />
-            <span className="truncate max-w-[72px]">{t(item.labelKey)}</span>
+            <span className="line-clamp-2 max-w-full break-words">{t(item.labelKey)}</span>
           </NavLink>
         ))}
         <NavLink
           to="/app/account/profile"
           className={({ isActive }) =>
             cn(
-              'flex min-w-[60px] flex-col items-center gap-1 py-1 text-[10px] font-semibold',
+              'flex min-w-0 flex-1 flex-col items-center gap-1 py-1 text-center text-[11px] leading-tight font-semibold',
               isActive ? 'text-teal' : 'text-muted',
             )
           }
         >
           <Icon name="users" size={18} />
-          <span className="truncate max-w-[72px]">{t('nav.accountProfile')}</span>
+          <span className="line-clamp-2 max-w-full break-words">{t('nav.accountProfile')}</span>
         </NavLink>
       </nav>
       <CookieConsentBanner />

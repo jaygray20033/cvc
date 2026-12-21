@@ -47,36 +47,38 @@ export function SupplierInvitation({ roomId }: { roomId: string }) {
   const pending = issue.isPending || revoke.isPending;
   return (
     <section className="space-y-2">
-      <label>
-        <input
-          type="checkbox"
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2">
+          <input
+            type="checkbox"
+            disabled={pending}
+            checked={withPin}
+            onChange={(e) => setPin(e.target.checked)}
+          />
+          PIN
+        </label>
+        <Button
+          onClick={() => {
+            revoke.reset();
+            setFeedback('');
+            issue.mutate();
+          }}
           disabled={pending}
-          checked={withPin}
-          onChange={(e) => setPin(e.target.checked)}
-        />{' '}
-        PIN
-      </label>
-      <Button
-        onClick={() => {
-          revoke.reset();
-          setFeedback('');
-          issue.mutate();
-        }}
-        disabled={pending}
-      >
-        {t('dealRoom.createInvite')}
-      </Button>
-      <Button
-        variant="secondary"
-        onClick={() => {
-          issue.reset();
-          setFeedback('');
-          revoke.mutate();
-        }}
-        disabled={pending}
-      >
-        {t('dealRoom.revokeInvite')}
-      </Button>
+        >
+          {t('dealRoom.createInvite')}
+        </Button>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            issue.reset();
+            setFeedback('');
+            revoke.mutate();
+          }}
+          disabled={pending}
+        >
+          {t('dealRoom.revokeInvite')}
+        </Button>
+      </div>
       {invitation && (
         <>
           <strong className="block break-words">{invitation.supplierName}</strong>
