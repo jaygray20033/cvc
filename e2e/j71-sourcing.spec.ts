@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { type BrowserContext, chromium, expect, type Page, test } from '@playwright/test';
+import {
+  type BrowserContext,
+  chromium,
+  expect,
+  type Locator,
+  type Page,
+  test,
+} from '@playwright/test';
 
 import { createJourney } from '../apps/api/test/j71-fixture';
 
@@ -13,6 +20,19 @@ test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 test.skip(process.env.RUN_J71 !== '1', 'Local cvc-j22 QA stack only');
 const site = 'http://127.0.0.1:5173';
 const root = 'http://api:3000/api/v1';
+// J7.3: only capture selected QA widgets. Never capture login, claim, invite or full pages.
+const evidence = process.env.RUN_J73 === '1';
+async function capture(widget: Locator, name: string, mask: Locator[] = []) {
+  if (!evidence) return;
+  for (const field of mask) await expect(field.first()).toBeVisible();
+  await widget.screenshot({
+    path: test.info().outputPath(name + '.png'),
+    animations: 'disabled',
+    mask,
+    maskColor: '#475569',
+  });
+}
+
 function client(context: BrowserContext, token?: string) {
   return async function call<T = unknown>(
     path: string,
@@ -52,6 +72,8 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
   test.setTimeout(540000);
   const browser = await chromium.connect('ws://web:39271');
   try {
+    if (evidence)
+      test.info().annotations.push({ type: 'Chromium', description: browser.version() });
     const qa = await createJourney();
     try {
       async function tab(width = 1280) {
@@ -256,6 +278,7 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
                   await expect(box).toHaveValue(body);
                   await expect(submit).toBeDisabled();
                   expect(await copies()).toBe(0);
+                  await capture(form, 'offline-' + lang);
                 } finally {
                   await page.context().setOffline(false);
                 }
@@ -316,6 +339,11 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
             '/app/buyer/orders/' + deal.orderId + '?tab=deal',
           );
           expect(await unread()).toBe(1);
+          if (!guest && evidence) {
+            const panel = link.locator('xpath=ancestor::section[1]');
+            await expect(panel.getByRole('listitem')).toHaveCount(1);
+            await capture(panel, 'inbox-vi', [link.locator('.truncate'), link.locator('p span')]);
+          }
           await link.click();
           await expect(buyer.page.getByText(hello, { exact: true }).first()).toBeVisible();
           await expect.poll(unread).toBe(0);
@@ -355,6 +383,24 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
               await expect(bubble).toBeInViewport();
             }
             await expect.poll(unread).toBe(0);
+            if (attempt === 1 && evidence) {
+              const log = vendorPage.getByRole('log');
+              await expect(log.getByText(message, { exact: true })).toBeVisible();
+              if (guest) {
+                const chat = log.locator('xpath=ancestor::div[ul][1]');
+                await capture(chat, 'guest-zh', [
+                  chat.locator('strong'),
+                  chat.locator('h2'),
+                  chat.locator('header small'),
+                ]);
+              } else {
+                const cookies = vendorPage.getByRole('button', { name: 'Chỉ dùng thiết yếu' });
+                if (await cookies.isVisible()) await cookies.click();
+                await capture(log, 'supplier-vi', [log.locator('strong')]);
+                const buyerLog = buyer.page.getByRole('log');
+                await capture(buyerLog, 'buyer-vi', [buyerLog.locator('strong')]);
+              }
+            }
             await sales.page.getByRole('button', { name: 'Kết thúc hỗ trợ và rời chat' }).click();
             await expect.poll(async () => (await getSupport()).state).toBe('idle');
             await expect(sales.page.locator('textarea[name=body]')).toHaveCount(0);

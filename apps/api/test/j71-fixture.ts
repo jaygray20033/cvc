@@ -59,6 +59,17 @@ export async function createJourney() {
         }),
         db.category.updateMany({ where: { slug: 'j71-' + tag }, data: { deletedAt: new Date() } }),
       ]);
+      // Verify this run's accounts after commit, including early exits during provisioning.
+      const [locked, sessions, invites, profiles] = await db.$transaction([
+        db.user.count({ where: { id: ids, status: 'DISABLED', passwordHash: null } }),
+        db.session.count({ where: { userId: ids, revokedAt: null } }),
+        db.dealRoomGuestInvite.count({
+          where: { createdByUserId: ids, status: { not: 'REVOKED' } },
+        }),
+        db.sourcingStaffProfile.count({ where: { userId: ids, isActive: true } }),
+      ]);
+      if (locked !== users.length || sessions || invites || profiles)
+        throw new Error('J7.3 QA access revocation is incomplete');
     } finally {
       await db.$disconnect();
     }
