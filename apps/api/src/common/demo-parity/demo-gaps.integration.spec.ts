@@ -8,6 +8,7 @@ import request from 'supertest';
 
 import { AppModule } from '../../app.module';
 import { TokenService } from '../../auth/token.service';
+import { deleteFixturePayments } from '../../payments/proof-cleanup-integration-fixture';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { RetailInventoryOpsService } from '../../retail/retail-inventory-ops.service';
@@ -261,10 +262,6 @@ describeDb('T1/T2 — Demo Parity Gaps Integration Suite', () => {
         if (payoutIds.length > 0) {
           await tx.payoutProof.deleteMany({ where: { payoutId: { in: payoutIds } } });
         }
-        if (paymentIds.length > 0) {
-          await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: paymentIds } } });
-          await tx.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
-        }
         if (refundIds.length > 0) {
           await tx.refund.deleteMany({ where: { id: { in: refundIds } } });
         }
@@ -272,7 +269,7 @@ describeDb('T1/T2 — Demo Parity Gaps Integration Suite', () => {
     }
 
     await prisma.payout.deleteMany({ where: { id: { in: payoutIds } } });
-    await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
+    await deleteFixturePayments(prisma, paymentIds);
     await prisma.fundingApplication.deleteMany({ where: { userId: { in: userIds } } });
 
     const contracts = await prisma.contract.findMany({

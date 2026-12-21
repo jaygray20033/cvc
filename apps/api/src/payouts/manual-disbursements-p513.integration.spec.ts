@@ -13,6 +13,7 @@ import { TokenService } from '../auth/token.service';
 import { ConservationService } from '../common/ledger/conservation.service';
 import { encryptAesGcm } from '../common/utils/encryption';
 import { FilesService } from '../files/files.service';
+import { deleteFixturePayments } from '../payments/proof-cleanup-integration-fixture';
 import { PrismaService } from '../prisma/prisma.service';
 import { WalletService } from '../wallet/wallet.service';
 import { WithdrawalsService } from '../withdrawals/withdrawals.service';
@@ -199,16 +200,13 @@ async function cleanup(): Promise<void> {
     await tx.ledgerEntry.deleteMany({ where: { transactionId: { in: txIds } } });
     await tx.ledgerTransaction.deleteMany({ where: { id: { in: txIds } } });
     await tx.payoutProof.deleteMany({ where: { payoutId: { in: payoutIds } } });
-    await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: paymentIds } } });
-    await tx.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
   });
 
   await prisma.returnRequestLine.deleteMany({ where: { returnRequestId: { in: returnIds } } });
   await prisma.returnRequest.deleteMany({ where: { id: { in: returnIds } } });
   await prisma.withdrawal.deleteMany({ where: { id: { in: withdrawalIds } } });
   await prisma.payout.deleteMany({ where: { id: { in: payoutIds } } });
-  await prisma.paymentProofRef.deleteMany({ where: { paymentId: { in: paymentIds } } });
-  await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
+  await deleteFixturePayments(prisma, paymentIds);
   await prisma.orderEvent.deleteMany({ where: { orderId: { in: orderIds } } });
   await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
 

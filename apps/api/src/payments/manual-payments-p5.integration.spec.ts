@@ -13,6 +13,7 @@ import { TokenService } from '../auth/token.service';
 import { encryptAesGcm } from '../common/utils/encryption';
 import { PrismaService } from '../prisma/prisma.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
+import { deleteFixturePayments } from './proof-cleanup-integration-fixture';
 
 // P5.10 + P5.11 integration — unique payment references (CVC-ORD-...-C1),
 // server-side VietQR (JSON/SVG/PNG), configurable expiry & invalidation,
@@ -129,11 +130,8 @@ async function cleanup(): Promise<void> {
   await withUnlock(async (tx) => {
     await tx.ledgerEntry.deleteMany({ where: { transactionId: { in: txIds } } });
     await tx.ledgerTransaction.deleteMany({ where: { id: { in: txIds } } });
-    await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: paymentIds } } });
-    await tx.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
   });
-  await prisma.paymentProofRef.deleteMany({ where: { paymentId: { in: paymentIds } } });
-  await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
+  await deleteFixturePayments(prisma, paymentIds);
   await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
 
   const users = await prisma.user.findMany({
@@ -539,6 +537,13 @@ describeDb('Payment references, server-side VietQR & 1..N proof submission (P5.1
     const proofFileRow = await prisma.paymentProofFile.findFirstOrThrow({
       where: { proofId },
     });
+    const evidence = () =>
+      prisma.paymentProof.findMany({
+        where: { paymentId: paymentAId },
+        orderBy: { id: 'asc' },
+        include: { files: { orderBy: { id: 'asc' } } },
+      });
+    const before = await evidence();
     expect(
       (await api().delete(`/api/v1/payments/${paymentAId}/proofs/${proofId}`).set(auth(buyer)))
         .status,
@@ -552,10 +557,64 @@ describeDb('Payment references, server-side VietQR & 1..N proof submission (P5.1
     await expect(
       prisma.paymentProofFile.delete({ where: { id: proofFileRow.id } }),
     ).rejects.toThrow(/PAYMENT_PROOF_IMMUTABLE/);
-    expect(await prisma.paymentProof.findUnique({ where: { id: proofId } })).toBeTruthy();
-    expect(
-      await prisma.paymentProofFile.findUnique({ where: { id: proofFileRow.id } }),
-    ).toBeTruthy();
+    const immutable = /PAYMENT_PROOF_IMMUTABLE/;
+    await expect(
+      prisma.paymentProofFile.update({
+        where: { id: proofFileRow.id },
+        data: { mime: 'text/plain' },
+      }),
+    ).rejects.toThrow(immutable);
+    await expect(
+      prisma.paymentProofRef.delete({ where: { transactionRef: txRefA } }),
+    ).rejects.toThrow(immutable);
+    await expect(
+      prisma.paymentProofRef.update({
+        where: { transactionRef: txRefA },
+        data: { paymentId: paymentBId },
+      }),
+    ).rejects.toThrow(immutable);
+    await expect(prisma.payment.delete({ where: { id: paymentAId } })).rejects.toThrow(immutable);
+    await expect(
+      prisma.payment.update({ where: { id: paymentAId }, data: { id: randomUUID() } }),
+    ).rejects.toThrow(immutable);
+    await expect(
+      prisma.fileObject.delete({ where: { id: proofFileRow.fileObjectId! } }),
+    ).rejects.toThrow(immutable);
+    await expect(
+      prisma.fileObject.update({
+        where: { id: proofFileRow.fileObjectId! },
+        data: { s3Key: 'replaced' },
+      }),
+    ).rejects.toThrow(immutable);
+    await expect(prisma.user.delete({ where: { id: buyer.id } })).rejects.toThrow(immutable);
+    await expect(
+      prisma.user.update({ where: { id: buyer.id }, data: { id: randomUUID() } }),
+    ).rejects.toThrow(immutable);
+    // Exercise independent connections after fixture cleanup. The old ledger
+    // maintenance flag must not grant rights on any submitted evidence.
+    await Promise.all(
+      [0, 1, 2, 3].map(async (index) => {
+        await prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SET @cvc_ledger_unlocked = 1`;
+          try {
+            const where = { id: proofId };
+            const file = { id: proofFileRow.id };
+            const operations = [
+              () => tx.paymentProof.update({ where, data: { note: 'changed' } }),
+              () => tx.paymentProof.delete({ where }),
+              () => tx.paymentProofFile.update({ where: file, data: { sizeBytes: 1 } }),
+              () => tx.paymentProofFile.delete({ where: file }),
+            ];
+            await expect(operations[index]()).rejects.toThrow(immutable);
+          } finally {
+            await tx.$executeRaw`SET @cvc_ledger_unlocked = NULL`;
+          }
+        });
+      }),
+    );
+    expect(await prisma.paymentProof.count({ where: { paymentId: paymentAId } })).toBe(2);
+    expect(await prisma.paymentProofFile.count({ where: { paymentId: paymentAId } })).toBe(3);
+    expect(await evidence()).toEqual(before);
 
     // User reviews their submitted payments & downloads proof file cleanly (supplier 403, outsider 404).
     const myList = await api().get('/api/v1/me/payments?status=PROOF_SUBMITTED').set(auth(buyer));

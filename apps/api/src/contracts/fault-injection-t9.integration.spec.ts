@@ -17,6 +17,7 @@ import {
   type RawEmailMessage,
 } from '../common/mail/email-provider';
 import { MailService } from '../common/mail/mail.service';
+import { deleteFixturePayments } from '../payments/proof-cleanup-integration-fixture';
 import { PrismaService } from '../prisma/prisma.service';
 import { VcontractClient } from './vcontract-client';
 import { VcontractContractProvider } from './vcontract-contract.provider';
@@ -208,14 +209,9 @@ describeDb('T9 — 3rd-Party Fault Injection & Recovery Integration Suite', () =
         await tx.ledgerEntry.deleteMany({ where: { transactionId: { in: txIds } } });
         await tx.ledgerTransaction.deleteMany({ where: { id: { in: txIds } } });
       }
-      if (paymentIds.length > 0) {
-        await tx.paymentProofRef.deleteMany({ where: { paymentId: { in: paymentIds } } });
-        await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: paymentIds } } });
-        await tx.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
-      }
     });
 
-    await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
+    await deleteFixturePayments(prisma, paymentIds);
     await prisma.providerEvent.deleteMany({
       where: { contractCode: { startsWith: `CVC-T9-${RUN}` } },
     });

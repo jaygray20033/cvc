@@ -12,6 +12,7 @@ import { TokenService } from '../auth/token.service';
 import { encryptAesGcm } from '../common/utils/encryption';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentsService } from './payments.service';
+import { deleteFixturePayments } from './proof-cleanup-integration-fixture';
 
 // P5.12 integration — Finance proof review queue & workbench:
 // SLA calculation & red overdue highlighting, zoomable proof URLs alongside request context,
@@ -161,12 +162,9 @@ async function cleanup(): Promise<void> {
   await withUnlock(async (tx) => {
     await tx.ledgerEntry.deleteMany({ where: { transactionId: { in: txIds } } });
     await tx.ledgerTransaction.deleteMany({ where: { id: { in: txIds } } });
-    await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: paymentIds } } });
-    await tx.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
   });
 
-  await prisma.paymentProofRef.deleteMany({ where: { paymentId: { in: paymentIds } } });
-  await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
+  await deleteFixturePayments(prisma, paymentIds);
   await prisma.orderEvent.deleteMany({ where: { orderId: { in: orderIds } } });
   await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
 

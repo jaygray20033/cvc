@@ -13,6 +13,7 @@ import { TokenService } from '../auth/token.service';
 import { ConservationService } from '../common/ledger/conservation.service';
 import { encryptAesGcm } from '../common/utils/encryption';
 import { FilesService } from '../files/files.service';
+import { deleteFixturePayments } from '../payments/proof-cleanup-integration-fixture';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReconciliationService } from './reconciliation.service';
 
@@ -199,11 +200,6 @@ async function cleanup(): Promise<void> {
       await tx.ledgerEntry.deleteMany({ where: { transactionId: { in: ledgerTxIds } } });
       await tx.ledgerTransaction.deleteMany({ where: { id: { in: ledgerTxIds } } });
     }
-    if (paymentIds.length > 0) {
-      await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: paymentIds } } });
-      await tx.paymentProofRef.deleteMany({ where: { paymentId: { in: paymentIds } } });
-      await tx.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
-    }
     if (payoutIds.length > 0) {
       await tx.payoutProof.deleteMany({ where: { payoutId: { in: payoutIds } } });
     }
@@ -220,7 +216,7 @@ async function cleanup(): Promise<void> {
     await prisma.bankStatementImport.deleteMany({ where: { id: { in: importIds } } });
   }
   if (paymentIds.length > 0) {
-    await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
+    await deleteFixturePayments(prisma, paymentIds);
   }
   if (payoutIds.length > 0) {
     await prisma.payout.deleteMany({ where: { id: { in: payoutIds } } });

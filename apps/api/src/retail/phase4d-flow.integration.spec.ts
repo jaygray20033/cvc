@@ -7,6 +7,7 @@ import request from 'supertest';
 
 import { AppModule } from '../app.module';
 import { TokenService } from '../auth/token.service';
+import { deleteFixturePayments } from '../payments/proof-cleanup-integration-fixture';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { TRANSIT_LOCATION } from './retail-stock';
@@ -391,7 +392,7 @@ describeDb('Phase 4D end-to-end consignment flow', () => {
     await prisma.contract.deleteMany({
       where: { ownerType: 'retail_registration', ownerId: { in: registrationIds } },
     });
-    await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
+    await deleteFixturePayments(prisma, paymentIds);
     await prisma.retailRegistration.deleteMany({ where: { id: { in: registrationIds } } });
     await prisma.resaleListing.deleteMany({
       where: { OR: [{ campaignId: { in: campaignIds } }, { storeId: { in: storeIds } }] },

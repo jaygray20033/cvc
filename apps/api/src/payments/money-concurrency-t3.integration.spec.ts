@@ -13,6 +13,7 @@ import { ConservationService } from '../common/ledger/conservation.service';
 import { LedgerService } from '../common/ledger/ledger.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { WalletService } from '../wallet/wallet.service';
+import { deleteFixturePayments } from './proof-cleanup-integration-fixture';
 
 // T3 — Real DB two-admin concurrent races (`Promise.all`) over HTTP:
 // 1. Two finance admins simultaneously approving the SAME single-layer Payment
@@ -193,15 +194,10 @@ describeDb('T3 — Two-Admin Money Concurrency Races (Payment / Payout / Withdra
       if (payoutIds.length > 0) {
         await tx.payoutProof.deleteMany({ where: { payoutId: { in: payoutIds } } });
       }
-      if (paymentIds.length > 0) {
-        await tx.paymentProofRef.deleteMany({ where: { paymentId: { in: paymentIds } } });
-        await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: paymentIds } } });
-        await tx.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
-      }
     });
 
     await prisma.payout.deleteMany({ where: { id: { in: payoutIds } } });
-    await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
+    await deleteFixturePayments(prisma, paymentIds);
     await prisma.withdrawal.deleteMany({ where: { id: { in: withdrawalIds } } });
     await prisma.orderEvent.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.order.deleteMany({ where: { id: { in: orderIds } } });

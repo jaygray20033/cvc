@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 
 import { AppModule } from '../app.module';
+import { deleteFixturePayments } from '../payments/proof-cleanup-integration-fixture';
 import { PrismaService } from './prisma.service';
 
 // Schema integration tests for P3.9-P3.11: wallets + double-entry ledger
@@ -79,11 +80,9 @@ describeDb('Schema P3.9-P3.11 (integration)', () => {
     await prisma.bankStatementImport.deleteMany({ where: { id: { in: ids.importIds } } });
     // P4.20/P5.11 payment/payout proofs are immutable (trigger), unlock for cleanup.
     await withUnlock(async (tx) => {
-      await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: ids.paymentIds } } });
-      await tx.paymentProof.deleteMany({ where: { paymentId: { in: ids.paymentIds } } });
       await tx.payoutProof.deleteMany({ where: { payoutId: { in: ids.payoutIds } } });
     });
-    await prisma.payment.deleteMany({ where: { id: { in: ids.paymentIds } } });
+    await deleteFixturePayments(prisma, ids.paymentIds);
     await prisma.withdrawal.deleteMany({ where: { id: { in: ids.withdrawalIds } } });
     await prisma.settlement.deleteMany({ where: { id: { in: ids.settlementIds } } });
     await prisma.payout.deleteMany({ where: { id: { in: ids.payoutIds } } });

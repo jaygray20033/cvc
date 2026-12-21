@@ -7,6 +7,7 @@ import request from 'supertest';
 
 import { AppModule } from '../app.module';
 import { TokenService } from '../auth/token.service';
+import { deleteFixturePayments } from '../payments/proof-cleanup-integration-fixture';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 
@@ -332,7 +333,7 @@ describeDb('Retail listings and registrations (P4.39, P4.40)', () => {
     await prisma.contract.deleteMany({
       where: { ownerType: 'retail_registration', ownerId: { in: registrationIds } },
     });
-    await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
+    await deleteFixturePayments(prisma, paymentIds);
     await prisma.retailRegistration.deleteMany({ where: { id: { in: registrationIds } } });
     await prisma.resaleListing.deleteMany({ where: { id: { in: listingIdSet } } });
     await prisma.campaign.deleteMany({ where: { id: { in: campaignIds } } });

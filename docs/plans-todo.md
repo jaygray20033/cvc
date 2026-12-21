@@ -1,5 +1,12 @@
 # CVC · Kế hoạch triển khai và theo dõi tiến độ Phase H & I
 
+## J7.5 · Bảo vệ chứng từ thanh toán trên MySQL
+
+- [x] Migration `20261221090000_j75_payment_proof_guards` bổ sung 12 trigger. Bản ghi chứng từ, tệp đính kèm và mã giao dịch chỉ được thêm mới. Chặn xóa hoặc đổi khóa của bản ghi cha nếu làm mất liên kết, chặn đổi vị trí hoặc mã băm tệp đã dùng. Vẫn cho phép nộp bổ sung, duyệt, từ chối và đối soát.
+- [x] Kiểm tra P5.11 trên MySQL 8.0.46 và 8.4 sau nhiều lần dọn dữ liệu thử. Đối chiếu dữ liệu trước và sau khi từ chối thay đổi, kể cả khi phiên kiểm thử bật biến bảo trì sổ cái.
+- Chạy Jest tuần tự trên DB Docker riêng. Dữ liệu thử được dọn theo ID thanh toán. Chỉ trong lúc dọn, mã kiểm thử tạm gỡ trigger `j75_payments_delete`, khôi phục từ migration và kiểm tra lại định nghĩa. Các trigger trực tiếp trên chứng từ luôn hoạt động. Mã dọn dữ liệu không nằm trong bản build API.
+- Khi triển khai, sao lưu CVC và kiểm tra checksum trước khi chạy Prisma migrate deploy. Xác nhận đủ 12 trigger mới, thứ tự thực thi và trạng thái migration. Không thử sửa hoặc xóa chứng từ thật.
+
 ## Bảng theo dõi chung · 15/12/2026
 
 | Phạm vi                             | Tiến độ                                                  | Việc tiếp theo                                                    |

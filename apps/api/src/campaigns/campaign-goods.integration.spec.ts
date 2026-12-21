@@ -7,6 +7,7 @@ import request from 'supertest';
 
 import { AppModule } from '../app.module';
 import { TokenService } from '../auth/token.service';
+import { deleteFixturePayments } from '../payments/proof-cleanup-integration-fixture';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 
@@ -353,8 +354,6 @@ describeDb('Campaign stages and goods split (P4.34, P4.35)', () => {
       await tx.$executeRaw`SET @cvc_ledger_unlocked = 1`;
       await tx.ledgerEntry.deleteMany({ where: { transactionId: { in: transactionIds } } });
       await tx.ledgerTransaction.deleteMany({ where: { id: { in: transactionIds } } });
-      await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: paymentIds } } });
-      await tx.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
       await tx.$executeRaw`SET @cvc_ledger_unlocked = NULL`;
     });
     const accounts = await prisma.ledgerAccount.findMany({
@@ -381,7 +380,7 @@ describeDb('Campaign stages and goods split (P4.34, P4.35)', () => {
       select: { id: true },
     });
     await prisma.contract.deleteMany({ where: { id: { in: contracts.map((row) => row.id) } } });
-    await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
+    await deleteFixturePayments(prisma, paymentIds);
     await prisma.participation.deleteMany({ where: { campaignId: { in: campaignIds } } });
     await prisma.campaignStageLog.deleteMany({ where: { campaignId: { in: campaignIds } } });
     // P4.47 — seeded QC reports reference the inspector user (checkedById).

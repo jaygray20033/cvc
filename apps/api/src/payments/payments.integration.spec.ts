@@ -10,6 +10,7 @@ import { AppModule } from '../app.module';
 import { TokenService } from '../auth/token.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentsService } from './payments.service';
+import { deleteFixturePayments } from './proof-cleanup-integration-fixture';
 
 // P4.19 A integration — manual P2P payments: request, proof, admin approval
 // (short/long/duplicate proof/expired), single ledger post and no automatic
@@ -95,10 +96,8 @@ async function cleanup(): Promise<void> {
   await withUnlock(async (tx) => {
     await tx.ledgerEntry.deleteMany({ where: { transactionId: { in: transactionIds } } });
     await tx.ledgerTransaction.deleteMany({ where: { id: { in: transactionIds } } });
-    await tx.paymentProofFile.deleteMany({ where: { paymentId: { in: paymentIds } } });
-    await tx.paymentProof.deleteMany({ where: { paymentId: { in: paymentIds } } });
   });
-  await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
+  await deleteFixturePayments(prisma, paymentIds);
   await prisma.order.deleteMany({ where: { orderNo: { startsWith: ORDER_PREFIX } } });
   await prisma.fileObject.deleteMany({ where: { s3Key: { startsWith: FILE_PREFIX } } });
   await prisma.receivingAccount.deleteMany({ where: { accountNoHash: { startsWith: 'p4p-' } } });

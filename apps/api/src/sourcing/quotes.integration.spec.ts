@@ -9,6 +9,7 @@ import request from 'supertest';
 import { AppModule } from '../app.module';
 import { TokenService } from '../auth/token.service';
 import { encryptAesGcm } from '../common/utils/encryption';
+import { deleteFixturePayments } from '../payments/proof-cleanup-integration-fixture';
 import { PrismaService } from '../prisma/prisma.service';
 
 // Integration tests for P4.9 (supplier quoting) and P4.10 (buyer compares and
@@ -831,15 +832,12 @@ describeDb('Supplier quotes + quote selection (P4.9/P4.10)', () => {
               where: { transaction: { refType: 'payment', refId: id } },
             });
             await tx.ledgerTransaction.deleteMany({ where: { refType: 'payment', refId: id } });
-            await tx.paymentProofFile.deleteMany({ where: { paymentId: id } });
-            await tx.paymentProof.deleteMany({ where: { paymentId: id } });
-            await tx.paymentProofRef.deleteMany({ where: { paymentId: id } });
-            await tx.payment.delete({ where: { id } });
           } finally {
             await tx.$executeRaw`SET @cvc_ledger_unlocked = NULL`;
           }
         });
       }
+      await deleteFixturePayments(prisma, paymentIds);
       await prisma.receivingAccount.deleteMany({ where: { id: { in: receivingAccountIds } } });
       if (contractId) await prisma.contract.delete({ where: { id: contractId } });
       await prisma.fileObject.deleteMany({ where: { id: { in: uploaded } } });
