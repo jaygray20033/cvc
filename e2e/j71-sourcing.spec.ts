@@ -1,0 +1,339 @@
+import { randomUUID } from 'node:crypto';
+
+import { type BrowserContext, chromium, expect, type Page, test } from '@playwright/test';
+
+import { createJourney } from '../apps/api/test/j71-fixture';
+
+// Local Docker only. In the matching Playwright image on the web container's
+// network namespace, start "playwright run-server --port 39271 --host 0.0.0.0"
+// without publishing that port. Inside the API container run from /work:
+// RUN_J71=1 pnpm exec playwright test e2e/j71-sourcing.spec.ts --output=/tmp/j71-results
+// Neither the API nor the browser is mocked. Stop the private server after the run.
+test.use({ trace: 'off', screenshot: 'off', video: 'off' });
+test.skip(process.env.RUN_J71 !== '1', 'Local cvc-j22 QA stack only');
+const site = 'http://127.0.0.1:5173';
+const root = 'http://api:3000/api/v1';
+function client(context: BrowserContext, token?: string) {
+  return async function call<T = unknown>(
+    path: string,
+    data?: unknown,
+    expected = 200,
+    method = data === undefined ? 'GET' : 'POST',
+  ): Promise<T> {
+    const res = await context.request.fetch(root + path, {
+      method,
+      data,
+      headers: {
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        'Idempotency-Key': randomUUID(),
+      },
+      failOnStatusCode: false,
+      timeout: 45000,
+    });
+    if (res.status() !== expected) {
+      const code = (await res.json().catch(() => ({}))) as { code?: string };
+      throw new Error(
+        method +
+          ' ' +
+          path.split('?')[0] +
+          ' expected ' +
+          expected +
+          ' received ' +
+          res.status() +
+          ' ' +
+          (code.code ?? ''),
+      );
+    }
+    return res.json() as Promise<T>;
+  };
+}
+
+test('J7.1 registered and guest suppliers complete two support cycles with real homepage unread state', async () => {
+  test.setTimeout(540000);
+  const browser = await chromium.connect('ws://web:39271');
+  try {
+    const qa = await createJourney();
+    try {
+      async function tab(width = 1280) {
+        const context = await browser.newContext({
+          locale: 'vi-VN',
+          viewport: { width, height: 900 },
+        });
+        await context.route('**/*', (route) =>
+          new URL(route.request().url()).origin === site ? route.continue() : route.abort(),
+        );
+        const page = await context.newPage();
+        page.setDefaultTimeout(60000);
+        return page;
+      }
+      async function signIn(user: typeof qa.buyer) {
+        const page = await tab();
+        const login = await client(page.context())<{ accessToken: string; refreshToken: string }>(
+          '/auth/login',
+          { email: user.email, password: user.password },
+        );
+        const api = client(page.context(), login.accessToken);
+        expect((await api<{ id: string }>('/me')).id).toBe(user.id);
+        await page.addInitScript((refresh) => {
+          if (!sessionStorage.getItem('cvc.session.refresh'))
+            sessionStorage.setItem('cvc.session.refresh', refresh);
+        }, login.refreshToken);
+        return { api, page };
+      }
+      const buyer = await signIn(qa.buyer);
+      const sales = await signIn(qa.sales);
+      const lead = await signIn(qa.lead);
+      const cn = await signIn(qa.cn);
+      const member = await signIn(qa.supplier);
+      const guestPage = await tab(360);
+      async function notices(account: typeof sales, event: string, key: string, id: string) {
+        const { items } = await account.api<{
+          items: { event: string; data: Record<string, unknown> | null }[];
+        }>('/notifications?limit=30');
+        return items.filter((n) => n.event === event && n.data?.[key] === id).length;
+      }
+      const unread = async () =>
+        (await buyer.api<{ dealCount: number }>('/support/unread-summary')).dealCount;
+      const enter = async (page: Page, path: string) =>
+        page.goto(site + path, { waitUntil: 'domcontentloaded', timeout: 120000 });
+      async function send(page: Page, body: string) {
+        const box = page.locator('textarea[name="body"]:visible');
+        await box.fill(body);
+        await box.locator('xpath=ancestor::form').locator('button[type=submit]').click();
+        await expect(box).toHaveValue('');
+      }
+      for (const guest of [false, true]) {
+        const mode = guest ? 'guest' : 'registered';
+        await test.step(mode + ' supplier from RFQ to closure', async () => {
+          const title = 'LED ' + qa.tag + ' ' + mode;
+          const { id, requestNo } = await buyer.api<{ id: string; requestNo: string }>(
+            '/sourcing-requests',
+            {
+              title,
+              quantity: 200,
+              categoryId: qa.categoryId,
+              contactEmail: qa.buyer.email,
+            },
+            201,
+          );
+          const path = '/staff/vn-intake/' + id;
+          await sales.api(path + '/claim', {});
+          await sales.api(
+            path,
+            {
+              normalizedProductNameVi: title,
+              normalizedProductNameZh: '灯具 ' + qa.tag,
+              confirmedCategoryId: qa.categoryId,
+              targetCnTeamCode: 'CN01',
+              normalizedSpecs: [
+                {
+                  key: 'power',
+                  labelVi: 'Công suất',
+                  labelZh: '功率',
+                  valueVi: '200W',
+                  valueZh: '200W',
+                },
+              ],
+              normalizedQuantity: 200,
+              normalizedUnit: '个',
+              checklistState: {
+                hasClearProductAndCategory: true,
+                hasSufficientSpecsOrSample: true,
+                hasConfirmedPurchaseDemand: true,
+                hasVerifiedCustomerContact: true,
+              },
+            },
+            200,
+            'PATCH',
+          );
+          const dispatch = await sales.api<{ dispatchedTask: { id: string } }>(
+            path + '/dispatch-cn',
+            {},
+          );
+          const task = '/staff/cn-sourcing/' + dispatch.dispatchedTask.id;
+          await lead.api(path);
+          await enter(lead.page, '/app' + path);
+          await expect(lead.page.getByText(requestNo, { exact: true }).first()).toBeVisible();
+          await cn.api(path, undefined, 403);
+          const ticket = await cn.api(task);
+          expect(JSON.stringify(ticket).includes(qa.buyer.email)).toBe(false);
+          await enter(cn.page, '/app' + task);
+          await expect(cn.page.getByText(requestNo, { exact: true }).first()).toBeVisible();
+          const accepted = cn.page.waitForResponse((res) => res.url().endsWith(task + '/accept'));
+          await cn.page
+            .getByRole('button', { name: /接单处理/ })
+            .first()
+            .click();
+          expect((await accepted).status()).toBe(200);
+          await cn.api(task + '/submit-results', {
+            sourcingChannelsUsed: ['INTERNAL_DB', '1688'],
+            options: [
+              {
+                sourceChannel: 'INTERNAL_DB',
+                existingWarehouseSupplierId: qa.factoryId,
+                unitPriceCny: '11.11',
+                quantity: 200,
+              },
+              {
+                sourceChannel: '1688',
+                legalNameZh: '灯具厂 ' + qa.tag + ' ' + mode,
+                unitPriceCny: '12.02',
+                quantity: 200,
+              },
+            ],
+          });
+          const quotes = await sales.api<{ id: string; sourceChannel: string }[]>(
+            path + '/proposal-candidates',
+          );
+          expect(quotes).toHaveLength(2);
+          quotes.sort((a, b) => a.sourceChannel.localeCompare(b.sourceChannel));
+          await sales.api(
+            path + '/proposals',
+            {
+              reviewed: true,
+              options: quotes.map((q, i) => ({
+                quoteId: q.id,
+                priceCny: i ? '18' : '16',
+                exchangeRate: '3500',
+                notes: '',
+                specs: [],
+              })),
+            },
+            201,
+          );
+          const choices = '/sourcing-requests/' + id + '/proposals';
+          await expect
+            .poll(() => notices(buyer, 'sourcing.proposals_published', 'requestId', id))
+            .toBe(1);
+          const offers = await buyer.api<{ id: string; optionCode: string }[]>(choices);
+          expect(offers).toHaveLength(2);
+          const selected = quotes.findIndex(
+            (q) => q.sourceChannel === (guest ? '1688' : 'INTERNAL_DB'),
+          );
+          expect(selected).toBeGreaterThanOrEqual(0);
+          const select = choices + '/' + offers[selected].id + '/select';
+          const deal = await buyer.api<{ dealRoomId: string; orderId: string }>(select, {});
+          expect(await buyer.api(select, {})).toEqual(deal);
+          const room = '/deal-rooms/' + deal.dealRoomId;
+          const vendorRoom = guest ? '/guest/deals/' + deal.dealRoomId : room;
+          const vendorPage = guest ? guestPage : member.page;
+          let vendor = member.api;
+          let invitation: string | undefined;
+          if (guest) {
+            const invite = await sales.api<{ path: string; pin: string }>(
+              room + '/guest-invite',
+              { withPin: true },
+              201,
+            );
+            invitation = invite.path.split('/').pop();
+            await enter(guestPage, invite.path);
+            await guestPage.locator('input[name=name]').fill('李明');
+            await guestPage.locator('input[name=pin]').fill(invite.pin);
+            await guestPage.locator('button[type=submit]').click();
+            await guestPage.waitForURL('**/guest/deal/session');
+            const session = await guestPage.evaluate(
+              () =>
+                JSON.parse(sessionStorage.getItem('cvc:guest-room') ?? 'null') as {
+                  token: string;
+                  roomId: string;
+                },
+            );
+            expect(session.roomId).toBe(deal.dealRoomId);
+            vendor = client(guestPage.context(), session.token);
+            await client(guestPage.context())(
+              '/guest/deals/claim',
+              { name: '李明', token: invitation, pin: invite.pin },
+              403,
+            );
+            await member.api(room + '/messages', undefined, 404);
+          } else {
+            await enter(member.page, '/app/supplier/orders/' + deal.orderId);
+          }
+          const hello = '样品已准备 ' + mode;
+          await enter(sales.page, '/app' + path);
+          await expect(sales.page.getByText(requestNo, { exact: false }).first()).toBeVisible();
+          await send(vendorPage, hello);
+          await expect.poll(unread).toBe(1);
+          await enter(buyer.page, '/');
+          const inbox = buyer.page.getByRole('button', { name: /Tin nhắn \(1 chưa đọc\)/ }).first();
+          await inbox.click();
+          const link = buyer.page
+            .getByRole('link', { name: /Deal Room/ })
+            .filter({ hasText: hello });
+          await expect(link).toHaveAttribute(
+            'href',
+            '/app/buyer/orders/' + deal.orderId + '?tab=deal',
+          );
+          expect(await unread()).toBe(1);
+          await link.click();
+          await expect(buyer.page.getByText(hello, { exact: true }).first()).toBeVisible();
+          await expect.poll(unread).toBe(0);
+          const response = 'Đã nhận mẫu ' + mode;
+          await send(buyer.page, response);
+          await expect(vendorPage.getByText(response, { exact: true }).first()).toBeVisible({
+            timeout: 30000,
+          });
+          const calls = new Set<string>();
+          for (const attempt of [1, 2]) {
+            await sales.api(room + '/messages', undefined, 404);
+            const requestButton = vendorPage.getByRole('button', {
+              name: /Cần CVC hỗ trợ|请求 CVC 协助|Request CVC support/,
+            });
+            await requestButton.click();
+            const support = room + '/support';
+            const getSupport = () => sales.api<{ state: string; callId: string }>(support);
+            await expect.poll(async () => (await getSupport()).state).toBe('waiting');
+            const { callId } = await getSupport();
+            expect(await notices(sales, 'deal.support_requested', 'callId', callId)).toBe(1);
+            expect(await notices(lead, 'deal.support_requested', 'callId', callId)).toBe(0);
+            calls.add(callId);
+            const call = support + '/' + callId;
+            await lead.api(call + '/join', {}, 404);
+            await sales.page.getByRole('button', { name: 'Nhận hỗ trợ và vào chat' }).click();
+            await expect.poll(async () => (await getSupport()).state).toBe('active');
+            const chat = await sales.api<{ messages: { body: string }[] }>(room + '/messages');
+            expect(chat.messages.some((m) => m.body === hello)).toBe(true);
+            const message = 'Hỗ trợ ' + mode + ' ' + attempt;
+            await send(sales.page, message);
+            for (const page of [vendorPage, buyer.page]) {
+              await page.bringToFront();
+              const bubble = page.getByText(message, { exact: true }).first();
+              await expect(bubble).toBeVisible({ timeout: 30000 });
+              await bubble.scrollIntoViewIfNeeded();
+              await expect(bubble).toBeInViewport();
+            }
+            await expect.poll(unread).toBe(0);
+            await sales.page.getByRole('button', { name: 'Kết thúc hỗ trợ và rời chat' }).click();
+            await expect.poll(async () => (await getSupport()).state).toBe('idle');
+            await expect(sales.page.locator('textarea[name=body]')).toHaveCount(0);
+            await sales.api(room + '/messages', undefined, 404);
+            await sales.api(room + '/messages', { body: 'after leave' }, 404);
+          }
+          expect(calls.size).toBe(2);
+          await buyer.api('/orders/' + deal.orderId + '/transition', {
+            to: 'CANCELLED',
+            reason: 'J7.1 end of isolated QA journey',
+          });
+          await sales.api(room + '/messages', undefined, 404);
+          expect((await buyer.api<{ state: string }>(room + '/support')).state).toBe('closed');
+          if (guest) {
+            await client(guestPage.context())('/guest/deals/preview', { token: invitation }, 403);
+            expect((await vendor<{ readonly: boolean }>(vendorRoom)).readonly).toBe(true);
+            await vendor(vendorRoom + '/messages', { body: 'closed' }, 403);
+            await vendor(vendorRoom + '/support', { requestKey: randomUUID() }, 403);
+            await sales.api(room + '/guest-invite/revoke', {}, 201);
+            await vendor(vendorRoom + '/messages', undefined, 403);
+          } else {
+            await vendor(room + '/support', { requestKey: randomUUID() }, 409);
+          }
+          await expect.poll(unread).toBe(0);
+          await buyer.page.goto('about:blank');
+        });
+      }
+    } finally {
+      await qa.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});

@@ -1,0 +1,105 @@
+import { randomUUID } from 'node:crypto';
+
+import { hash } from '@node-rs/argon2';
+import { PrismaClient, type SourcingStaffRole } from '@prisma/client';
+
+// Only provision fresh accounts on the disposable local QA stack. No production seed.
+export async function createJourney() {
+  const url = new URL(process.env.DATABASE_URL ?? '');
+  if (
+    process.env.NODE_ENV !== 'development' ||
+    url.hostname !== 'mysql' ||
+    url.pathname !== '/cvc_j22' ||
+    process.env.MAIL_HOST !== 'mailpit' ||
+    process.env.APP_URL !== 'http://127.0.0.1:5212'
+  )
+    throw new Error('J7.1 needs the isolated cvc-j22 stack with local mail');
+  const db = new PrismaClient();
+  const tag = randomUUID().slice(0, 8);
+  const users: string[] = [];
+  const password = randomUUID();
+  const passwordHash = await hash(password);
+  async function user(role: string, sourcingRole?: SourcingStaffRole) {
+    const u = await db.user.create({
+      data: {
+        email: 'j71-' + tag + '-' + (sourcingRole ?? role).toLowerCase() + '@cvc.dev',
+        status: 'ACTIVE',
+        emailVerifiedAt: new Date(),
+        passwordHash,
+        userRoles: { create: { role } },
+        profile: { create: { displayName: 'J71 ' + (sourcingRole ?? role) } },
+        sourcingStaffProfile: sourcingRole
+          ? {
+              create: { sourcingRole, cnTeamCodes: sourcingRole === 'CN_SOURCING' ? ['CN01'] : [] },
+            }
+          : undefined,
+      },
+      select: { id: true, email: true },
+    });
+    users.push(u.id);
+    return { ...u, password };
+  }
+  async function close() {
+    try {
+      const ids = { in: users };
+      await db.$transaction([
+        // Also invalidate an invitation if a browser assertion failed before explicit revocation.
+        db.dealRoomGuestInvite.updateMany({
+          where: { createdByUserId: ids, status: { not: 'REVOKED' } },
+          data: { status: 'REVOKED' },
+        }),
+        db.session.updateMany({
+          where: { userId: ids, revokedAt: null },
+          data: { revokedAt: new Date() },
+        }),
+        db.sourcingStaffProfile.updateMany({ where: { userId: ids }, data: { isActive: false } }),
+        db.user.updateMany({
+          where: { id: ids },
+          data: { status: 'DISABLED', passwordHash: null },
+        }),
+        db.category.updateMany({ where: { slug: 'j71-' + tag }, data: { deletedAt: new Date() } }),
+      ]);
+    } finally {
+      await db.$disconnect();
+    }
+  }
+  try {
+    const buyer = await user('buyer');
+    const sales = await user('sales', 'VN_INTAKE');
+    const lead = await user('sales', 'VN_INTAKE_LEAD');
+    const cn = await user('sales', 'CN_SOURCING');
+    const supplier = await user('supplier');
+    const category = await db.category.create({
+      data: { slug: 'j71-' + tag, name: 'J71 ' + tag, cnTeamCode: 'CN01' },
+    });
+    const company = await db.supplier.create({
+      data: {
+        name: 'J71 ' + tag,
+        status: 'ACTIVE',
+        country: 'CN',
+        accounts: { create: { userId: supplier.id, isPrimary: true } },
+      },
+    });
+    const factory = await db.warehouseSupplier.create({
+      data: {
+        legalNameZh: company.name,
+        supplierId: company.id,
+        firstSourceChannel: 'INTERNAL_DB',
+      },
+    });
+    return {
+      tag,
+      buyer,
+      sales,
+      lead,
+      cn,
+      supplier,
+      categoryId: category.id,
+      factoryId: factory.id,
+      close,
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
