@@ -65,9 +65,19 @@ export class SourcingRequestsService {
     const fileIds = input.fileObjectIds ?? [];
     const specFileIds = input.specFileObjectIds ?? [];
     const mediaFileIds = input.mediaFileIds ?? [];
-    await this.validateFiles(fileIds, undefined, 'tệp đính kèm');
-    await this.validateFiles(specFileIds, SPEC_DOCUMENT_MIMES, 'tài liệu thông số kỹ thuật');
-    await this.validateFiles(mediaFileIds, PRODUCT_MEDIA_MIMES, 'ảnh/video sản phẩm mẫu');
+    await this.validateFiles(buyer.sub, fileIds, undefined, 'tệp đính kèm');
+    await this.validateFiles(
+      buyer.sub,
+      specFileIds,
+      SPEC_DOCUMENT_MIMES,
+      'tài liệu thông số kỹ thuật',
+    );
+    await this.validateFiles(
+      buyer.sub,
+      mediaFileIds,
+      PRODUCT_MEDIA_MIMES,
+      'ảnh/video sản phẩm mẫu',
+    );
 
     const title = input.title ?? input.productName ?? 'Yêu cầu tìm nguồn hàng';
     const productName = input.productName ?? input.title ?? null;
@@ -245,6 +255,7 @@ export class SourcingRequestsService {
         requestId: created.id,
         createdAt: created.createdAt,
         productNameVi: productName ?? title,
+        structuredSpecs,
         categoryId: input.categoryId ?? null,
         quantity,
         quantityUnit: input.quantityUnit ?? 'Cái',
@@ -617,13 +628,18 @@ export class SourcingRequestsService {
   }
 
   private async validateFiles(
+    ownerId: string,
     fileObjectIds: string[],
     allowedMimes?: readonly string[],
     label = 'tệp',
   ): Promise<void> {
     if (fileObjectIds.length === 0) return;
     const files = await this.prisma.fileObject.findMany({
-      where: { id: { in: fileObjectIds } },
+      where: {
+        id: { in: fileObjectIds },
+        ownerId,
+        OR: [{ purpose: 'general' }, { purpose: null }],
+      },
       select: { id: true, status: true, scanStatus: true, declaredMime: true, detectedMime: true },
     });
     if (files.length !== fileObjectIds.length) {

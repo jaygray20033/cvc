@@ -19,9 +19,11 @@ import {
   StatusBadge,
   useToast,
 } from '@/components/ui';
+import { FilePreview } from '@/features/shared/FilePreview';
 import { ApiClientError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { formatDate, formatDateTime, formatMoney, formatNumber } from '@/lib/format';
+import { formatSpec } from '@/lib/spec-unit';
 
 import { buyerApi, type SourcingQuoteItem } from '../api';
 import { PublishedOptionsTable } from '../components/PublishedOptionsTable';
@@ -245,15 +247,14 @@ export default function BuyerRfqDetailPage() {
                     {rfq.structuredSpecs.map((spec) => (
                       <div key={`${spec.key}-${spec.label}`}>
                         <dt className="font-semibold text-muted">{spec.label}</dt>
-                        <dd className="text-ink">
-                          {spec.value}
-                          {spec.unit ? ` ${spec.unit}` : ''}
-                        </dd>
+                        <dd className="text-ink">{formatSpec(spec.value, spec.unit)}</dd>
                       </div>
                     ))}
                   </dl>
                 </div>
-              ) : null}
+              ) : (
+                <p className="text-xs text-muted">{t('reviewFiles.empty')}</p>
+              )}
 
               {rfq.additionalRequirements ? (
                 <div className="space-y-1">
@@ -317,11 +318,21 @@ export default function BuyerRfqDetailPage() {
                     {t('buyer.rfq.form4.specDocLabel')}
                   </h2>
                   <div className="flex flex-wrap gap-2">
-                    {rfq.attachments.map((file, index) => (
-                      <Badge key={file.id} tone="gray">
-                        {file.kind ?? 'FILE'} #{index + 1}
-                      </Badge>
-                    ))}
+                    {rfq.attachments.map((file, index) =>
+                      file.fileObjectId ? (
+                        <FilePreview
+                          key={file.id}
+                          label={(file.kind ?? 'FILE') + ' #' + (index + 1)}
+                          endpoint={
+                            '/api/v1/files/' + encodeURIComponent(file.fileObjectId) + '/download'
+                          }
+                        />
+                      ) : (
+                        <Badge key={file.id} tone="gray">
+                          {t('reviewFiles.unavailable')}
+                        </Badge>
+                      ),
+                    )}
                   </div>
                 </div>
               ) : null}

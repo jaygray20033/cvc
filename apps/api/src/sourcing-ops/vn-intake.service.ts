@@ -28,6 +28,8 @@ import { ErrorCode } from '../common/errors/error-codes';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { reviewedFiles } from './rfq-file-review';
+import { checkTechnicalFields, RfqTranslationService } from './rfq-translation.service';
 import {
   assertNoCustomerPiiInCnPayload,
   assertPiiFreeNotesForCn,
@@ -156,6 +158,7 @@ export class VnIntakeService {
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly translations?: RfqTranslationService,
   ) {}
 
   private async requireVnActorContext(actor: AccessPayload): Promise<StaffSourcingContext> {
@@ -777,6 +780,17 @@ export class VnIntakeService {
     });
   }
 
+  async authorizeTechnicalReview(actor: AccessPayload, requestId: string) {
+    const ctx = await this.requireVnActorContext(actor);
+    const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
+      where: { requestId },
+      select: { claimedByVnUserId: true, request: { select: { deletedAt: true } } },
+    });
+    if (!sheet || sheet.request.deletedAt) throw new NotFoundException();
+    if (!ctx.isVnLead && actor.role !== 'admin' && sheet.claimedByVnUserId !== actor.sub)
+      throw new ForbiddenException();
+  }
+
   async getSheetDetail(actor: AccessPayload, requestId: string, now = new Date()) {
     const ctx = await this.requireVnActorContext(actor);
     await this.ensureMissingIntakeSheets(requestId);
@@ -906,6 +920,7 @@ export class VnIntakeService {
       ? sheet.request.referenceLinks.filter((u): u is string => typeof u === 'string')
       : [];
 
+    const reviewed = await reviewedFiles(this.prisma, sheet.request.attachments);
     const attachments = sheet.request.attachments
       .filter(
         (
@@ -919,6 +934,7 @@ export class VnIntakeService {
         id: att.id,
         fileObjectId: att.fileObjectId,
         kind: att.kind,
+        approvedForCn: reviewed.has(att.id),
         sortIndex: att.sortIndex,
         fileName: att.fileObject.s3Key.split('/').pop() ?? att.fileObjectId,
         declaredMime: att.fileObject.declaredMime,
@@ -1595,6 +1611,7 @@ export class VnIntakeService {
     this.assertCanMutateSheet(ctx, actor.sub, sheet);
 
     assertPiiFreeNotesForCn(input.internalNotesForCn);
+    checkTechnicalFields(input, sheet.request);
     this.assertNoExactCustomerPiiLeakedToCnFields(
       [input.internalNotesForCn, input.normalizedProductNameVi, input.normalizedProductNameZh],
       sheet.request,
@@ -1838,6 +1855,8 @@ export class VnIntakeService {
             requestNo: true,
             productName: true,
             title: true,
+            structuredSpecs: true,
+            contactName: true,
             deletedAt: true,
             status: true,
             companyName: true,
@@ -1893,6 +1912,17 @@ export class VnIntakeService {
       sheet.request,
     );
 
+    const savedRows = parseNormalizedSpecs(sheet.normalizedSpecs);
+    const technical = {
+      normalizedProductNameVi: effectiveProductVi,
+      normalizedProductNameZh: sheet.normalizedProductNameZh,
+      normalizedSpecs: savedRows.length
+        ? savedRows
+        : buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs),
+      internalNotesForCn: effectiveNotes,
+    };
+    checkTechnicalFields(technical, sheet.request);
+    const translated = await this.translations?.suggest(requestId, technical);
     const roleForTransition = this.actorTransitionRole(ctx);
     const currentStatus = sheet.status as SourcingIntakeStatusCode;
     if (currentStatus === 'IN_REVIEW') {
@@ -1956,7 +1986,12 @@ export class VnIntakeService {
           status: 'SENT_TO_CN',
           normalizedProductNameVi: effectiveProductVi,
           targetCnTeamCode: targetTeam,
-          internalNotesForCn: effectiveNotes,
+          normalizedProductNameZh:
+            translated?.normalizedProductNameZh ?? sheet.normalizedProductNameZh,
+          ...(translated
+            ? { normalizedSpecs: translated.normalizedSpecs as unknown as Prisma.InputJsonValue }
+            : {}),
+          internalNotesForCn: translated?.internalNotesForCn ?? effectiveNotes,
           dispatchedToCnAt: now,
           slaDueAt: slaUpdate.slaDueAt,
           slaPausedAt: slaUpdate.slaPausedAt,
@@ -2018,7 +2053,10 @@ export class VnIntakeService {
           requestNo: sheet.request.requestNo,
           teamCode: targetTeam,
           productNameVi: effectiveProductVi,
-          productNameZh: sheet.normalizedProductNameZh ?? effectiveProductVi,
+          productNameZh:
+            translated?.normalizedProductNameZh ??
+            sheet.normalizedProductNameZh ??
+            effectiveProductVi,
         });
       }
     } catch (err) {

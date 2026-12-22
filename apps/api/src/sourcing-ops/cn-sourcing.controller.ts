@@ -29,6 +29,7 @@ import {
   cnWarehouseSupplierSearchSchema,
 } from './cn-sourcing.dto';
 import { CnSourcingService } from './cn-sourcing.service';
+import { RfqTranslationService } from './rfq-translation.service';
 import { WarehouseAccessInterceptor } from './warehouse-access';
 
 // H5.3 — China 9-Industry Sourcing Team Portal API (`/api/v1/staff/cn-sourcing`).
@@ -39,7 +40,25 @@ import { WarehouseAccessInterceptor } from './warehouse-access';
 @Roles(Role.Admin, Role.Sales)
 @Controller('staff/cn-sourcing')
 export class CnSourcingController {
-  constructor(private readonly cnSourcing: CnSourcingService) {}
+  constructor(
+    private readonly cnSourcing: CnSourcingService,
+    private readonly translation: RfqTranslationService,
+  ) {}
+
+  @Post(':taskId/translate')
+  @HttpCode(200)
+  async translate(@CurrentUser() user: AccessPayload, @Param('taskId') taskId: string) {
+    const id = await this.cnSourcing.authorizeTechnicalTask(user, taskId);
+    const {
+      task: { requirement: r },
+    } = await this.cnSourcing.getTaskDetail(user, taskId);
+    return this.translation.suggest(id, {
+      normalizedProductNameVi: r.productNameVi,
+      normalizedProductNameZh: r.productNameZh,
+      normalizedSpecs: r.specifications,
+      internalNotesForCn: r.technicalNotesForCn,
+    });
+  }
 
   @Get()
   @ApiOperation({

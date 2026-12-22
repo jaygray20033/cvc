@@ -90,12 +90,12 @@ export const reassignVnIntakeSchema = z.object({
 export type ReassignVnIntakeInput = z.infer<typeof reassignVnIntakeSchema>;
 
 export const normalizedBilingualSpecSchema = z.object({
-  key: z.string().trim().min(1).max(64),
-  labelVi: z.string().trim().min(1).max(120),
-  labelZh: z.string().trim().max(120).optional(),
-  valueVi: z.string().trim().min(1).max(300),
-  valueZh: z.string().trim().max(300).optional(),
-  unit: z.string().trim().max(32).optional(),
+  key: z.string().trim().min(1).max(100),
+  labelVi: z.string().trim().min(1).max(200),
+  labelZh: z.string().trim().max(200).optional(),
+  valueVi: z.string().trim().min(1).max(1000),
+  valueZh: z.string().trim().max(1000).optional(),
+  unit: z.string().trim().max(50).optional(),
 });
 
 export const intakeChecklistSchema = z.object({
@@ -110,7 +110,7 @@ export const updateVnIntakeSheetSchema = z.object({
   normalizedProductNameZh: z.string().trim().max(200).nullable().optional(),
   confirmedCategoryId: z.string().trim().max(64).nullable().optional(),
   targetCnTeamCode: z.string().refine(isCnTeamCode).nullable().optional(),
-  normalizedSpecs: z.array(normalizedBilingualSpecSchema).max(40).optional(),
+  normalizedSpecs: z.array(normalizedBilingualSpecSchema).max(50).optional(),
   normalizedQuantity: z.number().int().min(1).max(100_000_000).nullable().optional(),
   normalizedUnit: z.string().trim().min(1).max(32).nullable().optional(),
   internalNotesForCn: z.string().trim().max(4000).nullable().optional(),

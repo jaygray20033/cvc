@@ -5,6 +5,124 @@ import {
 } from './sourcing-integration-fixture';
 
 describeSourcingDb('H7 VN/CN intake handoff', () => {
+  it('J7.11 preserves LED specs, translates safe content and shares only individually reviewed files, including after dispatch', async () => {
+    const f = await createSourcingFixture();
+    try {
+      const files = await Promise.all(
+        [1, 2].map((n) =>
+          f.prisma.fileObject.create({
+            data: {
+              ownerType: 'user',
+              ownerId: f.buyer.id,
+              purpose: 'general',
+              bucket: 'cvc-private',
+              s3Key: 'j711/' + f.key + '/' + n,
+              declaredMime: 'image/jpeg',
+              status: 'READY',
+              scanStatus: 'CLEAN',
+              sizeBytes: 123,
+            },
+          }),
+        ),
+      );
+      const id = await f.createRequest(f.category.id, {
+        productName: 'Đèn bulb kín nước',
+        categoryBreadcrumbSnapshot: 'Đèn thành phẩm › Đèn LED',
+        structuredSpecs: [
+          { key: 'power', label: 'Công suất', value: '5W', unit: 'W' },
+          { key: 'shell', label: 'Chất liệu vỏ', value: 'nhựa bọc nhôm' },
+        ],
+        mediaFileIds: files.map((file) => file.id),
+        additionalRequirements: 'được in logo của cửa hàng lên',
+      });
+      const path = f.vnPath(id);
+      const detail = (
+        await f.api
+          .post(path + '/claim')
+          .set(f.vn.auth)
+          .expect(200)
+      ).body;
+      expect(detail.customerOriginal.structuredSpecs).toHaveLength(2);
+      const [one, two] = detail.customerOriginal.attachments;
+      const specs = detail.intakeSheet.normalizedSpecs;
+      expect(specs).toHaveLength(2);
+      const preview = { normalizedProductNameVi: 'Đèn bulb kín nước', normalizedSpecs: specs };
+      const suggestion = (
+        await f.api
+          .post(path + '/translate')
+          .set(f.vn.auth)
+          .send(preview)
+          .expect(200)
+      ).body;
+      expect(suggestion.normalizedProductNameZh).toBe('防水球泡灯');
+      expect(suggestion.normalizedSpecs[1].valueZh).toBe('塑包铝');
+      expect(suggestion.internalNotesForCn).toContain('可印店铺标志');
+      await f.api
+        .post(path + '/translate')
+        .set(f.cn.auth)
+        .send(preview)
+        .expect(403);
+      const post = path + '/attachments/' + one.id;
+      await f.api
+        .get(post + '/download')
+        .set(f.vn.auth)
+        .expect(200);
+      await f.api
+        .get(post + '/download')
+        .set(f.cn.auth)
+        .expect(403);
+      await f.api
+        .post(post + '/approve-cn')
+        .set(f.vn.auth)
+        .send({ confirmed: true, fileObjectId: two.fileObjectId })
+        .expect(403);
+      await f.api
+        .patch(path)
+        .set(f.vn.auth)
+        .send({
+          ...f.sheet,
+          ...preview,
+          normalizedProductNameZh: null,
+          checklistState: fullChecklist,
+        })
+        .expect(200);
+      const dispatched = await f.api
+        .post(path + '/dispatch-cn')
+        .set(f.vn.auth)
+        .send({})
+        .expect(200);
+      const cn = f.cnPath(dispatched.body.dispatchedTask.id);
+      await f.api
+        .post(cn + '/accept')
+        .set(f.cn.auth)
+        .expect(200);
+      const blocked = (await f.api.get(cn).set(f.cn.auth).expect(200)).body.task.requirement;
+      expect(blocked.productNameZh).toBe('防水球泡灯');
+      expect(blocked.specifications[0]).toMatchObject({ labelZh: '功率', valueVi: '5W' });
+      expect(blocked.attachments).toHaveLength(0);
+      const download = cn + '/attachments/' + one.id + '/download';
+      await f.api.get(download).set(f.cn.auth).expect(403);
+      await f.api
+        .post(post + '/approve-cn')
+        .set(f.vn.auth)
+        .send({ confirmed: true, fileObjectId: one.fileObjectId })
+        .expect(200);
+      const accepted = (await f.api.get(cn).set(f.cn.auth).expect(200)).body.task.requirement;
+      expect(accepted.attachments).toHaveLength(1);
+      expect(accepted.awaitingReview).toBe(1);
+      await f.api.get(download).set(f.cn.auth).expect(200);
+      await f.api
+        .get(download)
+        .set((await f.user('sales', 'CN_SOURCING')).auth)
+        .expect(403);
+      await f.api
+        .get(cn + '/attachments/' + two.id + '/download')
+        .set(f.cn.auth)
+        .expect(403);
+    } finally {
+      await f.close();
+    }
+  }, 45000);
   it('claims once, requires each checklist item and sends a PII-free handoff to CN01', async () => {
     const f = await createSourcingFixture();
     try {

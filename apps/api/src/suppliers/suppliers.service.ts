@@ -1148,6 +1148,8 @@ export class SuppliersService {
       name: store.name,
       tagline: store.tagline,
       description: store.description,
+      logoFileId: store.logoFileId,
+      bannerFileId: store.bannerFileId,
       logoS3Key: store.logoFile?.s3Key ?? null,
       bannerS3Key: store.bannerFile?.s3Key ?? null,
       province: store.province,

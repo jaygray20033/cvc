@@ -1,6 +1,28 @@
 import type { TranslationShape } from './vi';
 
 export const en: TranslationShape = {
+  reviewFiles: {
+    checked: 'I checked the file and it contains no customer contact details.',
+    loading: 'Loading file…',
+    unavailable: 'File unavailable.',
+    retry: 'Retry',
+    open: 'Open original',
+    logo: 'Logo',
+    cover: 'Cover',
+    gallery: 'Factory photo',
+    pending: 'Pending review',
+    current: 'Current',
+    proposed: 'Proposed',
+    empty: 'No specification rows recorded for this request.',
+    translate: 'Translate to Chinese',
+    translating: 'Translating…',
+    partial: 'Please retry or complete missing translations manually.',
+    machine: 'Suggested translations. Check before dispatch.',
+    allow: 'Confirm safe to share with CN',
+    allowed: 'Shared with CN',
+    waiting: 'Waiting for VN review',
+    incomplete: 'Enter both the specification name and value.',
+  },
   dealRoom: {
     assistance: {
       template: 'Ask the supplier to request CVC assistance',

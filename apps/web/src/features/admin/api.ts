@@ -228,6 +228,8 @@ export interface AdminStoreQueueItem {
 }
 
 export interface AdminStoreDetail extends Omit<AdminStoreQueueItem, 'supplierName' | 'reviewSla'> {
+  logoFileId?: string | null;
+  bannerFileId?: string | null;
   description: string | null;
   establishedYear: number | null;
   factoryScale: string | null;
@@ -249,6 +251,7 @@ export interface AdminStoreDetail extends Omit<AdminStoreQueueItem, 'supplierNam
     s3Key: string | null;
     videoUrl: string | null;
     caption: string | null;
+    fileObjectId?: string | null;
     approvalStatus?: string;
   }>;
 }

@@ -32,6 +32,7 @@ import type {
   CnSubmitResultsInput,
   CnWarehouseSupplierSearchInput,
 } from './cn-sourcing.dto';
+import { reviewedFiles } from './rfq-file-review';
 import {
   assertNoCustomerPiiInCnPayload,
   CN_SOURCING_TASK_SELECT,
@@ -358,6 +359,18 @@ export class CnSourcingService {
     });
   }
 
+  async authorizeTechnicalTask(actor: AccessPayload, taskId: string) {
+    const ctx = await this.requireCnActorContext(actor);
+    const task = await this.prisma.cnSourcingTask.findUnique({
+      where: { id: taskId },
+      select: { requestId: true, teamCode: true, acceptedByCnUserId: true },
+    });
+    if (!task) throw new NotFoundException();
+    this.assertTeamAllowed(ctx, task.teamCode);
+    if (actor.role !== 'admin' && !ctx.isCnLead && task.acceptedByCnUserId !== actor.sub)
+      throw new ForbiddenException();
+    return task.requestId;
+  }
   async getTaskDetail(actor: AccessPayload, taskId: string, now = new Date()) {
     const ctx = await this.requireCnActorContext(actor);
     const isLeadOrAdmin = actor.role === 'admin' || ctx.isCnLead;
@@ -394,6 +407,7 @@ export class CnSourcingService {
           select: supplierSelect,
         })
       : [];
+    const reviewed = await reviewedFiles(this.prisma, task.intakeSheet.request.attachments);
     const specs = parseNormalizedSpecs(task.intakeSheet.normalizedSpecs);
     const recommendedClusters = getClustersForCnTeam(task.teamCode);
     const suggestedKeywordsZh = buildSuggestedChineseKeywords({
@@ -532,7 +546,9 @@ export class CnSourcingService {
                 (u): u is string => typeof u === 'string',
               )
             : [],
+          awaitingReview: task.intakeSheet.request.attachments.length - reviewed.size,
           attachments: task.intakeSheet.request.attachments
+            .filter((att) => reviewed.has(att.id))
             .filter(
               (
                 att,

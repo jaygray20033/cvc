@@ -660,6 +660,8 @@ describe('Phase 6B.5 & 6B.6 — Staff, Admin & Frontend Quality (F47 – F61, G1
           storeApproved = true;
           return jsonResponse({ id: 'st-1', status: 'APPROVED' });
         }
+        if (url.includes('/api/v1/files/') && url.includes('/download'))
+          return jsonResponse({ url: '/signed-media/test', mime: 'image/png', expiresIn: 300 });
         if (url.includes('/api/v1/admin/supplier-stores/st-1')) {
           return jsonResponse({
             id: 'st-1',
@@ -678,8 +680,17 @@ describe('Phase 6B.5 & 6B.6 — Staff, Admin & Frontend Quality (F47 – F61, G1
             factoryScale: '200 workers',
             moqSummary: '300 pcs',
             leadTimeSummary: '15 days',
-            draftData: null,
-            media: [],
+            logoFileId: 'logo',
+            bannerFileId: 'banner',
+            draftData: { logoFileId: 'draft-logo' },
+            media: [
+              {
+                id: 'factory',
+                type: 'GALLERY',
+                fileObjectId: 'factory-photo',
+                approvalStatus: 'PENDING',
+              },
+            ],
           });
         }
         if (url.includes('/api/v1/admin/supplier-stores')) {
@@ -809,6 +820,10 @@ describe('Phase 6B.5 & 6B.6 — Staff, Admin & Frontend Quality (F47 – F61, G1
     await user.click(
       screen.getByRole('button', { name: viLocale.retailer.store.openActionDrawer }),
     );
+    expect(await screen.findByAltText(/Logo · Bản đề xuất/)).toBeInTheDocument();
+    expect(screen.getByAltText(/Logo · Bản hiện tại/)).toBeInTheDocument();
+    expect(screen.getByAltText(/Ảnh bìa/)).toBeInTheDocument();
+    expect(screen.getByAltText(/Ảnh nhà xưởng 1 · Đang chờ duyệt/)).toBeInTheDocument();
     await user.click(await screen.findByLabelText(/1\. No direct contact/i));
     await user.click(screen.getByLabelText(/2\. Original factory photos/i));
     await user.click(screen.getByLabelText(/3\. Authentic factory scale/i));

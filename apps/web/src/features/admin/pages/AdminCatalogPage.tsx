@@ -22,6 +22,7 @@ import {
   Textarea,
   useToast,
 } from '@/components/ui';
+import { FilePreview } from '@/features/shared/FilePreview';
 import { CompanyProfilePreview } from '@/features/supplier/components/CompanyProfileEditor';
 import { ApiClientError } from '@/lib/api-client';
 
@@ -1078,6 +1079,44 @@ export default function AdminCatalogPage() {
               <StatusBadge status={storeDetail.status} />
             </div>
 
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(['logoFileId', 'bannerFileId'] as const).map((field) => {
+                const current = storeDetail[field];
+                const proposed = storeDetail.draftData?.[field];
+                const title = t(field === 'logoFileId' ? 'reviewFiles.logo' : 'reviewFiles.cover');
+                return (
+                  <div key={field} className="space-y-2">
+                    {current && (
+                      <FilePreview
+                        label={title + ' · ' + t('reviewFiles.current')}
+                        endpoint={'/api/v1/files/' + encodeURIComponent(current) + '/download'}
+                      />
+                    )}
+                    {typeof proposed === 'string' && proposed && proposed !== current && (
+                      <FilePreview
+                        label={title + ' · ' + t('reviewFiles.proposed')}
+                        endpoint={'/api/v1/files/' + encodeURIComponent(proposed) + '/download'}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+              {storeDetail.media
+                ?.filter((m) => m.type === 'GALLERY' && m.fileObjectId)
+                .map((m, i) => (
+                  <FilePreview
+                    key={m.id}
+                    label={
+                      t('reviewFiles.gallery') +
+                      ' ' +
+                      (i + 1) +
+                      (m.approvalStatus === 'PENDING' ? ' · ' + t('reviewFiles.pending') : '') +
+                      (m.caption ? ' · ' + m.caption : '')
+                    }
+                    endpoint={'/api/v1/files/' + encodeURIComponent(m.fileObjectId!) + '/download'}
+                  />
+                ))}
+            </div>
             {storeDetail.diff && storeDetail.diff.length > 0 ? (
               <div className="space-y-2 rounded-md border border-teal/40 bg-mint/20 p-3">
                 <div className="font-bold text-ink">{t('publicStores.diffHeading')}</div>

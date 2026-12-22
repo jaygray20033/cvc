@@ -101,7 +101,7 @@ export async function createSourcingFixture(
     data: { name: productName, slug: 'h7-' + key, cnTeamCode: 'CN01' },
   });
 
-  async function createRequest(categoryId = category.id) {
+  async function createRequest(categoryId = category.id, fields: Record<string, unknown> = {}) {
     const result = await api
       .post('/api/v1/sourcing-requests')
       .set(buyer.auth)
@@ -110,6 +110,7 @@ export async function createSourcingFixture(
         quantity: 200,
         categoryId,
         ...privateContact,
+        ...fields,
       })
       .expect(201);
     const id = result.body.id as string;
@@ -191,6 +192,9 @@ export async function createSourcingFixture(
       await prisma.dealRoom.deleteMany({ where: roomWhere });
       await prisma.order.deleteMany({ where: roomWhere });
       await prisma.sourcingRequest.deleteMany({ where: { id: { in: requestIds } } });
+      await prisma.fileObject.deleteMany({
+        where: { ownerId: buyer.id, s3Key: { startsWith: 'j711/' } },
+      });
       await prisma.warehouseQuoteHistory.deleteMany({
         where: { warehouseSupplier: { legalNameZh: { in: supplierNames } } },
       });

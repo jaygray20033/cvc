@@ -34,9 +34,12 @@ import {
 } from '@/components/ui';
 import { DealRoomWorkspace } from '@/features/buyer/components/DealRoomWorkspace';
 import { SupplierInvitation } from '@/features/deal-room/SupplierInvitation';
-import { ApiClientError } from '@/lib/api-client';
+import { FilePreview } from '@/features/shared/FilePreview';
+import type { RfqTranslation } from '@/features/staff/vn-intake-api';
+import { ApiClientError, apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
+import { formatSpec } from '@/lib/spec-unit';
 
 import {
   type BilingualHandoffSheetView,
@@ -836,6 +839,57 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
     ...(overrideStatus ? { status: overrideStatus } : {}),
   });
 
+  const translation = useMutation({
+    mutationFn: async (includeRequirements: boolean) => {
+      const {
+        normalizedProductNameVi,
+        normalizedProductNameZh,
+        normalizedSpecs,
+        internalNotesForCn,
+      } = buildUpdatePayload();
+      const result = await apiRequest<RfqTranslation>(
+        '/api/v1/staff/vn-intake/' + encodeURIComponent(requestId) + '/translate',
+        {
+          method: 'POST',
+          body: {
+            normalizedProductNameVi,
+            normalizedProductNameZh,
+            normalizedSpecs,
+            internalNotesForCn:
+              includeRequirements && !internalNotesForCn ? undefined : internalNotesForCn,
+          },
+        },
+      );
+      return { result, normalizedProductNameVi, internalNotesForCn };
+    },
+    onSuccess: ({ result, normalizedProductNameVi, internalNotesForCn }) => {
+      if (!result?.normalizedSpecs) return;
+      if (normProductVi.trim() === normalizedProductNameVi)
+        setNormProductZh((prev) => prev || result.normalizedProductNameZh || '');
+      setNormSpecs((prev) =>
+        prev.map((row) => {
+          const match = result.normalizedSpecs.find(
+            (s) =>
+              s.key === row.key &&
+              s.labelVi === row.labelVi.trim() &&
+              s.valueVi === row.valueVi.trim(),
+          );
+          return match
+            ? {
+                ...row,
+                labelZh: row.labelZh || match.labelZh,
+                valueZh: row.valueZh || match.valueZh,
+              }
+            : row;
+        }),
+      );
+      if (result.internalNotesForCn)
+        setInternalNotesCn((prev) =>
+          prev.trim() === (internalNotesForCn ?? '') ? result.internalNotesForCn! : prev,
+        );
+    },
+  });
+
   const claimMutation = useMutation({
     mutationFn: () => vnIntakeApi.claimSheet(requestId),
     onSuccess: (res) => {
@@ -929,6 +983,15 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const canEdit = detail?.viewerContext.canEdit ?? false;
   const orig = detail?.customerOriginal;
   const sheet = detail?.intakeSheet;
+  const shouldTranslate =
+    canEdit &&
+    (sheet?.status === 'IN_REVIEW' || sheet?.status === 'READY_FOR_CN') &&
+    Boolean(normProductVi.trim());
+  useEffect(() => {
+    if (!shouldTranslate) return;
+    const timer = setTimeout(() => translation.mutate(true), 350);
+    return () => clearTimeout(timer);
+  }, [shouldTranslate, requestId]);
   useEffect(() => {
     if (sheet?.status === 'CN_QUOTED' && canEdit)
       document.getElementById('rfq-options')?.scrollIntoView?.({ block: 'start' });
@@ -965,6 +1028,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const dispatchUnlocked =
     canEdit &&
     canDispatchState &&
+    !translation.isPending &&
     isAllChecklistComplete &&
     hasValidCnTeam &&
     Boolean(normProductVi.trim()) &&
@@ -1160,13 +1224,13 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                               {sp.label ?? sp.name ?? `#${idx + 1}`}
                             </span>
                             <span className="font-semibold text-ink">
-                              {sp.value} {sp.unit ?? ''}
+                              {formatSpec(sp.value, sp.unit)}
                             </span>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="text-muted">{t('vnIntake.origStructuredSpecsEmpty')}</p>
+                      <p className="text-muted">{t('reviewFiles.empty')}</p>
                     )}
 
                     {orig.additionalRequirements ? (
@@ -1189,8 +1253,22 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                               key={att.id}
                               className="flex items-center justify-between rounded border border-line bg-surface px-2.5 py-1.5"
                             >
-                              <span className="truncate font-medium text-ink">{att.fileName}</span>
-                              <Badge tone="blue">{att.kind}</Badge>
+                              {(detail.viewerContext.isClaimedByMe || isLeadOrAdmin) &&
+                              ['MEDIA', 'SPEC_DOCUMENT'].includes(att.kind) ? (
+                                <FilePreview
+                                  label={att.kind + ' #' + (att.sortIndex + 1)}
+                                  endpoint={
+                                    '/api/v1/staff/vn-intake/' +
+                                    encodeURIComponent(requestId) +
+                                    '/attachments/' +
+                                    encodeURIComponent(att.id) +
+                                    '/download'
+                                  }
+                                  review={{ fileId: att.fileObjectId, approved: att.approvedForCn }}
+                                />
+                              ) : (
+                                <Badge tone="blue">{att.kind}</Badge>
+                              )}
                             </li>
                           ))}
                         </ul>
@@ -1495,6 +1573,26 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   title={t('vnIntake.rightPaneTitle')}
                   subtitle={t('vnIntake.rightPaneSubtitle')}
                 />
+                {shouldTranslate && (
+                  <div className="mb-3 space-y-2 text-xs">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={translation.isPending}
+                      onClick={() => translation.mutate(false)}
+                    >
+                      {t(
+                        translation.isPending ? 'reviewFiles.translating' : 'reviewFiles.translate',
+                      )}
+                    </Button>
+                    {translation.isError || translation.data?.result?.partial ? (
+                      <Notice variant="warning">{t('reviewFiles.partial')}</Notice>
+                    ) : translation.isSuccess ? (
+                      <p className="text-muted">{t('reviewFiles.machine')}</p>
+                    ) : null}
+                  </div>
+                )}
 
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1504,7 +1602,10 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                           {...props}
                           disabled={!canEdit}
                           value={normProductVi}
-                          onChange={(e) => setNormProductVi(e.target.value)}
+                          onChange={(e) => {
+                            setNormProductVi(e.target.value);
+                            setNormProductZh('');
+                          }}
                           placeholder={t('vnIntake.normProductViPlaceholder')}
                         />
                       )}
@@ -1634,7 +1735,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                             onChange={(e) =>
                               setNormSpecs((prev) =>
                                 prev.map((r, i) =>
-                                  i === idx ? { ...r, labelVi: e.target.value } : r,
+                                  i === idx ? { ...r, labelVi: e.target.value, labelZh: '' } : r,
                                 ),
                               )
                             }
@@ -1664,7 +1765,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                             onChange={(e) =>
                               setNormSpecs((prev) =>
                                 prev.map((r, i) =>
-                                  i === idx ? { ...r, valueVi: e.target.value } : r,
+                                  i === idx ? { ...r, valueVi: e.target.value, valueZh: '' } : r,
                                 ),
                               )
                             }
@@ -1896,7 +1997,10 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                             {sp.labelVi} {sp.labelZh ? `/ ${sp.labelZh}` : ''}
                           </span>
                           <span className="font-semibold text-ink">
-                            {sp.valueVi} {sp.valueZh ? `/ ${sp.valueZh}` : ''} {sp.unit ?? ''}
+                            {formatSpec(sp.valueVi, sp.unit)}{' '}
+                            {sp.valueZh && sp.valueZh !== sp.valueVi
+                              ? '/ ' + formatSpec(sp.valueZh, sp.unit)
+                              : ''}
                           </span>
                         </div>
                       ))}

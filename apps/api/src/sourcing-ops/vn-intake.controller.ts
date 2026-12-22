@@ -16,6 +16,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { RfqTranslationService } from './rfq-translation.service';
 import {
   type AddCustomerContactLogInput,
   addCustomerContactLogSchema,
@@ -43,7 +44,33 @@ import { RequireWarehouse, WarehouseAccessInterceptor } from './warehouse-access
 @Roles(Role.Admin, Role.Sales)
 @Controller('staff/vn-intake')
 export class VnIntakeController {
-  constructor(private readonly vnIntake: VnIntakeService) {}
+  constructor(
+    private readonly vnIntake: VnIntakeService,
+    private readonly translation?: RfqTranslationService,
+  ) {}
+
+  @Post(':requestId/translate')
+  @HttpCode(200)
+  async translate(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Body(
+      new ZodValidationPipe(
+        updateVnIntakeSheetSchema
+          .pick({
+            normalizedProductNameVi: true,
+            normalizedProductNameZh: true,
+            normalizedSpecs: true,
+            internalNotesForCn: true,
+          })
+          .strict(),
+      ),
+    )
+    body: UpdateVnIntakeSheetInput,
+  ) {
+    await this.vnIntake.authorizeTechnicalReview(user, requestId);
+    return this.translation!.suggest(requestId, body, body.internalNotesForCn === undefined);
+  }
 
   @Get()
   @ApiOperation({

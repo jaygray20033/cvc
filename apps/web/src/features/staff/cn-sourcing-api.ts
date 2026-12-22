@@ -139,6 +139,7 @@ export interface CnSourcingTaskDetailResponse {
       technicalNotesForCn: string | null;
       specFilesProvided: boolean;
       referenceLinks: string[];
+      awaitingReview?: number;
       attachments: Array<{
         id: string;
         fileObjectId: string;

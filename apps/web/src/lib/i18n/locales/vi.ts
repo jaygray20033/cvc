@@ -1,4 +1,26 @@
 export const vi = {
+  reviewFiles: {
+    checked: 'Tôi đã kiểm tra tệp và xác nhận không chứa thông tin liên hệ của khách.',
+    loading: 'Đang tải tệp…',
+    unavailable: 'Chưa thể mở tệp.',
+    retry: 'Thử lại',
+    open: 'Mở tệp gốc',
+    logo: 'Logo',
+    cover: 'Ảnh bìa',
+    gallery: 'Ảnh nhà xưởng',
+    pending: 'Đang chờ duyệt',
+    current: 'Bản hiện tại',
+    proposed: 'Bản đề xuất',
+    empty: 'Phiếu đã gửi chưa ghi nhận dòng thông số kỹ thuật nào.',
+    translate: 'Dịch sang tiếng Trung',
+    translating: 'Đang dịch…',
+    partial: 'Cần kiểm tra bản dịch. Vui lòng dịch lại hoặc bổ sung thủ công các ô còn thiếu.',
+    machine: 'Bản dịch gợi ý. Kiểm tra trước khi chuyển phiếu.',
+    allow: 'Xác nhận tệp an toàn cho đội TQ',
+    allowed: 'Đã cho phép đội TQ xem',
+    waiting: 'Chờ Sales VN kiểm tra tệp',
+    incomplete: 'Thông số chưa đầy đủ. Hãy nhập cả tên và giá trị.',
+  },
   dealRoom: {
     assistance: {
       template: 'Nhờ nhà cung cấp gọi CVC hỗ trợ',

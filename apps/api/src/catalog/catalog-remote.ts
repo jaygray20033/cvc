@@ -35,6 +35,7 @@ async function aiText(
   route: Extract<RemoteRoute, { key: string }>,
   text: string,
   signal: AbortSignal,
+  toChinese: boolean,
 ) {
   const router = route.provider === 'openrouter';
   const url = router
@@ -51,7 +52,15 @@ async function aiText(
         ? { provider: { data_collection: 'deny', max_price: { prompt: 0, completion: 0 } } }
         : {}),
       messages: [
-        { role: 'system', content: instructions },
+        {
+          role: 'system',
+          content: toChinese
+            ? instructions.replace(
+                'Chinese catalog text into Vietnamese',
+                'Vietnamese technical text into Simplified Chinese',
+              )
+            : instructions,
+        },
         { role: 'user', content: JSON.stringify(text) },
       ],
       max_tokens: 4096,
@@ -66,27 +75,38 @@ async function aiText(
 }
 
 // Only the protected text leaves the server. Never propagate upstream error bodies or keys.
-export async function translateRemote(route: RemoteRoute, text: string): Promise<string> {
+export async function translateRemote(
+  route: RemoteRoute,
+  text: string,
+  target: 'vi' | 'zh' = 'vi',
+): Promise<string> {
+  const toChinese = target === 'zh';
   const plain = text.replace(/⟦\d+⟧/gu, '');
-  if (!/\p{Script=Han}/u.test(plain) || !isCatalogTextSafe(plain) || text.length > 5000)
+  if (
+    !(toChinese ? /\p{Script=Latin}/u : /\p{Script=Han}/u).test(plain) ||
+    !isCatalogTextSafe(plain) ||
+    text.length > 5000
+  )
     throw new ProviderUnavailable(0);
   try {
-    const signal = AbortSignal.timeout(12000);
+    const signal = AbortSignal.timeout(toChinese ? 4500 : 12000);
     const raw =
       route.provider === 'google'
         ? (
             await translate(text, {
-              from: 'zh-CN',
-              to: 'vi',
+              from: toChinese ? 'vi' : 'zh-CN',
+              to: toChinese ? 'zh-CN' : 'vi',
               fetchOptions: { signal, redirect: 'error', size: 524288 },
             })
           ).text
-        : await aiText(route, text, signal);
+        : await aiText(route, text, signal, toChinese);
     const value = raw.trim().replace(/⟦\s*(\d+)\s*⟧/gu, '⟦$1⟧');
     const words = value.replace(/⟦\d+⟧/gu, '');
     if (
-      !/\p{Script=Latin}/u.test(words) ||
-      /[\p{Script=Han}<>]/u.test(words) ||
+      (toChinese
+        ? !/\p{Script=Han}/u.test(words)
+        : !/\p{Script=Latin}/u.test(words) || /\p{Script=Han}/u.test(words)) ||
+      /[<>]/u.test(words) ||
       /\p{Cc}/u.test(words.replace(/[\n\t\r]/g, '')) ||
       !isCatalogTextSafe(words) ||
       value.length > Math.max(128, text.length * 12)

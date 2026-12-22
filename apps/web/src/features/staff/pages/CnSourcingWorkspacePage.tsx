@@ -38,12 +38,15 @@ import {
   useToast,
 } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
-import { ApiClientError } from '@/lib/api-client';
+import { FilePreview } from '@/features/shared/FilePreview';
+import type { RfqTranslation } from '@/features/staff/vn-intake-api';
+import { ApiClientError, apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime } from '@/lib/format';
 import { setActiveLocale } from '@/lib/i18n';
 import { useRealtimeSubscription } from '@/lib/realtime';
+import { bilingualUnit, formatSpec } from '@/lib/spec-unit';
 
 import {
   type CnQueueStageFilter,
@@ -981,7 +984,45 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
 
   const detail = detailQuery.data;
   const task = detail?.task;
-  const req = task?.requirement;
+  const original = task?.requirement;
+  const missing =
+    original &&
+    (!original.productNameZh ||
+      original.specifications.some((s) => !s.labelZh || !s.valueZh) ||
+      (original.technicalNotesForCn &&
+        !original.technicalNotesForCn.includes('中文 · ') &&
+        !/[\u3400-\u9fff]/u.test(original.technicalNotesForCn)));
+  const translation = useQuery({
+    queryKey: [
+      'staff',
+      'cn-sourcing',
+      'translate',
+      taskId,
+      original?.productNameVi,
+      original?.specifications,
+      original?.technicalNotesForCn,
+    ],
+    queryFn: ({ signal }) =>
+      apiRequest<RfqTranslation>(
+        '/api/v1/staff/cn-sourcing/' + encodeURIComponent(taskId) + '/translate',
+        { method: 'POST', signal },
+      ),
+    enabled: Boolean(
+      missing && (detail?.viewerContext.isAcceptedByMe || detail?.viewerContext.isLeadOrAdmin),
+    ),
+    retry: false,
+    staleTime: 300000,
+    gcTime: 0,
+  });
+  const req =
+    original && missing && translation.data?.normalizedSpecs
+      ? {
+          ...original,
+          productNameZh: translation.data.normalizedProductNameZh ?? original.productNameZh,
+          specifications: translation.data.normalizedSpecs,
+          technicalNotesForCn: translation.data.internalNotesForCn ?? original.technicalNotesForCn,
+        }
+      : original;
   const toolkit = detail?.toolkit;
   const canEdit = detail?.viewerContext.canEdit ?? false;
   const isReQuote = !!task?.reQuoteSuppliers?.length;
@@ -1108,6 +1149,19 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     <div>
                       <dt className="text-muted">{t('cnSourcing.reqProductZh')}</dt>
                       <dd className="text-sm font-bold text-teal">{req.productNameZh ?? '—'}</dd>
+                      {translation.isFetching ? (
+                        <dd>{t('reviewFiles.translating')}</dd>
+                      ) : translation.isError || translation.data?.partial ? (
+                        <dd>
+                          <button
+                            type="button"
+                            className="text-teal underline"
+                            onClick={() => void translation.refetch()}
+                          >
+                            {t('reviewFiles.translate')}
+                          </button>
+                        </dd>
+                      ) : null}
                     </div>
                     <div>
                       <dt className="text-muted">{t('cnSourcing.reqProductVi')}</dt>
@@ -1126,7 +1180,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       <dd className="font-bold text-ink">
                         {req.quantityUndetermined || req.quantity === null
                           ? t('vnIntake.qtyUndeterminedBadge')
-                          : `${req.quantity.toLocaleString()} ${req.unit}`}
+                          : `${req.quantity.toLocaleString()} ${bilingualUnit(req.unit)}`}
                       </dd>
                     </div>
                   </dl>
@@ -1141,8 +1195,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                               {sp.labelZh ? `${sp.labelZh} / ${sp.labelVi}` : sp.labelVi}
                             </span>
                             <span className="font-semibold text-ink">
-                              {sp.valueZh ? `${sp.valueZh} (${sp.valueVi})` : sp.valueVi}{' '}
-                              {sp.unit ?? ''}
+                              {sp.valueZh && sp.valueZh !== sp.valueVi
+                                ? formatSpec(sp.valueZh, sp.unit) +
+                                  ' (' +
+                                  formatSpec(sp.valueVi, sp.unit) +
+                                  ')'
+                                : formatSpec(sp.valueVi, bilingualUnit(sp.unit))}
                             </span>
                           </div>
                         ))}
@@ -1161,6 +1219,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     </div>
                   ) : null}
 
+                  {req.awaitingReview ? (
+                    <p>
+                      {t('reviewFiles.waiting')} ({req.awaitingReview})
+                    </p>
+                  ) : null}
                   {req.attachments.length > 0 ? (
                     <div>
                       <h4 className="mb-1 font-bold text-ink">
@@ -1172,8 +1235,21 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             key={att.id}
                             className="flex items-center justify-between rounded border border-line bg-surface px-2.5 py-1.5"
                           >
-                            <span className="truncate font-medium text-ink">{att.fileName}</span>
-                            <Badge tone="blue">{att.kind}</Badge>
+                            {detail.viewerContext.isLeadOrAdmin ||
+                            detail.viewerContext.isAcceptedByMe ? (
+                              <FilePreview
+                                label={att.kind}
+                                endpoint={
+                                  '/api/v1/staff/cn-sourcing/' +
+                                  encodeURIComponent(taskId) +
+                                  '/attachments/' +
+                                  encodeURIComponent(att.id) +
+                                  '/download'
+                                }
+                              />
+                            ) : (
+                              <Badge tone="blue">{att.kind}</Badge>
+                            )}
                           </li>
                         ))}
                       </ul>

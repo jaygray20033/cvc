@@ -122,6 +122,7 @@ export class SourcingDataSeparationService {
       categoryId: string | null;
       quantity: number | null;
       quantityUnit: string;
+      structuredSpecs?: Array<{ label: string; value: string; unit?: string }>;
     },
   ) {
     let targetCnTeamCode: CnTeamCode | null = null;
@@ -141,6 +142,12 @@ export class SourcingDataSeparationService {
         status: 'NEW',
         slaDueAt: computeInitialSlaDueAt(input.createdAt),
         normalizedProductNameVi: input.productNameVi,
+        normalizedSpecs: input.structuredSpecs?.map((s, i) => ({
+          key: 'spec_' + (i + 1),
+          labelVi: s.label,
+          valueVi: s.value,
+          ...(s.unit ? { unit: s.unit } : {}),
+        })),
         confirmedCategoryId: input.categoryId,
         targetCnTeamCode,
         normalizedQuantity: input.quantity,

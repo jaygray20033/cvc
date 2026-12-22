@@ -364,6 +364,7 @@ function buildStatefulVnIntakeHarness() {
         return { id: 'rfq-101', assignedToId: state.assignedToId };
       }),
     },
+    auditLog: { findMany: async () => [] },
     sourcingIntakeSheet: {
       groupBy: jest.fn(async () => []),
       findMany: jest.fn(async () => [hydrateSheetRecord()]),

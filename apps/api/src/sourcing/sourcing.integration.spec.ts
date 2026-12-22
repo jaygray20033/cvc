@@ -88,7 +88,9 @@ describeDb('Sourcing requests (P4.7/P4.8)', () => {
     });
     const ids = testUsers.map((user) => user.id);
     await prisma.sourcingRequest.deleteMany({ where: { buyerId: { in: ids } } });
-    await prisma.fileObject.deleteMany({ where: { ownerId: 'p4d-file-test' } });
+    await prisma.fileObject.deleteMany({
+      where: { ownerId: { in: ids }, s3Key: { startsWith: 'p4d/rfq-' } },
+    });
     await prisma.user.deleteMany({ where: { email: { startsWith: EMAIL_PREFIX } } });
   }
 
@@ -98,7 +100,7 @@ describeDb('Sourcing requests (P4.7/P4.8)', () => {
     const file = await prisma.fileObject.create({
       data: {
         ownerType: 'sourcing_request',
-        ownerId: 'p4d-file-test',
+        ownerId: buyer.id,
         bucket: 'files',
         s3Key: `p4d/rfq-${Date.now()}-${Math.floor(Math.random() * 1e9)}.bin`,
         declaredMime,
@@ -147,7 +149,7 @@ describeDb('Sourcing requests (P4.7/P4.8)', () => {
     const uploading = await prisma.fileObject.create({
       data: {
         ownerType: 'sourcing_request',
-        ownerId: 'p4d-file-test',
+        ownerId: buyer.id,
         bucket: 'files',
         s3Key: `p4d/rfq-uploading-${Date.now()}.png`,
         declaredMime: 'image/png',
@@ -170,6 +172,11 @@ describeDb('Sourcing requests (P4.7/P4.8)', () => {
 
   it('buyer creates an RFQ with images; other buyers cannot see or cancel it (DoD)', async () => {
     const fileId = await createReadyFile();
+    await request(app.getHttpServer())
+      .post('/api/v1/sourcing-requests')
+      .set(auth(buyer2))
+      .send(validPayload({ mediaFileIds: [fileId] }))
+      .expect(400);
     const created = await request(app.getHttpServer())
       .post('/api/v1/sourcing-requests')
       .set(auth(buyer))

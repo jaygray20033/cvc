@@ -133,6 +133,12 @@ export interface WarehouseQuoteSuggestionItem {
   }>;
 }
 
+export interface RfqTranslation {
+  normalizedProductNameZh?: string;
+  normalizedSpecs: NormalizedBilingualSpec[];
+  internalNotesForCn: string | null;
+  partial: boolean;
+}
 export interface BilingualHandoffSheetView {
   documentCode: string;
   requestId: string;
@@ -206,6 +212,7 @@ export interface VnIntakeDetailResponse {
       fileObjectId: string;
       kind: 'SPEC_DOCUMENT' | 'MEDIA' | 'OTHER' | string;
       sortIndex: number;
+      approvedForCn?: boolean;
       fileName: string;
       declaredMime: string;
       sizeBytes: number;

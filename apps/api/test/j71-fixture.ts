@@ -100,6 +100,7 @@ export async function createJourney() {
     });
     return {
       tag,
+      admin: await user('admin'),
       buyer,
       sales,
       lead,

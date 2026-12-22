@@ -1,6 +1,28 @@
 import type { TranslationShape } from './vi';
 
 export const zh: TranslationShape = {
+  reviewFiles: {
+    checked: '已检查文件，不含客户联系信息。',
+    loading: '正在加载…',
+    unavailable: '无法打开文件。',
+    retry: '重试',
+    open: '打开原文件',
+    logo: '标志',
+    cover: '封面',
+    gallery: '工厂照片',
+    pending: '待审核',
+    current: '当前版本',
+    proposed: '提交版本',
+    empty: '需求单未记录规格参数。',
+    translate: '翻译成中文',
+    translating: '翻译中…',
+    partial: '请重试或手动补充缺少的译文。',
+    machine: '参考译文，请在发送前确认。',
+    allow: '确认文件可分享给中国团队',
+    allowed: '已允许中国团队查看',
+    waiting: '等待越方审核文件',
+    incomplete: '请填写参数名称和数值。',
+  },
   dealRoom: {
     assistance: {
       template: '请供应商邀请 CVC 协助',

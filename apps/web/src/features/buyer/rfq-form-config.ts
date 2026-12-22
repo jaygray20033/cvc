@@ -397,10 +397,14 @@ export function applySpecTemplate(existing: SpecRow[], template: SpecField[]): S
     return { ...field, value: prev?.value ?? '', custom: false };
   });
   const templateLabels = new Set(next.map((row) => normalizeVi(row.label)));
-  const customs = existing.filter(
-    (row) => row.custom && row.label.trim() && !templateLabels.has(normalizeVi(row.label)),
+  // A later suggestion or a new category must not discard a populated field.
+  const retained = existing.filter(
+    (row) =>
+      (row.custom || row.value.trim()) &&
+      !templateLabels.has(normalizeVi(row.label)) &&
+      !next.some((field) => field.key === row.key),
   );
-  return [...next, ...customs];
+  return [...next, ...retained.map((row) => ({ ...row, custom: true }))];
 }
 
 /** Turns "Dung tích: 700 ml" prefill options into structured spec rows. */

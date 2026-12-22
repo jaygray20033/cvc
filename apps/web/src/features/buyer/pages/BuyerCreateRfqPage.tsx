@@ -27,6 +27,7 @@ import { readRfqPrefillExtras } from '@/features/public/rfq-prefill';
 import { ApiClientError } from '@/lib/api-client';
 import { type UploadedFileResult, uploadPlatformFile } from '@/lib/files-upload';
 import { formatMoney, formatNumber } from '@/lib/format';
+import { formatSpec } from '@/lib/spec-unit';
 
 import { buyerApi } from '../api';
 import {
@@ -395,6 +396,8 @@ export default function BuyerCreateRfqPage() {
 
   const validate = (): Record<string, string> => {
     const next: Record<string, string> = {};
+    if (state.specRows.some((r) => r.custom && Boolean(r.label.trim()) !== Boolean(r.value.trim())))
+      next.specRows = t('reviewFiles.incomplete');
     if (state.productName.trim().length < 2)
       next.productName = t('buyer.rfq.form4.errors.productName');
     if (!state.categoryId && !state.categoryUnknown) {
@@ -629,10 +632,7 @@ export default function BuyerCreateRfqPage() {
                 {filledSpecs.map((row) => (
                   <div key={`${row.key}-${row.label}`}>
                     <dt className="font-semibold text-muted">{row.label}</dt>
-                    <dd className="text-ink">
-                      {row.value}
-                      {row.unit ? ` ${row.unit}` : ''}
-                    </dd>
+                    <dd className="text-ink">{formatSpec(row.value, row.unit)}</dd>
                   </div>
                 ))}
               </dl>
@@ -917,6 +917,11 @@ export default function BuyerCreateRfqPage() {
                 </span>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {errors.specRows && (
+                  <p role="alert" className="text-danger">
+                    {errors.specRows}
+                  </p>
+                )}
                 {state.specRows.map((row, index) =>
                   row.custom ? (
                     <div

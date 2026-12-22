@@ -1,5 +1,13 @@
 # CVC · Kế hoạch triển khai và theo dõi tiến độ Phase H & I
 
+## J7.11 · Phiếu tìm nguồn song ngữ và duyệt ảnh · 22/12/2026
+
+- [x] Giữ các dòng đã nhập khi đổi ngành, chuyển từ ngành cha sang ngành con hoặc thêm thông số riêng. Chặn dòng điền dở, tránh lặp đơn vị. Khách xem lại phiếu gốc và tệp. Sales nhận sẵn thông số khi chuẩn hóa. Phiếu gốc trống cần xác minh lại với khách.
+- [x] Dịch gợi ý tên sản phẩm, thông số và ghi chú kỹ thuật Việt → Trung sau khi lọc liên hệ. Không gửi ảnh hoặc hồ sơ khách cho dịch vụ dịch. Giữ phần đã sửa tay, cảnh báo khi thiếu bản dịch và cho thử lại. Hỗ trợ phiếu cũ qua POST `/api/v1/staff/vn-intake/:requestId/translate` và `/api/v1/staff/cn-sourcing/:taskId/translate`.
+- [x] Sales VN kiểm tra từng tệp trước khi mở cho TQ, kể cả phiếu cũ. POST `/api/v1/staff/vn-intake/:requestId/attachments/:id/approve-cn` yêu cầu `confirmed=true` và `fileObjectId` đúng với tệp đã xem. Lưu dấu duyệt theo tệp trong nhật ký. GET `attachments/:id/download` dưới từng đường dẫn phiếu VN hoặc tác vụ TQ kiểm tra phân công, chủ tệp, kết quả quét và quyền xem trước khi cấp liên kết tạm.
+- [x] Hiện logo, ảnh bìa và bộ ảnh nhà xưởng khi Admin đối chiếu gian hàng hiện tại với bản đề xuất.
+- [x] Docker với DB riêng, dịch vụ dịch giả lập. Đạt 58 bài API, 25 bài web và 2 kịch bản Chromium J7.11, J7.1 gồm hai loại NCC và hai lượt hỗ trợ. Kiểm tra lint, kiểu và build thành công. Không đổi schema.
+
 ## J7.10 · Đăng nhập đồng thời qua Wi-Fi dùng chung · 21/12/2026
 
 - [x] Tái hiện trên MySQL, Redis và Mailpit riêng. Trong 27 tài khoản nhân viên CN01–CN09 đăng nhập cùng IP, 12 lượt bị HTTP 429 trước bước xác thực hai lớp.
