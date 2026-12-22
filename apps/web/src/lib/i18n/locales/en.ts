@@ -1327,10 +1327,18 @@ export const en: TranslationShape = {
       markReadDone: 'Marked as read',
       contactWarning:
         'Staff only · This message may contain contact details. Check before notifying the customer.',
-      translateToggle: 'Translations',
+      translateToggle: 'Add manual translation',
       manualTranslationLabel: 'Enter manual translation ({{lang}})',
       saveTranslation: 'Save translation',
-      autoTranslateAction: 'Auto-translate',
+      autoTranslateAction: 'Machine translation',
+      toVi: 'Translate to Vietnamese',
+      toZh: 'Translate to Chinese',
+      translating: 'Translating…',
+      privateMessage:
+        'This message may contain private information and was not sent for translation.',
+      translationQuota: 'Daily translation limit reached.',
+      translationHint:
+        'Only this message text is sent for translation after checking for contact details.',
       downloadAttachment: 'Download attachment',
       offersHeading: 'Price Offers',
       offersEmpty: 'No price offers submitted in this room yet.',

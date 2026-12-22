@@ -21,7 +21,11 @@ import { SystemSettingsService } from '../settings/system-settings.service';
 import type { UpsertManualTranslationInput } from './deal-rooms.dto';
 import { DealRoomsService } from './deal-rooms.service';
 import { sanitizeMessageBody } from './messages.sanitize';
-import { TRANSLATION_PROVIDER, type TranslationProvider } from './translation.provider';
+import {
+  safeChatText,
+  TRANSLATION_PROVIDER,
+  type TranslationProvider,
+} from './translation.provider';
 
 const TRANSLATION_INCLUDE = Prisma.validator<Prisma.TranslationInclude>()({
   author: {
@@ -76,7 +80,8 @@ export class TranslationsService {
   ) {}
 
   async getTranslationConfig() {
-    const activeProvider = (await this.settings.get<string>('translate.provider')) ?? 'off';
+    const requested = await this.settings.get<string>('translate.provider');
+    const activeProvider = requested === this.provider.name ? requested : 'off';
     return {
       provider: activeProvider,
       autoTranslateEnabled: activeProvider !== 'off',
@@ -178,10 +183,16 @@ export class TranslationsService {
   }
 
   // POST /messages/:id/translate?lang=... — auto-translate (disabled by default when provider='off').
-  async translate(actor: AccessPayload, messageId: string, lang: string, roomId?: string) {
+  async translate(
+    actor: AccessPayload,
+    messageId: string,
+    lang: string,
+    roomId?: string,
+    recheckGuest?: () => Promise<unknown>,
+  ) {
     const message = await this.prisma.message.findUnique({
       where: { id: messageId },
-      select: { id: true, roomId: true, body: true },
+      select: { id: true, roomId: true, body: true, type: true },
     });
     if (!message || (roomId && message.roomId !== roomId))
       throw new NotFoundException('Tin nhắn không tồn tại.');
@@ -206,6 +217,16 @@ export class TranslationsService {
     });
     if (cached) return this.build(message.body, cached, true);
 
+    const original = decodeEscapedEntities(message.body);
+    if (config.provider === 'free') {
+      if (message.type !== 'TEXT' || !['vi', 'zh'].includes(lang))
+        throw new BadRequestException('Chỉ hỗ trợ dịch tin nhắn Việt – Trung.');
+      if (!safeChatText(original))
+        throw new BadRequestException({
+          code: 'CHAT_TRANSLATION_PRIVATE',
+          message: 'Tin nhắn có thể chứa thông tin riêng tư. Vui lòng dùng bản dịch tay.',
+        });
+    }
     const dailyLimit = (await this.settings.get<number>('translate.dailyLimit')) ?? 0;
     const quotaKey = this.quotaKey(actor.sub);
     const used = await this.redis.incrementWithTtl(quotaKey, this.secondsUntilUtcMidnight());
@@ -223,19 +244,22 @@ export class TranslationsService {
     try {
       translated = await this.provider.translate({
         // Bodies are stored HTML-escaped; translate the plain text.
-        text: decodeEscapedEntities(message.body),
+        text: original,
         targetLang: lang,
       });
-    } catch (error) {
-      this.logger.error({ messageId, lang, err: String(error) }, 'translation provider failed');
+    } catch {
+      this.logger.error({ messageId, lang }, 'translation provider failed');
       throw new BadGatewayException({
         code: 'TRANSLATION_PROVIDER_ERROR',
         message: 'Không thể dịch tin nhắn lúc này. Vui lòng thử lại sau.',
       });
     }
 
-    const text = sanitizeMessageBody(translated).slice(0, 4000);
-    if (!text) {
+    // Room membership outlives a revoked guest link. Recheck both after the remote call.
+    await recheckGuest?.();
+    await this.rooms.assertChat(actor, message.roomId);
+    const text = sanitizeMessageBody(translated);
+    if (!text || decodeEscapedEntities(text) !== translated) {
       throw new BadGatewayException({
         code: 'TRANSLATION_PROVIDER_ERROR',
         message: 'Bản dịch rỗng. Vui lòng thử lại sau.',

@@ -19,7 +19,6 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { RedisService } from '../redis/redis.service';
-import { SystemSettingsService } from '../settings/system-settings.service';
 import { hasWarehouseEvidence } from '../sourcing-ops/sourcing-data-access';
 import { detectStorefrontContactViolation } from '../suppliers/suppliers.service';
 import type {
@@ -31,7 +30,7 @@ import { DealRoomsService } from './deal-rooms.service';
 import { roomDisplayName } from './guest-name';
 import { sanitizeMessageBody } from './messages.sanitize';
 import { activeCall, activeSales, lockSupportRoom } from './support-policy';
-import { formatTranslationLabel } from './translations.service';
+import { formatTranslationLabel, TranslationsService } from './translations.service';
 
 // P4.13 — Deal Room chat. Text is sanitized on write, attachments must be the
 // sender's READY files, reads are tracked per member, and every page reuses
@@ -92,7 +91,7 @@ export class DealRoomMessagesService {
     private readonly files: FilesService,
     private readonly realtime: RealtimeService,
     private readonly redis: RedisService,
-    private readonly settings: SystemSettingsService,
+    private readonly translations: TranslationsService,
     private readonly notifications: NotificationsService,
   ) {}
 
@@ -128,7 +127,7 @@ export class DealRoomMessagesService {
     // the oldest message for the next (older) page.
     page.reverse();
 
-    const activeProvider = (await this.settings.get<string>('translate.provider')) ?? 'off';
+    const translationConfig = await this.translations.getTranslationConfig();
     if (
       actor.role === 'sales' &&
       (await activeCall(this.prisma, roomId, actor.sub)) !== room.supportCalls[0]?.id
@@ -139,10 +138,7 @@ export class DealRoomMessagesService {
       roomId,
       productName: room.sourcingRequest?.title ?? room.title,
       viewerId: actor.sub,
-      translationConfig: {
-        provider: activeProvider,
-        autoTranslateEnabled: activeProvider !== 'off',
-      },
+      translationConfig,
       messages: page.map((row) => ({
         ...this.mapMessage(row, actor.sub, roomId, actor.role),
         senderRole: room.members.find((member) => member.userId === row.senderId)?.role ?? null,

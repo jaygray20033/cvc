@@ -237,7 +237,9 @@ export class GuestRoomController {
     @Query('lang', new ZodValidationPipe(z.enum(['zh', 'vi']))) lang: 'zh' | 'vi',
   ) {
     const { actor } = await this.invites.session(header, id, true);
-    return this.translations.translate(actor, messageId, lang, id);
+    return this.translations.translate(actor, messageId, lang, id, () =>
+      this.invites.session(header, id, true),
+    );
   }
 
   @Post(':id/messages')

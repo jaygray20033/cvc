@@ -260,7 +260,7 @@ describe('J2.3 shared conversation', () => {
       'datetime',
       item.createdAt,
     );
-    await user.click(screen.getByText(labels.buyer.dealRoom.autoTranslateAction));
+    await user.click(screen.getByText(labels.buyer.dealRoom.toVi));
     await user.click(await screen.findByText(labels.dealRoom.retry));
     expect(await screen.findByText('Xưởng & khách')).toBeVisible();
     expect(screen.getByText('工厂 & 买家')).toBeVisible();

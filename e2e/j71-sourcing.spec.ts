@@ -22,6 +22,8 @@ const site = 'http://127.0.0.1:5173';
 const root = 'http://api:3000/api/v1';
 // J7.3: only capture selected QA widgets. Never capture login, claim, invite or full pages.
 const evidence = process.env.RUN_J73 === '1';
+// Only for a production build pointed at the disposable DB, with synthetic messages.
+const chatTranslations = process.env.RUN_J715 === '1';
 async function capture(widget: Locator, name: string, mask: Locator[] = []) {
   if (!evidence) return;
   for (const field of mask) await expect(field.first()).toBeVisible();
@@ -322,7 +324,9 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
           } else {
             await enter(member.page, '/app/supplier/orders/' + deal.orderId);
           }
-          const hello = '样品已准备 ' + mode;
+          const hello = chatTranslations
+            ? '样品已经准备好了，可以在 3 天内发货。'
+            : '样品已准备 ' + mode;
           await enter(sales.page, '/app' + path);
           await expect(sales.page.getByText(requestNo, { exact: false }).first()).toBeVisible();
           if (guest) await sendAcrossReconnect(vendorPage, hello, 'zh');
@@ -347,12 +351,78 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
           await link.click();
           await expect(buyer.page.getByText(hello, { exact: true }).first()).toBeVisible();
           await expect.poll(unread).toBe(0);
-          const response = 'Đã nhận mẫu ' + mode;
+          const response = chatTranslations
+            ? 'Vui lòng báo giá cho 200 chiếc đèn.'
+            : 'Đã nhận mẫu ' + mode;
           if (guest) await send(buyer.page, response);
           else await sendAcrossReconnect(buyer.page, response, 'vi');
           await expect(vendorPage.getByText(response, { exact: true }).first()).toBeVisible({
             timeout: 30000,
           });
+          if (chatTranslations) {
+            const { messages } = await buyer.api<{
+              messages: { id: string; body: string; translations: unknown[] }[];
+            }>(room + '/messages');
+            for (const [page, original, target, qty] of [
+              [buyer.page, hello, 'vi', '3'],
+              [vendorPage, response, 'zh', '200'],
+            ] as const) {
+              const msg = messages.find((m) => m.body === original)!;
+              expect(msg.translations).toHaveLength(0);
+              const article = page
+                .getByText(original, { exact: true })
+                .locator('xpath=ancestor::article[1]');
+              const action = article.getByRole('button', {
+                name: /Dịch sang tiếng|翻译成|Translate to/,
+              });
+              const endpoint = '/messages/' + msg.id + '/translate?lang=' + target;
+              const url = guest && target === 'zh' ? vendorRoom + endpoint : endpoint;
+              const result = page.waitForResponse(
+                (r) => r.url().endsWith(url) && r.request().method() === 'POST',
+                { timeout: 55000 },
+              );
+              await action.click();
+              const res = await result;
+              expect(res.ok(), mode + ' ' + target + ' ' + res.status()).toBe(true);
+              const data = await res.json();
+              expect(data).toMatchObject({
+                provider: 'free',
+                cached: false,
+                lang: target,
+                originalText: original,
+              });
+              expect(data.text).toContain(qty);
+              expect(data.text).toMatch(target === 'zh' ? /报价|价格|报个价|价钱/u : /mẫu/i);
+              expect(data.text).not.toMatch(/⟦|⟧|^\[(vi|zh)\]/);
+              await expect(article.locator('p[lang="' + target + '"]')).toHaveText(data.text, {
+                timeout: 25000,
+              });
+              await expect(article.getByText(original, { exact: true })).toBeVisible();
+              const cached = await (target === 'vi' ? buyer.api : vendor)(
+                url,
+                {},
+                guest && target === 'zh' ? 201 : 200,
+              );
+              expect(cached).toMatchObject({ cached: true, text: data.text });
+              await sales.api(endpoint, {}, 404);
+              test.info().annotations.push({ type: mode + ' ' + target, description: data.text });
+              await capture(article, 'chat-' + mode + '-' + target, [article.locator('header')]);
+            }
+          }
+          if (chatTranslations) {
+            const privateText = 'Liên hệ qa@example.invalid để đặt hàng';
+            await send(buyer.page, privateText);
+            const vendorMessage = vendorPage
+              .getByText(privateText, { exact: true })
+              .locator('xpath=ancestor::article[1]');
+            await vendorMessage
+              .getByRole('button', { name: /Dịch sang tiếng|翻译成|Translate to/ })
+              .click();
+            await expect(
+              vendorMessage.getByText(/thông tin riêng tư|隐私信息|private information/),
+            ).toBeVisible();
+            await expect(vendorMessage.locator('p[lang]')).toHaveCount(0);
+          }
           const calls = new Set<string>();
           for (const attempt of [1, 2]) {
             await sales.api(room + '/messages', undefined, 404);
@@ -407,7 +477,10 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
               await send(buyer.page, flagged);
               await expect(vendorPage.getByText(flagged, { exact: true })).toBeVisible();
               await expect(sales.page.getByText(flagged, { exact: true })).toBeVisible();
-              await expect(sales.page.getByText(/Chỉ nội bộ · Tin nhắn/)).toBeVisible();
+              const flaggedArticle = sales.page
+                .getByText(flagged, { exact: true })
+                .locator('xpath=ancestor::article[1]');
+              await expect(flaggedArticle.getByText(/Chỉ nội bộ · Tin nhắn/)).toBeVisible();
               for (const page of [vendorPage, buyer.page]) {
                 await expect(page.getByText(/Chỉ nội bộ · Tin nhắn|仅内部可见/)).toHaveCount(0);
               }

@@ -410,7 +410,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     await staff
       .getByText('样品已准备 ' + key, { exact: true })
       .locator('xpath=ancestor::article[1]')
-      .getByRole('button', { name: 'Dịch tin nhắn' })
+      .getByRole('button', { name: 'Nhập bản dịch tay' })
       .click();
     await staff.getByPlaceholder('Nhập bản dịch thủ công (vi)').fill('Mẫu đã sẵn sàng ' + key);
     await staff.getByRole('button', { name: 'Lưu bản dịch' }).click();

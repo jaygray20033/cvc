@@ -1,5 +1,11 @@
 # CVC · Kế hoạch triển khai và theo dõi tiến độ Phase H & I
 
+## J7.15 · Dịch tin nhắn Deal Room Việt ↔ Trung · 22/12/2026
+
+- [x] Tách nút dịch máy và nhập bản dịch tay. Giữ nguyên văn, hiển thị bản dịch bên cạnh hoặc bên dưới trên điện thoại. Chỉ chuyển chữ của một tin sau khi bấm và kiểm tra liên hệ. Giữ số lượng, mã hàng và hạn mức. Kiểm tra lại quyền Sales và phiên khách mời khi dịch vụ phản hồi.
+- [x] Chromium trên bản production chạy với DB riêng. Đi từ phiếu đến Deal Room với NCC đăng nhập và NCC qua link 1 lần. Cả hai chiều giữ đúng 200 chiếc đèn và 3 ngày. Kiểm tra bản lưu, chặn dịch tin có email, quyền Sales, hai lượt hỗ trợ và đóng phòng. Google trả 429, Gemini trả 200. OpenRouter được kiểm tra qua mô phỏng.
+- [x] 53 bài API và 24 bài web trên Docker. Lint, kiểm tra kiểu và build đạt. Không đổi schema.
+
 ## J7.14 · Dịch sản phẩm và gian hàng Trung – Việt · 22/12/2026
 
 - [x] Sửa tìm kiếm bản dịch có chữ Đ/đ trên MySQL. Đối chiếu phiên bản còn công khai sau khi lọc. Tự tải lại có giới hạn khi còn trường đang dịch, giữ lựa chọn xem bản gốc.

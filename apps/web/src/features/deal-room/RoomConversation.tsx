@@ -206,6 +206,9 @@ export function RoomConversation({
           {t(connected ? 'buyer.dealRoom.wsOnline' : 'buyer.dealRoom.wsReconnecting')}
         </Badge>
       </header>
+      {current?.translationConfig?.autoTranslateEnabled && !readonly && (
+        <p className="text-xs text-muted">{t('buyer.dealRoom.translationHint')}</p>
+      )}
       {history.isPending && <p role="status">{t('dealRoom.loading')}</p>}
       {history.error && (
         <Notice variant="warning">
@@ -254,6 +257,10 @@ export function RoomConversation({
           const count = msg.readByOthers ?? 0;
           const translations = msg.translations ?? [];
           const failed = translate.isError && translate.variables?.id === msg.id;
+          const code =
+            failed && translate.error instanceof ApiClientError ? translate.error.code : '';
+          const blocked =
+            code === 'CHAT_TRANSLATION_PRIVATE' || code === 'TRANSLATION_QUOTA_EXCEEDED';
           return (
             <article
               key={msg.id}
@@ -291,7 +298,10 @@ export function RoomConversation({
                 {translations.map((tr) => (
                   <div key={tr.lang} className="min-w-0 border-l-2 border-teal/40 pl-3">
                     <small className="font-semibold text-teal">
-                      {t('dealRoom.translation')} · {tr.lang.toUpperCase()}
+                      {tr.source === 'auto'
+                        ? t('buyer.dealRoom.autoTranslateAction')
+                        : t('dealRoom.translation')}{' '}
+                      · {tr.lang.toUpperCase()}
                     </small>
                     <p lang={tr.lang} className="whitespace-pre-wrap">
                       {plain(tr.text)}
@@ -319,14 +329,25 @@ export function RoomConversation({
                 </span>
                 {!readonly &&
                   current?.translationConfig?.autoTranslateEnabled &&
+                  !msg.isSystem &&
+                  (!msg.type || msg.type === 'TEXT') &&
+                  !!msg.body.trim() &&
+                  !blocked &&
                   !translations.some((tr) => tr.lang === lang) && (
                     <button
                       type="button"
                       className="font-semibold text-teal"
                       disabled={translate.isPending}
+                      title={t('buyer.dealRoom.translationHint')}
                       onClick={() => translate.mutate({ id: msg.id, lang })}
                     >
-                      {t('buyer.dealRoom.autoTranslateAction')}
+                      {translate.isPending &&
+                      translate.variables?.id === msg.id &&
+                      !translate.variables.text
+                        ? t('buyer.dealRoom.translating')
+                        : lang === 'zh'
+                          ? t('buyer.dealRoom.toZh')
+                          : t('buyer.dealRoom.toVi')}
                     </button>
                   )}
                 {!readonly && !guestToken && msg.sender && (mine || coordinator) && (
@@ -376,10 +397,16 @@ export function RoomConversation({
               )}
               {failed && (
                 <Notice variant="danger">
-                  {t('dealRoom.translateFailed')}{' '}
-                  <Button size="sm" onClick={() => translate.mutate(translate.variables)}>
-                    {t('dealRoom.retry')}
-                  </Button>
+                  {code === 'CHAT_TRANSLATION_PRIVATE'
+                    ? t('buyer.dealRoom.privateMessage')
+                    : code === 'TRANSLATION_QUOTA_EXCEEDED'
+                      ? t('buyer.dealRoom.translationQuota')
+                      : t('dealRoom.translateFailed')}{' '}
+                  {!blocked && (
+                    <Button size="sm" onClick={() => translate.mutate(translate.variables)}>
+                      {t('dealRoom.retry')}
+                    </Button>
+                  )}
                 </Notice>
               )}
             </article>

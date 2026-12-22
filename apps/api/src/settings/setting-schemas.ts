@@ -64,10 +64,10 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
   // P5.22 / B3: Deal Room auto-translation provider ('off' by default so UI hides
   // the auto-translate button and only manual translations are used until an API key lands).
   'translate.provider': {
-    schema: z.enum(['off', 'stub']),
+    schema: z.enum(['off', 'stub', 'free']),
     defaultValue: process.env.TRANSLATE_PROVIDER === 'stub' ? 'stub' : 'off',
     description:
-      'Nhà cung cấp dịch tin nhắn tự động trong Deal Room (off = tắt dịch tự động, chỉ nhập bản dịch tay; stub = bộ dịch nội bộ kiểm thử).',
+      'Dịch tin nhắn Deal Room khi bấm dịch (off = tắt, free = Việt ↔ Trung qua dịch vụ đã cấu hình, stub = chỉ kiểm thử).',
   },
   'translate.dailyLimit': {
     schema: z.number().int().min(0).max(100_000),
