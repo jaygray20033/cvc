@@ -58,15 +58,19 @@ describeSourcingDb('I4.3 public catalog', () => {
       expect((await get('products/' + slug)).translation.pending).toBe(true);
       await service.record(p.id, { kind: 'failed' });
       expect((await get('products/' + slug)).translation.failed).toBe(true);
-      await service.record(p.id, { kind: 'machine', text: 'Bình giữ nhiệt' });
+      await service.record(p.id, { kind: 'machine', text: 'Bình giữ nhiệt đi kèm Đèn đọc sách' });
       await service.record(s.id, { kind: 'machine', text: 'Sản xuất chuyên nghiệp' });
       const detail = await get('products/' + slug);
       expect(detail).toMatchObject({
         name: '保温杯',
         description: null,
-        translation: { vi: { name: 'Bình giữ nhiệt' }, machine: true },
+        translation: { vi: { name: 'Bình giữ nhiệt đi kèm Đèn đọc sách' }, machine: true },
       });
       expect(JSON.stringify(detail)).not.toMatch(/sourceHash|costPrice|采购价|editorId/);
+      for (const q of ['đèn đọc sách', 'den doc sach']) {
+        const result = await get('products?q=' + encodeURIComponent(q));
+        expect(result.items).toContainEqual(expect.objectContaining({ id: product.id }));
+      }
       const list = await get('products?q=binh%20giu%20nhiet');
       expect(list.items).toContainEqual(expect.objectContaining({ id: product.id }));
       const stores = await get('stores?q=san%20xuat%20chuyen%20nghiep');

@@ -69,6 +69,37 @@ it('falls back while failed and recovers after approval', () => {
   expect(screen.getByText('Bản dịch đã duyệt')).toBeTruthy();
   expect(screen.getByText('Cốc')).toBeTruthy();
 });
+it('keeps the chosen original during background updates and preserves model codes', () => {
+  function Preview({ pending }: { pending: boolean }) {
+    const { value, notice } = useCatalogLanguage({
+      ...product,
+      province: '广东省',
+      name: '星光',
+      moqSummary: '最低订购量为200件',
+      specs: [{ key: '型号', value: 'RD-714' }],
+      translation: { ...product.translation, pending, vi: { moqSummary: 'Tối thiểu 200件' } },
+    });
+    return (
+      <>
+        {notice}
+        <p>
+          {[
+            value.name,
+            value.province,
+            value.moqSummary,
+            value.specs[0]?.key,
+            value.specs[0]?.value,
+          ].join(' ')}
+        </p>
+      </>
+    );
+  }
+  const view = render(<Preview pending />);
+  expect(screen.getByText('星光 Quảng Đông Tối thiểu 200 sản phẩm Mã mẫu RD-714')).toBeTruthy();
+  fireEvent.click(screen.getByText('Xem bản gốc'));
+  view.rerender(<Preview pending={false} />);
+  expect(screen.getByText('星光 广东省 最低订购量为200件 型号 RD-714')).toBeTruthy();
+});
 it('localizes nested store text and media by ID while preserving original previews', () => {
   const source = {
     translation: {

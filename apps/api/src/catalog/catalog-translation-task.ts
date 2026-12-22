@@ -7,6 +7,14 @@ import { protectText, restoreText } from './catalog-text';
 import { catalogRoutes } from './catalog-translation-routes';
 import { CatalogTranslationsService } from './catalog-translations.service';
 
+// Exact supplier terminology that general translation engines commonly misinterpret.
+const glossary = new Map([
+  ['打样周期', 'Thời gian làm mẫu'],
+  ['打样时间', 'Thời gian làm mẫu'],
+  ['灯光颜色', 'Màu ánh sáng'],
+  ['独立纸盒包装', 'Đóng gói từng sản phẩm trong hộp giấy riêng'],
+]);
+
 export abstract class CatalogTranslator {
   abstract translate(text: string): Promise<string>;
 }
@@ -44,6 +52,16 @@ export class CatalogTranslationTask {
         const field = await this.translations.pendingField(id);
         if (!field) return;
         const { text } = protectText(field);
+        const term = glossary.get(text.trim());
+        if (
+          term &&
+          /^(?:specs\.\d+\.(?:key|value)|options\.\d+\.label|profileGroups\.\d+\.fields\.\d+\.(?:label|value))$/.test(
+            field.path,
+          )
+        ) {
+          await this.translations.record(id, { kind: 'machine', text: term });
+          return;
+        }
         if (
           !(await this.redis.reserveQuota(
             'catalog:chars:' + new Date().toISOString().slice(0, 10),

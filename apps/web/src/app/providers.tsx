@@ -7,8 +7,21 @@ import { AppErrorBoundary } from '@/features/errors/ErrorPages';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
 import { initTelemetryAndAnalyticsLifecycle, registerTelemetryTransport } from '@/lib/telemetry';
 
+type CatalogResult = {
+  translation?: { pending: boolean };
+  previewProducts?: CatalogResult[];
+  items?: CatalogResult[];
+};
+function pending(item?: CatalogResult): boolean {
+  return !!(
+    item?.translation?.pending ||
+    item?.previewProducts?.some(pending) ||
+    item?.items?.some(pending)
+  );
+}
+
 export function createAppQueryClient(): QueryClient {
-  return new QueryClient({
+  const client = new QueryClient({
     defaultOptions: {
       queries: {
         // F58 — Sensible TanStack Query cache & GC windows to avoid redundant refetches
@@ -24,6 +37,21 @@ export function createAppQueryClient(): QueryClient {
       },
     },
   });
+  for (const key of ['product', 'products', 'stores', 'store-detail', 'store-products']) {
+    client.setQueryDefaults(['public', key], {
+      refetchInterval: ({ state, queryKey }) => {
+        if (
+          !String(queryKey[2]).startsWith('vi') ||
+          state.status !== 'success' ||
+          state.dataUpdateCount >= 24 ||
+          !pending(state.data as CatalogResult | undefined)
+        )
+          return false;
+        return state.dataUpdateCount <= 6 ? 10000 : 30000;
+      },
+    });
+  }
+  return client;
 }
 
 export function AppProviders({ children }: { children: ReactNode }) {

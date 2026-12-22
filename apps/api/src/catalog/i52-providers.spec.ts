@@ -67,6 +67,17 @@ describe('I5.2 remote catalog adapters with no external network', () => {
         });
     },
   );
+  it.each(['gemini', 'openrouter'] as const)(
+    'decodes a JSON wrapper from %s before checking output',
+    async (provider) => {
+      http.mockResolvedValueOnce(completion(JSON.stringify(output)));
+      await expect(translateRemote({ provider, key }, input)).resolves.toBe(output);
+      http.mockResolvedValueOnce(completion('"Bình giữ nhiệt \\u003cscript\\u003e"'));
+      await expect(translateRemote({ provider, key }, input)).rejects.toThrow(
+        'CATALOG_PROVIDER_UNAVAILABLE',
+      );
+    },
+  );
   it('redacts Google errors, including rate-limit URLs and user data', async () => {
     google.mockRejectedValue(Object.assign(new Error('private text'), { status: 429 }));
     await expect(translateRemote({ provider: 'google' }, input)).rejects.toMatchObject({

@@ -59,7 +59,8 @@ async function aiText(
                 'Chinese catalog text into Vietnamese',
                 'Vietnamese technical text into Simplified Chinese. Keep each leading field marker at the start of its own line and return plain text without quotes',
               )
-            : instructions,
+            : instructions +
+              ' Return plain text without wrapping quotes. Write numbers expressed in Chinese words as Vietnamese words, not digits.',
         },
         { role: 'user', content: JSON.stringify(text) },
       ],
@@ -71,7 +72,14 @@ async function aiText(
     throw new ProviderUnavailable(response.status);
   }
   const result = completion.parse(await response.json());
-  return result.choices[0]!.message.content;
+  const content = result.choices[0]!.message.content;
+  // Some models mirror the input JSON wrapper. Decode once before validating the output.
+  if (!toChinese && content.startsWith('"') && content.endsWith('"') && !text.startsWith('"')) {
+    const decoded: unknown = JSON.parse(content);
+    if (typeof decoded !== 'string') throw new ProviderUnavailable(0);
+    return decoded;
+  }
+  return content;
 }
 
 // Only the protected text leaves the server. Never propagate upstream error bodies or keys.

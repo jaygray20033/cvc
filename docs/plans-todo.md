@@ -1,5 +1,12 @@
 # CVC · Kế hoạch triển khai và theo dõi tiến độ Phase H & I
 
+## J7.14 · Dịch sản phẩm và gian hàng Trung – Việt · 22/12/2026
+
+- [x] Sửa tìm kiếm bản dịch có chữ Đ/đ trên MySQL. Đối chiếu phiên bản còn công khai sau khi lọc. Tự tải lại có giới hạn khi còn trường đang dịch, giữ lựa chọn xem bản gốc.
+- [x] Hiển thị tên tỉnh, nhãn mã mẫu và đơn vị tiếng Việt. Chuẩn hóa một số thuật ngữ sản xuất và xử lý chuỗi JSON do dịch vụ trả về trước khi kiểm tra an toàn. Giữ nguyên tên gian hàng, mã mẫu, số liệu, bản gốc và nội dung ảnh.
+- [x] Docker, MySQL riêng và Chromium trên bản build production. Trước duyệt, khách chưa xem được sản phẩm hoặc gian hàng mới và chưa có tác vụ dịch. Sau duyệt, kiểm tra 7 trường sản phẩm và 13 trường gian hàng, gồm cả mục tự thêm và chú thích ảnh. Thử Google, sau đó gặp 429 thực và chuyển sang Gemini. Dịch lại 8 trường bị bọc trong dấu ngoặc kép bằng quyền Admin vận hành, xác nhận đủ 20/20. Kiểm tra tìm có dấu, không dấu, tên Trung, xem bản gốc và ảnh ở 360 px và 1.410 px.
+- [x] Kiểm thử danh mục, tìm kiếm, dịch vụ dự phòng và giao diện. Không đổi schema, không nạp dữ liệu thử hoặc ghi đè bản dịch cũ trên production.
+
 ## J7.13 · Chuyển dịch vụ dự phòng khi dịch phiếu · 22/12/2026
 
 - [x] Giữ thứ tự Google → Gemini → OpenRouter trong chế độ `free`. Đặt giới hạn 4,5 / 8 / 15 giây cho từng lượt dịch phiếu, kể cả lúc đọc nội dung sau khi đã nhận HTTP 200. Hết thời gian thì hủy yêu cầu và chuyển tiếp. Giữ hạn mức tổng, điều kiện miễn phí và quyền riêng tư.

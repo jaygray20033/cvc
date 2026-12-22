@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 
 import { type Kind, sources } from './catalog-source';
 import { isCatalogTextSafe } from './catalog-text';
@@ -99,21 +99,23 @@ export async function translatedMatches(
   kind: Kind,
   tokens: string[],
 ) {
-  const fk = kind === 'product' ? 'productId' : 'storeId';
-  const hits = await db.catalogTranslation.findMany({
-    where: {
-      ...active,
-      status: { in: ['MACHINE', 'APPROVED'] },
-      [fk]: { not: null },
-      AND: tokens.map((token) => ({ translated: { contains: token } })),
-    },
-    select: { productId: true, storeId: true },
-    distinct: [fk],
-    take: 200,
-  });
+  if (!tokens.length) return variants(db, kind, []);
+  // MySQL unicode_ci folds vowels but treats Vietnamese Đ/đ differently from D/d.
+  const fk = kind === 'product' ? Prisma.sql`productId` : Prisma.sql`storeId`;
+  const matches = tokens.map(
+    (token) =>
+      Prisma.sql`REPLACE(REPLACE(translated, 'đ', 'd'), 'Đ', 'D') LIKE ${'%' + token + '%'}`,
+  );
+  const hits = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT DISTINCT ${fk} AS id FROM catalog_translations
+    WHERE retiredAt IS NULL AND sourceLang = 'zh' AND targetLang = 'vi'
+      AND status IN ('MACHINE', 'APPROVED') AND ${fk} IS NOT NULL
+      AND ${Prisma.join(matches, ' AND ')}
+    LIMIT 200
+  `);
   return variants(
     db,
     kind,
-    hits.map((h) => h[fk]!),
+    hits.map((h) => h.id),
   );
 }

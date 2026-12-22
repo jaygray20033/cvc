@@ -49,6 +49,18 @@ describe('catalog translation jobs', () => {
     });
     expect(f.record).toHaveBeenCalledTimes(1);
   });
+  it('uses exact industry terms for dynamic fields without charging the external quota', async () => {
+    const f = setup();
+    f.pendingField.mockResolvedValueOnce({
+      original: '打样周期',
+      path: 'profileGroups.0.fields.0.label',
+      protectedTerms: [],
+    });
+    await f.task.run('id', true);
+    expect(f.record).toHaveBeenCalledWith('id', { kind: 'machine', text: 'Thời gian làm mẫu' });
+    expect(f.reserveQuota).not.toHaveBeenCalled();
+    expect(f.translate).not.toHaveBeenCalled();
+  });
   it('stops at the quota before translation', async () => {
     const f = setup();
     f.reserveQuota.mockResolvedValue(false);
