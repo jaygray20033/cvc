@@ -183,7 +183,12 @@ export class RfqTranslationService {
       const zh = read(notes, 4000);
       const both = zh === notes ? notes : notes + marker + zh;
       if (zh && both.length <= 4000) internalNotesForCn = both;
-      else partial = true;
+      else {
+        // The next manual retry only submits the visible form, not the original RFQ.
+        if (!internalNotesForCn && notes.length <= 4000 && safe(notes, customer))
+          internalNotesForCn = notes;
+        partial = true;
+      }
     }
     return { normalizedProductNameZh, normalizedSpecs, internalNotesForCn, partial };
   }
@@ -208,9 +213,18 @@ export class RfqTranslationService {
     const key = 'rfq:zh:' + createHash('sha256').update(JSON.stringify(items)).digest('hex');
     const cached = await this.redis.get(key);
     const restore = (result: string) => {
-      const rows = result.split(/\r?\n/u);
+      // Some providers join adjacent lines. Only an empty token denotes a
+      // field boundary. A protected number or model code stays in its row.
+      const rows = result
+        .trim()
+        .replace(/\r\n/gu, '\n')
+        .replace(/⟦(\d+)⟧/gu, (tag: string, id: string, offset: number, source: string) =>
+          tokens[Number(id)] === '' && offset > 0 && source[offset - 1] !== '\n' ? '\n' + tag : tag,
+        )
+        .split('\n');
       if (rows.length !== lines.length) return false;
       const values = rows.map((row, i) => {
+        if (!row.startsWith(lines[i]!.split(' ', 1)[0]!)) return '';
         const placeholders = (v: string) => v.match(/⟦\d+⟧/gu)?.join(',') ?? '';
         if (placeholders(row) !== placeholders(lines[i]!) || /\d/u.test(row.replace(/⟦\d+⟧/gu, '')))
           return '';

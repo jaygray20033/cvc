@@ -57,7 +57,7 @@ async function aiText(
           content: toChinese
             ? instructions.replace(
                 'Chinese catalog text into Vietnamese',
-                'Vietnamese technical text into Simplified Chinese',
+                'Vietnamese technical text into Simplified Chinese. Keep each leading field marker at the start of its own line and return plain text without quotes',
               )
             : instructions,
         },
@@ -88,18 +88,31 @@ export async function translateRemote(
     text.length > 5000
   )
     throw new ProviderUnavailable(0);
+  // Include response parsing in the deadline, even if a client stops
+  // observing the abort signal after returning the HTTP headers.
+  const rfqTimeout = { google: 4500, gemini: 8000, openrouter: 15000 };
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const signal = AbortSignal.timeout(toChinese ? 4500 : 12000);
-    const raw =
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => {
+          reject(new ProviderUnavailable(0));
+          controller.abort();
+        },
+        toChinese ? rfqTimeout[route.provider] : 12000,
+      );
+    });
+    const request =
       route.provider === 'google'
-        ? (
-            await translate(text, {
-              from: toChinese ? 'vi' : 'zh-CN',
-              to: toChinese ? 'zh-CN' : 'vi',
-              fetchOptions: { signal, redirect: 'error', size: 524288 },
-            })
-          ).text
-        : await aiText(route, text, signal, toChinese);
+        ? translate(text, {
+            from: toChinese ? 'vi' : 'zh-CN',
+            to: toChinese ? 'zh-CN' : 'vi',
+            fetchOptions: { signal, redirect: 'error', size: 524288 },
+          }).then((result) => result.text)
+        : aiText(route, text, signal, toChinese);
+    const raw = await Promise.race([request, deadline]);
     const value = raw.trim().replace(/⟦\s*(\d+)\s*⟧/gu, '⟦$1⟧');
     const words = value.replace(/⟦\d+⟧/gu, '');
     if (
@@ -119,5 +132,7 @@ export async function translateRemote(
         ? error.status
         : 0;
     throw new ProviderUnavailable(status);
+  } finally {
+    clearTimeout(timer);
   }
 }

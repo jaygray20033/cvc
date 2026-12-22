@@ -32,7 +32,11 @@ export async function createSourcingFixture(
   const api = request(app.getHttpServer());
   const prisma = app.get(PrismaService);
   const tokens = app.get(TokenService);
-  const key = randomUUID().slice(0, 12);
+  // A UUID prefix can accidentally resemble a phone number in the RFQ name.
+  // Keep it hexadecimal for team IDs, breaking long digit runs only in fixtures.
+  const key = randomUUID()
+    .slice(0, 12)
+    .replace(/(\d{4})/gu, '$1a');
   const productName = 'H7 LED ' + key;
   const productNameZh = '测试灯 ' + key;
   const supplierName = '测试供应商 ' + key;

@@ -1,5 +1,12 @@
 # CVC · Kế hoạch triển khai và theo dõi tiến độ Phase H & I
 
+## J7.13 · Chuyển dịch vụ dự phòng khi dịch phiếu · 22/12/2026
+
+- [x] Giữ thứ tự Google → Gemini → OpenRouter trong chế độ `free`. Đặt giới hạn 4,5 / 8 / 15 giây cho từng lượt dịch phiếu, kể cả lúc đọc nội dung sau khi đã nhận HTTP 200. Hết thời gian thì hủy yêu cầu và chuyển tiếp. Giữ hạn mức tổng, điều kiện miễn phí và quyền riêng tư.
+- [x] Tách lại các dòng bị dịch vụ gộp theo mã trường. Từ chối kết quả sai vị trí, mất mã, thêm số hoặc có thông tin liên hệ. Khi hết dịch vụ, giữ ghi chú tiếng Việt an toàn để Sales thử lại, tiếp tục cảnh báo bản dịch thiếu.
+- [x] Docker và MySQL riêng, 47/47 bài kiểm tra trong 10 bộ. Kiểm tra cả lỗi sau khi nhận tiêu đề HTTP, giới hạn 429, kết quả sai và thử lại. Lint, typecheck và build API đạt.
+- [x] Với bản production chạy riêng, giả lập Google 503 và xác minh Gemini thật trả 200, đội TQ xem được tên, 5 dòng thông số, ghi chú và đúng ảnh được duyệt. Khi cả Google và Gemini trả 503, OpenRouter miễn phí dịch được tên ngắn trong khoảng 2,2 giây. Một số lượt khác trả 429 hoặc quá hạn. Cần kiểm tra bản dịch trước khi chuyển phiếu. Không gửi dữ liệu khách thật, không gây lỗi trên máy chủ đang phục vụ khách.
+
 ## J7.11 · Phiếu tìm nguồn song ngữ và duyệt ảnh · 22/12/2026
 
 - [x] Giữ các dòng đã nhập khi đổi ngành, chuyển từ ngành cha sang ngành con hoặc thêm thông số riêng. Chặn dòng điền dở, tránh lặp đơn vị. Khách xem lại phiếu gốc và tệp. Sales nhận sẵn thông số khi chuẩn hóa. Phiếu gốc trống cần xác minh lại với khách.
