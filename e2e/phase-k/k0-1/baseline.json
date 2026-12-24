@@ -1,0 +1,83 @@
+{
+  "requestNo": "CVC-RFQ-13A01F67AE",
+  "chromium": "159.0.8154.6",
+  "states": [
+    "IN_REVIEW",
+    "WAITING_CUSTOMER_INFO",
+    "IN_REVIEW",
+    "SENT_TO_CN",
+    "CN_ACCEPTED",
+    "CN_QUOTED",
+    "PROPOSALS_PUBLISHED"
+  ],
+  "notices": [
+    "cn sourcing.cn_task_dispatched",
+    "vn sourcing.cn_clarification_asked",
+    "cn sourcing.vn_clarification_replied",
+    "vn sourcing.cn_results_submitted",
+    "buyer sourcing.proposals_published"
+  ],
+  "responses": [
+    "buyer GET /me 200",
+    "vn GET /me 200",
+    "cn GET /me 200",
+    "buyer POST /files/presign 200",
+    "buyer POST /files/:id/confirm 200",
+    "buyer POST /files/presign 200",
+    "buyer POST /files/:id/confirm 200",
+    "buyer POST /sourcing-requests 201",
+    "vn POST /staff/vn-intake/:id/claim 200",
+    "vn GET /staff/vn-intake/:id 200",
+    "vn POST /staff/vn-intake/:id/contact-logs 201",
+    "vn GET /staff/vn-intake/:id 200",
+    "vn POST /staff/vn-intake/:id/contact-logs 201",
+    "vn GET /staff/vn-intake/:id 200",
+    "vn POST /staff/vn-intake/:id/attachments/:id/approve-cn 200",
+    "vn PATCH /staff/vn-intake/:id 200",
+    "vn POST /staff/vn-intake/:id/dispatch-cn 200",
+    "vn GET /staff/vn-intake/:id 200",
+    "cn GET /staff/vn-intake/:id 403",
+    "cn POST /staff/cn-sourcing/:id/accept 200",
+    "vn GET /staff/vn-intake/:id 200",
+    "cn GET /staff/cn-sourcing/:id 200",
+    "cn GET /staff/cn-sourcing/:id/attachments/:id/download 403",
+    "cn POST /staff/cn-sourcing/:id/clarifications 201",
+    "vn POST /staff/vn-intake/:id/clarifications 201",
+    "cn GET /staff/cn-sourcing/:id 200",
+    "cn POST /staff/cn-sourcing/:id/submit-results 200",
+    "vn GET /staff/vn-intake/:id 200",
+    "cn POST /staff/cn-sourcing/:id/submit-results 409",
+    "vn GET /staff/vn-intake/:id/proposal-candidates 200",
+    "vn POST /staff/vn-intake/:id/proposals 201",
+    "vn GET /staff/vn-intake/:id 200",
+    "vn POST /staff/vn-intake/:id/proposals 409",
+    "cn POST /staff/cn-sourcing/:id/submit-results 422",
+    "buyer GET /sourcing-requests/:id/proposals 200"
+  ],
+  "media": {
+    "uploaded": 2,
+    "shared": 1
+  },
+  "candidates": 3,
+  "comparison": [
+    {
+      "unitPriceCny": "4.5",
+      "moq": 100,
+      "incoterms": "EXW",
+      "leadTimeDays": 15
+    },
+    {
+      "unitPriceCny": "4.18",
+      "moq": 500,
+      "incoterms": "EXW",
+      "leadTimeDays": 18
+    },
+    {
+      "unitPriceCny": "4.72",
+      "moq": 1000,
+      "incoterms": "FOB",
+      "leadTimeDays": 12
+    }
+  ],
+  "published": 2
+}

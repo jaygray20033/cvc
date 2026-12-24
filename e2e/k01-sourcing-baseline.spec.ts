@@ -1,0 +1,395 @@
+import { writeFile } from 'node:fs/promises';
+
+import { chromium, expect, type Page, test } from '@playwright/test';
+
+import { createJourney } from '../apps/api/test/j71-fixture';
+
+// Characterization of 0a67283 only. Do not make the old limitations release criteria.
+test.skip(process.env.RUN_K01 !== '1', 'Opt-in baseline on the private j22 stack');
+test.use({ trace: 'off', screenshot: 'off', video: 'off' });
+const site = 'http://127.0.0.1:5173';
+const media = 'http://127.0.0.1:9212';
+const root = 'http://api:3000/api/v1';
+
+type Attachment = { id: string; fileObjectId: string; approvedForCn: boolean };
+type Intake = {
+  customerOriginal: { attachments: Attachment[]; createdAt: string };
+  intakeSheet: { status: string; sla: { isPaused: boolean; slaDueAt: string } };
+};
+type Ticket = {
+  task: {
+    requirement: { attachments: Attachment[]; awaitingReview: number };
+    clarifications: { id: string; resolvedAt: string | null }[];
+  };
+};
+
+async function capture(page: Page, name: string, area = page.locator('main').first()) {
+  // Only the isolated fixture's workspace. Never include the header/session or signed URLs.
+  await expect(area).toBeVisible();
+  const consent = page.getByRole('button', { name: /Chỉ dùng thiết yếu|仅使用必要项/ });
+  if (await consent.isVisible()) {
+    await consent.click();
+    await expect(consent).toBeHidden();
+  }
+  await area.screenshot({
+    path: test.info().outputPath(name + '.png'),
+    animations: 'disabled',
+    style: 'header.sticky { visibility: hidden !important }',
+    mask: [page.getByText(/@cvc\.dev/).filter({ visible: true })],
+    maskColor: '#475569',
+  });
+}
+
+test('K0.1 current RFQ, files, notifications and one-shot publication', async () => {
+  test.setTimeout(300000);
+  expect(process.env.S3_PRESIGN_ENDPOINT).toBe(media);
+  expect(process.env.CATALOG_TRANSLATE_PROVIDER).toBe('off');
+  const browser = await chromium.connect('ws://web:39271');
+  const qa = await createJourney().catch(async (error) => {
+    await browser.close();
+    throw error;
+  });
+  const responses: string[] = [];
+  const states: string[] = [];
+  const notices: string[] = [];
+  try {
+    async function session(user: typeof qa.buyer, role: string) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+      await page.route('**/*', (route) =>
+        [site, media].includes(new URL(route.request().url()).origin)
+          ? route.continue()
+          : route.abort(),
+      );
+      let token = '';
+      async function api<T = unknown>(
+        path: string,
+        data?: unknown,
+        expected = 200,
+        method = data === undefined ? 'GET' : 'POST',
+      ): Promise<T> {
+        const response = await page.request.fetch(root + path, {
+          method,
+          data,
+          headers: token ? { Authorization: 'Bearer ' + token } : {},
+          maxRedirects: 0,
+        });
+        const endpoint = path.split('?')[0].replace(/\/c[a-z0-9]{22,}/g, '/:id');
+        if (endpoint !== '/notifications' && endpoint !== '/auth/login')
+          responses.push(role + ' ' + method + ' ' + endpoint + ' ' + response.status());
+        expect(response.status(), role + ' ' + method + ' ' + endpoint).toBe(expected);
+        return response.json() as Promise<T>;
+      }
+      const login = await api<{ accessToken: string; refreshToken: string }>('/auth/login', {
+        email: user.email,
+        password: user.password,
+      });
+      token = login.accessToken;
+      expect((await api<{ id: string }>('/me')).id).toBe(user.id);
+      await page.addInitScript((refresh) => {
+        if (!sessionStorage.getItem('cvc.session.refresh'))
+          sessionStorage.setItem('cvc.session.refresh', refresh);
+      }, login.refreshToken);
+      async function notice(event: string, key: string, id: string) {
+        await expect
+          .poll(async () => {
+            const { items } = await api<{
+              items: { event: string; data?: Record<string, unknown> }[];
+            }>('/notifications?limit=30');
+            return items.filter((n) => n.event === event && n.data?.[key] === id).length;
+          })
+          .toBe(1);
+        notices.push(role + ' ' + event);
+      }
+      return { page, api, notice };
+    }
+    const buyer = await session(qa.buyer, 'buyer');
+    const vn = await session(qa.sales, 'vn');
+    const cn = await session(qa.cn, 'cn');
+    const mediaFileIds: string[] = [];
+    for (const color of ['teal', 'orange']) {
+      await buyer.page.setContent(
+        '<body style="background:' + color + ';color:white;font:30px sans-serif">QA</body>',
+      );
+      const body = await buyer.page.screenshot({ clip: { x: 0, y: 0, width: 96, height: 80 } });
+      const file = await buyer.api<{ fileId: string; uploadUrl: string }>(
+        '/files/presign',
+        { purpose: 'general', mime: 'image/png', sizeBytes: body.length },
+        200,
+      );
+      expect(new URL(file.uploadUrl).origin).toBe(media);
+      const put = await buyer.page.request.put(file.uploadUrl, {
+        data: body,
+        headers: { 'Content-Type': 'image/png' },
+        maxRedirects: 0,
+      });
+      expect(put.status()).toBe(200);
+      await buyer.api('/files/' + file.fileId + '/confirm', {});
+      mediaFileIds.push(file.fileId);
+      await writeFile(test.info().outputPath('fixture-' + color + '.png'), body);
+    }
+    const productName = 'Đèn bulb LED 10W';
+    const specs = [
+      { label: 'Công suất', value: '10', unit: 'W', key: 'power' },
+      { label: 'Nhiệt độ màu', value: '3500', unit: 'K', key: 'temperature' },
+    ];
+    const { id, requestNo } = await buyer.api<{ id: string; requestNo: string }>(
+      '/sourcing-requests',
+      {
+        productName,
+        categoryId: qa.categoryId,
+        quantity: 10000,
+        contactEmail: qa.buyer.email,
+        structuredSpecs: specs,
+        mediaFileIds,
+        preferredReplyChannels: ['EMAIL'],
+      },
+      201,
+    );
+    const path = '/staff/vn-intake/' + id;
+    const rfq = '/app/buyer/rfqs/' + id;
+    async function inspect(status: string) {
+      const detail = await vn.api<Intake>(path);
+      expect(detail.intakeSheet.status).toBe(status);
+      states.push(status);
+      return detail;
+    }
+    async function open(page: Page, url: string, total: number) {
+      await page.goto(site + url, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await expect(page.getByText(requestNo, { exact: true }).first()).toBeVisible({
+        timeout: 45000,
+      });
+      await expect
+        .poll(() =>
+          page
+            .locator('figure img')
+            .evaluateAll(
+              (images) =>
+                images.filter((i) => i instanceof HTMLImageElement && i.naturalWidth === 96).length,
+            ),
+        )
+        .toBe(total);
+    }
+    await open(buyer.page, rfq, 2);
+    await capture(buyer.page, '01-buyer');
+    await vn.api(path + '/claim', {});
+    const initial = await inspect('IN_REVIEW');
+    expect(
+      Date.parse(initial.intakeSheet.sla.slaDueAt) - Date.parse(initial.customerOriginal.createdAt),
+    ).toBe(48 * 3600000);
+    const files = initial.customerOriginal.attachments;
+    expect(files.map((f) => f.fileObjectId).sort()).toEqual([...mediaFileIds].sort());
+    await vn.api(
+      path + '/contact-logs',
+      { channel: 'EMAIL', summary: 'Xác nhận nhiệt độ màu?', markWaitingCustomerInfo: true },
+      201,
+    );
+    expect((await inspect('WAITING_CUSTOMER_INFO')).intakeSheet.sla.isPaused).toBe(true);
+    await open(vn.page, '/app' + path, 2);
+    await capture(vn.page, '02-vn-waiting');
+    await vn.api(
+      path + '/contact-logs',
+      { channel: 'EMAIL', summary: 'Đã xác nhận 3500 K', resumeInReview: true },
+      201,
+    );
+    expect((await inspect('IN_REVIEW')).intakeSheet.sla.isPaused).toBe(false);
+    await vn.api(path + '/attachments/' + files[0].id + '/approve-cn', {
+      fileObjectId: files[0].fileObjectId,
+      confirmed: true,
+    });
+    await vn.api(
+      path,
+      {
+        normalizedProductNameVi: productName,
+        normalizedProductNameZh: 'LED 球泡灯 10W',
+        confirmedCategoryId: qa.categoryId,
+        targetCnTeamCode: 'CN01',
+        normalizedQuantity: 10000,
+        normalizedUnit: '个',
+        normalizedSpecs: specs.map((s, i) => ({
+          key: 'spec_' + (i + 1),
+          labelVi: s.label,
+          labelZh: i ? '色温' : '功率',
+          valueVi: s.value,
+          valueZh: s.value,
+          unit: s.unit,
+        })),
+        checklistState: {
+          hasClearProductAndCategory: true,
+          hasSufficientSpecsOrSample: true,
+          hasConfirmedPurchaseDemand: true,
+          hasVerifiedCustomerContact: true,
+        },
+      },
+      200,
+      'PATCH',
+    );
+    await open(vn.page, '/app' + path, 2);
+    await expect(vn.page.getByText('Đã cho phép đội TQ xem').first()).toBeVisible();
+    await capture(vn.page, '03-vn-review');
+    const { dispatchedTask } = await vn.api<{ dispatchedTask: { id: string } }>(
+      path + '/dispatch-cn',
+      {},
+    );
+    await inspect('SENT_TO_CN');
+    const task = '/staff/cn-sourcing/' + dispatchedTask.id;
+    await cn.notice('sourcing.cn_task_dispatched', 'taskId', dispatchedTask.id);
+    await cn.api(path, undefined, 403);
+    await cn.api(task + '/accept', {});
+    await inspect('CN_ACCEPTED');
+    const ticket = await cn.api<Ticket>(task);
+    expect(JSON.stringify(ticket).includes(qa.buyer.email)).toBe(false);
+    expect(ticket.task.requirement.attachments.map((f) => f.id)).toEqual([files[0].id]);
+    expect(ticket.task.requirement.awaitingReview).toBe(1);
+    await cn.api(task + '/attachments/' + files[1].id + '/download', undefined, 403);
+    await open(cn.page, '/app' + task, 1);
+    await expect(cn.page.getByText(/色温/).first()).toBeVisible();
+    await capture(cn.page, '04-cn-task');
+    await cn.page
+      .getByText(/3\. (录入供应商|Nhập phương án)/)
+      .first()
+      .click();
+    await expect(cn.page.getByTestId('cn-supplier-option-card-1')).toBeVisible();
+    await capture(cn.page, '05-cn-entry');
+    const asked = await cn.api<Ticket>(
+      task + '/clarifications',
+      { message: '请确认灯头规格' },
+      201,
+    );
+    await vn.notice('sourcing.cn_clarification_asked', 'requestId', id);
+    const question = asked.task.clarifications[0];
+    await vn.api(
+      path + '/clarifications',
+      { message: 'Đui E27', replyToId: question.id, cnTaskId: dispatchedTask.id },
+      201,
+    );
+    await cn.notice('sourcing.vn_clarification_replied', 'taskId', dispatchedTask.id);
+    const answered = await cn.api<Ticket>(task);
+    expect(answered.task.clarifications.find((q) => q.id === question.id)?.resolvedAt).toBeTruthy();
+    expect(JSON.stringify(answered.task.requirement)).not.toContain('E27');
+    const sources = ['1688', 'ALIBABA', 'OTHER_B2B'];
+    const options = sources.map((sourceChannel, i) => ({
+      sourceChannel,
+      legalNameZh: '灯具厂 ' + qa.tag + ' ' + i,
+      unitPriceCny: ['4.50', '4.18', '4.72'][i],
+      quantity: 10000,
+      moq: [100, 500, 1000][i],
+      leadTimeDays: [15, 18, 12][i],
+      incoterms: i === 2 ? 'FOB' : 'EXW',
+      warrantyTerms: i === 2 ? '24 months' : '12 months',
+      ...(i === 0
+        ? {
+            tieredPrices: [
+              { minQty: 100, maxQty: 999, unitPriceCny: '5' },
+              { minQty: 1000, maxQty: 9999, unitPriceCny: '4.8' },
+              { minQty: 10000, unitPriceCny: '4.5' },
+            ],
+          }
+        : { specMatchStatus: 'MINOR_DIFF', specDiffNotes: i === 1 ? '4000 K' : '24 months' }),
+    }));
+    await cn.api(task + '/submit-results', { sourcingChannelsUsed: sources, options });
+    await inspect('CN_QUOTED');
+    await cn.api(
+      task + '/submit-results',
+      { sourcingChannelsUsed: sources, options: [{ ...options[0], unitPriceCny: '4.70' }] },
+      409,
+    );
+    await vn.notice('sourcing.cn_results_submitted', 'requestId', id);
+    const quotes = await vn.api<
+      {
+        id: string;
+        sourceChannel: string;
+        unitPriceCny: string;
+        moq: number;
+        incoterms: string;
+        leadTimeDays: number;
+      }[]
+    >(path + '/proposal-candidates');
+    expect(quotes.map((q) => q.sourceChannel).sort()).toEqual([...sources].sort());
+    await open(vn.page, '/app' + path, 2);
+    quotes.sort((a, b) => sources.indexOf(a.sourceChannel) - sources.indexOf(b.sourceChannel));
+    const comparison = quotes.map(({ unitPriceCny, moq, incoterms, leadTimeDays }) => ({
+      unitPriceCny,
+      moq,
+      incoterms,
+      leadTimeDays,
+    }));
+    expect(comparison).toEqual(
+      options.map(({ unitPriceCny, moq, incoterms, leadTimeDays }) => ({
+        unitPriceCny: unitPriceCny.replace(/(\.\d)0$/, '$1'),
+        moq,
+        incoterms,
+        leadTimeDays,
+      })),
+    );
+    const form = vn.page.locator('#rfq-options');
+    await expect(form.getByRole('checkbox')).toHaveCount(3);
+    await capture(vn.page, '06-vn-return');
+    const proposals = quotes.map((q) => ({
+      quoteId: q.id,
+      priceCny: '5',
+      exchangeRate: '3980',
+      notes: '',
+      specs: specs.map((s, i) => ({
+        key: 'spec_' + (i + 1),
+        offered: q.sourceChannel === 'ALIBABA' && i === 1 ? '4000' : s.value,
+      })),
+    }));
+    for (const [i, q] of proposals.slice(0, 2).entries()) {
+      await form.getByRole('checkbox', { name: new RegExp('灯具厂 ' + qa.tag + ' ' + i) }).check();
+      const field = (suffix: string) =>
+        form.locator('input[name="' + q.quoteId + '-' + suffix + '"]');
+      await field('price').fill(q.priceCny);
+      await field('rate').fill(q.exchangeRate);
+      await field('spec-1').fill(q.specs[1].offered);
+    }
+    await form.getByRole('button', { name: 'Duyệt hồ sơ và bảng phương án' }).click();
+    const send = form.getByRole('button', { name: 'Gửi bảng phương án cho khách hàng' });
+    await expect(send).toBeVisible();
+    await capture(vn.page, '07-vn-preview', form);
+    const publish = vn.page.waitForResponse(
+      (r) => r.url().endsWith(path + '/proposals') && r.request().method() === 'POST',
+    );
+    await send.click();
+    const published = await publish;
+    expect(published.status()).toBe(201);
+    responses.push('vn POST /staff/vn-intake/:id/proposals ' + published.status());
+    await inspect('PROPOSALS_PUBLISHED');
+    await vn.api(path + '/proposals', { reviewed: true, options: proposals.slice(2) }, 409);
+    await cn.api(
+      task + '/submit-results',
+      { sourcingChannelsUsed: sources, options: [{ ...options[0], unitPriceCny: '4.90' }] },
+      422,
+    );
+    await buyer.notice('sourcing.proposals_published', 'requestId', id);
+    const offers = await buyer.api<{ moq: number }[]>('/sourcing-requests/' + id + '/proposals');
+    expect(offers.map((offer) => offer.moq).sort((a, b) => a - b)).toEqual([100, 500]);
+    expect(JSON.stringify(offers)).not.toMatch(/unitPriceCny|legalNameZh|sourceChannel|灯具厂/);
+    await open(buyer.page, rfq, 2);
+    await expect(buyer.page.getByText(/199[., ]000[., ]000/).first()).toBeVisible();
+    await capture(buyer.page, '08-buyer-proposals');
+    await writeFile(
+      test.info().outputPath('baseline.json'),
+      JSON.stringify(
+        {
+          requestNo,
+          chromium: browser.version(),
+          states,
+          notices,
+          responses,
+          media: { uploaded: files.length, shared: ticket.task.requirement.attachments.length },
+          candidates: quotes.length,
+          comparison,
+          published: offers.length,
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+  } finally {
+    try {
+      await qa.close();
+    } finally {
+      await browser.close();
+    }
+  }
+});
