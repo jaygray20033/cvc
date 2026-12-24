@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CVC · K0.3 · Bố cục xử lý phiếu</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f3f6f8;
+        color: #142e3c;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        --green: #086c64;
+        --line: #dbe5e9;
+      }
+      header {
+        background: #132f3c;
+        color: white;
+      }
+      nav,
+      main {
+        max-width: 1230px;
+        margin: auto;
+        padding: 16px 24px;
+      }
+      nav,
+      .bar,
+      .title,
+      .tools,
+      .mobile,
+      footer {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      nav {
+        padding-block: 12px;
+      }
+      nav b {
+        font-size: 22px;
+        letter-spacing: -1px;
+        color: #6cddcb;
+      }
+      nav small,
+      .push {
+        margin-right: auto;
+      }
+      nav small {
+        color: #c6d7de;
+      }
+      button,
+      summary {
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        padding: 10px 14px;
+        border: 1px solid var(--line);
+        background: white;
+        color: var(--green);
+        border-radius: 9px;
+        min-height: 44px;
+      }
+      button:hover,
+      summary:hover {
+        background: #e5f6f2;
+      }
+      nav button {
+        background: transparent;
+        color: white;
+        border-color: #46606b;
+      }
+      nav button[aria-pressed='true'],
+      nav button:hover {
+        color: #103a3a;
+        background: #aff1e1;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(22px, 3vw, 30px);
+        letter-spacing: -0.7px;
+      }
+      h2 {
+        font-size: 17px;
+      }
+      small,
+      .muted,
+      dt {
+        color: #536879;
+        font-size: 13px;
+      }
+      .title {
+        margin: 12px 0 20px;
+      }
+      .chip {
+        border-radius: 7px;
+        font-weight: 650;
+        padding: 5px 10px;
+        color: #006358;
+        background: #dcf5eb;
+        font-size: 13px;
+      }
+      .yellow {
+        background: #fff0d3;
+        color: #874703;
+      }
+      .box,
+      .pair,
+      details,
+      footer {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        margin: 12px 0;
+      }
+      .box,
+      footer,
+      details[open] {
+        padding: 18px;
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        overflow: hidden;
+      }
+      .pair > div {
+        padding: 16px 20px;
+      }
+      .pair > div:first-child {
+        background: #f9fbfc;
+        border-right: 1px solid var(--line);
+      }
+      dl {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin: 12px 0 0;
+      }
+      dd {
+        margin: 4px 0 0;
+        font-weight: 600;
+      }
+      .field {
+        padding: 9px 12px;
+        border: 1px solid #bdcdd5;
+        background: white;
+        border-radius: 7px;
+      }
+      .primary {
+        background: var(--green);
+        color: white;
+      }
+      .primary:hover {
+        background: #06514c;
+      }
+      .tools,
+      footer {
+        position: sticky;
+        z-index: 3;
+        box-shadow: 0 3px 14px #132f3c0d;
+      }
+      .tools {
+        top: 0;
+        background: #e2eeef;
+        border-radius: 12px;
+        padding: 8px;
+      }
+      .tools button {
+        flex: auto;
+      }
+      footer {
+        bottom: 6px;
+        justify-content: flex-end;
+      }
+      .mobile {
+        display: none;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 326px;
+        gap: 16px;
+      }
+      aside.box {
+        align-self: start;
+        position: sticky;
+        top: 80px;
+      }
+      progress {
+        width: 100%;
+        accent-color: var(--green);
+        height: 14px;
+      }
+      .scroll {
+        overflow: auto;
+        max-width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        margin-top: 16px;
+      }
+      table {
+        border-spacing: 0;
+        width: 100%;
+        background: white;
+        text-align: left;
+      }
+      th,
+      td {
+        padding: 15px;
+        min-width: 202px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      th {
+        background: #edf5f6;
+      }
+      tr > :first-child {
+        position: sticky;
+        left: 0;
+        min-width: 120px;
+        width: 145px;
+        background: #edf5f6;
+        box-shadow: 1px 0 var(--line);
+      }
+      dialog {
+        border: 0;
+        border-radius: 16px;
+        max-width: min(92vw, 430px);
+        color: inherit;
+        padding: 24px;
+      }
+      dialog::backdrop {
+        background: #0f303a88;
+      }
+      dialog p,
+      details p,
+      .box p {
+        margin: 10px 0;
+      }
+      dialog button {
+        margin-top: 8px;
+      }
+      dialog div button {
+        width: 100%;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 900px) {
+        .layout,
+        .pair {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .tools {
+          display: none;
+        }
+        .mobile {
+          display: flex;
+          position: sticky;
+          top: 0;
+          background: #f3f6f8;
+          padding: 6px 0;
+          z-index: 3;
+        }
+        aside.box {
+          position: static;
+          margin-top: 0;
+        }
+        .pair > div:first-child {
+          border-bottom: 1px solid var(--line);
+          border-right: 0;
+        }
+        nav,
+        main {
+          padding: 12px;
+        }
+        nav small {
+          width: 70%;
+          flex: auto;
+        }
+        nav button {
+          flex: 1;
+        }
+        nav,
+        footer,
+        .bar,
+        .mobile {
+          gap: 6px;
+        }
+        button,
+        summary {
+          padding: 9px 10px;
+          font-size: 14px;
+        }
+        .box,
+        footer,
+        details[open],
+        .pair > div {
+          padding: 12px;
+        }
+        th,
+        td {
+          padding: 12px 10px;
+          min-width: 174px;
+        }
+        tr > :first-child {
+          min-width: 104px;
+          width: 104px;
+        }
+        footer .push {
+          width: 100%;
+        }
+        footer button {
+          flex: auto;
+        }
+        dl {
+          gap: 8px;
+        }
+        .title {
+          margin-top: 0;
+        }
+        .title .push {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Bản phác thảo">
+        <b>CVC ↗</b><small>K0.3 · Phác thảo nội bộ</small>
+        <button data-view="vn" aria-pressed="true">Sales VN</button
+        ><button data-view="cn" aria-pressed="false">Đội TQ</button
+        ><button data-view="buyer" aria-pressed="false">Khách</button>
+      </nav>
+    </header>
+    <main>
+      <section id="vn">
+        <div class="title">
+          <div class="push">
+            <small>RFQ 024 · Sales VN · An</small>
+            <h1>Đèn bulb LED 10W</h1>
+          </div>
+          <span class="chip">Đang xử lý</span><b>47 giờ 12 phút</b>
+        </div>
+        <div class="bar">
+          <button class="primary" data-note="Đang xem phiếu khách và bản chuẩn hóa.">
+            Phiếu yêu cầu</button
+          ><button
+            data-note="Tin thường không sinh việc. Yêu cầu bổ sung cần trả lời đúng tin và gửi bản sửa đúng nhóm."
+          >
+            Trao đổi nội bộ · 2</button
+          ><button
+            data-note="Mỗi NCC có bốn xác nhận. Bản mới chờ duyệt độc lập với bản khách đã nhận."
+          >
+            Phương án NCC
+          </button>
+        </div>
+        <div class="pair">
+          <div>
+            <small>01 · Bản khách gửi · Chỉ đọc</small>
+            <h2>Đèn bulb LED 10W</h2>
+            <dl>
+              <div>
+                <dt>Ngành hàng</dt>
+                <dd>Đèn LED</dd>
+              </div>
+              <div>
+                <dt>Số lượng</dt>
+                <dd>10.000 cái</dd>
+              </div>
+            </dl>
+          </div>
+          <div>
+            <small>01 · Chuẩn hóa nội bộ</small>
+            <h2>LED 球泡灯 10W</h2>
+            <dl>
+              <div>
+                <dt>Đội nhận</dt>
+                <dd class="field">CN01 · Đèn</dd>
+              </div>
+              <div>
+                <dt>Số lượng</dt>
+                <dd class="field">10.000 个</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+        <div class="pair">
+          <div>
+            <small>02 · Thông số khách gửi</small>
+            <dl>
+              <div>
+                <dt>Công suất</dt>
+                <dd>10 W</dd>
+              </div>
+              <div>
+                <dt>Nhiệt độ màu</dt>
+                <dd>3.500 K</dd>
+              </div>
+            </dl>
+          </div>
+          <div>
+            <small>02 · Thông số chuyển TQ</small>
+            <dl>
+              <div>
+                <dt>功率</dt>
+                <dd class="field">10 W</dd>
+              </div>
+              <div>
+                <dt>色温</dt>
+                <dd class="field">3.500 K</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+        <div class="pair">
+          <div>
+            <small>03 · Tài liệu gốc</small>
+            <h2>Ảnh mẫu và tài liệu</h2>
+            <p>2 ảnh sản phẩm · 1 PDF</p>
+          </div>
+          <div>
+            <small>03 · Quyền xem của CN01</small>
+            <p class="bar">
+              <span class="chip">2 ảnh được chia sẻ</span
+              ><span class="chip yellow">PDF giữ nội bộ</span>
+            </p>
+          </div>
+        </div>
+        <details>
+          <summary>Liên hệ và nhật ký · Chỉ VN</summary>
+          <p>Khách chọn email. Chưa có yêu cầu bổ sung.</p>
+        </details>
+        <footer>
+          <b class="push">Đã kiểm tra 5/5</b
+          ><button data-note="Lưu bản chuẩn hóa, chưa chuyển sang TQ.">Lưu nháp</button
+          ><button
+            class="primary"
+            data-note="Đèn bulb LED 10W · Đèn LED · CN01. Chỉ chuyển 2 ảnh đã duyệt."
+          >
+            Xác nhận chuyển
+          </button>
+        </footer>
+      </section>
+      <section id="cn" hidden>
+        <div class="title">
+          <div class="push">
+            <small>RFQ 024 · CN01 · 中文 / VI</small>
+            <h1>LED 球泡灯 10W</h1>
+          </div>
+          <span class="chip">Đã nhận việc</span><b>46 giờ 05 phút</b>
+        </div>
+        <section class="box bar">
+          <div class="push">
+            <h2>10.000 cái · 3.500 K · 2 ảnh</h2>
+            <p class="muted">Giá tham khảo 4,50 CNY/cái</p>
+          </div>
+          <button data-note="Bản chỉ đọc từ VN. 10 W, 3.500 K, hai ảnh đã duyệt.">
+            Phiếu khách
+          </button>
+        </section>
+        <div class="tools">
+          <button data-note="Tìm theo tỉnh, thành phố và cụm ngành.">Tỉnh và cụm ngành</button
+          ><button data-note="Đánh dấu kênh đã tra, không tạo báo giá.">Kênh tìm nguồn</button
+          ><button data-note="Dùng lại hồ sơ và xem lịch sử giá.">Kho NCC</button
+          ><button data-note="Sao chép mẫu hỏi VI hoặc ZH đã lọc thông tin.">Mẫu hỏi giá</button
+          ><button data-note="Gửi tin thường hoặc mở yêu cầu bổ sung theo nhóm.">Hỏi VN</button>
+        </div>
+        <div class="mobile">
+          <button id="openTools">Công cụ</button><button id="ask">Hỏi VN</button
+          ><button id="progress" class="push">75% · Thiếu D</button>
+        </div>
+        <div class="layout">
+          <div class="box">
+            <div class="bar">
+              <h2 class="push">NCC 02 · XH-5W</h2>
+              <span class="chip yellow">Đang nhập</span>
+            </div>
+            <p class="muted">A · Hồ sơ ✓   B · Sản phẩm ✓   C · Báo giá ✓</p>
+            <dl>
+              <div>
+                <dt>Khách yêu cầu</dt>
+                <dd>3.500 K</dd>
+              </div>
+              <div>
+                <dt>NCC đề xuất</dt>
+                <dd class="chip yellow">4.000 K</dd>
+              </div>
+              <div>
+                <dt>Đơn giá</dt>
+                <dd>4,18 CNY</dd>
+              </div>
+              <div>
+                <dt>Thành tiền</dt>
+                <dd>41.800 CNY</dd>
+              </div>
+            </dl>
+            <p>Đã xác nhận với xưởng. Mẫu 3.500 K chưa có sẵn.</p>
+            <details open id="verify">
+              <summary>D · Xác minh 5/6</summary>
+              <p>Còn thiếu xác nhận năng lực cung ứng 10.000 cái.</p>
+            </details>
+          </div>
+          <aside class="box">
+            <h2>Tiến độ NCC 02 · 75%</h2>
+            <progress value="75" max="100"></progress>
+            <p>NCC 01 · Sẵn sàng gửi</p>
+            <p>NCC 02 · Thiếu mục D</p>
+            <p>NCC 03 · Sẵn sàng gửi</p>
+            <button
+              data-note="Đối chiếu giá, MOQ, thời gian, điều kiện giao và thông số khác biệt."
+            >
+              So sánh 3 phương án
+            </button>
+          </aside>
+        </div>
+        <footer>
+          <button data-note="Giữ nguyên thẻ đang nhập.">Lưu nháp</button
+          ><button data-note="Chỉ chọn phương án đủ điều kiện.">Xem trước</button
+          ><button
+            class="primary"
+            data-note="Có thể chọn NCC 01 và 03. NCC 02 tiếp tục hoàn thiện."
+          >
+            Gửi về VN
+          </button>
+        </footer>
+      </section>
+      <section id="buyer" hidden>
+        <div class="title">
+          <div class="push">
+            <small>RFQ 024 · Bảng đã nhận</small>
+            <h1>So sánh phương án</h1>
+          </div>
+          <span class="chip">2 phương án</span>
+        </div>
+        <p>Đèn bulb LED 10W · 10.000 cái</p>
+        <div class="scroll" tabindex="0" aria-label="So sánh hai nhà cung cấp">
+          <table>
+            <thead>
+              <tr>
+                <th>Tiêu chí</th>
+                <th>Xưởng An Minh</th>
+                <th>Xưởng Lam Hải</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th>Địa chỉ</th>
+                <td>Trung Sơn, Quảng Đông</td>
+                <td>Ninh Ba, Chiết Giang</td>
+              </tr>
+              <tr>
+                <th>Chứng nhận</th>
+                <td>CE</td>
+                <td>RoHS</td>
+              </tr>
+              <tr>
+                <th>Đơn giá dự kiến</th>
+                <td>5 CNY · 19.900 ₫</td>
+                <td>6 CNY · 23.880 ₫</td>
+              </tr>
+              <tr>
+                <th>Tổng dự kiến</th>
+                <td><b>199.000.000 ₫</b></td>
+                <td><b>238.800.000 ₫</b></td>
+              </tr>
+              <tr>
+                <th>Giao hàng</th>
+                <td>EXW · 15 ngày</td>
+                <td>FOB · 12 ngày</td>
+              </tr>
+              <tr>
+                <th>Bảo hành</th>
+                <td>12 tháng</td>
+                <td>24 tháng</td>
+              </tr>
+              <tr>
+                <th>Thao tác</th>
+                <td>
+                  <button data-note="Kiểm tra lại phiên bản An Minh trước khi chọn.">
+                    Chọn An Minh
+                  </button>
+                </td>
+                <td>
+                  <button data-note="Kiểm tra lại phiên bản Lam Hải trước khi chọn.">
+                    Chọn Lam Hải
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <p class="muted">Dữ liệu minh họa · Các nút chỉ mô tả thao tác, không gửi dữ liệu.</p>
+    </main>
+    <dialog>
+      <h2></h2>
+      <div></div>
+      <p></p>
+      <form method="dialog"><button class="primary">Đóng</button></form>
+    </dialog>
+    <script>
+      const dialog = document.querySelector('dialog');
+      function show(title, text, tools = false) {
+        dialog.querySelector('h2').textContent = title;
+        dialog.querySelector('p').textContent = text;
+        const list = dialog.querySelector('div');
+        list.replaceChildren();
+        if (tools)
+          document.querySelectorAll('.tools button').forEach((b) => list.append(b.cloneNode(true)));
+        if (!dialog.open) dialog.showModal();
+      }
+      document.addEventListener('click', (e) => {
+        const button = e.target.closest('button');
+        if (!button) return;
+        if (button.dataset.view) {
+          document
+            .querySelectorAll('main > section')
+            .forEach((s) => (s.hidden = s.id !== button.dataset.view));
+          document
+            .querySelectorAll('nav button')
+            .forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+          window.scrollTo(0, 0);
+        }
+        if (button.dataset.note) show(button.textContent, button.dataset.note);
+        if (button.id === 'openTools') show('Công cụ', '', true);
+        if (button.id === 'ask')
+          show('Hỏi VN', document.querySelector('.tools button:last-child').dataset.note);
+        if (button.id === 'progress') {
+          const d = document.querySelector('#verify');
+          d.open = true;
+          d.scrollIntoView({ block: 'center' });
+        }
+      });
+    </script>
+  </body>
+</html>

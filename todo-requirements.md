@@ -9,7 +9,7 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 
 | Nhóm      | Hạng mục                                    | Đã đạt / tổng |
 | --------- | ------------------------------------------- | ------------: |
-| [K0](#k0) | Đối chiếu và chốt phạm vi                   |           2/3 |
+| [K0](#k0) | Đối chiếu và chốt phạm vi                   |           3/3 |
 | [K1](#k1) | Dữ liệu, quyền và phiên bản                 |           0/5 |
 | [K2](#k2) | Sales Việt Nam tiếp nhận và chuyển phiếu    |           0/6 |
 | [K3](#k3) | Trao đổi VN ↔ TQ và bổ sung phiếu           |           0/4 |
@@ -19,9 +19,9 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           0/6 |
 | [K8](#k8) | Phía khách, thông báo và tương thích        |           0/4 |
 | [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           0/4 |
-| **Tổng**  | **10 nhóm**                                 |      **2/54** |
+| **Tổng**  | **10 nhóm**                                 |      **3/54** |
 
-**Tiếp theo là K0.3.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
+**K0 hoàn tất. Tiếp theo là K1.1.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
 
 - **P0** — Phải có để luồng chính chạy đúng, bảo vệ dữ liệu và tránh gửi nhầm.
 - **P1** — Hoàn thiện công cụ, giao diện và vận hành. Vẫn thuộc phạm vi nghiệm thu.
@@ -78,7 +78,7 @@ Chủ dự án xác nhận 8/8 ngày 24/12/2026. Xem [bảng quyền, ngoại l�
 
 - [x] **K0.1 · P0 · Lập bộ đối chứng trước khi sửa** (VN 1–3, 33, TQ 1–4, 24). [Biên bản, ảnh và đối chiếu 7 tình huống VN + 3 thẻ TQ](e2e/phase-k/k0-1/README.md) · [Kết quả API](e2e/phase-k/k0-1/baseline.json) · [Playwright](e2e/k01-sourcing-baseline.spec.ts). Xác nhận trên DB riêng với ba tài khoản. Bản hiện tại đóng yêu cầu sau lời đáp, chặn gửi thêm và chặn cập nhật sau công bố. Theo dõi ở K3, K5 và K7.
 - [x] **K0.2 · P0 · Chốt quyền và các trường hợp ngoại lệ** (Q1–Q8). [Bảng quyền và tình huống cho phép, từ chối](docs/decisions-k0-2.md). Đã gắn mã quyết định vào các việc phụ thuộc, kiểm tra 4 ca hiện trạng trên MySQL riêng.
-- [ ] **K0.3 · P1 · Chốt bố cục và từ điển trạng thái** (hai demo). Đối chiếu ảnh desktop, phác thảo cách xếp cột trên điện thoại, thuật ngữ VI/ZH và bản EN hiện có. Phân biệt “Đang chờ khách”, “Chờ TQ bổ sung”, “Đã gửi VN”, “Đã duyệt chờ gửi”, “Đã gửi khách”, “Có bản mới”. Xác nhận đề xuất khác mẫu trước khi triển khai.
+- [x] **K0.3 · P1 · Chốt bố cục và từ điển trạng thái**. [Đối chiếu desktop và từ điển VI/ZH/EN](docs/k0-3-layout.md) · [Phác thảo tương tác](docs/k0-3-layout.html). Đã chốt cách xếp theo nhóm VN, nút Công cụ và lối tắt Hỏi VN, tiến độ TQ và cột tiêu chí cố định trên mobile.
 
 <a id="k1"></a>
 
@@ -211,5 +211,6 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | ---------- | ------------ | --------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | 24/12/2026 | K0.1         | Codex     | Đạt        | Docker `cvc_j22` · [1/1 Playwright, 8 ảnh màn hình, 2 tệp QA, 5 thông báo](e2e/phase-k/k0-1/README.md) · mốc ứng dụng `0a67283` | `feat/k0-1-sourcing-baseline` · tiếp theo K0.2  |
 | 24/12/2026 | K0.2         | Codex     | Đạt        | [8/8 quyết định, 4/4 ca tích hợp MySQL cvc_j22](docs/decisions-k0-2.md)                                                         | feat/k0-2-sourcing-permissions · tiếp theo K0.3 |
+| 24/12/2026 | K0.3         | Codex     | Đạt        | [9/9 lượt kiểm tra bố cục, 27 nhãn hiện có, 4/4 ca MySQL riêng](docs/k0-3-layout.md)                                            | feat/k0-3-sourcing-layout · tiếp theo K1.1      |
 
 **Điều kiện tick** — Đạt tiêu chí của mã, có bằng chứng và đã xử lý điểm cần chốt liên quan. Với mã triển khai, chạy lint, typecheck và test liên quan trong Docker, cập nhật tài liệu nếu đổi API hoặc dữ liệu, ghi commit riêng kèm mã. Với mã phân tích hoặc nghiệm thu, gắn biên bản hoặc kết quả đối chiếu. Ghi riêng mốc lên production sau khi triển khai và kiểm tra thực tế.
