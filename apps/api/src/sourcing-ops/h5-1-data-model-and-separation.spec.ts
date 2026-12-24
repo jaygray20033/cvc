@@ -442,7 +442,11 @@ describe('H5.1 — VN <-> CN Sourcing Data Model, 48h SLA, Checklist & Strict Da
       expect(tasks).toHaveLength(1);
       expect(cnTaskFindMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { teamCode: { in: ['CN01'] } },
+          where: {
+            request: { deletedAt: null },
+            OR: [{ acceptedByCnUserId: null }, { acceptedByCnUserId: cnActor.sub }],
+            teamCode: { in: ['CN01'] },
+          },
           select: CN_SOURCING_TASK_SELECT,
         }),
       );

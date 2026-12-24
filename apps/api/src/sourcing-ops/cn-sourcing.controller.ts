@@ -123,7 +123,8 @@ export class CnSourcingController {
   saveProgress(
     @CurrentUser() user: AccessPayload,
     @Param('taskId') taskId: string,
-    @Body(new ZodValidationPipe(cnSaveProgressSchema)) body: CnSaveProgressInput,
+    @Body(new ZodValidationPipe(cnSaveProgressSchema.required({ expectedVersion: true })))
+    body: CnSaveProgressInput,
   ) {
     return this.cnSourcing.saveProgress(user, taskId, body);
   }
@@ -137,7 +138,8 @@ export class CnSourcingController {
   submitResultsToVn(
     @CurrentUser() user: AccessPayload,
     @Param('taskId') taskId: string,
-    @Body(new ZodValidationPipe(cnSubmitResultsSchema)) body: CnSubmitResultsInput,
+    @Body(new ZodValidationPipe(cnSubmitResultsSchema.refine((x) => !!x.expectedVersion)))
+    body: CnSubmitResultsInput,
   ) {
     return this.cnSourcing.submitResultsToVn(user, taskId, body);
   }

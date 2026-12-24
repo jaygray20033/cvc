@@ -27,7 +27,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         f.api
           .post(path + '/submit-results')
           .set(f.cn.auth)
-          .send({ sourcingChannelsUsed: ['1688'], options });
+          .send({ expectedVersion: f.versions.get(path), sourcingChannelsUsed: ['1688'], options });
       const foreign = await document(f.vn.id);
       const license = await document(f.cn.id);
       const card = await document(f.cn.id);
@@ -169,7 +169,11 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         f.api
           .post(path + '/submit-results')
           .set(f.cn.auth)
-          .send({ sourcingChannelsUsed: ['1688', 'ALIBABA', 'INTERNAL_DB'], options });
+          .send({
+            expectedVersion: f.versions.get(path),
+            sourcingChannelsUsed: ['1688', 'ALIBABA', 'INTERNAL_DB'],
+            options,
+          });
       await send(taskPath, [{ ...basic, sourceChannel: '1688', validUntil: '2027-02-30' }]).expect(
         400,
       );
@@ -254,7 +258,11 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         f.api
           .post(taskPath + '/submit-results')
           .set(f.cn.auth)
-          .send({ options, sourcingChannelsUsed: ['1688'] });
+          .send({
+            expectedVersion: f.versions.get(taskPath),
+            options,
+            sourcingChannelsUsed: ['1688'],
+          });
       await submit([option, { ...option, existingWarehouseSupplierId: 'missing-' + f.key }]).expect(
         404,
       );

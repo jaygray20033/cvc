@@ -154,7 +154,8 @@ export class VnIntakeController {
   updateSheet(
     @CurrentUser() user: AccessPayload,
     @Param('requestId') requestId: string,
-    @Body(new ZodValidationPipe(updateVnIntakeSheetSchema)) body: UpdateVnIntakeSheetInput,
+    @Body(new ZodValidationPipe(updateVnIntakeSheetSchema.required({ expectedVersion: true })))
+    body: UpdateVnIntakeSheetInput,
   ) {
     return this.vnIntake.updateSheet(user, requestId, body);
   }
@@ -181,7 +182,8 @@ export class VnIntakeController {
   dispatchToCn(
     @CurrentUser() user: AccessPayload,
     @Param('requestId') requestId: string,
-    @Body(new ZodValidationPipe(dispatchToCnSchema)) body: DispatchToCnInput,
+    @Body(new ZodValidationPipe(dispatchToCnSchema.required({ expectedVersion: true })))
+    body: DispatchToCnInput,
   ) {
     return this.vnIntake.dispatchToCn(user, requestId, body);
   }

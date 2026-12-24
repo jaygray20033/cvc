@@ -10,7 +10,7 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | Nhóm      | Hạng mục                                    | Đã đạt / tổng |
 | --------- | ------------------------------------------- | ------------: |
 | [K0](#k0) | Đối chiếu và chốt phạm vi                   |           3/3 |
-| [K1](#k1) | Dữ liệu, quyền và phiên bản                 |           2/5 |
+| [K1](#k1) | Dữ liệu, quyền và phiên bản                 |           3/5 |
 | [K2](#k2) | Sales Việt Nam tiếp nhận và chuyển phiếu    |           0/6 |
 | [K3](#k3) | Trao đổi VN ↔ TQ và bổ sung phiếu           |           0/4 |
 | [K4](#k4) | Không gian làm việc và công cụ tìm nguồn TQ |           0/6 |
@@ -19,9 +19,9 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           0/6 |
 | [K8](#k8) | Phía khách, thông báo và tương thích        |           0/4 |
 | [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           0/4 |
-| **Tổng**  | **10 nhóm**                                 |      **5/54** |
+| **Tổng**  | **10 nhóm**                                 |      **6/54** |
 
-**Đã hoàn thành K1.2. Tiếp theo là K1.3.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
+**Đã hoàn thành K1.3. Tiếp theo là K1.4.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
 
 - **P0** — Phải có để luồng chính chạy đúng, bảo vệ dữ liệu và tránh gửi nhầm.
 - **P1** — Hoàn thiện công cụ, giao diện và vận hành. Vẫn thuộc phạm vi nghiệm thu.
@@ -86,7 +86,7 @@ Chủ dự án xác nhận 8/8 ngày 24/12/2026. Xem [bảng quyền, ngoại l�
 
 - [x] **K1.1 · P0 · Tách vòng đời phiếu và phương án** (VN 12–18, 25–42, TQ 23–26). Vẽ bảng chuyển trạng thái dùng chung cho phiếu, yêu cầu bổ sung, từng phương án và đợt gửi. Phân biệt bản gốc khách, bản VN đang sửa, bản VN đã chuyển, bản TQ đã giao, bản Sales đang duyệt và bản khách đã nhận. Mỗi lần gửi lưu bản cố định có số phiên bản, người, thời điểm và bản trước. Bản nháp không đổi bản đã gửi. [Áp dụng Q2, Q3, Q7, Q8](#chot). [Bảng chuyển trạng thái](docs/k1-1-lifecycle.md) · [Kiểm thử](apps/api/src/sourcing-ops/k11-lifecycle.spec.ts).
 - [x] **K1.2 · P0 · Bổ sung cấu trúc lưu trữ** (sau K1.1). Lưu lượt trao đổi, người nói, tệp nguồn, phiên bản và quyền theo chiều chia sẻ, yêu cầu gắn nhóm hoặc NCC, checklist theo phiên bản, đợt gửi và các thành viên của đợt. Liên kết được phiếu → tác vụ → NCC → sản phẩm → lần báo giá → phương án cho khách. Migration chỉ thêm mới. Kiểm tra phiếu cũ 4/4, đã chuyển, đã gửi một phần, đã có deal. Không suy diễn xác nhận an toàn tệp hoặc phát lại thông báo cũ. [Áp dụng Q2, Q6, Q7](#chot). [Cấu trúc và biên bản](docs/k1-2-storage.md).
-- [ ] **K1.3 · P0 · Ràng buộc thao tác trên máy chủ** (VN 3, 12, TQ 20, 23). Khóa nhận phiếu cho một người, xác minh người phụ trách, đội và quyền đối tượng ở cả API, tệp, thông báo và kết nối thời gian thực. Chặn ghi đè khi hai tab sửa cùng phiên bản, trả lỗi có cách tải lại. Gửi hai lần cùng nội dung chỉ tạo một đợt, một lịch sử, một bộ thông báo. Nếu ghi lỗi giữa chừng, không có đợt gửi dở. [Áp dụng Q3, Q8](#chot).
+- [x] **K1.3 · P0 · Ràng buộc thao tác trên máy chủ** (VN 3, 12, TQ 20, 23). Khóa nhận phiếu cho một người, xác minh người phụ trách, đội và quyền đối tượng ở cả API, tệp, thông báo và kết nối thời gian thực. Chặn ghi đè khi hai tab sửa cùng phiên bản, trả lỗi có cách tải lại. Gửi hai lần cùng nội dung chỉ tạo một đợt, một lịch sử, một bộ thông báo. Nếu ghi lỗi giữa chừng, không có đợt gửi dở. [Áp dụng Q3, Q8](#chot). [Giao thức và kiểm thử](docs/k1-3-commands.md).
 - [ ] **K1.4 · P0 · Quyền tệp theo lần gửi** (VN 8–10, 23, 38). Mỗi quyết định gắn đúng tệp và phiên bản, người duyệt, thời gian và phạm vi. Kiểm tra quyền cả xem trước, ảnh nhỏ, mở bản gốc và tải. Không cho đoán mã tệp để truy cập chéo. Thay tệp cùng tên vẫn phải duyệt lại. Kiểm tra đường dẫn hết hạn, thu hồi và tệp cũ theo Q6. [Áp dụng Q6](#chot).
 - [ ] **K1.5 · P0 · Đồng hồ 48 giờ và nhật ký** (VN 5–7, 30). Dùng thời gian máy chủ, ghi thời điểm dừng, tiếp tục, tổng chờ qua nhiều vòng và thời điểm gửi khách hợp lệ lần đầu. Kiểm tra khoảng chờ dài, tải lại, hai sự kiện trùng và quá hạn. Gửi TQ, lưu nháp, duyệt và gửi bổ sung không được đặt lại đồng hồ. Ghi hành động và phiên bản, tránh ghi nội dung nhạy cảm vào log kỹ thuật. [Áp dụng Q4](#chot).
 
@@ -214,5 +214,6 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 24/12/2026 | K0.3         | Codex     | Đạt        | [9/9 lượt kiểm tra bố cục, 27 nhãn hiện có, 4/4 ca MySQL riêng](docs/k0-3-layout.md)                                            | feat/k0-3-sourcing-layout · tiếp theo K1.1      |
 | 24/12/2026 | K1.1         | Codex     | Đạt        | [13/13 ca, gồm ghi đọc JSON qua bảng tạm MySQL cvc_j22](docs/k1-1-lifecycle.md)                                                 | feat/k1-1-sourcing-lifecycle · tiếp theo K1.2   |
 | 24/12/2026 | K1.2         | Codex     | Đạt        | [17/17 ca, kiểm tra nâng cấp 26 phiếu cũ](docs/k1-2-storage.md)                                                                 | feat/k1-2-sourcing-storage · tiếp theo K1.3     |
+| 25/12/2026 | K1.3         | Codex     | Đạt        | [53/53 ca API và nghiệp vụ, 13/13 ca giao diện](docs/k1-3-commands.md)                                                          | feat/k1-3-sourcing-commands · tiếp theo K1.4    |
 
 **Điều kiện tick** — Đạt tiêu chí của mã, có bằng chứng và đã xử lý điểm cần chốt liên quan. Với mã triển khai, chạy lint, typecheck và test liên quan trong Docker, cập nhật tài liệu nếu đổi API hoặc dữ liệu, ghi commit riêng kèm mã. Với mã phân tích hoặc nghiệm thu, gắn biên bản hoặc kết quả đối chiếu. Ghi riêng mốc lên production sau khi triển khai và kiểm tra thực tế.

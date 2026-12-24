@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { Prisma } from '@prisma/client';
 
 import { ErrorCode } from '../common/errors/error-codes';
 import { MailService } from '../common/mail/mail.service';
@@ -9,6 +10,7 @@ import { assertOwned } from '../common/policies/ownership';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
+import { hiddenSourcingNotices, mayDeliver } from '../sourcing-ops/sourcing-notice';
 import {
   ACTIVE_NOTIFICATION_CHANNELS,
   NOTIFICATION_CHANNELS,
@@ -49,6 +51,17 @@ export class NotificationsService {
   }
 
   async emit(event: string, userId: string, data: Record<string, unknown> = {}): Promise<void> {
+    const deliver = await this.stage(this.prisma, event, userId, data);
+    await deliver();
+  }
+
+  async stage(
+    db: Prisma.TransactionClient,
+    event: string,
+    userId: string,
+    data: Record<string, unknown>,
+  ) {
+    if (!(await mayDeliver(db, userId, event, data))) return async () => {};
     const template = NOTIFICATION_TEMPLATES[event];
     const mandatory = Boolean(template?.mandatory);
     const unsubscribeUrl = mandatory ? null : this.buildUnsubscribeUrl(userId);
@@ -60,83 +73,94 @@ export class NotificationsService {
           emailSubject: 'CVC — Thông báo',
         };
 
-    const prefs = await this.getPreferences(userId);
+    const prefs =
+      db === this.prisma
+        ? await this.getPreferences(userId)
+        : ((await db.notificationPreference.findUnique({ where: { userId } })) ?? {
+            inApp: true,
+            email: true,
+          });
 
     // In-app row unless the user opted out of in_app for this non-mandatory event.
     const inAppAllowed = mandatory || prefs.inApp;
-    if (inAppAllowed) {
-      const row = await this.prisma.notification.create({
-        data: {
-          userId,
+    const row = inAppAllowed
+      ? await db.notification.create({
+          data: {
+            userId,
+            event,
+            title: rendered.title,
+            body: rendered.body,
+            data: data as object,
+          },
+        })
+      : null;
+    return async () => {
+      if (!(await mayDeliver(this.prisma, userId, event, data))) return;
+      if (row) {
+        this.realtime.toUser(userId, 'notification.new', {
+          id: row.id,
           event,
-          title: rendered.title,
-          body: rendered.body,
-          data: data as object,
-        },
-      });
-      this.realtime.toUser(userId, 'notification.new', {
-        id: row.id,
-        event,
-        title: rendered.title,
-        body: rendered.body,
-        data,
-        isMandatory: mandatory,
-        createdAt: row.createdAt,
-      });
-    }
-
-    // Email channel (`MailService` enqueues onto BullMQ with quota & priority).
-    const globalEmailEnabled = mandatory
-      ? true
-      : await this.settings.get<boolean>('notifications.emailEnabled');
-    const emailAllowed =
-      Boolean(template?.channels.includes('email')) &&
-      globalEmailEnabled &&
-      (mandatory || prefs.email);
-
-    if (emailAllowed && rendered.emailSubject) {
-      try {
-        await this.sendEmail({
-          userId,
-          event,
-          mandatory,
-          subject: rendered.emailSubject,
-          html: rendered.emailHtml ?? `<p>${rendered.body}</p>`,
-          text: rendered.emailText ?? rendered.body,
-        });
-      } catch (error) {
-        this.logger.error(
-          { err: error instanceof Error ? error.message : String(error), event },
-          'notification email failed',
-        );
-      }
-    }
-
-    // Future plug-in channels via `NotificationChannel` seam (Backlog).
-    for (const channel of this.extraChannels) {
-      try {
-        await channel.send({
-          userId,
-          event,
-          mandatory,
           title: rendered.title,
           body: rendered.body,
           data,
-          emailSubject: rendered.emailSubject,
-          emailHtml: rendered.emailHtml,
-          emailText: rendered.emailText,
+          isMandatory: mandatory,
+          createdAt: row.createdAt,
         });
-      } catch (error) {
-        this.logger.error(
-          {
-            channel: channel.name,
-            event,
-            err: error instanceof Error ? error.message : String(error),
-          },
-          'extra notification channel failed',
-        );
       }
-    }
+
+      // Email channel (`MailService` enqueues onto BullMQ with quota & priority).
+      const globalEmailEnabled = mandatory
+        ? true
+        : await this.settings.get<boolean>('notifications.emailEnabled');
+      const emailAllowed =
+        Boolean(template?.channels.includes('email')) &&
+        globalEmailEnabled &&
+        (mandatory || prefs.email);
+
+      if (emailAllowed && rendered.emailSubject) {
+        try {
+          await this.sendEmail({
+            userId,
+            event,
+            mandatory,
+            subject: rendered.emailSubject,
+            html: rendered.emailHtml ?? `<p>${rendered.body}</p>`,
+            text: rendered.emailText ?? rendered.body,
+          });
+        } catch (error) {
+          this.logger.error(
+            { err: error instanceof Error ? error.message : String(error), event },
+            'notification email failed',
+          );
+        }
+      }
+
+      // Future plug-in channels via `NotificationChannel` seam (Backlog).
+      for (const channel of this.extraChannels) {
+        try {
+          await channel.send({
+            userId,
+            event,
+            mandatory,
+            title: rendered.title,
+            body: rendered.body,
+            data,
+            emailSubject: rendered.emailSubject,
+            emailHtml: rendered.emailHtml,
+            emailText: rendered.emailText,
+          });
+        } catch (error) {
+          this.logger.error(
+            {
+              channel: channel.name,
+              event,
+              err: error instanceof Error ? error.message : String(error),
+            },
+            'extra notification channel failed',
+          );
+        }
+      }
+    };
   }
 
   // P5.5 — external signers (e.g. a foreign supplier) have no platform account,
@@ -196,8 +220,10 @@ export class NotificationsService {
     };
 
     const prefixes = filters.category ? categoryPrefixes[filters.category] : undefined;
+    const hidden = await hiddenSourcingNotices(this.prisma, userId);
+    const visible = { userId, ...(hidden.length ? { id: { notIn: hidden } } : {}) };
     const where = {
-      userId,
+      ...visible,
       ...(filters.unreadOnly ? { readAt: null } : {}),
       ...(prefixes && prefixes.length > 0
         ? { OR: prefixes.map((prefix) => ({ event: { startsWith: prefix } })) }
@@ -212,7 +238,7 @@ export class NotificationsService {
         take: limit,
       }),
       this.prisma.notification.count({ where }),
-      this.prisma.notification.count({ where: { userId, readAt: null } }),
+      this.prisma.notification.count({ where: { ...visible, readAt: null } }),
     ]);
 
     const items = rawItems.map((item) => ({
@@ -234,6 +260,15 @@ export class NotificationsService {
       });
     }
     assertOwned(userId, notification.userId, 'thông báo');
+    if (
+      !(await mayDeliver(
+        this.prisma,
+        userId,
+        notification.event,
+        (notification.data ?? {}) as Record<string, unknown>,
+      ))
+    )
+      throw new NotFoundException();
     const readAt = notification.readAt ?? new Date();
     if (!notification.readAt) {
       await this.prisma.notification.update({
@@ -241,7 +276,11 @@ export class NotificationsService {
         data: { readAt },
       });
       const unreadCount = await this.prisma.notification.count({
-        where: { userId, readAt: null },
+        where: {
+          userId,
+          readAt: null,
+          id: { notIn: await hiddenSourcingNotices(this.prisma, userId) },
+        },
       });
       this.realtime.toUser(userId, 'notification.read', {
         id: notificationId,
@@ -256,7 +295,11 @@ export class NotificationsService {
   async markAllRead(userId: string) {
     const readAt = new Date();
     const res = await this.prisma.notification.updateMany({
-      where: { userId, readAt: null },
+      where: {
+        userId,
+        readAt: null,
+        id: { notIn: await hiddenSourcingNotices(this.prisma, userId) },
+      },
       data: { readAt },
     });
     if (res.count > 0) {

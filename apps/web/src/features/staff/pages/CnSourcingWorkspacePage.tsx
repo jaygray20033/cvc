@@ -727,7 +727,9 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const [conflictBanner, setConflictBanner] = useState<string | null>(null);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
 
+  const [expectedVersion, setVersion] = useState('');
   const hydrateFromTask = (data: CnSourcingTaskDetailResponse) => {
+    setVersion(data.task.version ?? '');
     setCheckedChannels(data.task.sourcingChannelsUsed);
     setResultNotes(data.task.cnResultNotes ?? '');
     if (optionsDraft.length === 0) {
@@ -802,6 +804,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const saveProgressMutation = useMutation({
     mutationFn: () =>
       cnSourcingApi.saveProgress(taskId, {
+        expectedVersion,
         sourcingChannelsUsed: checkedChannels,
         cnResultNotes: resultNotes.trim() || null,
       }),
@@ -902,6 +905,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       }
 
       return cnSourcingApi.submitResults(taskId, {
+        expectedVersion,
         sourcingChannelsUsed: checkedChannels,
         cnResultNotes: resultNotes.trim() || null,
         options: payloads,

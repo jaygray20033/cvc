@@ -234,6 +234,7 @@ export interface VnIntakeDetailResponse {
     customerOriginalPayload: unknown;
   };
   intakeSheet: {
+    version?: string;
     id: string;
     requestId: string;
     status: SourcingIntakeStatusCode;
@@ -359,6 +360,7 @@ export const vnIntakeApi = {
   updateSheet: (
     requestId: string,
     body: {
+      expectedVersion: string;
       normalizedProductNameVi?: string | null;
       normalizedProductNameZh?: string | null;
       confirmedCategoryId?: string | null;
@@ -393,10 +395,11 @@ export const vnIntakeApi = {
   dispatchToCn: (
     requestId: string,
     body: {
+      expectedVersion: string;
       targetCnTeamCode?: CnTeamCode;
       taskKind?: 'FULL_SOURCING' | 'REQUOTE_FAST_TRACK';
       internalNotesForCn?: string | null;
-    } = {},
+    },
   ) =>
     apiRequest<{
       detail: VnIntakeDetailResponse;

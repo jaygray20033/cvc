@@ -1,3 +1,8 @@
+jest.mock('./sourcing-write', () => ({
+  ...jest.requireActual('./sourcing-write'),
+  recordBatch: jest.fn(),
+}));
+jest.mock('./sourcing-notice', () => ({ mayDeliver: jest.fn().mockResolvedValue(true) }));
 import {
   buildFactoryInquiryTemplate,
   buildSuggestedChineseKeywords,
@@ -309,6 +314,7 @@ function buildCnSourcingHarness() {
       findMany: jest.fn(async () => []),
     },
     sourcingIntakeSheet: {
+      findFirst: jest.fn().mockResolvedValue({ id: 'sheet-101' }),
       updateMany: jest.fn(async ({ data }: { data: { status: string } }) => {
         intakeStatus = data.status;
         return { count: 1 };
@@ -429,6 +435,7 @@ function buildCnSourcingHarness() {
         if (!found) return null;
         return {
           ...found,
+          updatedAt: found.acceptedAt ?? found.dispatchedAt,
           intakeSheet: {
             id: found.intakeSheetId,
             status: intakeStatus,
@@ -473,6 +480,7 @@ function buildCnSourcingHarness() {
       ),
     },
     cnSourcingClarification: {
+      findFirst: jest.fn().mockResolvedValue({ id: 'clarification' }),
       create: jest.fn(
         async ({
           data,
@@ -606,7 +614,14 @@ function buildCnSourcingHarness() {
   };
 
   const auditMock = { log: jest.fn().mockResolvedValue(undefined) };
-  const notificationsMock = { emit: jest.fn().mockResolvedValue(undefined) };
+  const emit = jest.fn().mockResolvedValue(undefined);
+  const notificationsMock = {
+    emit,
+    stage:
+      async (_tx: unknown, ...args: unknown[]) =>
+      () =>
+        emit(...args),
+  };
   const realtimeMock = { toUser: jest.fn() };
 
   const dataSeparation = new SourcingDataSeparationService(prismaMock as unknown as PrismaService);

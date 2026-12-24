@@ -22,6 +22,7 @@ describeSourcingDb('H7 warehouse quotes and public data', () => {
           .post(path + '/submit-results')
           .set(f.cn.auth)
           .send({
+            expectedVersion: f.versions.get(path),
             sourcingChannelsUsed: [],
             options: [
               {
@@ -52,6 +53,7 @@ describeSourcingDb('H7 warehouse quotes and public data', () => {
       await ask(other.id).expect(400);
       await ask(original, (await f.user('sales', 'VN_INTAKE')).auth).expect(403);
       const sent = await ask(first.rfq!.requestNo).expect(200);
+      await ask(first.rfq!.requestNo).expect(409);
       expect(sent.body.targets[0].messageZh).toContain('200W');
       expect(sent.body.targets[0].lastQuote.unitPriceCny).toBe('12.3456');
       const path = f.cnPath(sent.body.dispatchedTaskId);
@@ -84,6 +86,7 @@ describeSourcingDb('H7 warehouse quotes and public data', () => {
       ]);
       expect(JSON.stringify(accepted.body.toolkit.inquiryTemplate)).toContain('750');
       expect(accepted.text).not.toMatch(/75W|23\.4567/);
+      f.versions.set(path, accepted.body.task.version);
       await send(path, 750, '10.1234', 'unselected').expect(422);
       await send(path, 750, '10.1234').expect(200);
       const history = await f.prisma.warehouseQuoteHistory.findMany({

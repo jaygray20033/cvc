@@ -80,6 +80,7 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
         .patch(path)
         .set(f.vn.auth)
         .send({
+          expectedVersion: await f.version(path, f.vn.auth),
           ...f.sheet,
           ...preview,
           normalizedProductNameZh: null,
@@ -89,7 +90,7 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
       const dispatched = await f.api
         .post(path + '/dispatch-cn')
         .set(f.vn.auth)
-        .send({})
+        .send({ expectedVersion: await f.version(path, f.vn.auth) })
         .expect(200);
       const cn = f.cnPath(dispatched.body.dispatchedTask.id);
       await f.api
@@ -140,6 +141,7 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
           .patch(path)
           .set(winner.auth)
           .send({
+            expectedVersion: await f.version(path, winner.auth),
             ...f.sheet,
             checklistState: { ...fullChecklist, [item]: false },
           })
@@ -147,7 +149,7 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
         const rejection = await f.api
           .post(path + '/dispatch-cn')
           .set(winner.auth)
-          .send({})
+          .send({ expectedVersion: await f.version(path, winner.auth) })
           .expect(422);
         expect(rejection.body.code).toBe('INTAKE_CHECKLIST_INCOMPLETE');
       }
@@ -155,12 +157,16 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
       await f.api
         .patch(path)
         .set(winner.auth)
-        .send({ ...f.sheet, checklistState: fullChecklist })
+        .send({
+          expectedVersion: await f.version(path, winner.auth),
+          ...f.sheet,
+          checklistState: fullChecklist,
+        })
         .expect(200);
       const handoff = await f.api
         .post(path + '/dispatch-cn')
         .set(winner.auth)
-        .send({})
+        .send({ expectedVersion: await f.version(path, winner.auth) })
         .expect(200);
       expect(handoff.body.dispatchedTask.teamCode).toBe('CN01');
       await f.api.get(path).set(f.cn.auth).expect(403);

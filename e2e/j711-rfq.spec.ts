@@ -88,7 +88,7 @@ test('J7.11 buyer upload, VN review, Chinese handoff and supplier approval image
       additionalRequirements: 'được in logo của cửa hàng lên',
     });
     const path = '/staff/vn-intake/' + id;
-    await sales.call(path + '/claim', {});
+    const claimed = await sales.call<{ intakeSheet: { version: string } }>(path + '/claim', {});
     await buyer.page.goto(site + '/app/buyer/rfqs/' + id);
     await rendered(buyer.page, 2);
     await expect(buyer.page.getByText('5 W', { exact: true })).toBeVisible();
@@ -101,6 +101,7 @@ test('J7.11 buyer upload, VN review, Chinese handoff and supplier approval image
     await sales.call(
       path,
       {
+        expectedVersion: claimed.intakeSheet.version,
         normalizedProductNameVi: name,
         confirmedCategoryId: qa.categoryId,
         targetCnTeamCode: 'CN01',
@@ -115,7 +116,10 @@ test('J7.11 buyer upload, VN review, Chinese handoff and supplier approval image
       },
       'PATCH',
     );
-    const result = await sales.call<{ dispatchedTask: { id: string } }>(path + '/dispatch-cn', {});
+    const result = await sales.call<{ dispatchedTask: { id: string } }>(path + '/dispatch-cn', {
+      expectedVersion: (await sales.call<{ intakeSheet: { version: string } }>(path)).intakeSheet
+        .version,
+    });
     const task = '/staff/cn-sourcing/' + result.dispatchedTask.id;
     await cn.call(task + '/accept', {});
     await cn.page.goto(site + '/app' + task);

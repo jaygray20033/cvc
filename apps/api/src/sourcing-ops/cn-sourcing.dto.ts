@@ -52,6 +52,7 @@ export type CnAskClarificationInput = z.infer<typeof cnAskClarificationSchema>;
 const checkedChannels = z.array(z.enum(CN_SOURCING_CHANNELS)).max(CN_SOURCING_CHANNELS.length);
 
 export const cnSaveProgressSchema = z.object({
+  expectedVersion: z.string().datetime().optional(),
   sourcingChannelsUsed: checkedChannels.transform(normalizeCnSourcingChannels).optional(),
   cnResultNotes: z.string().trim().max(4000).nullable().optional(),
 });
@@ -141,6 +142,7 @@ export type CnSupplierOptionSubmissionInput = z.infer<typeof cnSupplierOptionSub
 
 export const cnSubmitResultsSchema = z
   .object({
+    expectedVersion: z.string().datetime().optional(),
     sourcingChannelsUsed: checkedChannels.transform(normalizeCnSourcingChannels),
     cnResultNotes: z.string().trim().max(4000).nullable().optional(),
     options: z.array(cnSupplierOptionSubmissionSchema).min(1).max(10),

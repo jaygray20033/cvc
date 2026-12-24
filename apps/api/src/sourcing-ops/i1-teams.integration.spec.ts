@@ -199,14 +199,22 @@ describeSourcingDb('I1.1 team registry', () => {
         await f.api
           .patch(path)
           .set(f.vn.auth)
-          .send({ ...f.sheet, targetCnTeamCode: code, checklistState: fullChecklist })
+          .send({
+            expectedVersion: await f.version(path, f.vn.auth),
+            ...f.sheet,
+            targetCnTeamCode: code,
+            checklistState: fullChecklist,
+          })
           .expect(200);
-        return path + '/dispatch-cn';
+        const url = path + '/dispatch-cn';
+        f.versions.set(url, await f.version(path, f.vn.auth));
+        return url;
       }
+      const firstPath = await prepare();
       const dispatched = await f.api
-        .post(await prepare())
+        .post(firstPath)
         .set(f.vn.auth)
-        .send({})
+        .send({ expectedVersion: f.versions.get(firstPath) })
         .expect(200);
       const path = f.cnPath(dispatched.body.dispatchedTask.id);
       await f.api.get(path).set(f.cn.auth).expect(403);
@@ -216,7 +224,11 @@ describeSourcingDb('I1.1 team registry', () => {
         .set(admin.auth)
         .send({ ...fields, isActive: false })
         .expect(200);
-      await f.api.post(pending).set(f.vn.auth).send({}).expect(422);
+      await f.api
+        .post(pending)
+        .set(f.vn.auth)
+        .send({ expectedVersion: f.versions.get(pending) })
+        .expect(422);
       const next = await f.user('sales');
       const { email } = await f.prisma.user.findUniqueOrThrow({ where: { id: next.id } });
       await f.api
@@ -253,12 +265,17 @@ describeSourcingDb('I1.1 team registry', () => {
       await f.api
         .patch(vn)
         .set(f.vn.auth)
-        .send({ ...f.sheet, targetCnTeamCode: 'CN09', checklistState: fullChecklist })
+        .send({
+          expectedVersion: await f.version(vn, f.vn.auth),
+          ...f.sheet,
+          targetCnTeamCode: 'CN09',
+          checklistState: fullChecklist,
+        })
         .expect(200);
       const sent = await f.api
         .post(vn + '/dispatch-cn')
         .set(f.vn.auth)
-        .send({})
+        .send({ expectedVersion: await f.version(vn, f.vn.auth) })
         .expect(200);
       const path = f.cnPath(sent.body.dispatchedTask.id);
       for (const url of [

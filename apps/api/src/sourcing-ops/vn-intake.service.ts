@@ -36,13 +36,14 @@ import {
   buildAnonymizedSupplierSummary,
   CN_SOURCING_TASK_SELECT,
   hasWarehouseEvidence,
-  normalizeAssignedCnTeams,
   proposalText,
 } from './sourcing-data-access';
 import {
   SourcingDataSeparationService,
   type StaffSourcingContext,
 } from './sourcing-data-separation.service';
+import { mayDeliver, queueTeamNotices } from './sourcing-notice';
+import { editVersion, mapWriteConflict, recordBatch, staleWrite } from './sourcing-write';
 import { lockActiveTeam } from './team-registry';
 import type {
   AddCustomerContactLogInput,
@@ -1036,6 +1037,7 @@ export class VnIntakeService {
       },
       // Right Column — Internal normalized sheet, 48h SLA, Contact Logs & 4-item Checklist
       intakeSheet: {
+        version: sheet.updatedAt,
         id: sheet.id,
         requestId: sheet.requestId,
         status: sheet.status,
@@ -1247,25 +1249,41 @@ export class VnIntakeService {
     if (sheet.claimedByVnUserId === assignee.id) return this.getSheetDetail(actor, requestId, now);
     const nextStatus = sheet.status === 'NEW' ? 'IN_REVIEW' : sheet.status;
 
-    await this.prisma.$transaction([
-      this.prisma.sourcingIntakeSheet.update({
-        where: { id: sheet.id, claimedByVnUserId: sheet.claimedByVnUserId, status: sheet.status },
-        data: {
-          claimedByVnUserId: assignee.id,
-          claimedAt: now,
-          status: nextStatus,
-        },
-      }),
-      this.prisma.sourcingRequest.update({
-        where: {
-          id: requestId,
-          assignedToId: sheet.claimedByVnUserId,
-          deletedAt: null,
-          status: sheet.request.status,
-        },
-        data: { assignedToId: assignee.id, slaRemindedAt: null },
-      }),
-    ]);
+    const deliver = await this.prisma
+      .$transaction(async (tx) => {
+        const changed = await tx.sourcingIntakeSheet.updateMany({
+          where: {
+            id: sheet.id,
+            updatedAt: sheet.updatedAt,
+            claimedByVnUserId: sheet.claimedByVnUserId,
+            status: sheet.status,
+          },
+          data: {
+            claimedByVnUserId: assignee.id,
+            claimedAt: now,
+            status: nextStatus,
+          },
+        });
+        if (!changed.count) staleWrite();
+        await tx.sourcingRequest.update({
+          where: {
+            id: requestId,
+            assignedToId: sheet.claimedByVnUserId,
+            deletedAt: null,
+            status: sheet.request.status,
+          },
+          data: { assignedToId: assignee.id, slaRemindedAt: null },
+        });
+        if (assignee.id === actor.sub) return null;
+        return this.notifications.stage(tx, 'sourcing.intake_assigned', assignee.id, {
+          requestId,
+          requestNo: sheet.request.requestNo,
+          productName:
+            sheet.normalizedProductNameVi ?? sheet.request.productName ?? sheet.request.title,
+          note: input.note ?? undefined,
+        });
+      })
+      .catch(mapWriteConflict);
 
     await this.audit.log({
       actorId: actor.sub,
@@ -1281,23 +1299,7 @@ export class VnIntakeService {
       },
     });
 
-    if (assignee.id !== actor.sub) {
-      try {
-        await this.notifications.emit('sourcing.intake_assigned', assignee.id, {
-          requestId,
-          requestNo: sheet.request.requestNo,
-          productName:
-            sheet.normalizedProductNameVi ?? sheet.request.productName ?? sheet.request.title,
-          note: input.note ?? undefined,
-        });
-      } catch (err) {
-        this.logger.warn(
-          { err: err instanceof Error ? err.message : String(err), requestId },
-          'failed to emit sourcing.intake_assigned notification',
-        );
-      }
-    }
-
+    if (deliver) await deliver();
     return this.getSheetDetail(actor, requestId, now);
   }
 
@@ -1350,129 +1352,143 @@ export class VnIntakeService {
   async publishOptions(actor: AccessPayload, requestId: string, input: PublishOptionsInput) {
     const ctx = await this.requireVnActorContext(actor);
     const publishedAt = new Date();
-    const request = await this.prisma.$transaction(async (tx) => {
-      const sheet = await tx.sourcingIntakeSheet.findUniqueOrThrow({
-        where: { requestId },
-        include: {
-          request: {
-            select: {
-              status: true,
-              buyerId: true,
-              requestNo: true,
-              title: true,
-              structuredSpecs: true,
+    const deliver = await this.prisma
+      .$transaction(async (tx) => {
+        const sheet = await tx.sourcingIntakeSheet.findUniqueOrThrow({
+          where: { requestId },
+          include: {
+            request: {
+              select: {
+                status: true,
+                buyerId: true,
+                requestNo: true,
+                title: true,
+                structuredSpecs: true,
+              },
             },
           },
-        },
-      });
-      this.assertCanMutateSheet(ctx, actor.sub, sheet);
-      const transition = sourcingIntakeTransition(sheet.status, 'PROPOSALS_PUBLISHED', {
-        role: this.actorTransitionRole(ctx),
-      });
-      if (!transition.ok) throw new ConflictException(transition.message);
-      const updated = await tx.sourcingIntakeSheet.updateMany({
-        where: {
-          requestId,
-          status: sheet.status,
-          claimedByVnUserId: sheet.claimedByVnUserId,
-          request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] }, dealRoom: null },
-        },
-        data: { status: 'PROPOSALS_PUBLISHED', proposalsPublishedAt: publishedAt },
-      });
-      if (!updated.count)
-        throw new ConflictException('Request is no longer available for publication');
-      const quotes = await tx.warehouseQuoteHistory.findMany({
-        where: { rfqId: requestId, id: { in: input.options.map((o) => o.quoteId) } },
-        include: { warehouseSupplier: true },
-      });
-      if (quotes.length !== input.options.length)
-        throw new UnprocessableEntityException('Invalid quotes for request');
-      const specs = buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs);
-      const allSecrets = quotes.flatMap(supplierSecrets);
-      for (const [index, option] of input.options.entries()) {
-        const quote = quotes.find((q) => q.id === option.quoteId)!;
-        if (
-          [option.notes, ...option.specs.map((s) => s.offered)].some(
-            (value) => value && !proposalText(value, allSecrets),
-          )
-        )
-          throw new UnprocessableEntityException({
-            code: 'PROPOSAL_PRIVATE_DATA',
-            message: 'Hãy bỏ tên NCC, thông tin liên hệ và dữ liệu nội bộ khỏi nội dung gửi khách.',
-          });
-        const price = new Prisma.Decimal(option.priceCny);
-        const rate = new Prisma.Decimal(option.exchangeRate);
-        const displayVnd = price.mul(rate).toDecimalPlaces(2);
-        if (displayVnd.gte('10000000000000000'))
-          throw new UnprocessableEntityException('Price exceeds limit');
-        if (option.specs.length !== specs.length)
-          throw new UnprocessableEntityException('Review all requested specifications');
-        const rows = specs.map((spec) => {
-          const offered = option.specs.find((s) => s.key === spec.key)?.offered;
-          if (!offered) throw new UnprocessableEntityException('Missing offered specification');
-          return {
-            key: spec.key,
-            label: spec.labelVi,
-            requested: spec.valueVi,
-            unit: spec.unit ?? '',
-            offered,
-            matches: offered === spec.valueVi,
-          };
         });
-        const mediaFileIds = [...new Set(option.mediaFileIds ?? [])];
-        if (mediaFileIds.length) {
-          const available = await tx.fileObject.count({
-            where: {
-              id: { in: mediaFileIds },
-              ownerType: 'user',
-              ownerId: actor.sub,
-              purpose: 'general',
-              isPublic: false,
-              status: 'READY',
-              scanStatus: 'CLEAN',
-              declaredMime: { in: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
-            },
-          });
-          if (available !== mediaFileIds.length || (await hasWarehouseEvidence(tx, mediaFileIds)))
-            throw new UnprocessableEntityException('Invalid proposal attachment');
-        }
-        const code = String(index + 1).padStart(2, '0');
-        await tx.sourcingOptionProposal.create({
-          data: {
+        this.assertCanMutateSheet(ctx, actor.sub, sheet);
+        const transition = sourcingIntakeTransition(sheet.status, 'PROPOSALS_PUBLISHED', {
+          role: this.actorTransitionRole(ctx),
+        });
+        if (!transition.ok) throw new ConflictException(transition.message);
+        const updated = await tx.sourcingIntakeSheet.updateMany({
+          where: {
             requestId,
-            quoteHistoryId: quote.id,
-            warehouseSupplierId: quote.warehouseSupplierId,
-            optionCode: code,
-            optionLabel: `Phương án NCC ${code}`,
-            displayUnitPriceCny: price,
-            displayUnitPriceVnd: displayVnd,
-            exchangeRateUsed: rate,
-            moq: quote.moq,
-            incoterms: quote.incoterms,
-            taxIncluded: quote.taxIncluded,
-            leadTimeDays: quote.leadTimeDays,
-            warrantyTerms: proposalText(quote.warrantyTerms, allSecrets),
-            specMatchStatus: quote.specMatchStatus,
-            specComparisonRows: rows,
-            mediaFileIds,
-            anonymizedSupplierSummary: {
-              ...buildAnonymizedSupplierSummary(quote.warehouseSupplier, allSecrets),
-            },
-            cvcAdvisorNotes: option.notes,
-            publishedAt,
-            publishedByUserId: actor.sub,
-            status: 'PUBLISHED',
-            sortOrder: index,
+            status: sheet.status,
+            claimedByVnUserId: sheet.claimedByVnUserId,
+            request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] }, dealRoom: null },
           },
+          data: { status: 'PROPOSALS_PUBLISHED', proposalsPublishedAt: publishedAt },
         });
-      }
-      return sheet.request;
-    });
-    await this.notifications.emit('sourcing.proposals_published', request.buyerId, {
-      requestId,
-      requestNo: request.requestNo,
-      count: input.options.length,
-    });
+        if (!updated.count)
+          throw new ConflictException('Request is no longer available for publication');
+        const quotes = await tx.warehouseQuoteHistory.findMany({
+          where: { rfqId: requestId, id: { in: input.options.map((o) => o.quoteId) } },
+          include: { warehouseSupplier: true },
+        });
+        if (quotes.length !== input.options.length)
+          throw new UnprocessableEntityException('Invalid quotes for request');
+        const specs = buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs);
+        const members = [];
+        const allSecrets = quotes.flatMap(supplierSecrets);
+        for (const [index, option] of input.options.entries()) {
+          const quote = quotes.find((q) => q.id === option.quoteId)!;
+          if (
+            [option.notes, ...option.specs.map((s) => s.offered)].some(
+              (value) => value && !proposalText(value, allSecrets),
+            )
+          )
+            throw new UnprocessableEntityException({
+              code: 'PROPOSAL_PRIVATE_DATA',
+              message:
+                'Hãy bỏ tên NCC, thông tin liên hệ và dữ liệu nội bộ khỏi nội dung gửi khách.',
+            });
+          const price = new Prisma.Decimal(option.priceCny);
+          const rate = new Prisma.Decimal(option.exchangeRate);
+          const displayVnd = price.mul(rate).toDecimalPlaces(2);
+          if (displayVnd.gte('10000000000000000'))
+            throw new UnprocessableEntityException('Price exceeds limit');
+          if (option.specs.length !== specs.length)
+            throw new UnprocessableEntityException('Review all requested specifications');
+          const rows = specs.map((spec) => {
+            const offered = option.specs.find((s) => s.key === spec.key)?.offered;
+            if (!offered) throw new UnprocessableEntityException('Missing offered specification');
+            return {
+              key: spec.key,
+              label: spec.labelVi,
+              requested: spec.valueVi,
+              unit: spec.unit ?? '',
+              offered,
+              matches: offered === spec.valueVi,
+            };
+          });
+          const mediaFileIds = [...new Set(option.mediaFileIds ?? [])];
+          if (mediaFileIds.length) {
+            const available = await tx.fileObject.count({
+              where: {
+                id: { in: mediaFileIds },
+                ownerType: 'user',
+                ownerId: actor.sub,
+                purpose: 'general',
+                isPublic: false,
+                status: 'READY',
+                scanStatus: 'CLEAN',
+                declaredMime: { in: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
+              },
+            });
+            if (available !== mediaFileIds.length || (await hasWarehouseEvidence(tx, mediaFileIds)))
+              throw new UnprocessableEntityException('Invalid proposal attachment');
+          }
+          const code = String(index + 1).padStart(2, '0');
+          const proposal = await tx.sourcingOptionProposal.create({
+            data: {
+              requestId,
+              quoteHistoryId: quote.id,
+              warehouseSupplierId: quote.warehouseSupplierId,
+              optionCode: code,
+              optionLabel: `Phương án NCC ${code}`,
+              displayUnitPriceCny: price,
+              displayUnitPriceVnd: displayVnd,
+              exchangeRateUsed: rate,
+              moq: quote.moq,
+              incoterms: quote.incoterms,
+              taxIncluded: quote.taxIncluded,
+              leadTimeDays: quote.leadTimeDays,
+              warrantyTerms: proposalText(quote.warrantyTerms, allSecrets),
+              specMatchStatus: quote.specMatchStatus,
+              specComparisonRows: rows,
+              mediaFileIds,
+              anonymizedSupplierSummary: {
+                ...buildAnonymizedSupplierSummary(quote.warehouseSupplier, allSecrets),
+              },
+              cvcAdvisorNotes: option.notes,
+              publishedAt,
+              publishedByUserId: actor.sub,
+              status: 'PUBLISHED',
+              sortOrder: index,
+            },
+          });
+          members.push({
+            taskId: quote.cnTaskId,
+            quoteId: quote.id,
+            proposalId: proposal.id,
+            priceCny: price,
+            exchangeRateVnd: rate,
+            unitPriceVnd: displayVnd,
+            fields: option,
+          });
+        }
+        await recordBatch(tx, requestId, actor.sub, 'BUYER', members);
+        return this.notifications.stage(tx, 'sourcing.proposals_published', sheet.request.buyerId, {
+          requestId,
+          requestNo: sheet.request.requestNo,
+          count: input.options.length,
+        });
+      })
+      .catch(mapWriteConflict);
+    await deliver();
     return { count: input.options.length };
   }
 
@@ -1697,35 +1713,45 @@ export class VnIntakeService {
       now,
     );
 
-    await this.prisma.sourcingIntakeSheet.update({
-      where: { id: sheet.id },
-      data: {
-        status: nextStatus,
-        slaDueAt: slaUpdate.slaDueAt,
-        slaPausedAt: slaUpdate.slaPausedAt,
-        slaPausedTotalMs: slaUpdate.slaPausedTotalMs,
-        slaBreached: slaUpdate.slaBreached,
-        ...(input.normalizedProductNameVi !== undefined
-          ? { normalizedProductNameVi: input.normalizedProductNameVi }
-          : {}),
-        ...(input.normalizedProductNameZh !== undefined
-          ? { normalizedProductNameZh: input.normalizedProductNameZh }
-          : {}),
-        confirmedCategoryId: nextCategoryId,
-        targetCnTeamCode: nextTargetTeam,
-        ...(input.normalizedSpecs !== undefined
-          ? { normalizedSpecs: input.normalizedSpecs as unknown as Prisma.InputJsonValue }
-          : {}),
-        ...(input.normalizedQuantity !== undefined
-          ? { normalizedQuantity: input.normalizedQuantity }
-          : {}),
-        ...(input.normalizedUnit !== undefined ? { normalizedUnit: input.normalizedUnit } : {}),
-        ...(input.internalNotesForCn !== undefined
-          ? { internalNotesForCn: input.internalNotesForCn }
-          : {}),
-        checklistState: nextChecklist as unknown as Prisma.InputJsonValue,
-      },
-    });
+    const changed = await this.prisma.sourcingIntakeSheet
+      .updateMany({
+        where: {
+          id: sheet.id,
+          updatedAt: sheet.updatedAt,
+          claimedByVnUserId: sheet.claimedByVnUserId,
+          status: sheet.status,
+          request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] } },
+        },
+        data: {
+          updatedAt: editVersion(sheet.updatedAt, input.expectedVersion),
+          status: nextStatus,
+          slaDueAt: slaUpdate.slaDueAt,
+          slaPausedAt: slaUpdate.slaPausedAt,
+          slaPausedTotalMs: slaUpdate.slaPausedTotalMs,
+          slaBreached: slaUpdate.slaBreached,
+          ...(input.normalizedProductNameVi !== undefined
+            ? { normalizedProductNameVi: input.normalizedProductNameVi }
+            : {}),
+          ...(input.normalizedProductNameZh !== undefined
+            ? { normalizedProductNameZh: input.normalizedProductNameZh }
+            : {}),
+          confirmedCategoryId: nextCategoryId,
+          targetCnTeamCode: nextTargetTeam,
+          ...(input.normalizedSpecs !== undefined
+            ? { normalizedSpecs: input.normalizedSpecs as unknown as Prisma.InputJsonValue }
+            : {}),
+          ...(input.normalizedQuantity !== undefined
+            ? { normalizedQuantity: input.normalizedQuantity }
+            : {}),
+          ...(input.normalizedUnit !== undefined ? { normalizedUnit: input.normalizedUnit } : {}),
+          ...(input.internalNotesForCn !== undefined
+            ? { internalNotesForCn: input.internalNotesForCn }
+            : {}),
+          checklistState: nextChecklist as unknown as Prisma.InputJsonValue,
+        },
+      })
+      .catch(mapWriteConflict);
+    if (!changed.count) staleWrite();
 
     await this.audit.log({
       actorId: actor.sub,
@@ -1795,27 +1821,33 @@ export class VnIntakeService {
       now,
     );
 
-    await this.prisma.$transaction([
-      this.prisma.sourcingCustomerContactLog.create({
-        data: {
-          intakeSheetId: sheet.id,
-          channel: input.channel,
-          staffUserId: actor.sub,
-          contactedAt: now,
-          summary: input.summary,
-        },
-      }),
-      this.prisma.sourcingIntakeSheet.update({
-        where: { id: sheet.id },
-        data: {
-          status: nextStatus,
-          slaDueAt: slaUpdate.slaDueAt,
-          slaPausedAt: slaUpdate.slaPausedAt,
-          slaPausedTotalMs: slaUpdate.slaPausedTotalMs,
-          slaBreached: slaUpdate.slaBreached,
-        },
-      }),
-    ]);
+    await this.prisma
+      .$transaction([
+        this.prisma.sourcingCustomerContactLog.create({
+          data: {
+            intakeSheetId: sheet.id,
+            channel: input.channel,
+            staffUserId: actor.sub,
+            contactedAt: now,
+            summary: input.summary,
+          },
+        }),
+        this.prisma.sourcingIntakeSheet.update({
+          where: {
+            id: sheet.id,
+            updatedAt: sheet.updatedAt,
+            claimedByVnUserId: sheet.claimedByVnUserId,
+          },
+          data: {
+            status: nextStatus,
+            slaDueAt: slaUpdate.slaDueAt,
+            slaPausedAt: slaUpdate.slaPausedAt,
+            slaPausedTotalMs: slaUpdate.slaPausedTotalMs,
+            slaBreached: slaUpdate.slaBreached,
+          },
+        }),
+      ])
+      .catch(mapWriteConflict);
 
     await this.audit.log({
       actorId: actor.sub,
@@ -1874,6 +1906,7 @@ export class VnIntakeService {
 
     this.assertCanMutateSheet(ctx, actor.sub, sheet);
 
+    editVersion(sheet.updatedAt, input.expectedVersion);
     const checklist = normalizeIntakeChecklist(sheet.checklistState);
     if (!isIntakeChecklistComplete(checklist)) {
       throw new UnprocessableEntityException({
@@ -1978,41 +2011,81 @@ export class VnIntakeService {
       now,
     );
 
-    const createdTask = await this.prisma.$transaction(async (tx) => {
-      await lockActiveTeam(tx, targetTeam);
-      await tx.sourcingIntakeSheet.update({
-        where: { id: sheet.id },
-        data: {
-          status: 'SENT_TO_CN',
-          normalizedProductNameVi: effectiveProductVi,
-          targetCnTeamCode: targetTeam,
-          normalizedProductNameZh:
-            translated?.normalizedProductNameZh ?? sheet.normalizedProductNameZh,
-          ...(translated
-            ? { normalizedSpecs: translated.normalizedSpecs as unknown as Prisma.InputJsonValue }
-            : {}),
-          internalNotesForCn: translated?.internalNotesForCn ?? effectiveNotes,
-          dispatchedToCnAt: now,
-          slaDueAt: slaUpdate.slaDueAt,
-          slaPausedAt: slaUpdate.slaPausedAt,
-          slaPausedTotalMs: slaUpdate.slaPausedTotalMs,
-          slaBreached: slaUpdate.slaBreached,
-        },
-      });
+    const deliveries: Array<() => Promise<void>> = [];
+    const createdTask = await this.prisma
+      .$transaction(async (tx) => {
+        await lockActiveTeam(tx, targetTeam);
+        const changed = await tx.sourcingIntakeSheet.updateMany({
+          where: {
+            id: sheet.id,
+            updatedAt: sheet.updatedAt,
+            claimedByVnUserId: sheet.claimedByVnUserId,
+            status: sheet.status,
+            request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] } },
+          },
+          data: {
+            status: 'SENT_TO_CN',
+            normalizedProductNameVi: effectiveProductVi,
+            targetCnTeamCode: targetTeam,
+            normalizedProductNameZh:
+              translated?.normalizedProductNameZh ?? sheet.normalizedProductNameZh,
+            ...(translated
+              ? { normalizedSpecs: translated.normalizedSpecs as unknown as Prisma.InputJsonValue }
+              : {}),
+            internalNotesForCn: translated?.internalNotesForCn ?? effectiveNotes,
+            dispatchedToCnAt: now,
+            slaDueAt: slaUpdate.slaDueAt,
+            slaPausedAt: slaUpdate.slaPausedAt,
+            slaPausedTotalMs: slaUpdate.slaPausedTotalMs,
+            slaBreached: slaUpdate.slaBreached,
+          },
+        });
 
-      return tx.cnSourcingTask.create({
-        data: {
-          intakeSheetId: sheet.id,
-          requestId,
-          teamCode: targetTeam,
-          taskKind: input.taskKind,
-          dispatchedByVnUserId: actor.sub,
-          dispatchedAt: now,
-          acceptedAt: null,
-        },
-        select: CN_SOURCING_TASK_SELECT,
-      });
-    });
+        if (!changed.count) staleWrite();
+        const sent = await tx.sourcingIntakeSheet.findUniqueOrThrow({ where: { id: sheet.id } });
+        const createdTask = await tx.cnSourcingTask.create({
+          data: {
+            intakeSheetId: sheet.id,
+            requestId,
+            teamCode: targetTeam,
+            taskKind: input.taskKind,
+            dispatchedByVnUserId: actor.sub,
+            dispatchedAt: now,
+            acceptedAt: null,
+          },
+          select: CN_SOURCING_TASK_SELECT,
+        });
+        assertNoCustomerPiiInCnPayload(createdTask);
+        await recordBatch(tx, requestId, actor.sub, 'CN', [
+          {
+            taskId: createdTask.id,
+            fields: {
+              nameVi: sent.normalizedProductNameVi,
+              nameZh: sent.normalizedProductNameZh,
+              specs: sent.normalizedSpecs,
+              notes: sent.internalNotesForCn,
+              quantity: sent.normalizedQuantity,
+              unit: sent.normalizedUnit,
+              team: targetTeam,
+              checklist,
+            },
+          },
+        ]);
+        deliveries.push(
+          ...(await queueTeamNotices(tx, this.notifications, {
+            taskId: createdTask.id,
+            requestNo: sheet.request.requestNo,
+            teamCode: targetTeam,
+            productNameVi: effectiveProductVi,
+            productNameZh:
+              translated?.normalizedProductNameZh ??
+              sheet.normalizedProductNameZh ??
+              effectiveProductVi,
+          })),
+        );
+        return createdTask;
+      })
+      .catch(mapWriteConflict);
 
     const sanitizedCnTask = assertNoCustomerPiiInCnPayload(createdTask);
 
@@ -2030,42 +2103,7 @@ export class VnIntakeService {
       },
     });
 
-    // Notify active CN team members assigned to `targetTeam` + CN Sourcing Leads.
-    try {
-      const cnProfiles = await this.prisma.sourcingStaffProfile.findMany({
-        where: {
-          isActive: true,
-          sourcingRole: { in: ['CN_SOURCING', 'CN_SOURCING_LEAD'] },
-        },
-        select: { userId: true, sourcingRole: true, cnTeamCodes: true },
-      });
-      const recipientIds = cnProfiles
-        .filter(
-          (p) =>
-            p.sourcingRole === 'CN_SOURCING_LEAD' ||
-            normalizeAssignedCnTeams(p.cnTeamCodes).includes(targetTeam),
-        )
-        .map((p) => p.userId);
-
-      for (const cnUserId of [...new Set(recipientIds)]) {
-        await this.notifications.emit('sourcing.cn_task_dispatched', cnUserId, {
-          taskId: createdTask.id,
-          requestNo: sheet.request.requestNo,
-          teamCode: targetTeam,
-          productNameVi: effectiveProductVi,
-          productNameZh:
-            translated?.normalizedProductNameZh ??
-            sheet.normalizedProductNameZh ??
-            effectiveProductVi,
-        });
-      }
-    } catch (err) {
-      this.logger.warn(
-        { err: err instanceof Error ? err.message : String(err), requestId },
-        'failed to notify CN sourcing team',
-      );
-    }
-
+    for (const deliver of deliveries) await deliver();
     const detail = await this.getSheetDetail(actor, requestId, now);
     return {
       detail,
@@ -2120,6 +2158,23 @@ export class VnIntakeService {
     }
 
     const reply = await this.prisma.$transaction(async (tx) => {
+      if (
+        input.replyToId &&
+        !(await tx.cnSourcingClarification.findFirst({
+          where: { id: input.replyToId, cnTaskId: cnTask.id },
+        }))
+      )
+        throw new NotFoundException();
+      if (
+        !(await tx.sourcingIntakeSheet.findFirst({
+          where: {
+            id: sheet.id,
+            claimedByVnUserId: sheet.claimedByVnUserId,
+            updatedAt: sheet.updatedAt,
+          },
+        }))
+      )
+        staleWrite();
       if (input.replyToId && input.markResolved) {
         await tx.cnSourcingClarification.updateMany({
           where: { id: input.replyToId, cnTaskId: cnTask.id },
@@ -2138,7 +2193,15 @@ export class VnIntakeService {
       });
     });
 
-    if (cnTask.acceptedByCnUserId) {
+    if (
+      cnTask.acceptedByCnUserId &&
+      (await mayDeliver(
+        this.prisma,
+        cnTask.acceptedByCnUserId,
+        'sourcing.vn_clarification_replied',
+        { taskId: cnTask.id },
+      ))
+    ) {
       this.realtime?.toUser(cnTask.acceptedByCnUserId, 'sourcing.clarification', {
         taskId: cnTask.id,
         requestId,

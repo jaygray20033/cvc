@@ -45,6 +45,7 @@ describeSourcingDb('I5.1 admin → VN → CN → supplier warehouse', () => {
         .patch(path)
         .set(f.vn.auth)
         .send({
+          expectedVersion: await f.version(path, f.vn.auth),
           ...f.sheet,
           confirmedCategoryId: categoryId,
           targetCnTeamCode: undefined,
@@ -54,7 +55,7 @@ describeSourcingDb('I5.1 admin → VN → CN → supplier warehouse', () => {
       const dispatch = await f.api
         .post(path + '/dispatch-cn')
         .set(f.vn.auth)
-        .send({})
+        .send({ expectedVersion: await f.version(path, f.vn.auth) })
         .expect(200);
       expect(dispatch.body.dispatchedTask.teamCode).toBe(code);
       const sheet = await db.sourcingIntakeSheet.findUniqueOrThrow({
@@ -87,11 +88,12 @@ describeSourcingDb('I5.1 admin → VN → CN → supplier warehouse', () => {
         unitPriceCny: ['24.3121', '19.2782', '21.9253'][i],
         ...(i === 0 ? { existingWarehouseSupplierId: older.id } : { legalNameZh: names[i - 1] }),
       }));
+      f.versions.set(task, await f.version(task, member.auth));
       const submit = () =>
         f.api
           .post(task + '/submit-results')
           .set(member.auth)
-          .send({ sourcingChannelsUsed: channels, options });
+          .send({ expectedVersion: f.versions.get(task), sourcingChannelsUsed: channels, options });
       await submit().expect(200);
       await submit().expect(409);
       const quotes = await db.warehouseQuoteHistory.findMany({

@@ -44,7 +44,9 @@ import {
   SourcingDataSeparationService,
   type StaffSourcingContext,
 } from './sourcing-data-separation.service';
+import { mayDeliver } from './sourcing-notice';
 import { reQuoteContextSchema } from './sourcing-warehouse.dto';
+import { editVersion, mapWriteConflict, recordBatch, staleWrite } from './sourcing-write';
 
 const supplierSelect = {
   id: true,
@@ -184,7 +186,13 @@ export class CnSourcingService {
         : {};
 
     const allTasksInScope = await this.prisma.cnSourcingTask.findMany({
-      where: baseTeamWhere,
+      where: {
+        ...baseTeamWhere,
+        request: { deletedAt: null },
+        ...(!isLeadOrAdmin
+          ? { OR: [{ acceptedByCnUserId: null }, { acceptedByCnUserId: actor.sub }] }
+          : {}),
+      },
       orderBy: [{ dispatchedAt: 'desc' }],
       select: CN_SOURCING_TASK_SELECT,
     });
@@ -378,6 +386,7 @@ export class CnSourcingService {
     const task = await this.prisma.cnSourcingTask.findFirst({
       where: {
         id: taskId,
+        request: { deletedAt: null },
         ...(!isLeadOrAdmin ? { teamCode: { in: ctx.cnTeamCodes } } : {}),
       },
       select: CN_SOURCING_TASK_SELECT,
@@ -395,6 +404,8 @@ export class CnSourcingService {
       throw new NotFoundException('寻源任务不存在 / Phiếu tìm nguồn không tồn tại.');
     }
 
+    if (!isLeadOrAdmin && task.acceptedByCnUserId && task.acceptedByCnUserId !== actor.sub)
+      throw new ForbiddenException();
     assertNoCustomerPiiInCnPayload(task);
 
     const reQuote = reQuoteFor(task);
@@ -505,6 +516,7 @@ export class CnSourcingService {
         canEdit: !task.completedAt && (isLeadOrAdmin || task.acceptedByCnUserId === actor.sub),
       },
       task: {
+        version: task.updatedAt,
         id: task.id,
         intakeSheetId: task.intakeSheetId,
         requestId: task.requestId,
@@ -633,6 +645,7 @@ export class CnSourcingService {
         id: true,
         teamCode: true,
         intakeSheetId: true,
+        taskKind: true,
         dispatchedAt: true,
         acceptedByCnUserId: true,
         acceptedAt: true,
@@ -645,18 +658,40 @@ export class CnSourcingService {
 
     this.assertTeamAllowed(ctx, existingMeta.teamCode);
 
-    const atomicAccept = await this.prisma.cnSourcingTask.updateMany({
-      where: {
-        id: taskId,
-        acceptedByCnUserId: null,
-      },
-      data: {
-        acceptedByCnUserId: actor.sub,
-        acceptedAt: now,
-      },
-    });
+    const requote =
+      existingMeta.taskKind === 'REQUOTE_FAST_TRACK' &&
+      existingMeta.intakeSheet.status === 'CN_QUOTED';
+    const won = await this.prisma
+      .$transaction(async (tx) => {
+        const atomicAccept = await tx.cnSourcingTask.updateMany({
+          where: {
+            id: taskId,
+            acceptedByCnUserId: null,
+            teamCode: existingMeta.teamCode,
+            completedAt: null,
+            request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] } },
+            intakeSheet: { status: requote ? 'CN_QUOTED' : 'SENT_TO_CN' },
+          },
+          data: {
+            acceptedByCnUserId: actor.sub,
+            acceptedAt: now,
+          },
+        });
 
-    if (atomicAccept.count === 0) {
+        if (!atomicAccept.count) return false;
+        if (requote) return true;
+        const check = sourcingIntakeTransition('SENT_TO_CN', 'CN_ACCEPTED', {
+          role: this.actorTransitionRole(ctx),
+        });
+        if (!check.ok) staleWrite();
+        await tx.sourcingIntakeSheet.update({
+          where: { id: existingMeta.intakeSheetId, status: 'SENT_TO_CN' },
+          data: { status: 'CN_ACCEPTED' },
+        });
+        return true;
+      })
+      .catch(mapWriteConflict);
+    if (!won) {
       const reloaded = await this.prisma.cnSourcingTask.findUnique({
         where: { id: taskId },
         select: { acceptedByCnUserId: true, acceptedAt: true },
@@ -671,18 +706,6 @@ export class CnSourcingService {
         acceptedByCnUserId: reloaded?.acceptedByCnUserId ?? null,
         acceptedAt: reloaded?.acceptedAt ?? null,
       });
-    }
-
-    if (existingMeta.intakeSheet.status === 'SENT_TO_CN') {
-      const check = sourcingIntakeTransition('SENT_TO_CN', 'CN_ACCEPTED', {
-        role: this.actorTransitionRole(ctx),
-      });
-      if (check.ok) {
-        await this.prisma.sourcingIntakeSheet.update({
-          where: { id: existingMeta.intakeSheetId },
-          data: { status: 'CN_ACCEPTED' },
-        });
-      }
     }
 
     await this.audit.log({
@@ -719,6 +742,8 @@ export class CnSourcingService {
       select: {
         id: true,
         teamCode: true,
+        acceptedByCnUserId: true,
+        completedAt: true,
         requestId: true,
         dispatchedByVnUserId: true,
         intakeSheet: {
@@ -735,6 +760,15 @@ export class CnSourcingService {
 
     this.assertTeamAllowed(ctx, taskMeta.teamCode);
 
+    if (taskMeta.completedAt || (!ctx.isCnLead && taskMeta.acceptedByCnUserId !== actor.sub))
+      throw new ForbiddenException();
+    if (
+      input.replyToId &&
+      !(await this.prisma.cnSourcingClarification.findFirst({
+        where: { id: input.replyToId, cnTaskId: taskId },
+      }))
+    )
+      throw new NotFoundException();
     const clarification = await this.prisma.cnSourcingClarification.create({
       data: {
         cnTaskId: taskId,
@@ -754,7 +788,12 @@ export class CnSourcingService {
     });
 
     const vnRecipientId = taskMeta.intakeSheet.claimedByVnUserId ?? taskMeta.dispatchedByVnUserId;
-    if (vnRecipientId) {
+    if (
+      vnRecipientId &&
+      (await mayDeliver(this.prisma, vnRecipientId, 'sourcing.cn_clarification_asked', {
+        requestId: taskMeta.requestId,
+      }))
+    ) {
       this.realtime.toUser(vnRecipientId, 'sourcing.clarification', {
         taskId,
         requestId: taskMeta.requestId,
@@ -795,6 +834,7 @@ export class CnSourcingService {
         teamCode: true,
         acceptedByCnUserId: true,
         completedAt: true,
+        updatedAt: true,
       },
     });
     if (!meta) {
@@ -810,19 +850,30 @@ export class CnSourcingService {
       });
     }
 
-    await this.prisma.cnSourcingTask.update({
-      where: { id: taskId },
-      data: {
-        ...(input.sourcingChannelsUsed !== undefined
-          ? {
-              sourcingChannelsUsed: normalizeCnSourcingChannels(
-                input.sourcingChannelsUsed,
-              ) as unknown as Prisma.InputJsonValue,
-            }
-          : {}),
-        ...(input.cnResultNotes !== undefined ? { cnResultNotes: input.cnResultNotes } : {}),
-      },
-    });
+    const changed = await this.prisma.cnSourcingTask
+      .updateMany({
+        where: {
+          id: taskId,
+          updatedAt: meta.updatedAt,
+          completedAt: null,
+          acceptedByCnUserId: meta.acceptedByCnUserId,
+          teamCode: meta.teamCode,
+          request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] } },
+        },
+        data: {
+          updatedAt: editVersion(meta.updatedAt, input.expectedVersion),
+          ...(input.sourcingChannelsUsed !== undefined
+            ? {
+                sourcingChannelsUsed: normalizeCnSourcingChannels(
+                  input.sourcingChannelsUsed,
+                ) as unknown as Prisma.InputJsonValue,
+              }
+            : {}),
+          ...(input.cnResultNotes !== undefined ? { cnResultNotes: input.cnResultNotes } : {}),
+        },
+      })
+      .catch(mapWriteConflict);
+    if (!changed.count) staleWrite();
 
     return this.getTaskDetail(actor, taskId, now);
   }
@@ -850,6 +901,7 @@ export class CnSourcingService {
         requestId: true,
         teamCode: true,
         acceptedByCnUserId: true,
+        updatedAt: true,
         acceptedAt: true,
         dispatchedByVnUserId: true,
         taskKind: true,
@@ -881,11 +933,7 @@ export class CnSourcingService {
 
     this.assertTeamAllowed(ctx, taskMeta.teamCode);
 
-    if (
-      !isLeadOrAdmin &&
-      taskMeta.acceptedByCnUserId &&
-      taskMeta.acceptedByCnUserId !== actor.sub
-    ) {
+    if (!isLeadOrAdmin && taskMeta.acceptedByCnUserId !== actor.sub) {
       throw new ConflictException({
         code: 'CN_TASK_ACCEPTED_BY_OTHER',
         message:
@@ -916,6 +964,7 @@ export class CnSourcingService {
       });
     }
 
+    editVersion(taskMeta.updatedAt, input.expectedVersion);
     const reQuote = reQuoteFor(taskMeta);
     if (
       reQuote &&
@@ -938,280 +987,302 @@ export class CnSourcingService {
       taskMeta.intakeSheet.normalizedUnit ?? taskMeta.intakeSheet.request.quantityUnit ?? 'pcs';
 
     const changes = new Map<string, string>();
-    await this.prisma.$transaction(async (tx) => {
-      // The claim rolls back with the quotes if any supplier or file is invalid.
-      const claimed = await tx.cnSourcingTask.updateMany({
-        where: {
-          id: taskId,
-          completedAt: null,
-          acceptedByCnUserId: taskMeta.acceptedByCnUserId,
-          teamCode: taskMeta.teamCode,
-        },
-        data: { completedAt: now },
-      });
-      if (!claimed.count)
-        throw new ConflictException({
-          code: 'CN_SUBMISSION_CONFLICT',
-          message: 'Phiếu đã được gửi hoặc thay đổi người phụ trách.',
-        });
-      const quoteAttachmentFileIds = [
-        ...new Set(input.options.flatMap((opt) => opt.quoteAttachmentFileIds)),
-      ];
-
-      const evidence = [
-        ...new Set([
-          ...quoteAttachmentFileIds,
-          ...input.options
-            .flatMap((o) => [o.businessLicenseFileId, o.businessCardFileId])
-            .filter((id): id is string => !!id),
-        ]),
-      ];
-      if (evidence.length) {
-        const count = await tx.fileObject.count({
+    const vnRecipientId = taskMeta.intakeSheet.claimedByVnUserId;
+    const deliver = await this.prisma
+      .$transaction(async (tx) => {
+        const members = [];
+        // The claim rolls back with the quotes if any supplier or file is invalid.
+        const claimed = await tx.cnSourcingTask.updateMany({
           where: {
-            id: { in: evidence },
-            ownerId: actor.sub,
-            purpose: 'general',
-            status: 'READY',
-            scanStatus: { notIn: ['INFECTED', 'ERROR'] },
-            declaredMime: { in: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
+            id: taskId,
+            completedAt: null,
+            updatedAt: taskMeta.updatedAt,
+            request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] } },
+            acceptedByCnUserId: taskMeta.acceptedByCnUserId,
+            teamCode: taskMeta.teamCode,
           },
+          data: { completedAt: now },
         });
-        if (count !== evidence.length)
-          throw new UnprocessableEntityException('Tệp đính kèm không hợp lệ.');
-      }
+        if (!claimed.count)
+          throw new ConflictException({
+            code: 'CN_SUBMISSION_CONFLICT',
+            message: 'Phiếu đã được gửi hoặc thay đổi người phụ trách.',
+          });
+        const quoteAttachmentFileIds = [
+          ...new Set(input.options.flatMap((opt) => opt.quoteAttachmentFileIds)),
+        ];
 
-      // 1. Upsert/find canonical WarehouseProductSpec for this normalized product
-      let productSpec = await tx.warehouseProductSpec.findFirst({
-        where: {
-          ...(reQuote ? { id: reQuote.productId } : {}),
-          categoryId: taskMeta.intakeSheet.confirmedCategoryId,
-          canonicalSpecs: {
-            equals: (taskMeta.intakeSheet.normalizedSpecs ?? []) as Prisma.InputJsonValue,
-          },
-          defaultUnit,
-          OR: [{ nameVi: productNameVi }, ...(productNameZh ? [{ nameZh: productNameZh }] : [])],
-        },
-        select: { id: true, imageFileIds: true },
-      });
+        const evidence = [
+          ...new Set([
+            ...quoteAttachmentFileIds,
+            ...input.options
+              .flatMap((o) => [o.businessLicenseFileId, o.businessCardFileId])
+              .filter((id): id is string => !!id),
+          ]),
+        ];
+        if (evidence.length) {
+          const count = await tx.fileObject.count({
+            where: {
+              id: { in: evidence },
+              ownerId: actor.sub,
+              purpose: 'general',
+              status: 'READY',
+              scanStatus: { notIn: ['INFECTED', 'ERROR'] },
+              declaredMime: { in: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
+            },
+          });
+          if (count !== evidence.length)
+            throw new UnprocessableEntityException('Tệp đính kèm không hợp lệ.');
+        }
 
-      if (!productSpec && reQuote) {
-        throw new ConflictException('Thông số sản phẩm đã thay đổi. / 产品规格已变更。');
-      }
-      if (!productSpec) {
-        productSpec = await tx.warehouseProductSpec.create({
-          data: {
+        // 1. Upsert/find canonical WarehouseProductSpec for this normalized product
+        let productSpec = await tx.warehouseProductSpec.findFirst({
+          where: {
+            ...(reQuote ? { id: reQuote.productId } : {}),
             categoryId: taskMeta.intakeSheet.confirmedCategoryId,
-            nameVi: productNameVi,
-            nameZh: productNameZh,
-            canonicalSpecs: (taskMeta.intakeSheet.normalizedSpecs ?? []) as Prisma.InputJsonValue,
-            imageFileIds:
-              quoteAttachmentFileIds.length > 0
-                ? (quoteAttachmentFileIds as unknown as Prisma.InputJsonValue)
-                : undefined,
+            canonicalSpecs: {
+              equals: (taskMeta.intakeSheet.normalizedSpecs ?? []) as Prisma.InputJsonValue,
+            },
             defaultUnit,
-            searchKeywords: [productNameVi, productNameZh].filter(Boolean).join(' '),
+            OR: [{ nameVi: productNameVi }, ...(productNameZh ? [{ nameZh: productNameZh }] : [])],
           },
           select: { id: true, imageFileIds: true },
         });
-      } else {
-        // Never overwrite history, but enrich the canonical sample images when empty.
-        const existingImages = Array.isArray(productSpec.imageFileIds)
-          ? (productSpec.imageFileIds as unknown[])
-          : [];
-        if (existingImages.length === 0 && quoteAttachmentFileIds.length > 0) {
-          await tx.warehouseProductSpec.update({
-            where: { id: productSpec.id },
-            data: {
-              imageFileIds: quoteAttachmentFileIds as unknown as Prisma.InputJsonValue,
-            },
-          });
+
+        if (!productSpec && reQuote) {
+          throw new ConflictException('Thông số sản phẩm đã thay đổi. / 产品规格已变更。');
         }
-      }
-
-      // 2. Upsert/deduplicate WarehouseSupplier & append WarehouseQuoteHistory for each option (1..N)
-      for (const opt of input.options) {
-        let supplierId: string;
-        // Omitted details must not erase a previously collected factory profile.
-        const profile = {
-          displayNameVi: opt.displayNameVi || undefined,
-          province: opt.province || undefined,
-          city: opt.city || undefined,
-          industrialCluster: opt.industrialCluster || undefined,
-          establishedYear: opt.establishedYear,
-          factoryScale: opt.factoryScale || undefined,
-          certificationsSummary: opt.certificationsSummary || undefined,
-          source1688Url: opt.source1688Url || undefined,
-          websiteUrl: opt.websiteUrl || undefined,
-          contactName: opt.contactName || undefined,
-          contactPhone: opt.contactPhone || undefined,
-          contactWechat: opt.contactWechat || undefined,
-          businessLicenseFileId: opt.businessLicenseFileId ?? undefined,
-          businessCardFileId: opt.businessCardFileId ?? undefined,
-        };
-        const enrichSupplier = async (supplier: {
-          id: string;
-          identityReviewRequired: boolean;
-          legalVerificationStatus: string;
-        }) => {
-          // An incoming quote cannot clear an identity review or a legal flag.
-          const verify =
-            opt.legalVerificationConfirmed &&
-            !supplier.identityReviewRequired &&
-            supplier.legalVerificationStatus === 'PENDING';
-          await tx.warehouseSupplier.update({
-            where: { id: supplier.id },
+        if (!productSpec) {
+          productSpec = await tx.warehouseProductSpec.create({
             data: {
-              ...profile,
-              ...(verify
-                ? {
-                    legalVerificationStatus: 'VERIFIED',
-                    legalVerifiedById: actor.sub,
-                    legalVerifiedAt: now,
-                  }
-                : {}),
+              categoryId: taskMeta.intakeSheet.confirmedCategoryId,
+              nameVi: productNameVi,
+              nameZh: productNameZh,
+              canonicalSpecs: (taskMeta.intakeSheet.normalizedSpecs ?? []) as Prisma.InputJsonValue,
+              imageFileIds:
+                quoteAttachmentFileIds.length > 0
+                  ? (quoteAttachmentFileIds as unknown as Prisma.InputJsonValue)
+                  : undefined,
+              defaultUnit,
+              searchKeywords: [productNameVi, productNameZh].filter(Boolean).join(' '),
             },
+            select: { id: true, imageFileIds: true },
           });
-        };
-        const creditCode = opt.unifiedSocialCreditCode?.trim().toUpperCase() || null;
-
-        if (opt.existingWarehouseSupplierId) {
-          const existingSup = await tx.warehouseSupplier.findUnique({
-            where: { id: opt.existingWarehouseSupplierId },
-            select: {
-              id: true,
-              unifiedSocialCreditCode: true,
-              ...CN_SUPPLIER_LINK_SELECT,
-            },
-          });
-          if (!existingSup) {
-            throw new NotFoundException(
-              `数据仓供应商 (${opt.existingWarehouseSupplierId}) 不存在。`,
-            );
-          }
-          const membership = cnSupplierView(existingSup);
-          if (opt.sourceChannel === 'INTERNAL_DB' && !membership.canUseInternal)
-            throw new UnprocessableEntityException({
-              code: 'CN_SUPPLIER_LINK_REQUIRED',
-              message:
-                '渠道 1 需要有效的 TTH 供应商账号。/ Nguồn 1 yêu cầu liên kết NCC TTH còn hiệu lực.',
-            });
-          if (opt.sourceChannel === 'DIRECT_RECONTACT' && membership.account !== 'external')
-            throw new UnprocessableEntityException({
-              code: 'CN_RECONTACT_EXTERNAL_ONLY',
-              message:
-                '直接回访仅限未入驻的供应商。/ Chỉ liên hệ lại trực tiếp NCC ngoài hệ thống đã lưu.',
-            });
-          supplierId = existingSup.id;
-          changes.set(supplierId, 'updated');
-          if (creditCode && existingSup.unifiedSocialCreditCode?.toUpperCase() !== creditCode)
-            throw new ConflictException(
-              'Mã doanh nghiệp không khớp hồ sơ đã chọn. Vui lòng đối chiếu pháp nhân.',
-            );
-
-          await enrichSupplier(existingSup);
         } else {
-          if (opt.sourceChannel === 'INTERNAL_DB' || opt.sourceChannel === 'DIRECT_RECONTACT')
-            throw new UnprocessableEntityException('请选择已保存的供应商。/ Hãy chọn NCC đã lưu.');
-          const legalNameZh = (opt.legalNameZh ?? '').trim();
-          const source1688Url = opt.source1688Url?.trim() || null;
-
-          // A matching name or storefront is a review hint, never proof of legal identity.
-          const dedupFound = creditCode
-            ? await tx.warehouseSupplier.findUnique({
-                where: { unifiedSocialCreditCode: creditCode },
-                select: { id: true, legalVerificationStatus: true, identityReviewRequired: true },
-              })
-            : null;
-          const possibleMatch =
-            !dedupFound &&
-            (await tx.warehouseSupplier.findFirst({
-              where: {
-                OR: [
-                  ...(legalNameZh ? [{ legalNameZh }] : []),
-                  ...(source1688Url ? [{ source1688Url }] : []),
-                ],
-              },
-              select: { id: true, legalVerificationStatus: true },
-            }));
-
-          if (dedupFound) {
-            supplierId = dedupFound.id;
-            changes.set(supplierId, 'matched_by_code');
-            await enrichSupplier(dedupFound);
-          } else {
-            const verified = opt.legalVerificationConfirmed && !possibleMatch;
-            const createdSup = await tx.warehouseSupplier.create({
+          // Never overwrite history, but enrich the canonical sample images when empty.
+          const existingImages = Array.isArray(productSpec.imageFileIds)
+            ? (productSpec.imageFileIds as unknown[])
+            : [];
+          if (existingImages.length === 0 && quoteAttachmentFileIds.length > 0) {
+            await tx.warehouseProductSpec.update({
+              where: { id: productSpec.id },
               data: {
-                legalNameZh,
-                firstSourceChannel: opt.sourceChannel,
-                identityReviewRequired: !!possibleMatch,
-                unifiedSocialCreditCode: creditCode,
-                ...profile,
-                legalVerificationStatus: verified ? 'VERIFIED' : 'PENDING',
-                legalVerifiedById: verified ? actor.sub : null,
-                legalVerifiedAt: verified ? now : null,
+                imageFileIds: quoteAttachmentFileIds as unknown as Prisma.InputJsonValue,
               },
-              select: { id: true },
             });
-            supplierId = createdSup.id;
-            changes.set(supplierId, 'created');
           }
         }
 
-        await tx.warehouseQuoteHistory.create({
+        // 2. Upsert/deduplicate WarehouseSupplier & append WarehouseQuoteHistory for each option (1..N)
+        for (const opt of input.options) {
+          let supplierId: string;
+          // Omitted details must not erase a previously collected factory profile.
+          const profile = {
+            displayNameVi: opt.displayNameVi || undefined,
+            province: opt.province || undefined,
+            city: opt.city || undefined,
+            industrialCluster: opt.industrialCluster || undefined,
+            establishedYear: opt.establishedYear,
+            factoryScale: opt.factoryScale || undefined,
+            certificationsSummary: opt.certificationsSummary || undefined,
+            source1688Url: opt.source1688Url || undefined,
+            websiteUrl: opt.websiteUrl || undefined,
+            contactName: opt.contactName || undefined,
+            contactPhone: opt.contactPhone || undefined,
+            contactWechat: opt.contactWechat || undefined,
+            businessLicenseFileId: opt.businessLicenseFileId ?? undefined,
+            businessCardFileId: opt.businessCardFileId ?? undefined,
+          };
+          const enrichSupplier = async (supplier: {
+            id: string;
+            identityReviewRequired: boolean;
+            legalVerificationStatus: string;
+          }) => {
+            // An incoming quote cannot clear an identity review or a legal flag.
+            const verify =
+              opt.legalVerificationConfirmed &&
+              !supplier.identityReviewRequired &&
+              supplier.legalVerificationStatus === 'PENDING';
+            await tx.warehouseSupplier.update({
+              where: { id: supplier.id },
+              data: {
+                ...profile,
+                ...(verify
+                  ? {
+                      legalVerificationStatus: 'VERIFIED',
+                      legalVerifiedById: actor.sub,
+                      legalVerifiedAt: now,
+                    }
+                  : {}),
+              },
+            });
+          };
+          const creditCode = opt.unifiedSocialCreditCode?.trim().toUpperCase() || null;
+
+          if (opt.existingWarehouseSupplierId) {
+            const existingSup = await tx.warehouseSupplier.findUnique({
+              where: { id: opt.existingWarehouseSupplierId },
+              select: {
+                id: true,
+                unifiedSocialCreditCode: true,
+                ...CN_SUPPLIER_LINK_SELECT,
+              },
+            });
+            if (!existingSup) {
+              throw new NotFoundException(
+                `数据仓供应商 (${opt.existingWarehouseSupplierId}) 不存在。`,
+              );
+            }
+            const membership = cnSupplierView(existingSup);
+            if (opt.sourceChannel === 'INTERNAL_DB' && !membership.canUseInternal)
+              throw new UnprocessableEntityException({
+                code: 'CN_SUPPLIER_LINK_REQUIRED',
+                message:
+                  '渠道 1 需要有效的 TTH 供应商账号。/ Nguồn 1 yêu cầu liên kết NCC TTH còn hiệu lực.',
+              });
+            if (opt.sourceChannel === 'DIRECT_RECONTACT' && membership.account !== 'external')
+              throw new UnprocessableEntityException({
+                code: 'CN_RECONTACT_EXTERNAL_ONLY',
+                message:
+                  '直接回访仅限未入驻的供应商。/ Chỉ liên hệ lại trực tiếp NCC ngoài hệ thống đã lưu.',
+              });
+            supplierId = existingSup.id;
+            changes.set(supplierId, 'updated');
+            if (creditCode && existingSup.unifiedSocialCreditCode?.toUpperCase() !== creditCode)
+              throw new ConflictException(
+                'Mã doanh nghiệp không khớp hồ sơ đã chọn. Vui lòng đối chiếu pháp nhân.',
+              );
+
+            await enrichSupplier(existingSup);
+          } else {
+            if (opt.sourceChannel === 'INTERNAL_DB' || opt.sourceChannel === 'DIRECT_RECONTACT')
+              throw new UnprocessableEntityException(
+                '请选择已保存的供应商。/ Hãy chọn NCC đã lưu.',
+              );
+            const legalNameZh = (opt.legalNameZh ?? '').trim();
+            const source1688Url = opt.source1688Url?.trim() || null;
+
+            // A matching name or storefront is a review hint, never proof of legal identity.
+            const dedupFound = creditCode
+              ? await tx.warehouseSupplier.findUnique({
+                  where: { unifiedSocialCreditCode: creditCode },
+                  select: { id: true, legalVerificationStatus: true, identityReviewRequired: true },
+                })
+              : null;
+            const possibleMatch =
+              !dedupFound &&
+              (await tx.warehouseSupplier.findFirst({
+                where: {
+                  OR: [
+                    ...(legalNameZh ? [{ legalNameZh }] : []),
+                    ...(source1688Url ? [{ source1688Url }] : []),
+                  ],
+                },
+                select: { id: true, legalVerificationStatus: true },
+              }));
+
+            if (dedupFound) {
+              supplierId = dedupFound.id;
+              changes.set(supplierId, 'matched_by_code');
+              await enrichSupplier(dedupFound);
+            } else {
+              const verified = opt.legalVerificationConfirmed && !possibleMatch;
+              const createdSup = await tx.warehouseSupplier.create({
+                data: {
+                  legalNameZh,
+                  firstSourceChannel: opt.sourceChannel,
+                  identityReviewRequired: !!possibleMatch,
+                  unifiedSocialCreditCode: creditCode,
+                  ...profile,
+                  legalVerificationStatus: verified ? 'VERIFIED' : 'PENDING',
+                  legalVerifiedById: verified ? actor.sub : null,
+                  legalVerifiedAt: verified ? now : null,
+                },
+                select: { id: true },
+              });
+              supplierId = createdSup.id;
+              changes.set(supplierId, 'created');
+            }
+          }
+
+          const saved = await tx.warehouseQuoteHistory.create({
+            data: {
+              warehouseSupplierId: supplierId,
+              warehouseProductId: productSpec.id,
+              rfqId: taskMeta.requestId,
+              cnTaskId: taskId,
+              quotedByUserId: actor.sub,
+              quotedAt: now,
+              quantity: opt.quantity,
+              unit: opt.unit,
+              unitPriceCny: new Prisma.Decimal(opt.unitPriceCny),
+              currency: 'CNY',
+              validUntil: opt.validUntil ? new Date(opt.validUntil + 'T00:00:00.000Z') : null,
+              tieredPrices:
+                opt.tieredPrices && opt.tieredPrices.length > 0
+                  ? (opt.tieredPrices as unknown as Prisma.InputJsonValue)
+                  : undefined,
+              moq: opt.moq,
+              incoterms: opt.incoterms,
+              taxIncluded: opt.taxIncluded,
+              leadTimeDays: opt.leadTimeDays ?? null,
+              warrantyTerms: opt.warrantyTerms ?? null,
+              specMatchStatus: opt.specMatchStatus,
+              specDiffNotes: opt.specDiffNotes ?? null,
+              quoteAttachmentFileIds:
+                opt.quoteAttachmentFileIds.length > 0
+                  ? (opt.quoteAttachmentFileIds as unknown as Prisma.InputJsonValue)
+                  : undefined,
+              sourceChannel: opt.sourceChannel,
+              sourceNote: opt.sourceNote || null,
+            },
+          });
+          members.push({ taskId, quoteId: saved.id, fields: opt });
+        }
+
+        // 3. Complete CnSourcingTask & advance SourcingIntakeSheet -> CN_QUOTED
+        await tx.cnSourcingTask.update({
+          where: { id: taskId },
           data: {
-            warehouseSupplierId: supplierId,
-            warehouseProductId: productSpec.id,
-            rfqId: taskMeta.requestId,
-            cnTaskId: taskId,
-            quotedByUserId: actor.sub,
-            quotedAt: now,
-            quantity: opt.quantity,
-            unit: opt.unit,
-            unitPriceCny: new Prisma.Decimal(opt.unitPriceCny),
-            currency: 'CNY',
-            validUntil: opt.validUntil ? new Date(opt.validUntil + 'T00:00:00.000Z') : null,
-            tieredPrices:
-              opt.tieredPrices && opt.tieredPrices.length > 0
-                ? (opt.tieredPrices as unknown as Prisma.InputJsonValue)
-                : undefined,
-            moq: opt.moq,
-            incoterms: opt.incoterms,
-            taxIncluded: opt.taxIncluded,
-            leadTimeDays: opt.leadTimeDays ?? null,
-            warrantyTerms: opt.warrantyTerms ?? null,
-            specMatchStatus: opt.specMatchStatus,
-            specDiffNotes: opt.specDiffNotes ?? null,
-            quoteAttachmentFileIds:
-              opt.quoteAttachmentFileIds.length > 0
-                ? (opt.quoteAttachmentFileIds as unknown as Prisma.InputJsonValue)
-                : undefined,
-            sourceChannel: opt.sourceChannel,
-            sourceNote: opt.sourceNote || null,
+            acceptedByCnUserId: taskMeta.acceptedByCnUserId ?? actor.sub,
+            acceptedAt: taskMeta.acceptedAt ?? now,
+            sourcingChannelsUsed: normalizeCnSourcingChannels(
+              input.sourcingChannelsUsed,
+            ) as unknown as Prisma.InputJsonValue,
+            cnResultNotes: input.cnResultNotes ?? null,
           },
         });
-      }
 
-      // 3. Complete CnSourcingTask & advance SourcingIntakeSheet -> CN_QUOTED
-      await tx.cnSourcingTask.update({
-        where: { id: taskId },
-        data: {
-          acceptedByCnUserId: taskMeta.acceptedByCnUserId ?? actor.sub,
-          acceptedAt: taskMeta.acceptedAt ?? now,
-          sourcingChannelsUsed: normalizeCnSourcingChannels(
-            input.sourcingChannelsUsed,
-          ) as unknown as Prisma.InputJsonValue,
-          cnResultNotes: input.cnResultNotes ?? null,
-        },
-      });
-
-      const advanced = await tx.sourcingIntakeSheet.updateMany({
-        where: { id: taskMeta.intakeSheetId, status: currentIntakeStatus },
-        data: { status: 'CN_QUOTED' },
-      });
-      if (!advanced.count) throw new ConflictException('Trạng thái phiếu đã thay đổi.');
-    });
+        const advanced = await tx.sourcingIntakeSheet.updateMany({
+          where: {
+            id: taskMeta.intakeSheetId,
+            claimedByVnUserId: vnRecipientId,
+            status: currentIntakeStatus,
+          },
+          data: { status: 'CN_QUOTED' },
+        });
+        if (!advanced.count) throw new ConflictException('Trạng thái phiếu đã thay đổi.');
+        await recordBatch(tx, taskMeta.requestId, actor.sub, 'VN', members);
+        return vnRecipientId
+          ? this.notifications.stage(tx, 'sourcing.cn_results_submitted', vnRecipientId, {
+              requestId: taskMeta.requestId,
+              requestNo: taskMeta.intakeSheet.request.requestNo,
+              teamCode: taskMeta.teamCode,
+              optionCount: input.options.length,
+            })
+          : null;
+      })
+      .catch(mapWriteConflict);
 
     for (const [entityId, kind] of changes)
       await this.audit.log({
@@ -1236,29 +1307,19 @@ export class CnSourcingService {
       },
     });
 
-    const vnRecipientId = taskMeta.intakeSheet.claimedByVnUserId ?? taskMeta.dispatchedByVnUserId;
-    if (vnRecipientId) {
+    if (deliver) await deliver();
+    if (
+      vnRecipientId &&
+      (await mayDeliver(this.prisma, vnRecipientId, 'sourcing.cn_results_submitted', {
+        requestId: taskMeta.requestId,
+      }))
+    )
       this.realtime.toUser(vnRecipientId, 'sourcing.cn_quoted', {
         taskId,
         requestId: taskMeta.requestId,
         teamCode: taskMeta.teamCode,
         optionCount: input.options.length,
       });
-      try {
-        await this.notifications.emit('sourcing.cn_results_submitted', vnRecipientId, {
-          requestId: taskMeta.requestId,
-          requestNo: taskMeta.intakeSheet.request.requestNo,
-          teamCode: taskMeta.teamCode,
-          optionCount: input.options.length,
-        });
-      } catch (err) {
-        this.logger.warn(
-          { err: err instanceof Error ? err.message : String(err), taskId },
-          'failed to emit sourcing.cn_results_submitted',
-        );
-      }
-    }
-
     return this.getTaskDetail(actor, taskId, now);
   }
 }

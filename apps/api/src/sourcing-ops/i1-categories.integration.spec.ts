@@ -71,6 +71,7 @@ describeSourcingDb('I1.2 category management', () => {
           .patch(path)
           .set(f.vn.auth)
           .send({
+            expectedVersion: await f.version(path, f.vn.auth),
             ...f.sheet,
             targetCnTeamCode: undefined,
             confirmedCategoryId: id,
@@ -80,7 +81,7 @@ describeSourcingDb('I1.2 category management', () => {
         const response = await f.api
           .post(path + '/dispatch-cn')
           .set(f.vn.auth)
-          .send({})
+          .send({ expectedVersion: await f.version(path, f.vn.auth) })
           .expect(200);
         expect(response.body.dispatchedTask.teamCode).toBe(team);
       }
@@ -96,7 +97,10 @@ describeSourcingDb('I1.2 category management', () => {
       const changed = await f.api
         .patch(f.vnPath(third))
         .set(f.vn.auth)
-        .send({ confirmedCategoryId: id })
+        .send({
+          expectedVersion: await f.version(f.vnPath(third), f.vn.auth),
+          confirmedCategoryId: id,
+        })
         .expect(200);
       expect(changed.body.intakeSheet.targetCnTeamCode).toBeNull();
     } finally {

@@ -141,7 +141,10 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
             201,
           );
           const path = '/staff/vn-intake/' + id;
-          await sales.api(path + '/claim', {});
+          const claimed = await sales.api<{ intakeSheet: { version: string } }>(
+            path + '/claim',
+            {},
+          );
           const claimed = await sales.api<{ createdAt: string; slaDueAt: string }>(
             '/admin/sourcing-requests/' + id,
           );
@@ -149,6 +152,7 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
           await sales.api(
             path,
             {
+              expectedVersion: claimed.intakeSheet.version,
               normalizedProductNameVi: title,
               normalizedProductNameZh: '灯具 ' + qa.tag,
               confirmedCategoryId: qa.categoryId,
@@ -176,7 +180,10 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
           );
           const dispatch = await sales.api<{ dispatchedTask: { id: string } }>(
             path + '/dispatch-cn',
-            {},
+            {
+              expectedVersion: (await sales.api<{ intakeSheet: { version: string } }>(path))
+                .intakeSheet.version,
+            },
           );
           const task = '/staff/cn-sourcing/' + dispatch.dispatchedTask.id;
           await lead.api(path);
@@ -194,6 +201,7 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
             .click();
           expect((await accepted).status()).toBe(200);
           await cn.api(task + '/submit-results', {
+            expectedVersion: (await cn.api<{ task: { version: string } }>(task)).task.version,
             sourcingChannelsUsed: ['INTERNAL_DB', '1688'],
             options: [
               {

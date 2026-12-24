@@ -47,6 +47,7 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
         .post(taskPath + '/submit-results')
         .set(f.cn.auth)
         .send({
+          expectedVersion: f.versions.get(taskPath),
           sourcingChannelsUsed: ['INTERNAL_DB', '1688'],
           options: [
             {
@@ -186,7 +187,34 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
       const select = (optionId: string, auth = f.buyer.auth) =>
         f.api.post(buyer + '/' + optionId + '/select').set(auth);
       await select(a.id, outsider.auth).expect(404);
+      const versions = await db.sourcingRevision.findMany({
+        where: { requestId: id, kind: 'PUBLICATION' },
+      });
+      expect(versions).toHaveLength(2);
+      const blocked = versions.find((x) => x.proposalId === b.id)!;
+      const question = await db.sourcingMessage.create({
+        data: {
+          requestId: id,
+          recordedById: f.cn.id,
+          occurredAt: new Date(),
+          speaker: 'CN',
+          body: 'IP65?',
+        },
+      });
+      await db.sourcingIssue.create({
+        data: {
+          requestId: id,
+          field: 'specs',
+          optionId: blocked.optionId,
+          questionId: question.id,
+        },
+      });
+      await select(b.id).expect(409);
       const results = await Promise.all([select(a.id), select(a.id)]);
+      expect(await db.sourcingLifecycle.findUnique({ where: { requestId: id } })).toMatchObject({
+        selectedRevisionId: versions.find((x) => x.proposalId === a.id)?.id,
+        selectedById: f.buyer.id,
+      });
       expect(results.map((r) => r.status)).toEqual([200, 200]);
       expect(results[1].body).toEqual(results[0].body);
       await select(b.id).expect(404);

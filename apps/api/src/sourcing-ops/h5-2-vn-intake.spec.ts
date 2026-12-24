@@ -1,3 +1,7 @@
+jest.mock('./sourcing-write', () => ({
+  ...jest.requireActual('./sourcing-write'),
+  recordBatch: jest.fn(),
+}));
 import {
   CN_SOURCING_TEAMS,
   EMPTY_INTAKE_CHECKLIST,
@@ -211,6 +215,7 @@ function buildStatefulVnIntakeHarness() {
     const buyer = users['buyer-secret-1'];
 
     return {
+      updatedAt: new Date(),
       ...state.sheet,
       claimedByVnUser: claimer
         ? { id: claimer.id, email: claimer.email, profile: { displayName: claimer.displayName } }
@@ -315,6 +320,7 @@ function buildStatefulVnIntakeHarness() {
       ]),
     },
     userRole: {
+      count: jest.fn().mockResolvedValue(1),
       findMany: jest.fn(async ({ where }: { where: { userId: string } }) => {
         const u = users[where.userId];
         return (u?.roles ?? []).map((role) => ({ role }));
@@ -373,17 +379,24 @@ function buildStatefulVnIntakeHarness() {
         if (where.id && where.id !== state.sheet.id) return null;
         return hydrateSheetRecord();
       }),
+      findUniqueOrThrow: async () => hydrateSheetRecord(),
       // Atomic single-statement lock check mirroring SQL `WHERE requestId = ? AND claimedByVnUserId IS NULL`
       updateMany: jest.fn(
         async ({
           where,
           data,
         }: {
-          where: { requestId: string; claimedByVnUserId: null; status?: string };
+          where: {
+            requestId?: string;
+            id?: string;
+            claimedByVnUserId: string | null;
+            status?: string;
+          };
           data: Partial<InMemoryIntakeState['sheet']>;
         }) => {
-          if (where.requestId !== state.sheet.requestId) return { count: 0 };
-          if (state.sheet.claimedByVnUserId !== null) return { count: 0 };
+          if (where.requestId !== state.sheet.requestId && where.id !== state.sheet.id)
+            return { count: 0 };
+          if (state.sheet.claimedByVnUserId !== where.claimedByVnUserId) return { count: 0 };
           if (where.status && state.sheet.status !== where.status) return { count: 0 };
           Object.assign(state.sheet, data);
           return { count: 1 };
@@ -539,7 +552,14 @@ function buildStatefulVnIntakeHarness() {
   };
 
   const auditMock = { log: jest.fn().mockResolvedValue(undefined) };
-  const notificationsMock = { emit: jest.fn().mockResolvedValue(undefined) };
+  const emit = jest.fn().mockResolvedValue(undefined);
+  const notificationsMock = {
+    emit,
+    stage:
+      async (_tx: unknown, ...args: unknown[]) =>
+      () =>
+        emit(...args),
+  };
 
   const dataSeparation = new SourcingDataSeparationService(prismaMock as unknown as PrismaService);
   const service = new VnIntakeService(
@@ -683,11 +703,20 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
     expect(notificationsMock.emit).toHaveBeenCalledTimes(1);
   });
   // Opt in only against the disposable MySQL instance in the test container's network namespace.
+  const isolatedClient = () => {
+    const url = process.env.DATABASE_URL;
+    if (url && process.env.NODE_ENV === 'development') {
+      const db = new URL(url);
+      if (db.hostname === 'cvc-k13-test' && db.pathname === '/cvc_k13')
+        return new PrismaClient({ datasourceUrl: url });
+    }
+    return new PrismaClient({ datasourceUrl: 'mysql://root@127.0.0.1:3306/j11' });
+  };
   const mysqlTest = process.env.J11_MYSQL === '1' ? it : it.skip;
   mysqlTest(
     'J1.1 MySQL serializes claims and keeps both owners in sync after transfer',
     async () => {
-      const db = new PrismaClient({ datasourceUrl: 'mysql://root@127.0.0.1:3306/j11' });
+      const db = isolatedClient();
       try {
         const prisma = db as unknown as PrismaService;
         const { auditMock, notificationsMock } = buildStatefulVnIntakeHarness();
@@ -729,7 +758,16 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
         });
         expect(current.assignedToId).toBe(current.intakeSheet?.claimedByVnUserId);
         const next = actors.find((a) => a.sub !== current.assignedToId)!;
-        await service.reassignSheet(adminActor, id, { assigneeUserId: next.sub });
+        const admin = await db.user.create({
+          data: {
+            email: 'ops' + key + '@example.invalid',
+            status: 'ACTIVE',
+            userRoles: { create: [{ role: 'admin' }, { role: 'admin_ops' }] },
+          },
+        });
+        await service.reassignSheet({ ...adminActor, sub: admin.id }, id, {
+          assigneeUserId: next.sub,
+        });
         const after = await db.sourcingRequest.findUniqueOrThrow({
           where: { id },
           include: { intakeSheet: true },
@@ -746,7 +784,7 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
   mysqlTest(
     'J1.2 routes converted RFQs without quotes only to an existing accessible room',
     async () => {
-      const db = new PrismaClient({ datasourceUrl: 'mysql://root@127.0.0.1:3306/j11' });
+      const db = isolatedClient();
       try {
         const prisma = db as unknown as PrismaService;
         const { auditMock, notificationsMock } = buildStatefulVnIntakeHarness();
@@ -784,9 +822,17 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
           roomAccessDenied: true,
           dealRoomId: null,
         });
-        expect((await service.getSheetDetail(adminActor, id)).customerOriginal.dealRoomId).toBe(
-          room.id,
-        );
+        const admin = await db.user.create({
+          data: {
+            email: 'super' + key + '@example.invalid',
+            status: 'ACTIVE',
+            userRoles: { create: [{ role: 'admin' }, { role: 'admin_super' }] },
+          },
+        });
+        expect(
+          (await service.getSheetDetail({ ...adminActor, sub: admin.id }, id)).customerOriginal
+            .dealRoomId,
+        ).toBe(room.id);
         await db.dealRoomMember.create({
           data: { roomId: room.id, userId: staff.id, role: 'sales' },
         });

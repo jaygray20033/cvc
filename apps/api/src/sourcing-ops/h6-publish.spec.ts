@@ -1,4 +1,8 @@
-﻿import { ConflictException, UnprocessableEntityException } from '@nestjs/common';
+jest.mock('./sourcing-write', () => ({
+  ...jest.requireActual('./sourcing-write'),
+  recordBatch: jest.fn(),
+}));
+import { ConflictException, UnprocessableEntityException } from '@nestjs/common';
 
 import type { AuditService } from '../common/audit/audit.service';
 import type { NotificationsService } from '../notifications/notifications.service';
@@ -44,7 +48,7 @@ function harness() {
         },
       ]),
     },
-    sourcingOptionProposal: { create: jest.fn() },
+    sourcingOptionProposal: { create: jest.fn().mockResolvedValue({ id: 'proposal' }) },
   };
   const emit = jest.fn();
   const service = new VnIntakeService(
@@ -56,7 +60,13 @@ function harness() {
         .mockResolvedValue({ isVnSide: true, sourcingRole: 'VN_INTAKE' }),
     } as unknown as SourcingDataSeparationService,
     {} as AuditService,
-    { emit } as unknown as NotificationsService,
+    {
+      emit,
+      stage:
+        async (_tx: unknown, ...args: unknown[]) =>
+        () =>
+          emit(...args),
+    } as unknown as NotificationsService,
   );
   return { service, tx, emit };
 }

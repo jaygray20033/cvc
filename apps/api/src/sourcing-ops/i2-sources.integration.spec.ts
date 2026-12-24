@@ -34,6 +34,7 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
           .post(path + '/submit-results')
           .set(f.cn.auth)
           .send({
+            expectedVersion: f.versions.get(path),
             sourcingChannelsUsed: channels,
             options: [
               {
@@ -69,6 +70,9 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
         supplierId: null,
       });
       const day = '2039-03-12';
+      const previous = await f.prisma.warehouseQuoteHistory.count({
+        where: { sourceChannel: 'DIRECT_RECONTACT', quotedAt: new Date(day + 'T10:00:00Z') },
+      });
       await f.prisma.warehouseQuoteHistory.update({
         where: { id: history.id },
         data: { quotedAt: new Date(day + 'T10:00:00Z') },
@@ -78,7 +82,9 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
         .set(f.vn.auth)
         .query({ from: day, to: day, group: 'source' })
         .expect(200);
-      expect(report.body.groups).toMatchObject([{ key: 'DIRECT_RECONTACT', quotes: 1, added: 0 }]);
+      expect(report.body.groups).toMatchObject([
+        { key: 'DIRECT_RECONTACT', quotes: previous + 1, added: 0 },
+      ]);
       const third = await f.prepareQuote();
       const linked = await f.registeredSupplier();
       await f.prisma.warehouseSupplier.update({
@@ -143,14 +149,19 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
       const draft = await f.api
         .patch(taskPath + '/progress')
         .set(f.cn.auth)
-        .send({ sourcingChannelsUsed: [...checked, '1688'] })
+        .send({
+          expectedVersion: await f.version(taskPath, f.cn.auth),
+          sourcingChannelsUsed: [...checked, '1688'],
+        })
         .expect(200);
       expect(draft.body.task.sourcingChannelsUsed).toEqual(checked);
+      f.versions.set(taskPath, await f.version(taskPath, f.cn.auth));
       const submit = (second: object) =>
         f.api
           .post(taskPath + '/submit-results')
           .set(f.cn.auth)
           .send({
+            expectedVersion: f.versions.get(taskPath),
             sourcingChannelsUsed: [...checked, '1688'],
             cnResultNotes: 'private-search-summary',
             options: [options[0], second],
@@ -203,7 +214,7 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
         f.api
           .post(taskPath + '/submit-results')
           .set(f.cn.auth)
-          .send({ options, sourcingChannelsUsed });
+          .send({ expectedVersion: f.versions.get(taskPath), options, sourcingChannelsUsed });
       await submit([basic]).expect(400);
       await submit([{ ...basic, sourceChannel: 'UNKNOWN' }]).expect(400);
       await submit([{ ...basic, sourceChannel: 'ALIBABA' }]).expect(400);

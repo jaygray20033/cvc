@@ -39,6 +39,12 @@ export class SourcingDataSeparationService {
 
   async resolveStaffContext(actor: AccessPayload): Promise<StaffSourcingContext> {
     if (actor.role === 'admin') {
+      if (
+        !(await this.prisma.userRole.count({
+          where: { userId: actor.sub, role: { in: ['admin_super', 'admin_ops'] } },
+        }))
+      )
+        throw new ForbiddenException();
       return {
         userId: actor.sub,
         platformRole: actor.role,
@@ -66,6 +72,7 @@ export class SourcingDataSeparationService {
       }),
     ]);
 
+    if (profile && !profile.isActive) throw new ForbiddenException();
     const heldGroups = new Set<string>(roleRows.map((r) => r.role));
     const activeProfileRole = profile?.isActive ? profile.sourcingRole : null;
     if (activeProfileRole) {
@@ -187,6 +194,10 @@ export class SourcingDataSeparationService {
 
     const rows = await this.prisma.cnSourcingTask.findMany({
       where: {
+        request: { deletedAt: null },
+        ...(!isLeadOrAdmin
+          ? { OR: [{ acceptedByCnUserId: null }, { acceptedByCnUserId: actor.sub }] }
+          : {}),
         ...(filter?.teamCode
           ? { teamCode: filter.teamCode }
           : !isLeadOrAdmin
@@ -214,7 +225,13 @@ export class SourcingDataSeparationService {
     const task = await this.prisma.cnSourcingTask.findFirst({
       where: {
         id: taskId,
-        ...(!isLeadOrAdmin ? { teamCode: { in: ctx.cnTeamCodes } } : {}),
+        request: { deletedAt: null },
+        ...(!isLeadOrAdmin
+          ? {
+              teamCode: { in: ctx.cnTeamCodes },
+              OR: [{ acceptedByCnUserId: null }, { acceptedByCnUserId: actor.sub }],
+            }
+          : {}),
       },
       select: CN_SOURCING_TASK_SELECT,
     });

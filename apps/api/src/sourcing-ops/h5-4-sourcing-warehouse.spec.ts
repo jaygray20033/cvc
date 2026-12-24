@@ -1,3 +1,8 @@
+import type { NotificationsService } from '../notifications/notifications.service';
+jest.mock('./sourcing-write', () => ({
+  ...jest.requireActual('./sourcing-write'),
+  recordBatch: jest.fn(),
+}));
 import { buildFastReQuoteTemplate, FORBIDDEN_CUSTOMER_PII_KEYS_FOR_CN, Role } from '@cvc/shared';
 import { Reflector } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
@@ -200,6 +205,7 @@ function buildWarehouseHarness(targetCnTeamCode = 'CN01') {
     $queryRaw: async () => [{ isActive: true }],
     $transaction: async (fn: (tx: unknown) => unknown) => fn(prismaMock),
     sourcingStaffProfile: {
+      findMany: async () => [],
       findUnique: jest.fn(async ({ where }: { where: { userId: string } }) => {
         const user = users[where.userId];
         if (!user?.sourcingRole) return null;
@@ -258,6 +264,7 @@ function buildWarehouseHarness(targetCnTeamCode = 'CN01') {
     sourcingIntakeSheet: {
       findFirst: jest.fn(async () => ({
         id: 'sheet-101',
+        request: { requestNo: 'rfq-101' },
         status: 'CN_QUOTED',
         claimedByVnUserId: 'vn-officer-1',
         requestId: 'rfq-101',
@@ -281,6 +288,7 @@ function buildWarehouseHarness(targetCnTeamCode = 'CN01') {
       })),
     },
     cnSourcingTask: {
+      findMany: async () => [],
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const row = { id: `cn-task-requote-${createdTasks.length + 1}`, ...data };
         createdTasks.push(row);
@@ -309,6 +317,7 @@ function buildWarehouseHarness(targetCnTeamCode = 'CN01') {
     prismaMock as unknown as PrismaService,
     dataSeparation,
     auditMock as unknown as AuditService,
+    {} as NotificationsService,
   );
 
   return { service, prismaMock, auditMock, quotes, suppliers, createdTasks };

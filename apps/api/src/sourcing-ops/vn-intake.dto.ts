@@ -106,6 +106,7 @@ export const intakeChecklistSchema = z.object({
 });
 
 export const updateVnIntakeSheetSchema = z.object({
+  expectedVersion: z.string().datetime().optional(),
   normalizedProductNameVi: z.string().trim().max(200).nullable().optional(),
   normalizedProductNameZh: z.string().trim().max(200).nullable().optional(),
   confirmedCategoryId: z.string().trim().max(64).nullable().optional(),
@@ -130,6 +131,7 @@ export const addCustomerContactLogSchema = z.object({
 export type AddCustomerContactLogInput = z.infer<typeof addCustomerContactLogSchema>;
 
 export const dispatchToCnSchema = z.object({
+  expectedVersion: z.string().datetime().optional(),
   targetCnTeamCode: z.string().refine(isCnTeamCode).optional(),
   taskKind: z.enum(CN_TASK_KINDS).default('FULL_SOURCING'),
   internalNotesForCn: z.string().trim().max(4000).nullable().optional(),

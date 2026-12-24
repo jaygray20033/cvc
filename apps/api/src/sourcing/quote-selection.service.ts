@@ -61,6 +61,47 @@ export class QuoteSelectionService {
           };
         throw new ConflictException('Request is no longer available');
       }
+      const flow = await tx.sourcingLifecycle.findUnique({ where: { requestId } });
+      if (flow?.boardVersion) {
+        const snapshot = await tx.sourcingRevision.findFirst({
+          where: {
+            requestId,
+            proposalId,
+            kind: 'PUBLICATION',
+            members: { some: { batch: { boardVersion: flow.boardVersion, target: 'BUYER' } } },
+          },
+        });
+        const blocked = await tx.sourcingIssue.count({
+          where: {
+            requestId,
+            AND: [
+              { OR: [{ optionId: null }, { optionId: snapshot?.optionId }] },
+              { OR: [{ replyId: null }, { correctedInId: null }] },
+            ],
+          },
+        });
+        if (!snapshot || blocked)
+          throw new ConflictException({
+            code: 'SOURCING_VERSION_CONFLICT',
+            message: 'Tải lại bảng báo giá và kiểm tra trước khi chọn.',
+            details: { reload: true },
+          });
+        const locked = await tx.sourcingLifecycle.updateMany({
+          where: {
+            requestId,
+            revision: flow.revision,
+            boardVersion: flow.boardVersion,
+            selectedRevisionId: null,
+          },
+          data: {
+            selectedRevisionId: snapshot.id,
+            selectedById: buyer.sub,
+            selectedAt,
+            revision: { increment: 1 },
+          },
+        });
+        if (!locked.count) throw new ConflictException('Tải lại bảng báo giá trước khi chọn.');
+      }
       const sheet = request.intakeSheet;
       const support = sheet?.claimedByVnUserId ?? request.assignedToId ?? option.publishedByUserId;
       if (

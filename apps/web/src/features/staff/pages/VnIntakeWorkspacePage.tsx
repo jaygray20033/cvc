@@ -776,8 +776,10 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const [reassignUserId, setReassignUserId] = useState('');
   const [reassignNote, setReassignNote] = useState('');
 
+  const [expectedVersion, setVersion] = useState('');
   const hydrateFromDetail = (data: VnIntakeDetailResponse) => {
     const s = data.intakeSheet;
+    setVersion(s.version ?? '');
     setNormProductVi(s.normalizedProductNameVi ?? '');
     setNormProductZh(s.normalizedProductNameZh ?? '');
     setConfirmedCategoryId(s.confirmedCategoryId ?? '');
@@ -817,6 +819,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const buildUpdatePayload = (
     overrideStatus?: 'IN_REVIEW' | 'WAITING_CUSTOMER_INFO' | 'READY_FOR_CN',
   ) => ({
+    expectedVersion,
     normalizedProductNameVi: normProductVi.trim() || null,
     normalizedProductNameZh: normProductZh.trim() || null,
     confirmedCategoryId: confirmedCategoryId || null,
@@ -944,8 +947,10 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
 
   const dispatchMutation = useMutation({
     mutationFn: async () => {
-      await vnIntakeApi.updateSheet(requestId, buildUpdatePayload());
+      const saved = await vnIntakeApi.updateSheet(requestId, buildUpdatePayload());
+      setVersion(saved.intakeSheet.version ?? '');
       return vnIntakeApi.dispatchToCn(requestId, {
+        expectedVersion: saved.intakeSheet.version ?? '',
         targetCnTeamCode: targetCnTeamCode as CnTeamCode,
         internalNotesForCn: internalNotesCn.trim() || null,
       });

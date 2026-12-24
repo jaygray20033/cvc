@@ -171,7 +171,7 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     }
     await open(buyer.page, rfq, 2);
     await capture(buyer.page, '01-buyer');
-    await vn.api(path + '/claim', {});
+    const claimed = await vn.api<{ intakeSheet: { version: string } }>(path + '/claim', {});
     const initial = await inspect('IN_REVIEW');
     expect(
       Date.parse(initial.intakeSheet.sla.slaDueAt) - Date.parse(initial.customerOriginal.createdAt),
@@ -199,6 +199,7 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     await vn.api(
       path,
       {
+        expectedVersion: claimed.intakeSheet.version,
         normalizedProductNameVi: productName,
         normalizedProductNameZh: 'LED 球泡灯 10W',
         confirmedCategoryId: qa.categoryId,
@@ -228,7 +229,10 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     await capture(vn.page, '03-vn-review');
     const { dispatchedTask } = await vn.api<{ dispatchedTask: { id: string } }>(
       path + '/dispatch-cn',
-      {},
+      {
+        expectedVersion: (await vn.api<{ intakeSheet: { version: string } }>(path)).intakeSheet
+          .version,
+      },
     );
     await inspect('SENT_TO_CN');
     const task = '/staff/cn-sourcing/' + dispatchedTask.id;
@@ -286,11 +290,19 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
           }
         : { specMatchStatus: 'MINOR_DIFF', specDiffNotes: i === 1 ? '4000 K' : '24 months' }),
     }));
-    await cn.api(task + '/submit-results', { sourcingChannelsUsed: sources, options });
+    await cn.api(task + '/submit-results', {
+      expectedVersion: (await cn.api<{ task: { version: string } }>(task)).task.version,
+      sourcingChannelsUsed: sources,
+      options,
+    });
     await inspect('CN_QUOTED');
     await cn.api(
       task + '/submit-results',
-      { sourcingChannelsUsed: sources, options: [{ ...options[0], unitPriceCny: '4.70' }] },
+      {
+        expectedVersion: (await cn.api<{ task: { version: string } }>(task)).task.version,
+        sourcingChannelsUsed: sources,
+        options: [{ ...options[0], unitPriceCny: '4.70' }],
+      },
       409,
     );
     await vn.notice('sourcing.cn_results_submitted', 'requestId', id);
@@ -357,7 +369,11 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     await vn.api(path + '/proposals', { reviewed: true, options: proposals.slice(2) }, 409);
     await cn.api(
       task + '/submit-results',
-      { sourcingChannelsUsed: sources, options: [{ ...options[0], unitPriceCny: '4.90' }] },
+      {
+        expectedVersion: (await cn.api<{ task: { version: string } }>(task)).task.version,
+        sourcingChannelsUsed: sources,
+        options: [{ ...options[0], unitPriceCny: '4.90' }],
+      },
       422,
     );
     await buyer.notice('sourcing.proposals_published', 'requestId', id);

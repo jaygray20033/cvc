@@ -14,6 +14,7 @@ import { Prisma } from '@prisma/client';
 import { AuditService } from '../common/audit/audit.service';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { ErrorCode } from '../common/errors/error-codes';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { linkCandidate } from '../suppliers/supplier-warehouse';
 import { assertNoCustomerPiiInCnPayload } from './sourcing-data-access';
@@ -21,6 +22,7 @@ import {
   SourcingDataSeparationService,
   type StaffSourcingContext,
 } from './sourcing-data-separation.service';
+import { queueTeamNotices } from './sourcing-notice';
 import type {
   LinkSupplierInput,
   SourcingWarehouseRequoteInput,
@@ -28,6 +30,7 @@ import type {
   SupplierContactInput,
   SupplierDirectoryInput,
 } from './sourcing-warehouse.dto';
+import { recordBatch, staleWrite } from './sourcing-write';
 import { lockActiveTeam } from './team-registry';
 import { warehouseRights } from './warehouse-access';
 import { warehouseWorkbook } from './warehouse-excel';
@@ -264,6 +267,7 @@ export class SourcingWarehouseService {
     private readonly prisma: PrismaService,
     private readonly dataSeparation: SourcingDataSeparationService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private async requireWarehouseActor(actor: AccessPayload): Promise<StaffSourcingContext> {
@@ -948,12 +952,17 @@ export class SourcingWarehouseService {
         });
       }
       const sheet = await this.prisma.sourcingIntakeSheet.findFirst({
-        where: { OR: [{ requestId }, { request: { requestNo: requestId } }] },
+        where: {
+          request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] } },
+          OR: [{ requestId }, { request: { requestNo: requestId } }],
+        },
         select: {
           id: true,
           requestId: true,
           status: true,
           claimedByVnUserId: true,
+          request: { select: { requestNo: true } },
+          updatedAt: true,
           normalizedProductNameVi: true,
           normalizedProductNameZh: true,
           normalizedSpecs: true,
@@ -996,26 +1005,58 @@ export class SourcingWarehouseService {
           message: 'Sản phẩm hoặc thông số khác phiếu RFQ. / 产品或规格与需求单不符。',
         });
       }
-      const task = await this.prisma.$transaction(async (tx) => {
+      const { task, deliveries } = await this.prisma.$transaction(async (tx) => {
         await lockActiveTeam(tx, teamCode);
-        return tx.cnSourcingTask.create({
+        const current = await tx.sourcingIntakeSheet.findFirst({
+          where: {
+            id: sheet.id,
+            updatedAt: sheet.updatedAt,
+            claimedByVnUserId: sheet.claimedByVnUserId,
+            status: sheet.status,
+          },
+        });
+        if (!current) staleWrite();
+        const context = {
+          productId: product.id,
+          quantity: input.quantity,
+          unit,
+          supplierIds: selected.map(({ supplier }) => supplier.id).sort(),
+        };
+        const pending = await tx.cnSourcingTask.findMany({
+          where: {
+            requestId: sheet.requestId,
+            teamCode,
+            taskKind: 'REQUOTE_FAST_TRACK',
+            completedAt: null,
+          },
+          select: { reQuoteContext: true },
+        });
+        if (pending.some((t) => isDeepStrictEqual(t.reQuoteContext, context))) staleWrite();
+        const task = await tx.cnSourcingTask.create({
           data: {
             intakeSheetId: sheet.id,
             requestId: sheet.requestId,
             teamCode,
             taskKind: 'REQUOTE_FAST_TRACK',
-            reQuoteContext: {
-              productId: product.id,
-              quantity: input.quantity,
-              unit,
-              supplierIds: selected.map(({ supplier }) => supplier.id),
-            },
+            reQuoteContext: context,
             dispatchedByVnUserId: actor.sub,
             cnResultNotes: input.note ?? null,
           },
           select: { id: true, teamCode: true },
         });
+        await recordBatch(tx, sheet.requestId, actor.sub, 'CN', [
+          { taskId: task.id, fields: { ...context, note: input.note, teamCode } },
+        ]);
+        const deliveries = await queueTeamNotices(tx, this.notifications, {
+          taskId: task.id,
+          teamCode,
+          requestNo: sheet.request.requestNo,
+          productNameVi: sheet.normalizedProductNameVi ?? '',
+          productNameZh: sheet.normalizedProductNameZh ?? sheet.normalizedProductNameVi ?? '',
+        });
+        return { task, deliveries };
       });
+      for (const deliver of deliveries) await deliver();
       dispatchedTaskId = task.id;
       dispatchedTeamCode = task.teamCode;
     }

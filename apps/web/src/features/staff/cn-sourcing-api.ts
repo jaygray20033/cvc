@@ -105,6 +105,7 @@ export interface CnSourcingTaskDetailResponse {
     canEdit: boolean;
   };
   task: {
+    version?: string;
     id: string;
     intakeSheetId: string;
     requestId: string;
@@ -312,7 +313,11 @@ export const cnSourcingApi = {
 
   saveProgress: (
     taskId: string,
-    body: { sourcingChannelsUsed?: CnSourcingChannel[]; cnResultNotes?: string | null },
+    body: {
+      expectedVersion: string;
+      sourcingChannelsUsed?: CnSourcingChannel[];
+      cnResultNotes?: string | null;
+    },
   ) =>
     apiRequest<CnSourcingTaskDetailResponse>(
       `/api/v1/staff/cn-sourcing/${encodeURIComponent(taskId)}/progress`,
@@ -322,6 +327,7 @@ export const cnSourcingApi = {
   submitResults: (
     taskId: string,
     body: {
+      expectedVersion: string;
       sourcingChannelsUsed: CnSourcingChannel[];
       cnResultNotes?: string | null;
       options: CnSupplierOptionSubmissionPayload[];

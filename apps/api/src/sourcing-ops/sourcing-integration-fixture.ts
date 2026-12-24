@@ -124,6 +124,11 @@ export async function createSourcingFixture(
 
   const vnPath = (id: string) => '/api/v1/staff/vn-intake/' + id;
   const cnPath = (id: string) => '/api/v1/staff/cn-sourcing/' + id;
+  const versions = new Map<string, string>();
+  async function version(path: string, auth: typeof vn.auth): Promise<string> {
+    const { body } = await api.get(path).set(auth).expect(200);
+    return (body.intakeSheet ?? body.task).version;
+  }
   const sheet = {
     normalizedProductNameVi: productName,
     normalizedProductNameZh: productNameZh,
@@ -143,18 +148,24 @@ export async function createSourcingFixture(
     await api
       .patch(vnPath(id))
       .set(vn.auth)
-      .send({ ...sheet, ...overrides, checklistState: fullChecklist })
+      .send({
+        expectedVersion: await version(vnPath(id), vn.auth),
+        ...sheet,
+        ...overrides,
+        checklistState: fullChecklist,
+      })
       .expect(200);
     const dispatched = await api
       .post(vnPath(id) + '/dispatch-cn')
       .set(vn.auth)
-      .send({})
+      .send({ expectedVersion: await version(vnPath(id), vn.auth) })
       .expect(200);
     const taskPath = cnPath(dispatched.body.dispatchedTask.id);
-    await api
+    const accepted = await api
       .post(taskPath + '/accept')
       .set(cn.auth)
       .expect(200);
+    versions.set(taskPath, accepted.body.task.version);
     return { id, taskPath };
   }
 
@@ -164,6 +175,7 @@ export async function createSourcingFixture(
       .post(taskPath + '/submit-results')
       .set(cn.auth)
       .send({
+        expectedVersion: versions.get(taskPath),
         sourcingChannelsUsed: ['1688'],
         options: [
           {
@@ -184,6 +196,19 @@ export async function createSourcingFixture(
 
   async function close() {
     try {
+      // Sent versions are immutable. Retire their synthetic accounts and retain the
+      // linked rows for the lifetime of the isolated test database.
+      if (await prisma.sourcingRevision.count({ where: { requestId: { in: requestIds } } })) {
+        await prisma.user.updateMany({
+          where: { id: { in: users } },
+          data: { status: 'DISABLED' },
+        });
+        await prisma.sourcingStaffProfile.updateMany({
+          where: { userId: { in: users } },
+          data: { isActive: false },
+        });
+        return;
+      }
       const roomWhere = { sourcingRequestId: { in: requestIds } };
       const invites = await prisma.dealRoomGuestInvite.findMany({
         where: { room: roomWhere },
@@ -251,6 +276,8 @@ export async function createSourcingFixture(
     user,
     registeredSupplier,
     createRequest,
+    versions,
+    version,
     vnPath,
     cnPath,
     quote,

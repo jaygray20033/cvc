@@ -23,6 +23,7 @@ describeSourcingDb('I3.1 supplier directory', () => {
             .post(taskPath + '/submit-results')
             .set(f.cn.auth)
             .send({
+              expectedVersion: f.versions.get(taskPath),
               sourcingChannelsUsed: ['1688'],
               options: [
                 {
@@ -40,6 +41,7 @@ describeSourcingDb('I3.1 supplier directory', () => {
           .post(taskPath + '/submit-results')
           .set(f.cn.auth)
           .send({
+            expectedVersion: f.versions.get(taskPath),
             sourcingChannelsUsed: ['1688'],
             options: [
               {
