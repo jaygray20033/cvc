@@ -45,6 +45,15 @@ enum TokenType {
 }
 
 model User {
+  revisionAuthors  SourcingRevision[]      @relation("RevisionAuthor")
+  revisionChecks   SourcingRevisionCheck[] @relation("RevisionChecker")
+  recordedMessages SourcingMessage[]       @relation("MessageRecorder")
+  fileReviews      SourcingFileReview[]    @relation("FileReviewer")
+  createdBatches   SourcingBatch[]         @relation("BatchCreator")
+  sentBatches      SourcingBatch[]         @relation("BatchSender")
+  chosenFlows      SourcingLifecycle[]     @relation("LifecycleBuyer")
+  reviewedVersions SourcingRevision[]      @relation("RevisionApprover")
+
   createdGuestInvites DealRoomGuestInvite[] @relation("GuestInviteCreator")
   guestRoomIdentity DealRoomGuestInvite? @relation("GuestRoomIdentity")
   id              String     @id @default(cuid())
@@ -546,6 +555,9 @@ enum ScanStatus {
 }
 
 model FileObject {
+  flowMessages  SourcingMessageFile[]
+  flowRevisions SourcingRevisionFile[]
+
   id                String     @id @default(cuid())
   ownerType         String     @db.VarChar(32)
   ownerId           String     @db.VarChar(64)
@@ -1221,6 +1233,8 @@ enum SourcingAttachmentKind {
 }
 
 model SourcingRequest {
+  lifecycle SourcingLifecycle?
+
   id                         String                  @id @default(cuid())
   // Business number, format "CVC-RFQ-..." (P3.3).
   requestNo                  String                  @unique @db.VarChar(32)
@@ -5183,6 +5197,9 @@ model SourcingCustomerContactLog {
 }
 
 model CnSourcingTask {
+  flowRevisions SourcingRevision[]
+  flowOptions   SourcingFlowOption[]
+
   id                   String              @id @default(cuid())
   intakeSheetId        String
   intakeSheet          SourcingIntakeSheet @relation(fields: [intakeSheetId], references: [id], onDelete: Cascade)
@@ -5210,6 +5227,7 @@ model CnSourcingTask {
   @@index([intakeSheetId])
   @@index([requestId])
   @@index([acceptedByCnUserId])
+  @@unique([requestId, id])
   @@map("cn_sourcing_tasks")
 }
 
@@ -5326,6 +5344,8 @@ model WarehouseProductSpec {
 }
 
 model WarehouseQuoteHistory {
+  flowRevisions SourcingRevision[]
+
   currency               String               @default("CNY") @db.VarChar(3)
   validUntil             DateTime?            @db.Date
   id                     String               @id @default(cuid())
@@ -5363,10 +5383,13 @@ model WarehouseQuoteHistory {
   @@index([warehouseProductId, quotedAt])
   @@index([rfqId])
   @@index([cnTaskId])
+  @@unique([rfqId, id])
   @@map("warehouse_quote_histories")
 }
 
 model SourcingOptionProposal {
+  flowRevisions SourcingRevision[]
+
   id                        String                 @id @default(cuid())
   requestId                 String
   request                   SourcingRequest        @relation(fields: [requestId], references: [id], onDelete: Cascade)
@@ -5405,5 +5428,259 @@ model SourcingOptionProposal {
   @@index([requestId, status, sortOrder])
   @@index([quoteHistoryId])
   @@index([warehouseSupplierId])
+  @@unique([requestId, id])
   @@map("sourcing_option_proposals")
+}
+
+// Phase K. Legacy RFQs have no lifecycle row until explicitly adopted.
+enum SourcingRevisionKind {
+  ORIGINAL
+  VN_DRAFT
+  VN_DISPATCH
+  CN_DRAFT
+  CN_HANDOFF
+  SALES_DRAFT
+  PUBLICATION
+}
+
+enum SourcingAudience {
+  CN
+  VN
+  BUYER
+}
+
+enum SourcingSpeaker {
+  BUYER
+  VN
+  CN
+}
+
+enum SourcingGrantDecision {
+  PENDING
+  INTERNAL
+  SHARED
+  REVOKED
+}
+
+model SourcingLifecycle {
+  requestId          String               @id
+  request            SourcingRequest      @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  revision           Int                  @default(0) @db.UnsignedInt
+  boardVersion       Int                  @default(0) @db.UnsignedInt
+  selectedRevisionId String?              @db.VarChar(40)
+  selectedRevision   SourcingRevision?    @relation("ChosenRevision", fields: [requestId, selectedRevisionId], references: [requestId, id], onDelete: Restrict, onUpdate: Restrict)
+  selectedAt         DateTime?
+  selectedById       String?
+  selectedBy         User?                @relation("LifecycleBuyer", fields: [selectedById], references: [id], onDelete: Restrict)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  options            SourcingFlowOption[]
+  batches            SourcingBatch[]
+  revisions          SourcingRevision[]   @relation("RevisionHistory")
+  messages           SourcingMessage[]
+  issues             SourcingIssue[]
+
+  @@unique([requestId, selectedRevisionId])
+  @@map("sourcing_lifecycles")
+}
+
+model SourcingFlowOption {
+  requestId String
+  id        String             @default(cuid()) @db.VarChar(40)
+  lifecycle SourcingLifecycle  @relation(fields: [requestId], references: [requestId], onDelete: Restrict)
+  taskId    String
+  task      CnSourcingTask     @relation(fields: [requestId, taskId], references: [requestId, id], onDelete: Restrict, onUpdate: Restrict)
+  modelCode String?            @db.VarChar(120)
+  createdAt DateTime           @default(now())
+  revisions SourcingRevision[]
+  issues    SourcingIssue[]
+
+  @@id([requestId, id])
+  @@index([requestId, taskId])
+  @@map("sourcing_flow_options")
+}
+
+// A stream is the RFQ itself, or one stable option across rounds.
+// A new revision stores its own frozen fields, never a pointer to mutable draft data.
+model SourcingRevision {
+  requestId       String
+  id              String                  @default(cuid()) @db.VarChar(40)
+  lifecycle       SourcingLifecycle       @relation("RevisionHistory", fields: [requestId], references: [requestId], onDelete: Restrict)
+  chosenBy        SourcingLifecycle?      @relation("ChosenRevision")
+  kind            SourcingRevisionKind
+  streamKey       String                  @db.VarChar(40)
+  optionId        String?                 @db.VarChar(40)
+  option          SourcingFlowOption?     @relation(fields: [requestId, optionId], references: [requestId, id], onDelete: Restrict, onUpdate: Restrict)
+  version         Int                     @db.UnsignedInt
+  previousVersion Int?                    @db.UnsignedInt
+  previous        SourcingRevision?       @relation("VersionChain", fields: [requestId, kind, streamKey, previousVersion], references: [requestId, kind, streamKey, version], onDelete: Restrict, onUpdate: Restrict)
+  successors      SourcingRevision[]      @relation("VersionChain")
+  sourceId        String?                 @db.VarChar(40)
+  source          SourcingRevision?       @relation("RevisionOrigin", fields: [requestId, sourceId], references: [requestId, id], onDelete: Restrict, onUpdate: Restrict)
+  derived         SourcingRevision[]      @relation("RevisionOrigin")
+  authorId        String
+  author          User                    @relation("RevisionAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  createdAt       DateTime                @default(now())
+  approvedAt      DateTime?
+  approvedById    String?
+  approvedBy      User?                   @relation("RevisionApprover", fields: [approvedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  taskId          String?
+  task            CnSourcingTask?         @relation(fields: [requestId, taskId], references: [requestId, id], onDelete: Restrict, onUpdate: Restrict)
+  reason          String?                 @db.Text
+  fields          Json
+  quoteId         String?
+  quote           WarehouseQuoteHistory?  @relation(fields: [requestId, quoteId], references: [rfqId, id], onDelete: Restrict, onUpdate: Restrict)
+  proposalId      String?
+  proposal        SourcingOptionProposal? @relation(fields: [requestId, proposalId], references: [requestId, id], onDelete: Restrict, onUpdate: Restrict)
+  priceCny        Decimal?                @db.Decimal(18, 4)
+  exchangeRateVnd Decimal?                @db.Decimal(18, 2)
+  unitPriceVnd    Decimal?                @db.Decimal(18, 2)
+  checks          SourcingRevisionCheck[]
+  files           SourcingRevisionFile[]
+  members         SourcingBatchMember[]
+  corrections     SourcingIssue[]
+
+  @@id([requestId, id])
+  @@unique([requestId, kind, streamKey, version], map: "sourcing_revision_number")
+  @@index([requestId, kind, streamKey, previousVersion], map: "sourcing_revision_previous")
+  @@index([requestId, taskId])
+  @@index([requestId, quoteId])
+  @@index([requestId, proposalId])
+  @@map("sourcing_revisions")
+}
+
+model SourcingRevisionCheck {
+  requestId  String
+  revisionId String           @db.VarChar(40)
+  revision   SourcingRevision @relation(fields: [requestId, revisionId], references: [requestId, id], onDelete: Restrict)
+  item       String           @db.VarChar(64)
+  confirmed  Boolean          @default(false)
+  actorId    String
+  actor      User             @relation("RevisionChecker", fields: [actorId], references: [id], onDelete: Restrict)
+  checkedAt  DateTime         @default(now())
+
+  @@id([requestId, revisionId, item])
+  @@map("sourcing_revision_checks")
+}
+
+model SourcingMessage {
+  requestId    String
+  id           String                  @default(cuid()) @db.VarChar(40)
+  lifecycle    SourcingLifecycle       @relation(fields: [requestId], references: [requestId], onDelete: Restrict)
+  speaker      SourcingSpeaker
+  recordedById String
+  recordedBy   User                    @relation("MessageRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  channel      SourcingContactChannel?
+  internal     Boolean                 @default(true)
+  body         String                  @db.Text
+  occurredAt   DateTime
+  createdAt    DateTime                @default(now())
+  replyToId    String?                 @db.VarChar(40)
+  replyTo      SourcingMessage?        @relation("MessageThread", fields: [requestId, replyToId], references: [requestId, id], onDelete: Restrict, onUpdate: Restrict)
+  replies      SourcingMessage[]       @relation("MessageThread")
+  files        SourcingMessageFile[]
+  question     SourcingIssue?          @relation("IssueQuestion")
+  response     SourcingIssue?          @relation("IssueReply")
+
+  @@id([requestId, id])
+  @@index([requestId, occurredAt])
+  @@map("sourcing_messages")
+}
+
+model SourcingIssue {
+  requestId     String
+  id            String              @default(cuid()) @db.VarChar(40)
+  lifecycle     SourcingLifecycle   @relation(fields: [requestId], references: [requestId], onDelete: Restrict)
+  optionId      String?             @db.VarChar(40)
+  option        SourcingFlowOption? @relation(fields: [requestId, optionId], references: [requestId, id], onDelete: Restrict)
+  field         String              @db.VarChar(100)
+  questionId    String              @db.VarChar(40)
+  question      SourcingMessage     @relation("IssueQuestion", fields: [requestId, questionId], references: [requestId, id], onDelete: Restrict)
+  replyId       String?             @db.VarChar(40)
+  reply         SourcingMessage?    @relation("IssueReply", fields: [requestId, replyId], references: [requestId, id], onDelete: Restrict)
+  correctedInId String?             @db.VarChar(40)
+  correctedIn   SourcingRevision?   @relation(fields: [requestId, correctedInId], references: [requestId, id], onDelete: Restrict)
+
+  @@id([requestId, id])
+  @@unique([requestId, questionId])
+  @@unique([requestId, replyId])
+  @@index([requestId, optionId])
+  @@map("sourcing_issues")
+}
+
+model SourcingMessageFile {
+  requestId String
+  messageId String                 @db.VarChar(40)
+  message   SourcingMessage        @relation(fields: [requestId, messageId], references: [requestId, id], onDelete: Restrict)
+  fileId    String
+  file      FileObject             @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  reusedIn  SourcingRevisionFile[]
+
+  @@id([requestId, messageId, fileId])
+  @@map("sourcing_message_files")
+}
+
+model SourcingRevisionFile {
+  requestId       String
+  revisionId      String               @db.VarChar(40)
+  revision        SourcingRevision     @relation(fields: [requestId, revisionId], references: [requestId, id], onDelete: Restrict)
+  fileId          String
+  file            FileObject           @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  sourceMessageId String?              @db.VarChar(40)
+  source          SourcingMessageFile? @relation(fields: [requestId, sourceMessageId, fileId], references: [requestId, messageId, fileId], onDelete: Restrict, onUpdate: Restrict)
+  purpose         String               @db.VarChar(64)
+  grants          SourcingFileReview[]
+
+  @@id([requestId, revisionId, fileId])
+  @@map("sourcing_revision_files")
+}
+
+model SourcingFileReview {
+  requestId  String
+  revisionId String                @db.VarChar(40)
+  fileId     String
+  attachment SourcingRevisionFile  @relation(fields: [requestId, revisionId, fileId], references: [requestId, revisionId, fileId], onDelete: Restrict)
+  target     SourcingAudience
+  sequence   Int                   @db.UnsignedInt
+  decision   SourcingGrantDecision @default(PENDING)
+  actorId    String
+  actor      User                  @relation("FileReviewer", fields: [actorId], references: [id], onDelete: Restrict)
+  decidedAt  DateTime              @default(now())
+
+  @@id([requestId, revisionId, fileId, target, sequence])
+  @@index([fileId, target])
+  @@map("sourcing_file_reviews")
+}
+
+model SourcingBatch {
+  requestId     String
+  id            String                @default(cuid()) @db.VarChar(40)
+  lifecycle     SourcingLifecycle     @relation(fields: [requestId], references: [requestId], onDelete: Restrict)
+  target        SourcingAudience
+  revision      Int                   @db.UnsignedInt
+  boardVersion  Int?                  @db.UnsignedInt
+  createdById   String
+  createdBy     User                  @relation("BatchCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt     DateTime              @default(now())
+  confirmedById String?
+  confirmedBy   User?                 @relation("BatchSender", fields: [confirmedById], references: [id], onDelete: Restrict)
+  confirmedAt   DateTime?
+  members       SourcingBatchMember[]
+
+  @@id([requestId, id])
+  @@unique([requestId, boardVersion])
+  @@map("sourcing_batches")
+}
+
+model SourcingBatchMember {
+  requestId  String
+  batchId    String           @db.VarChar(40)
+  batch      SourcingBatch    @relation(fields: [requestId, batchId], references: [requestId, id], onDelete: Restrict)
+  position   Int              @db.UnsignedSmallInt
+  revisionId String           @db.VarChar(40)
+  revision   SourcingRevision @relation(fields: [requestId, revisionId], references: [requestId, id], onDelete: Restrict)
+
+  @@id([requestId, batchId, revisionId])
+  @@unique([requestId, batchId, position])
+  @@map("sourcing_batch_members")
 }
