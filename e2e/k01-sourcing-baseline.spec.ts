@@ -268,17 +268,42 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
         style: 'header span.truncate { visibility:hidden !important; }',
       });
       const notes = workspace.locator('[data-pair="files"] textarea');
+      const files = workspace.locator('[data-pair="files"]');
+      await expect(notes).toBeDisabled();
+      await files.getByRole('button', { name: 'Sửa nhóm' }).click();
+      const originalNote = await notes.inputValue();
+      await notes.fill('K22 IP66');
       await notes.focus();
       await notes.scrollIntoViewIfNeeded();
       expect(
         (await notes.boundingBox())!.y + (await notes.boundingBox())!.height,
       ).toBeLessThanOrEqual((await bar.boundingBox())!.y);
+      await files.getByRole('button', { name: 'Hủy', exact: true }).click();
+      await expect(notes).toHaveValue(originalNote);
       await bar.getByRole('button', { name: /Nhật ký/ }).click();
       await expect(workspace.getByRole('dialog')).toContainText('3500 K');
       await workspace.keyboard.press('Escape');
       await expect(workspace.getByRole('dialog')).toHaveCount(0);
     }
     await workspace.setViewportSize({ width: 1440, height: 960 });
+    const demand = workspace.locator('[data-pair="demand"]');
+    await demand.getByRole('button', { name: 'Sửa nhóm' }).click();
+    await demand.getByRole('textbox').fill('件');
+    await demand.getByRole('button', { name: 'Lưu nhóm' }).click();
+    await expect(demand.getByRole('textbox')).toBeDisabled();
+    const checks = workspace.getByRole('checkbox', { name: /^[1-4]\. Đã/ });
+    await expect(checks).toHaveCount(4);
+    await expect(checks.nth(2)).not.toBeChecked();
+    for (const index of [0, 1, 3]) await expect(checks.nth(index)).toBeChecked();
+    await checks.nth(2).check();
+    const saved = workspace.waitForResponse(
+      (response) => response.url().endsWith(path) && response.request().method() === 'PATCH',
+    );
+    await bar.getByRole('button', { name: 'Lưu phiếu nội bộ' }).click();
+    expect((await saved).ok()).toBe(true);
+    expect(
+      (await vn.api<{ intakeSheet: { normalizedUnit: string } }>(path)).intakeSheet.normalizedUnit,
+    ).toBe('件');
     const { dispatchedTask } = await vn.api<{ dispatchedTask: { id: string } }>(
       path + '/dispatch-cn',
       {

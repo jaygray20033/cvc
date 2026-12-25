@@ -621,6 +621,16 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     const titleInput = screen.getByRole('textbox', {
       name: /Tên sản phẩm chuẩn hóa|Normalized product/i,
     });
+    const product = within(titleInput.closest('section')!);
+    const editButton = () => product.getByRole('button', { name: viLocale.vnIntake.editGroup });
+    expect(titleInput).toBeDisabled();
+    await user.click(editButton());
+    expect(titleInput).toBeEnabled();
+    expect(screen.getByLabelText(viLocale.vnIntake.normUnitLabel)).toBeDisabled();
+    fireEvent.change(titleInput, { target: { value: 'Discard draft' } });
+    await user.click(product.getByRole('button', { name: viLocale.common.cancel }));
+    expect(titleInput).toHaveValue('Solar LED Floodlight 100W IP66 Aluminum');
+    await user.click(editButton());
     fireEvent.change(titleInput, { target: { value: 'LED K21' } });
     await user.click(screen.getByRole('tab', { name: /Trao đổi nội bộ.*1/ }));
     expect(screen.getByText('E27?')).toBeVisible();
@@ -647,6 +657,20 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     await user.selectOptions(categorySelect, 'cat-lighting');
     expect(cnTeamSelect.value).toBe('CN01');
 
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    await user.selectOptions(cnTeamSelect, 'CN02');
+    expect(cnTeamSelect.value).toBe('CN01');
+    await user.selectOptions(cnTeamSelect, 'CN02');
+    expect(cnTeamSelect.value).toBe('CN02');
+    confirm.mockRestore();
+    await user.selectOptions(categorySelect, 'cat-unassigned');
+    await user.selectOptions(categorySelect, 'cat-lighting');
+    await user.click(product.getByRole('button', { name: viLocale.vnIntake.saveGroup }));
+    await waitFor(() => expect(editButton()).toBeEnabled());
+    expect(titleInput).toBeDisabled();
     // Check only 3/4 items -> dispatch button still disabled
     const checkboxes = screen.getAllByRole('checkbox');
     expect(checkboxes.length).toBeGreaterThanOrEqual(4);

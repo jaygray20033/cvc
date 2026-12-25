@@ -775,10 +775,9 @@ export class VnIntakeService {
     const checklistState = normalizeIntakeChecklist(sheet.checklistState);
     const checklistComplete = isIntakeChecklistComplete(checklistState);
     const normalizedSpecs = parseNormalizedSpecs(sheet.normalizedSpecs);
-    const initialFallbackSpecs =
-      normalizedSpecs.length > 0
-        ? normalizedSpecs
-        : buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs);
+    const initialFallbackSpecs = Array.isArray(sheet.normalizedSpecs)
+      ? normalizedSpecs
+      : buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs);
 
     const effectiveCategoryId = sheet.confirmedCategoryId ?? sheet.request.categoryId;
     const effectiveProductVi =
@@ -1540,6 +1539,7 @@ export class VnIntakeService {
           ? sheet.targetCnTeamCode
           : null;
 
+    let suggestedTeam: string | null = null;
     if (input.confirmedCategoryId !== undefined) {
       if (input.confirmedCategoryId) {
         const cat = await this.prisma.category.findFirst({
@@ -1550,6 +1550,7 @@ export class VnIntakeService {
           throw new NotFoundException('Ngành hàng được chọn không tồn tại.');
         }
         nextCategoryId = cat.id;
+        suggestedTeam = cat.cnTeamCode;
         // Keep the routing snapshot on existing requests, reset it when switching categories.
         if (
           input.targetCnTeamCode === undefined &&
@@ -1572,10 +1573,46 @@ export class VnIntakeService {
         code: 'CN_TEAM_UNAVAILABLE',
         message: 'Đội không nhận phiếu mới.',
       });
+    if (
+      nextTargetTeam &&
+      nextTargetTeam !== sheet.targetCnTeamCode &&
+      nextTargetTeam !== suggestedTeam &&
+      !input.teamChangeConfirmed
+    )
+      throw new UnprocessableEntityException({
+        code: 'CN_TEAM_CONFIRM_REQUIRED',
+        message: 'Vui lòng xác nhận đổi đội nhận phiếu.',
+      });
     const nextChecklist: IntakeChecklistState =
       input.checklistState !== undefined
         ? normalizeIntakeChecklist(input.checklistState)
         : normalizeIntakeChecklist(sheet.checklistState);
+
+    const previous = normalizeIntakeChecklist(sheet.checklistState);
+    const fieldChanged = (value: unknown, stored: unknown) =>
+      value !== undefined && value !== stored;
+    if (
+      previous.hasClearProductAndCategory &&
+      (fieldChanged(input.normalizedProductNameVi, sheet.normalizedProductNameVi) ||
+        fieldChanged(input.normalizedProductNameZh, sheet.normalizedProductNameZh) ||
+        nextCategoryId !== sheet.confirmedCategoryId ||
+        nextTargetTeam !== sheet.targetCnTeamCode)
+    )
+      nextChecklist.hasClearProductAndCategory = false;
+    if (
+      previous.hasConfirmedPurchaseDemand &&
+      (fieldChanged(input.normalizedQuantity, sheet.normalizedQuantity) ||
+        fieldChanged(input.normalizedUnit, sheet.normalizedUnit))
+    )
+      nextChecklist.hasConfirmedPurchaseDemand = false;
+    if (
+      previous.hasSufficientSpecsOrSample &&
+      (fieldChanged(input.internalNotesForCn, sheet.internalNotesForCn) ||
+        (input.normalizedSpecs !== undefined &&
+          JSON.stringify(parseNormalizedSpecs(input.normalizedSpecs)) !==
+            JSON.stringify(parseNormalizedSpecs(sheet.normalizedSpecs))))
+    )
+      nextChecklist.hasSufficientSpecsOrSample = false;
 
     let nextStatus = sheet.status as SourcingIntakeStatusCode;
     if (input.status && input.status !== sheet.status) {
@@ -1826,7 +1863,16 @@ export class VnIntakeService {
       });
     }
 
-    const targetTeam = input.targetCnTeamCode ?? sheet.targetCnTeamCode;
+    if (
+      (input.targetCnTeamCode !== undefined && input.targetCnTeamCode !== sheet.targetCnTeamCode) ||
+      (input.internalNotesForCn !== undefined &&
+        input.internalNotesForCn !== sheet.internalNotesForCn)
+    )
+      throw new UnprocessableEntityException({
+        code: 'INTAKE_SAVE_REQUIRED',
+        message: 'Hãy lưu thay đổi và kiểm tra lại phiếu trước khi gửi.',
+      });
+    const targetTeam = sheet.targetCnTeamCode;
     if (!isCnTeamCode(targetTeam)) {
       throw new UnprocessableEntityException({
         code: 'CN_TEAM_REQUIRED',
@@ -1859,7 +1905,7 @@ export class VnIntakeService {
     const technical = {
       normalizedProductNameVi: effectiveProductVi,
       normalizedProductNameZh: sheet.normalizedProductNameZh,
-      normalizedSpecs: savedRows.length
+      normalizedSpecs: Array.isArray(sheet.normalizedSpecs)
         ? savedRows
         : buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs),
       internalNotesForCn: effectiveNotes,

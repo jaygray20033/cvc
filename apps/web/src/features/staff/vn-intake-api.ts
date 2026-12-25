@@ -332,6 +332,7 @@ export const vnIntakeApi = {
       normalizedProductNameVi?: string | null;
       normalizedProductNameZh?: string | null;
       confirmedCategoryId?: string | null;
+      teamChangeConfirmed?: boolean;
       targetCnTeamCode?: CnTeamCode | null;
       normalizedSpecs?: NormalizedBilingualSpec[];
       normalizedQuantity?: number | null;

@@ -714,6 +714,7 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
           'cvc-k14-test/cvc_k14',
           'cvc-k15-test/cvc_k15',
           'cvc-k21-test/cvc_k21',
+          'cvc-k22-test/cvc_k22',
         ].includes(db.hostname + db.pathname)
       )
         return new PrismaClient({ datasourceUrl: url });
@@ -982,6 +983,19 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
       now,
     );
 
+    await service.updateSheet(
+      staffA,
+      'rfq-101',
+      {
+        checklistState: {
+          hasClearProductAndCategory: true,
+          hasSufficientSpecsOrSample: true,
+          hasConfirmedPurchaseDemand: true,
+          hasVerifiedCustomerContact: true,
+        },
+      },
+      now,
+    );
     const dispatched = await service.dispatchToCn(
       adminActor,
       'rfq-101',

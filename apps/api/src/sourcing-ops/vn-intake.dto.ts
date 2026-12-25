@@ -110,6 +110,7 @@ export const updateVnIntakeSheetSchema = z.object({
   normalizedProductNameVi: z.string().trim().max(200).nullable().optional(),
   normalizedProductNameZh: z.string().trim().max(200).nullable().optional(),
   confirmedCategoryId: z.string().trim().max(64).nullable().optional(),
+  teamChangeConfirmed: z.boolean().optional(),
   targetCnTeamCode: z.string().refine(isCnTeamCode).nullable().optional(),
   normalizedSpecs: z.array(normalizedBilingualSpecSchema).max(50).optional(),
   normalizedQuantity: z.number().int().min(1).max(100_000_000).nullable().optional(),

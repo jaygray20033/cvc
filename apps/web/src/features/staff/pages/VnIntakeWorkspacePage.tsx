@@ -789,7 +789,14 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const [reassignNote, setReassignNote] = useState('');
 
   const [expectedVersion, setVersion] = useState('');
+  type Group = 'product' | 'demand' | 'specs' | 'files';
+  const [draft, setDraft] = useState<{ group: Group; undo: () => void; initial: string } | null>(
+    null,
+  );
+  const [confirmedTeam, setConfirmedTeam] = useState('');
   const hydrateFromDetail = (data: VnIntakeDetailResponse) => {
+    setDraft(null);
+    setConfirmedTeam('');
     const s = data.intakeSheet;
     setVersion(s.version ?? '');
     setNormProductVi(s.normalizedProductNameVi ?? '');
@@ -816,7 +823,20 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const categories = catalogQuery.data?.categories ?? [];
   const cnTeams = (catalogQuery.data?.cnTeams ?? []).filter((team) => team.isActive !== false);
 
+  const categoryNames = new Map(categories.map((cat) => [cat.id, cat.name]));
+  const categoryOptions = categories.map((cat) => {
+    const parent = cat.parentId ? categoryNames.get(cat.parentId) : null;
+    const team = cnTeams.find((team) => team.code === cat.cnTeamCode);
+    return {
+      value: cat.id,
+      label:
+        [parent, cat.name + (cat.nameZh ? ' (' + cat.nameZh + ')' : '')]
+          .filter(Boolean)
+          .join(' › ') + (team ? ' → ' + team.code : ''),
+    };
+  });
   const handleCategoryChange = (nextCatId: string) => {
+    setConfirmedTeam('');
     setConfirmedCategoryId(nextCatId);
     const found = categories.find((c) => c.id === nextCatId);
     setTargetCnTeamCode(cnTeams.find((team) => team.code === found?.cnTeamCode)?.code ?? '');
@@ -854,6 +874,72 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
     ...(overrideStatus ? { status: overrideStatus } : {}),
   });
 
+  const groupPayload = (group: Group) => {
+    const p = buildUpdatePayload();
+    switch (group) {
+      case 'product':
+        return {
+          normalizedProductNameVi: p.normalizedProductNameVi,
+          normalizedProductNameZh: p.normalizedProductNameZh,
+          confirmedCategoryId: p.confirmedCategoryId,
+          targetCnTeamCode: p.targetCnTeamCode,
+        };
+      case 'specs':
+        return { normalizedSpecs: p.normalizedSpecs };
+      case 'demand':
+        return { normalizedQuantity: p.normalizedQuantity, normalizedUnit: p.normalizedUnit };
+      case 'files':
+        return { internalNotesForCn: p.internalNotesForCn };
+    }
+  };
+  const startGroup = (group: Group) =>
+    setDraft({
+      group,
+      initial: JSON.stringify(groupPayload(group)),
+      undo: () => {
+        setNormProductVi(normProductVi);
+        setNormProductZh(normProductZh);
+        setConfirmedCategoryId(confirmedCategoryId);
+        setTargetCnTeamCode(targetCnTeamCode);
+        setNormQtyRaw(normQtyRaw);
+        setNormUnit(normUnit);
+        setNormSpecs(normSpecs);
+        setInternalNotesCn(internalNotesCn);
+        setConfirmedTeam('');
+        setDraft(null);
+      },
+    });
+  const groupSave = useMutation({
+    mutationFn: async (group: Group) =>
+      vnIntakeApi.updateSheet(requestId, {
+        expectedVersion,
+        ...groupPayload(group),
+        ...(group === 'product'
+          ? { teamChangeConfirmed: !!confirmedTeam && confirmedTeam === targetCnTeamCode }
+          : {}),
+      }),
+    onSuccess: (res, group) => {
+      const flag =
+        group === 'product'
+          ? 'hasClearProductAndCategory'
+          : group === 'demand'
+            ? 'hasConfirmedPurchaseDemand'
+            : 'hasSufficientSpecsOrSample';
+      const changed = JSON.stringify(groupPayload(group)) !== draft?.initial;
+      setVersion(res.intakeSheet.version ?? '');
+      if (
+        changed ||
+        (detailQuery.data?.intakeSheet.checklistState[flag] &&
+          !res.intakeSheet.checklistState[flag])
+      )
+        setChecklist((prev) => ({ ...prev, [flag]: false }));
+      setDraft(null);
+      setConfirmedTeam('');
+      pushToast(t('vnIntake.saveSuccessToast'), 'info');
+      void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+    },
+    onError: (err) => pushToast(err instanceof Error ? err.message : String(err), 'error'),
+  });
   const translation = useMutation({
     mutationFn: async (includeRequirements: boolean) => {
       const {
@@ -963,6 +1049,10 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const dispatchMutation = useMutation({
     mutationFn: async () => {
       const saved = await vnIntakeApi.updateSheet(requestId, buildUpdatePayload());
+      if (!isIntakeChecklistComplete(saved.intakeSheet.checklistState)) {
+        hydrateFromDetail(saved);
+        throw new Error(t('vnIntake.checklistSubtitle'));
+      }
       setVersion(saved.intakeSheet.version ?? '');
       return vnIntakeApi.dispatchToCn(requestId, {
         expectedVersion: saved.intakeSheet.version ?? '',
@@ -1008,10 +1098,10 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
     (sheet?.status === 'IN_REVIEW' || sheet?.status === 'READY_FOR_CN') &&
     Boolean(normProductVi.trim());
   useEffect(() => {
-    if (!shouldTranslate) return;
+    if (!shouldTranslate || draft || saveMutation.isPending || dispatchMutation.isPending) return;
     const timer = setTimeout(() => translation.mutate(true), 350);
     return () => clearTimeout(timer);
-  }, [shouldTranslate, requestId]);
+  }, [shouldTranslate, requestId, Boolean(draft)]);
   const tab =
     selectedTab ?? (sheet?.status === 'CN_QUOTED' && canEdit ? 'optionsTab' : 'requestTab');
   const messages = (sheet?.cnTasks ?? [])
@@ -1045,11 +1135,59 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
         )}
       </div>
     );
+  const busy =
+    saveMutation.isPending ||
+    groupSave.isPending ||
+    dispatchMutation.isPending ||
+    translation.isPending ||
+    contactLogMutation.isPending;
+  const actions = (group: Group) => {
+    if (!canEdit) return null;
+    const invalid =
+      group === 'product'
+        ? !normProductVi.trim() || !confirmedCategoryId || !hasValidCnTeam
+        : group === 'specs'
+          ? normSpecs.some((row) => !row.labelVi.trim() || !row.valueVi.trim())
+          : group === 'demand'
+            ? !normUnit.trim() ||
+              (!normQtyRaw && !orig?.quantityUndetermined) ||
+              (!!normQtyRaw && (!Number.isInteger(Number(normQtyRaw)) || Number(normQtyRaw) < 1))
+            : hasClientPiiInNotes;
+    return (
+      <div className="flex flex-wrap justify-end gap-2">
+        {draft?.group === group ? (
+          <>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={draft.undo}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy || invalid}
+              loading={groupSave.isPending}
+              onClick={() => groupSave.mutate(group)}
+            >
+              {t('vnIntake.saveGroup')}
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy || !!draft}
+            onClick={() => startGroup(group)}
+          >
+            {t('vnIntake.editGroup')}
+          </Button>
+        )}
+      </div>
+    );
+  };
   const canDispatchState = sheet?.status === 'IN_REVIEW' || sheet?.status === 'READY_FOR_CN';
   const dispatchUnlocked =
     canEdit &&
+    !draft &&
+    !busy &&
     canDispatchState &&
-    !translation.isPending &&
     isAllChecklistComplete &&
     hasValidCnTeam &&
     Boolean(normProductVi.trim()) &&
@@ -1241,6 +1379,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                 </dl>
               </section>
               <section className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 shadow-card">
+                {actions('product')}
                 <h3 className="font-bold text-teal">{t('vnIntake.normalizedTitle')}</h3>
                 {shouldTranslate && (
                   <div className="mb-3 space-y-2 text-xs">
@@ -1248,7 +1387,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                       type="button"
                       size="sm"
                       variant="secondary"
-                      disabled={translation.isPending}
+                      disabled={busy || !!draft}
                       onClick={() => translation.mutate(false)}
                     >
                       {t(
@@ -1267,7 +1406,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     {(props) => (
                       <Input
                         {...props}
-                        disabled={!canEdit}
+                        disabled={!canEdit || draft?.group !== 'product' || busy}
                         value={normProductVi}
                         onChange={(e) => {
                           setNormProductVi(e.target.value);
@@ -1282,7 +1421,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     {(props) => (
                       <Input
                         {...props}
-                        disabled={!canEdit}
+                        disabled={!canEdit || draft?.group !== 'product' || busy}
                         value={normProductZh}
                         onChange={(e) => setNormProductZh(e.target.value)}
                         placeholder={t('vnIntake.normProductZhPlaceholder')}
@@ -1295,15 +1434,12 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     {(props) => (
                       <Select
                         {...props}
-                        disabled={!canEdit}
+                        disabled={!canEdit || draft?.group !== 'product' || busy}
                         value={confirmedCategoryId}
                         onChange={(e) => handleCategoryChange(e.target.value)}
                         options={[
                           { value: '', label: t('vnIntake.selectCategoryPlaceholder') },
-                          ...categories.map((cat) => ({
-                            value: cat.id,
-                            label: `${cat.name}${cat.nameZh ? ` (${cat.nameZh})` : ''}${cat.cnTeamCode ? ` → ${cat.cnTeamCode}` : ''}`,
-                          })),
+                          ...categoryOptions,
                         ]}
                       />
                     )}
@@ -1317,9 +1453,14 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     {(props) => (
                       <Select
                         {...props}
-                        disabled={!canEdit}
+                        disabled={!canEdit || draft?.group !== 'product' || busy}
                         value={targetCnTeamCode}
-                        onChange={(e) => setTargetCnTeamCode(e.target.value)}
+                        onChange={(e) => {
+                          const team = e.target.value;
+                          if (!team || !window.confirm(t('vnIntake.confirmTeam', { team }))) return;
+                          setConfirmedTeam(team);
+                          setTargetCnTeamCode(team);
+                        }}
                         options={[
                           { value: '', label: t('vnIntake.selectCnTeamPlaceholder') },
                           ...cnTeams.map((team) => ({
@@ -1368,14 +1509,18 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                 </dl>
               </section>
               <section className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 shadow-card">
+                {actions('demand')}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {orig.quantityUndetermined && (
+                    <p className="text-sm text-muted sm:col-span-2">{t('vnIntake.surveyMoq')}</p>
+                  )}
                   <FormField label={t('vnIntake.normQuantityLabel')}>
                     {(props) => (
                       <Input
                         {...props}
                         type="number"
                         min={1}
-                        disabled={!canEdit}
+                        disabled={!canEdit || draft?.group !== 'demand' || busy}
                         value={normQtyRaw}
                         onChange={(e) => setNormQtyRaw(e.target.value)}
                       />
@@ -1386,7 +1531,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     {(props) => (
                       <Input
                         {...props}
-                        disabled={!canEdit}
+                        disabled={!canEdit || draft?.group !== 'demand' || busy}
                         value={normUnit}
                         onChange={(e) => setNormUnit(e.target.value)}
                       />
@@ -1431,13 +1576,14 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                 ) : null}
               </section>
               <section className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 shadow-card">
+                {actions('specs')}
                 {/* Bilingual VI-ZH Spec Rows */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-ink">
                       {t('vnIntake.normSpecsTitle')}
                     </span>
-                    {canEdit ? (
+                    {canEdit && draft?.group === 'specs' && !busy ? (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -1467,7 +1613,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     >
                       <div className="xl:col-span-3">
                         <Input
-                          disabled={!canEdit}
+                          disabled={!canEdit || draft?.group !== 'specs' || busy}
                           aria-label={`${t('vnIntake.specLabelViPlaceholder')} ${idx + 1}`}
                           placeholder={t('vnIntake.specLabelViPlaceholder')}
                           value={row.labelVi}
@@ -1482,7 +1628,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                       </div>
                       <div className="xl:col-span-3">
                         <Input
-                          disabled={!canEdit}
+                          disabled={!canEdit || draft?.group !== 'specs' || busy}
                           aria-label={`${t('vnIntake.specLabelZhPlaceholder')} ${idx + 1}`}
                           placeholder={t('vnIntake.specLabelZhPlaceholder')}
                           value={row.labelZh ?? ''}
@@ -1497,7 +1643,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                       </div>
                       <div className="xl:col-span-2">
                         <Input
-                          disabled={!canEdit}
+                          disabled={!canEdit || draft?.group !== 'specs' || busy}
                           aria-label={`${t('vnIntake.specValueViPlaceholder')} ${idx + 1}`}
                           placeholder={t('vnIntake.specValueViPlaceholder')}
                           value={row.valueVi}
@@ -1512,7 +1658,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                       </div>
                       <div className="xl:col-span-3">
                         <Input
-                          disabled={!canEdit}
+                          disabled={!canEdit || draft?.group !== 'specs' || busy}
                           aria-label={`${t('vnIntake.specValueZhPlaceholder')} ${idx + 1}`}
                           placeholder={t('vnIntake.specValueZhPlaceholder')}
                           value={row.valueZh ?? ''}
@@ -1525,8 +1671,19 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                           }
                         />
                       </div>
+                      <Input
+                        disabled={!canEdit || draft?.group !== 'specs' || busy}
+                        aria-label={t('vnIntake.specUnit') + ' ' + (idx + 1)}
+                        placeholder={t('vnIntake.specUnit')}
+                        value={row.unit ?? ''}
+                        onChange={(e) =>
+                          setNormSpecs((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, unit: e.target.value } : r)),
+                          )
+                        }
+                      />
                       <div className="flex items-center justify-end xl:col-span-1">
-                        {canEdit ? (
+                        {canEdit && draft?.group === 'specs' && !busy ? (
                           <IconButton
                             icon="trash"
                             size="sm"
@@ -1610,6 +1767,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                 ) : null}
               </section>
               <section className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 shadow-card">
+                {actions('files')}
                 {/* PII-Guarded Internal Technical Notes for China */}
                 <FormField
                   label={t('vnIntake.internalNotesCnLabel')}
@@ -1619,7 +1777,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   {(props) => (
                     <Textarea
                       {...props}
-                      disabled={!canEdit}
+                      disabled={!canEdit || draft?.group !== 'files' || busy}
                       value={internalNotesCn}
                       onChange={(e) => setInternalNotesCn(e.target.value)}
                       placeholder={t('vnIntake.internalNotesCnPlaceholder')}
@@ -1716,7 +1874,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                         <Button
                           size="sm"
                           variant="secondary"
-                          disabled={contactSummary.trim().length < 2}
+                          disabled={!!draft || busy || contactSummary.trim().length < 2}
                           loading={contactLogMutation.isPending}
                           onClick={() => contactLogMutation.mutate({})}
                         >
@@ -1738,7 +1896,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                             <Button
                               size="sm"
                               variant="primary"
-                              disabled={contactSummary.trim().length < 2}
+                              disabled={!!draft || busy || contactSummary.trim().length < 2}
                               loading={contactLogMutation.isPending}
                               onClick={() => contactLogMutation.mutate({ resumeInReview: true })}
                             >
@@ -1749,7 +1907,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                           <Button
                             size="sm"
                             variant="navy"
-                            disabled={contactSummary.trim().length < 2}
+                            disabled={!!draft || busy || contactSummary.trim().length < 2}
                             loading={contactLogMutation.isPending}
                             onClick={() =>
                               contactLogMutation.mutate({ markWaitingCustomerInfo: true })
@@ -1776,7 +1934,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
 
                 <div className="space-y-3">
                   <Checkbox
-                    disabled={!canEdit}
+                    disabled={!canEdit || !!draft || busy}
                     checked={checklist.hasClearProductAndCategory}
                     onChange={(e) =>
                       setChecklist((prev) => ({
@@ -1787,7 +1945,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     label={t('vnIntake.check1ProductAndCategory')}
                   />
                   <Checkbox
-                    disabled={!canEdit}
+                    disabled={!canEdit || !!draft || busy}
                     checked={checklist.hasSufficientSpecsOrSample}
                     onChange={(e) =>
                       setChecklist((prev) => ({
@@ -1798,7 +1956,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     label={t('vnIntake.check2SpecsOrSample')}
                   />
                   <Checkbox
-                    disabled={!canEdit}
+                    disabled={!canEdit || !!draft || busy}
                     checked={checklist.hasConfirmedPurchaseDemand}
                     onChange={(e) =>
                       setChecklist((prev) => ({
@@ -1809,7 +1967,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     label={t('vnIntake.check3PurchaseDemand')}
                   />
                   <Checkbox
-                    disabled={!canEdit}
+                    disabled={!canEdit || !!draft || busy}
                     checked={checklist.hasVerifiedCustomerContact}
                     onChange={(e) =>
                       setChecklist((prev) => ({
@@ -1896,7 +2054,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={!canEdit || hasClientPiiInNotes || dispatchMutation.isPending}
+                  disabled={!canEdit || !!draft || busy || hasClientPiiInNotes}
                   loading={saveMutation.isPending}
                   onClick={() => saveMutation.mutate(undefined)}
                 >

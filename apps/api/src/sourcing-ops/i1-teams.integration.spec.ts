@@ -269,6 +269,7 @@ describeSourcingDb('I1.1 team registry', () => {
           expectedVersion: await f.version(vn, f.vn.auth),
           ...f.sheet,
           targetCnTeamCode: 'CN09',
+          teamChangeConfirmed: true,
           checklistState: fullChecklist,
         })
         .expect(200);
