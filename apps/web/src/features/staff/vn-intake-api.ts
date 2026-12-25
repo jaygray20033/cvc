@@ -213,6 +213,7 @@ export interface VnIntakeDetailResponse {
       kind: 'SPEC_DOCUMENT' | 'MEDIA' | 'OTHER' | string;
       sortIndex: number;
       approvedForCn?: boolean;
+      reviewTaskId?: string | null;
       fileName: string;
       declaredMime: string;
       sizeBytes: number;

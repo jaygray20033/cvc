@@ -1,6 +1,8 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma, type SourcingAudience } from '@prisma/client';
 
+import { bindBatchFiles, originalRevision } from './rfq-file-review';
+
 export function staleWrite(): never {
   throw new ConflictException({
     code: 'SOURCING_VERSION_CONFLICT',
@@ -25,6 +27,7 @@ export function mapWriteConflict(error: unknown): never {
 
 type Tx = Prisma.TransactionClient;
 type Item = {
+  fileIds?: string[];
   taskId?: string | null;
   quoteId?: string;
   proposalId?: string;
@@ -55,23 +58,7 @@ export async function recordBatch(
     select: { optionId: true },
   });
   if (issues.some((i) => !i.optionId)) staleWrite();
-  let original = await tx.sourcingRevision.findFirst({ where: { requestId, kind: 'ORIGINAL' } });
-  if (!original) {
-    const r = await tx.sourcingRequest.findUniqueOrThrow({
-      where: { id: requestId },
-      select: { buyerId: true, title: true, structuredSpecs: true, quantity: true },
-    });
-    original = await tx.sourcingRevision.create({
-      data: {
-        requestId,
-        kind: 'ORIGINAL',
-        streamKey: 'REQUEST',
-        version: 1,
-        authorId: r.buyerId,
-        fields: { title: r.title, structuredSpecs: r.structuredSpecs, quantity: r.quantity },
-      },
-    });
-  }
+  const original = await originalRevision(tx, requestId);
   const batch = await tx.sourcingBatch.create({
     data: {
       requestId,
@@ -84,7 +71,7 @@ export async function recordBatch(
     },
   });
   for (const [position, item] of items.entries()) {
-    const { taskId, quoteId, proposalId, fields, ...money } = item;
+    const { taskId, quoteId, proposalId, fields, fileIds, ...money } = item;
     const source =
       buyer && quoteId
         ? await tx.sourcingRevision.findFirst({ where: { requestId, quoteId, kind: 'CN_HANDOFF' } })
@@ -128,6 +115,16 @@ export async function recordBatch(
         fields: JSON.parse(JSON.stringify(fields)) as Prisma.InputJsonValue,
       },
     });
+    await bindBatchFiles(
+      tx,
+      requestId,
+      revision.id,
+      original.id,
+      target,
+      authorId,
+      fileIds ?? [],
+      !last,
+    );
     await tx.sourcingBatchMember.create({
       data: { requestId, batchId: batch.id, revisionId: revision.id, position },
     });

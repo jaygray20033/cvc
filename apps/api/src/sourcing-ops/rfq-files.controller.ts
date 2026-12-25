@@ -1,30 +1,43 @@
 import { Role } from '@cvc/shared';
 import {
   Body,
+  ConflictException,
   Controller,
   ForbiddenException,
   Get,
+  Header,
   HttpCode,
   NotFoundException,
   Param,
   Post,
-  ServiceUnavailableException,
+  Query,
+  StreamableFile,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 
-import { AuditService } from '../common/audit/audit.service';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
-import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CnSourcingService } from './cn-sourcing.service';
-import { fileApprovalAction, fileApprovalType, reviewedFiles, reviewKey } from './rfq-file-review';
+import { attachment, RfqAccessService, type Variant } from './rfq-access.service';
+import { assertRfqFile, decide, reviewRevision } from './rfq-file-review';
 import { VnIntakeService } from './vn-intake.service';
 
+export const variantPipe = new ZodValidationPipe(
+  z.enum(['original', 'thumbnail']).default('original'),
+);
 const confirmation = z
-  .object({ confirmed: z.literal(true), fileObjectId: z.string().cuid() })
+  .object({
+    confirmed: z.literal(true),
+    fileObjectId: z.string().cuid(),
+    taskId: z.string().cuid().nullable().optional(),
+    decision: z.enum(['SHARED', 'INTERNAL', 'REVOKED']).default('SHARED'),
+  })
+  .strict();
+const revoke = z
+  .object({ confirmed: z.literal(true), target: z.enum(['CN', 'VN', 'BUYER']) })
   .strict();
 
 @ApiTags('staff-rfq-files')
@@ -32,47 +45,52 @@ const confirmation = z
 @Roles(Role.Admin, Role.Sales)
 export class RfqFilesController {
   constructor(
-    private readonly db: PrismaService,
-    private readonly files: FilesService,
-    private readonly audit: AuditService,
-    private readonly vn: VnIntakeService,
-    private readonly cn: CnSourcingService,
+    private db: PrismaService,
+    private access: RfqAccessService,
+    private vn: VnIntakeService,
+    private cn: CnSourcingService,
   ) {}
-  private async attachment(requestId: string, id: string) {
-    const item = await this.db.sourcingRequestAttachment.findFirst({
-      where: {
-        id,
-        requestId,
-        kind: { in: ['SPEC_DOCUMENT', 'MEDIA'] },
-        request: { deletedAt: null },
-      },
-      select: {
-        id: true,
-        fileObjectId: true,
-        request: { select: { buyerId: true } },
-        fileObject: { select: { ownerId: true, purpose: true, status: true, scanStatus: true } },
-      },
+  @Get('rfq-content/:ticket')
+  @Roles(Role.Admin, Role.Sales, Role.Buyer)
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Content-Security-Policy', "default-src 'none'; sandbox")
+  async content(
+    @CurrentUser() user: AccessPayload,
+    @Param('ticket', new ZodValidationPipe(z.string().uuid())) ticket: string,
+  ) {
+    const { stream, mime } = await this.access.open(user, ticket);
+    return new StreamableFile(stream, {
+      type: mime,
+      disposition: /^(image\/|video\/|application\/pdf$)/.test(mime) ? 'inline' : 'attachment',
     });
-    if (
-      !item?.fileObjectId ||
-      !item.fileObject ||
-      item.fileObject.ownerId !== item.request.buyerId ||
-      (item.fileObject.purpose && item.fileObject.purpose !== 'general')
-    )
-      throw new NotFoundException();
-    if (item.fileObject.status !== 'READY' || item.fileObject.scanStatus !== 'CLEAN')
-      throw new ForbiddenException();
-    return { id: item.id, fileObjectId: item.fileObjectId };
   }
   @Get('vn-intake/:requestId/attachments/:id/download')
   async forVn(
     @CurrentUser() user: AccessPayload,
     @Param('requestId') requestId: string,
     @Param('id') id: string,
+    @Query('variant', variantPipe) variant: Variant,
   ) {
     await this.vn.authorizeTechnicalReview(user, requestId);
-    const link = await this.attachment(requestId, id);
-    return this.files.presignAuthorized(user, link.fileObjectId);
+    const link = await attachment(this.db, requestId, id);
+    return this.access.issue(user, {
+      side: 'VN',
+      requestId,
+      attachmentId: id,
+      fileId: link.fileObjectId!,
+      variant,
+    });
+  }
+  @Get('vn-intake/:requestId/quotes/:quoteId/files/:fileId')
+  quote(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Param('quoteId') quoteId: string,
+    @Param('fileId') fileId: string,
+    @Query('variant', variantPipe) variant: Variant,
+  ) {
+    return this.access.issue(user, { side: 'QUOTE', requestId, quoteId, fileId, variant });
   }
   @Post('vn-intake/:requestId/attachments/:id/approve-cn')
   @HttpCode(200)
@@ -83,30 +101,87 @@ export class RfqFilesController {
     @Body(new ZodValidationPipe(confirmation)) input: z.infer<typeof confirmation>,
   ) {
     await this.vn.authorizeTechnicalReview(user, requestId);
-    const link = await this.attachment(requestId, id);
-    if (link.fileObjectId !== input.fileObjectId) throw new ForbiddenException();
-    if (!(await reviewedFiles(this.db, [link])).has(id)) {
-      await this.audit.log({
-        action: fileApprovalAction,
-        actorId: user.sub,
-        actorRole: user.role,
-        entityType: fileApprovalType,
-        entityId: reviewKey(link),
-        after: { requestId, attachmentId: id, fileObjectId: link.fileObjectId },
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM sourcing_intake_sheets WHERE requestId=${requestId} FOR UPDATE`;
+      await this.vn.authorizeTechnicalReview(user, requestId, tx);
+      const link = await attachment(tx, requestId, id);
+      if (link.fileObjectId !== input.fileObjectId) throw new ForbiddenException();
+      if (input.decision === 'SHARED') assertRfqFile(link.fileObject!, link.kind);
+      const tasks = await tx.cnSourcingTask.findMany({
+        where: { requestId },
+        select: { id: true },
       });
-      if (!(await reviewedFiles(this.db, [link])).has(id)) throw new ServiceUnavailableException();
-    }
-    return { approvedForCn: true };
+      if (
+        (input.taskId === undefined && tasks.length > 1) ||
+        (input.taskId === null && tasks.length)
+      )
+        throw new ConflictException('Tải lại để chọn đúng lần gửi.');
+      const taskId = input.taskId ?? tasks[0]?.id;
+      if (taskId && !tasks.some((t) => t.id === taskId)) throw new NotFoundException();
+      const revisionId = await reviewRevision(tx, requestId, taskId, user.sub);
+      const review = await decide(
+        tx,
+        { requestId, revisionId, fileId: input.fileObjectId, target: 'CN' },
+        id,
+        input.decision,
+        user.sub,
+      );
+      return { approvedForCn: review.decision === 'SHARED', revisionId, sequence: review.sequence };
+    });
+  }
+  @Get('vn-intake/:requestId/file-reviews')
+  async history(@CurrentUser() user: AccessPayload, @Param('requestId') requestId: string) {
+    await this.vn.authorizeTechnicalReview(user, requestId);
+    return this.db.sourcingFileReview.findMany({
+      where: { requestId },
+      orderBy: [{ decidedAt: 'desc' }, { sequence: 'desc' }],
+      include: {
+        attachment: {
+          select: {
+            purpose: true,
+            revision: { select: { version: true, taskId: true, proposalId: true, kind: true } },
+          },
+        },
+      },
+    });
+  }
+  @Post('vn-intake/:requestId/revisions/:revisionId/files/:fileId/revoke')
+  @HttpCode(200)
+  async revoke(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Param('revisionId') revisionId: string,
+    @Param('fileId') fileId: string,
+    @Body(new ZodValidationPipe(revoke)) input: z.infer<typeof revoke>,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM sourcing_intake_sheets WHERE requestId=${requestId} FOR UPDATE`;
+      await this.vn.authorizeTechnicalReview(user, requestId, tx);
+      const key = { requestId, revisionId, fileId, target: input.target };
+      const row = await tx.sourcingFileReview.findFirst({
+        where: key,
+        include: { attachment: true },
+      });
+      if (!row) throw new NotFoundException();
+      return decide(tx, key, row.attachment.purpose, 'REVOKED', user.sub);
+    });
   }
   @Get('cn-sourcing/:taskId/attachments/:id/download')
   async forCn(
     @CurrentUser() user: AccessPayload,
     @Param('taskId') taskId: string,
     @Param('id') id: string,
+    @Query('variant', variantPipe) variant: Variant,
   ) {
     const requestId = await this.cn.authorizeTechnicalTask(user, taskId);
-    const link = await this.attachment(requestId, id);
-    if (!(await reviewedFiles(this.db, [link])).has(id)) throw new ForbiddenException();
-    return this.files.presignAuthorized(user, link.fileObjectId);
+    const link = await attachment(this.db, requestId, id);
+    return this.access.issue(user, {
+      side: 'CN',
+      requestId,
+      taskId,
+      attachmentId: id,
+      fileId: link.fileObjectId!,
+      variant,
+    });
   }
 }

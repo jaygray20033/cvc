@@ -1,3 +1,7 @@
+import { Readable } from 'node:stream';
+
+import { S3Service } from '../common/storage/s3.service';
+import { RedisService } from '../redis/redis.service';
 import {
   createSourcingFixture,
   describeSourcingDb,
@@ -17,6 +21,7 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
               purpose: 'general',
               bucket: 'cvc-private',
               s3Key: 'j711/' + f.key + '/' + n,
+              thumbnailKey: 'thumb/' + n,
               declaredMime: 'image/jpeg',
               status: 'READY',
               scanStatus: 'CLEAN',
@@ -111,7 +116,74 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
       const accepted = (await f.api.get(cn).set(f.cn.auth).expect(200)).body.task.requirement;
       expect(accepted.attachments).toHaveLength(1);
       expect(accepted.awaitingReview).toBe(1);
-      await f.api.get(download).set(f.cn.auth).expect(200);
+      const read = jest
+        .spyOn(f.app.get(S3Service), 'getObjectStream')
+        .mockImplementation(async () => Readable.from([Buffer.from('preview')]));
+      const issue = async (suffix = '') =>
+        (
+          await f.api
+            .get(download + suffix)
+            .set(f.cn.auth)
+            .expect(200)
+        ).body.url as string;
+      const open = (url: string) => f.api.get(url).set(f.cn.auth);
+      const original = await issue(),
+        thumb = await issue('?variant=thumbnail');
+      await open(original)
+        .expect(200)
+        .expect('cache-control', /no-store/);
+      await open(thumb)
+        .expect(200)
+        .expect('content-type', /image\/webp/);
+      expect(read).toHaveBeenCalledWith('cvc-private', expect.stringMatching(/^thumb/));
+      await f.api.get(original).set(f.vn.auth).expect(403);
+      const cache = f.app.get(RedisService),
+        key = 'rfq-file:' + thumb.split('/').pop();
+      expect(await cache.ttl(key)).toBeLessThanOrEqual(300);
+      await cache.setWithTtl(key, (await cache.get(key))!, 1);
+      await new Promise((r) => setTimeout(r, 20));
+      await open(thumb).expect(404);
+      const review = async (decision: string) =>
+        f.api
+          .post(post + '/approve-cn')
+          .set(f.vn.auth)
+          .send({
+            confirmed: true,
+            fileObjectId: one.fileObjectId,
+            decision,
+            taskId: dispatched.body.dispatchedTask.id,
+          })
+          .expect(200);
+      const second = await issue('?variant=thumbnail');
+      await review('REVOKED');
+      await open(original).expect(403);
+      await open(second).expect(403);
+      await open(download).expect(403);
+      expect((await review('SHARED')).body.sequence).toBe(3);
+      await open(original).expect(403);
+      const renewed = await issue();
+      await open(renewed).expect(200);
+      const old = files.find((x) => x.id === one.fileObjectId)!;
+      const replacement = await f.prisma.fileObject.create({
+        data: {
+          ownerType: 'user',
+          ownerId: f.buyer.id,
+          purpose: 'general',
+          bucket: old.bucket,
+          s3Key: 'replacement/' + old.s3Key,
+          declaredMime: old.declaredMime,
+          status: 'READY',
+          scanStatus: 'CLEAN',
+          sizeBytes: 125,
+        },
+      });
+      await f.prisma.sourcingRequestAttachment.update({
+        where: { id: one.id },
+        data: { fileObjectId: replacement.id },
+      });
+      await open(renewed).expect(404);
+      await open(download).expect(403);
+      read.mockRestore();
       await f.api
         .get(download)
         .set((await f.user('sales', 'CN_SOURCING')).auth)
@@ -120,6 +192,113 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
         .get(cn + '/attachments/' + two.id + '/download')
         .set(f.cn.auth)
         .expect(403);
+    } finally {
+      await f.close();
+    }
+  }, 45000);
+  it('K1.4 scopes preapproval to the first dispatch and requires explicit review for a legacy task', async () => {
+    const f = await createSourcingFixture();
+    try {
+      const file = await f.prisma.fileObject.create({
+        data: {
+          ownerType: 'user',
+          ownerId: f.buyer.id,
+          purpose: 'general',
+          bucket: 'cvc-private',
+          s3Key: 'k14/' + f.key,
+          declaredMime: 'image/jpeg',
+          status: 'READY',
+          scanStatus: 'CLEAN',
+          sizeBytes: 125,
+        },
+      });
+      const id = await f.createRequest(f.category.id, { mediaFileIds: [file.id] });
+      const path = f.vnPath(id);
+      const detail = (
+        await f.api
+          .post(path + '/claim')
+          .set(f.vn.auth)
+          .expect(200)
+      ).body;
+      const [link] = detail.customerOriginal.attachments;
+      const owner =
+        '/api/v1/sourcing-requests/' + id + '/attachments/' + link.id + '/files/' + file.id;
+      await f.api.get(owner).set(f.buyer.auth).expect(200);
+      await f.api
+        .get(owner)
+        .set((await f.user('buyer')).auth)
+        .expect(404);
+      const approve = (taskId?: string | null) =>
+        f.api
+          .post(path + '/attachments/' + link.id + '/approve-cn')
+          .set(f.vn.auth)
+          .send({ confirmed: true, fileObjectId: file.id, taskId });
+      const admin = await f.user('admin');
+      await f.prisma.userRole.create({ data: { userId: admin.id, role: 'admin_ops' } });
+      const reviewPath = path + '/attachments/' + link.id + '/approve-cn';
+      const payload = { confirmed: true, fileObjectId: file.id, taskId: null };
+      await f.api.post(reviewPath).set(admin.auth).send(payload).expect(403);
+      await f.api
+        .post(reviewPath)
+        .set((await f.user('sales', 'VN_INTAKE')).auth)
+        .send(payload)
+        .expect(403);
+      await f.api
+        .post(reviewPath)
+        .set((await f.user('sales', 'VN_INTAKE_LEAD')).auth)
+        .send({ ...payload, decision: 'INTERNAL' })
+        .expect(200);
+      await approve(null).expect(200);
+      await f.api
+        .patch(path)
+        .set(f.vn.auth)
+        .send({
+          expectedVersion: await f.version(path, f.vn.auth),
+          ...f.sheet,
+          checklistState: fullChecklist,
+        })
+        .expect(200);
+      const first = (
+        await f.api
+          .post(path + '/dispatch-cn')
+          .set(f.vn.auth)
+          .send({ expectedVersion: await f.version(path, f.vn.auth) })
+          .expect(200)
+      ).body.dispatchedTask;
+      await f.api
+        .post(f.cnPath(first.id) + '/accept')
+        .set(f.cn.auth)
+        .expect(200);
+      const read = (taskId: string) =>
+        f.api.get(f.cnPath(taskId) + '/attachments/' + link.id + '/download').set(f.cn.auth);
+      await read(first.id).expect(200);
+      const legacy = await f.prisma.cnSourcingTask.create({
+        data: {
+          intakeSheetId: detail.intakeSheet.id,
+          requestId: id,
+          teamCode: 'CN01',
+          acceptedByCnUserId: f.cn.id,
+          taskKind: 'REQUOTE_FAST_TRACK',
+        },
+      });
+      await read(legacy.id).expect(403);
+      await approve().expect(409);
+      await approve(legacy.id).expect(200);
+      await read(legacy.id).expect(200);
+      const history = (
+        await f.api
+          .get(path + '/file-reviews')
+          .set(f.vn.auth)
+          .expect(200)
+      ).body as { revisionId: string; attachment: { revision: { taskId: string } } }[];
+      const version = history.find((x) => x.attachment.revision.taskId === first.id)!;
+      await f.api
+        .post(path + '/revisions/' + version.revisionId + '/files/' + file.id + '/revoke')
+        .set(f.vn.auth)
+        .send({ target: 'CN', confirmed: true })
+        .expect(200);
+      await read(first.id).expect(403);
+      await read(legacy.id).expect(200);
     } finally {
       await f.close();
     }

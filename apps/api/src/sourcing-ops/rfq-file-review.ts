@@ -1,27 +1,214 @@
-import { createHash } from 'node:crypto';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import type { Prisma, SourcingAudience, SourcingGrantDecision } from '@prisma/client';
 
-import type { PrismaService } from '../prisma/prisma.service';
-
-// Bind approval to an immutable RFQ attachment AND its specific file. Older
-// requests have no approval until VN explicitly records one.
-export const fileApprovalAction = 'rfq.attachment_approved_for_cn';
-export const fileApprovalType = 'rfq_attachment';
+type Db = Prisma.TransactionClient;
 type Link = { id: string; fileObjectId: string | null };
-export function reviewKey(link: Link) {
-  return createHash('sha256')
-    .update(JSON.stringify([link.id, link.fileObjectId]))
-    .digest('hex');
+type Scope = { requestId: string; revisionId: string; fileId: string; target: SourcingAudience };
+export const RFQ_MAX_BYTES = 15 * 1024 * 1024;
+const pictures = ['image/jpeg', 'image/png', 'image/webp'];
+const documents = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.oasis.opendocument.text',
+  'application/vnd.oasis.opendocument.spreadsheet',
+  'application/zip',
+  'application/octet-stream',
+];
+export function assertRfqFile(
+  file: {
+    ownerType: string;
+    isPublic: boolean;
+    sizeBytes: number;
+    purpose: string | null;
+    status: string;
+    scanStatus: string;
+    declaredMime: string;
+    detectedMime: string | null;
+  },
+  kind: string,
+) {
+  const allowed =
+    kind === 'MEDIA'
+      ? [...pictures, 'video/mp4']
+      : kind === 'SPEC_DOCUMENT'
+        ? [...pictures, ...documents]
+        : [...pictures, 'application/pdf'];
+  if (
+    file.ownerType !== 'user' ||
+    file.isPublic ||
+    file.sizeBytes <= 0 ||
+    file.sizeBytes > RFQ_MAX_BYTES ||
+    (file.purpose && file.purpose !== 'general') ||
+    file.status !== 'READY' ||
+    file.scanStatus !== 'CLEAN' ||
+    !allowed.includes(file.detectedMime ?? file.declaredMime)
+  )
+    throw new ForbiddenException();
 }
-export async function reviewedFiles(db: PrismaService, links: Link[]) {
-  if (!links.length) return new Set<string>();
-  const rows = await db.auditLog.findMany({
-    where: {
-      entityType: fileApprovalType,
-      entityId: { in: links.map(reviewKey) },
-      action: fileApprovalAction,
-    },
-    select: { entityId: true },
+
+export async function originalRevision(tx: Db, requestId: string) {
+  const original = await tx.sourcingRevision.findFirst({ where: { requestId, kind: 'ORIGINAL' } });
+  if (original) return original;
+  const r = await tx.sourcingRequest.findUniqueOrThrow({
+    where: { id: requestId },
+    select: { buyerId: true, title: true, structuredSpecs: true, quantity: true },
   });
-  const allowed = new Set(rows.map((r) => r.entityId));
-  return new Set(links.filter((l) => l.fileObjectId && allowed.has(reviewKey(l))).map((l) => l.id));
+  return tx.sourcingRevision.create({
+    data: {
+      requestId,
+      kind: 'ORIGINAL',
+      streamKey: 'REQUEST',
+      version: 1,
+      authorId: r.buyerId,
+      fields: { title: r.title, structuredSpecs: r.structuredSpecs, quantity: r.quantity },
+    },
+  });
+}
+export async function cnScope(db: Db, requestId: string, taskId?: string) {
+  return db.sourcingRevision.findFirst({
+    where: taskId ? { requestId, taskId, kind: 'VN_DISPATCH' } : { requestId, kind: 'ORIGINAL' },
+    orderBy: { version: 'desc' },
+    select: { id: true },
+  });
+}
+// Legacy tasks receive a scoped record only when Sales explicitly reviews a file.
+export async function reviewRevision(
+  tx: Db,
+  requestId: string,
+  taskId: string | undefined,
+  actorId: string,
+) {
+  const current = await cnScope(tx, requestId, taskId);
+  if (current) return current.id;
+  await tx.sourcingLifecycle.upsert({ where: { requestId }, create: { requestId }, update: {} });
+  const original = await originalRevision(tx, requestId);
+  if (!taskId) return original.id;
+  const task = await tx.cnSourcingTask.findFirst({ where: { id: taskId, requestId } });
+  if (!task) throw new NotFoundException();
+  const previous = await tx.sourcingRevision.findFirst({
+    where: { requestId, kind: 'VN_DISPATCH' },
+    orderBy: { version: 'desc' },
+  });
+  return (
+    await tx.sourcingRevision.create({
+      data: {
+        requestId,
+        taskId,
+        authorId: actorId,
+        sourceId: original.id,
+        streamKey: 'REQUEST',
+        kind: 'VN_DISPATCH',
+        version: (previous?.version ?? 0) + 1,
+        previousVersion: previous?.version,
+        fields: { legacyFileReview: true },
+      },
+    })
+  ).id;
+}
+export async function latest(db: Db, key: Scope) {
+  return db.sourcingFileReview.findFirst({ where: key, orderBy: { sequence: 'desc' } });
+}
+export async function decide(
+  db: Db,
+  key: Scope,
+  purpose: string,
+  decision: SourcingGrantDecision,
+  actorId: string,
+  decidedAt = new Date(),
+) {
+  const { requestId, revisionId, fileId } = key;
+  const link = await db.sourcingRevisionFile.upsert({
+    where: { requestId_revisionId_fileId: { requestId, revisionId, fileId } },
+    create: { requestId, revisionId, fileId, purpose },
+    update: {},
+  });
+  if (link.purpose !== purpose) throw new ConflictException('Tệp đã thay đổi. Hãy tải lại phiếu.');
+  const last = await latest(db, key);
+  if (last?.decision === decision) return last;
+  return db.sourcingFileReview.create({
+    data: { ...key, actorId, decision, sequence: (last?.sequence ?? 0) + 1, decidedAt },
+  });
+}
+export async function reviewedFiles(db: Db, links: Link[], requestId: string, taskId?: string) {
+  const result = new Set<string>();
+  if (!links.length) return result;
+  const revision = await cnScope(db, requestId, taskId);
+  if (!revision) return result;
+  const files = await db.sourcingRevisionFile.findMany({
+    where: { requestId, revisionId: revision.id },
+    include: {
+      file: true,
+      grants: { where: { target: 'CN' }, orderBy: { sequence: 'desc' }, take: 1 },
+    },
+  });
+  for (const file of files)
+    if (
+      file.grants[0]?.decision === 'SHARED' &&
+      file.file.status === 'READY' &&
+      file.file.scanStatus === 'CLEAN' &&
+      !file.file.isPublic &&
+      links.some((l) => l.id === file.purpose && l.fileObjectId === file.fileId)
+    )
+      result.add(file.purpose);
+  return result;
+}
+
+export async function bindBatchFiles(
+  tx: Db,
+  requestId: string,
+  revisionId: string,
+  originalId: string,
+  target: SourcingAudience,
+  actorId: string,
+  fileIds: string[],
+  firstDispatch: boolean,
+) {
+  if (target === 'CN') {
+    if (!firstDispatch) return;
+    const pending = await tx.sourcingRevisionFile.findMany({
+      where: { requestId, revisionId: originalId },
+      include: {
+        file: true,
+        grants: { where: { target: 'CN' }, orderBy: { sequence: 'desc' }, take: 1 },
+      },
+    });
+    for (const row of pending) {
+      const grant = row.grants[0];
+      if (!grant || grant.decision !== 'SHARED') continue;
+      const link = await tx.sourcingRequestAttachment.findFirst({
+        where: {
+          requestId,
+          id: row.purpose,
+          fileObjectId: row.fileId,
+          request: { buyerId: row.file.ownerId },
+        },
+      });
+      if (!link) continue;
+      assertRfqFile(row.file, link.kind);
+      await decide(
+        tx,
+        { requestId, revisionId, fileId: row.fileId, target },
+        row.purpose,
+        'SHARED',
+        grant.actorId,
+        grant.decidedAt,
+      );
+    }
+    return;
+  }
+  for (const fileId of new Set(fileIds)) {
+    const file = await tx.fileObject.findFirst({ where: { id: fileId, ownerId: actorId } });
+    if (!file) throw new ForbiddenException();
+    assertRfqFile(file, 'QUOTE');
+    await decide(
+      tx,
+      { requestId, revisionId, fileId, target },
+      target === 'VN' ? 'QUOTE' : 'PROPOSAL',
+      target === 'VN' ? 'INTERNAL' : 'SHARED',
+      actorId,
+    );
+  }
 }

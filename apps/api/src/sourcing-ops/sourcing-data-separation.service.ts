@@ -264,6 +264,24 @@ export class SourcingDataSeparationService {
       select: BUYER_OPTION_PROPOSAL_SELECT,
     });
 
+    for (const proposal of proposals) {
+      if (!Array.isArray(proposal.mediaFileIds) || !proposal.mediaFileIds.length) continue;
+      const rev = await this.prisma.sourcingRevision.findFirst({
+        where: { requestId, kind: 'PUBLICATION', proposalId: proposal.id },
+        orderBy: { version: 'desc' },
+        select: {
+          files: {
+            select: {
+              fileId: true,
+              grants: { where: { target: 'BUYER' }, orderBy: { sequence: 'desc' }, take: 1 },
+            },
+          },
+        },
+      });
+      proposal.mediaFileIds = proposal.mediaFileIds.filter((id) =>
+        rev?.files.some((file) => file.fileId === id && file.grants[0]?.decision === 'SHARED'),
+      );
+    }
     return assertNoSupplierSecretsInBuyerPayload(proposals);
   }
 }

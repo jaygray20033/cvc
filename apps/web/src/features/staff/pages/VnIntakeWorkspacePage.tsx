@@ -1269,7 +1269,16 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                                     encodeURIComponent(att.id) +
                                     '/download'
                                   }
-                                  review={{ fileId: att.fileObjectId, approved: att.approvedForCn }}
+                                  key={JSON.stringify([
+                                    att.fileObjectId,
+                                    att.reviewTaskId,
+                                    att.approvedForCn,
+                                  ])}
+                                  review={{
+                                    fileId: att.fileObjectId,
+                                    approved: att.approvedForCn,
+                                    taskId: att.reviewTaskId,
+                                  }}
                                 />
                               ) : (
                                 <Badge tone="blue">{att.kind}</Badge>

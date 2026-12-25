@@ -77,6 +77,9 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         where: { rfqId: id },
         include: { warehouseSupplier: true, warehouseProduct: true, cnTask: true },
       });
+      const evidence = f.vnPath(id) + '/quotes/' + quote.id + '/files/' + attachment;
+      await f.api.get(evidence).set(f.vn.auth).expect(200);
+      await f.api.get(evidence).set(f.buyer.auth).expect(403);
       expect(quote).toMatchObject({
         quotedByUserId: f.cn.id,
         currency: 'CNY',
@@ -146,7 +149,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         '10.0002',
       );
     } finally {
-      await f.prisma.fileObject.deleteMany({ where: { id: { in: files } } });
+      // Immutable handoff reviews retain their evidence until the isolated DB is retired.
       await f.close();
     }
   }, 60000);

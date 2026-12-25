@@ -2,6 +2,7 @@ import type { TranslationShape } from './vi';
 
 export const en: TranslationShape = {
   reviewFiles: {
+    revoke: 'Revoke CN access',
     checked: 'I checked the file and it contains no customer contact details.',
     loading: 'Loading file…',
     unavailable: 'File unavailable.',

@@ -290,6 +290,16 @@ export class FilesService {
       throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Không tìm thấy tệp.' });
     }
     this.assertCanView(user, file.ownerId);
+    if (
+      user.sub !== file.ownerId &&
+      (await this.prisma.fileObject.count({
+        where: {
+          id: fileId,
+          OR: [{ flowRevisions: { some: {} } }, { sourcingRequestAttachments: { some: {} } }],
+        },
+      }))
+    )
+      throw new ForbiddenException();
     await this.checkWarehouseFile(user, file);
     const isCleanPublic = file.isPublic && file.status === 'READY' && file.scanStatus === 'CLEAN';
     return {
@@ -427,6 +437,16 @@ export class FilesService {
       throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Không tìm thấy tệp.' });
     }
     this.assertCanView(user, file.ownerId);
+    if (
+      user.sub !== file.ownerId &&
+      (await this.prisma.fileObject.count({
+        where: {
+          id: fileId,
+          OR: [{ flowRevisions: { some: {} } }, { sourcingRequestAttachments: { some: {} } }],
+        },
+      }))
+    )
+      throw new ForbiddenException();
     return this.presignReadable(user, file);
   }
 
@@ -516,6 +536,10 @@ export class FilesService {
     };
   }
 
+  async streamRfq(user: AccessPayload, file: FileObject, variant: 'original' | 'thumbnail') {
+    const key = await this.readable(user, file, variant);
+    return this.s3.getObjectStream(file.bucket, key);
+  }
   // GET /deal-rooms/:id/attachments/:id/download (P4.13)
   async downloadRoomAttachment(user: AccessPayload, roomId: string, attachmentId: string) {
     return this.presignReadable(user, await this.roomAttachment(user, roomId, attachmentId));

@@ -191,6 +191,20 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
         where: { requestId: id, kind: 'PUBLICATION' },
       });
       expect(versions).toHaveLength(2);
+      const rev = versions.find((x) => x.proposalId === a.id)!;
+      const revoke = f.vnPath(id) + '/revisions/' + rev.id + '/files/' + catalogue + '/revoke';
+      await f.api
+        .post(revoke)
+        .set(f.cn.auth)
+        .send({ target: 'BUYER', confirmed: true })
+        .expect(403);
+      await f.api
+        .post(revoke)
+        .set(f.vn.auth)
+        .send({ target: 'BUYER', confirmed: true })
+        .expect(200);
+      await get(link.body.url).expect(404);
+      await get(download + catalogue).expect(404);
       const blocked = versions.find((x) => x.proposalId === b.id)!;
       const question = await db.sourcingMessage.create({
         data: {
@@ -257,7 +271,7 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
       safe((await get(room).expect(200)).text);
       safe((await get('/api/v1/notifications').expect(200)).text);
     } finally {
-      await db.fileObject.deleteMany({ where: { id: { in: files } } });
+      // Keep evidence referenced by immutable file reviews in the isolated fixture.
       await f.close();
     }
   }, 120000);

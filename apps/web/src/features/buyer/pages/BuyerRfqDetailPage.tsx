@@ -324,7 +324,11 @@ export default function BuyerRfqDetailPage() {
                           key={file.id}
                           label={(file.kind ?? 'FILE') + ' #' + (index + 1)}
                           endpoint={
-                            '/api/v1/files/' + encodeURIComponent(file.fileObjectId) + '/download'
+                            ['MEDIA', 'SPEC_DOCUMENT'].includes(file.kind ?? '')
+                              ? `/api/v1/sourcing-requests/${encodeURIComponent(id ?? '')}/attachments/${encodeURIComponent(file.id)}/files/${encodeURIComponent(file.fileObjectId)}`
+                              : '/api/v1/files/' +
+                                encodeURIComponent(file.fileObjectId) +
+                                '/download'
                           }
                         />
                       ) : (

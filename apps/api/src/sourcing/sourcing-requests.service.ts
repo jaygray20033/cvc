@@ -65,6 +65,8 @@ export class SourcingRequestsService {
     const fileIds = input.fileObjectIds ?? [];
     const specFileIds = input.specFileObjectIds ?? [];
     const mediaFileIds = input.mediaFileIds ?? [];
+    if (specFileIds.some((id) => mediaFileIds.includes(id)))
+      throw new BadRequestException('Mỗi tệp chỉ được gắn vào một nhóm thông số hoặc ảnh mẫu.');
     await this.validateFiles(buyer.sub, fileIds, undefined, 'tệp đính kèm');
     await this.validateFiles(
       buyer.sub,
@@ -637,6 +639,9 @@ export class SourcingRequestsService {
     const files = await this.prisma.fileObject.findMany({
       where: {
         id: { in: fileObjectIds },
+        ownerType: 'user',
+        isPublic: false,
+        sizeBytes: { gt: 0, lte: 15 * 1024 * 1024 },
         ownerId,
         OR: [{ purpose: 'general' }, { purpose: null }],
       },

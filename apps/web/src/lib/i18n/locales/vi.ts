@@ -1,5 +1,6 @@
 export const vi = {
   reviewFiles: {
+    revoke: 'Thu hồi quyền xem của đội TQ',
     checked: 'Tôi đã kiểm tra tệp và xác nhận không chứa thông tin liên hệ của khách.',
     loading: 'Đang tải tệp…',
     unavailable: 'Chưa thể mở tệp.',

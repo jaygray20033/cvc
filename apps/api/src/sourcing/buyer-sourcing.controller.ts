@@ -1,21 +1,12 @@
 import { Role } from '@cvc/shared';
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  HttpStatus,
-  NotFoundException,
-  Param,
-  Post,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
-import { FilesService } from '../files/files.service';
+import { RfqAccessService, type Variant } from '../sourcing-ops/rfq-access.service';
+import { variantPipe } from '../sourcing-ops/rfq-files.controller';
 import { SourcingDataSeparationService } from '../sourcing-ops/sourcing-data-separation.service';
 import { ConciergeService } from './concierge.service';
 import { QuoteSelectionService } from './quote-selection.service';
@@ -39,7 +30,7 @@ export class BuyerSourcingController {
     private readonly requests: SourcingRequestsService,
     private readonly quotes: QuoteSelectionService,
     private readonly concierge: ConciergeService,
-    private readonly files: FilesService,
+    private readonly files: RfqAccessService,
     private readonly sourcingData: SourcingDataSeparationService,
   ) {}
 
@@ -86,19 +77,25 @@ export class BuyerSourcingController {
   }
 
   @Get(':id/proposals/:optionId/files/:fileId')
-  async proposalFile(
+  proposalFile(
     @CurrentUser() actor: AccessPayload,
-    @Param('id') id: string,
-    @Param('optionId') optionId: string,
+    @Param('id') requestId: string,
+    @Param('optionId') proposalId: string,
     @Param('fileId') fileId: string,
+    @Query('variant', variantPipe) variant: Variant,
   ) {
-    const options = await this.sourcingData.listProposalsForBuyer(actor.sub, id);
-    const media = options.find((o) => o.id === optionId)?.mediaFileIds;
-    if (!Array.isArray(media) || !media.includes(fileId)) throw new NotFoundException();
-    const download = await this.files.presignAuthorized(actor, fileId);
-    return download;
+    return this.files.issue(actor, { side: 'BUYER', requestId, proposalId, fileId, variant });
   }
-
+  @Get(':id/attachments/:attachmentId/files/:fileId')
+  originalFile(
+    @CurrentUser() actor: AccessPayload,
+    @Param('id') requestId: string,
+    @Param('attachmentId') attachmentId: string,
+    @Param('fileId') fileId: string,
+    @Query('variant', variantPipe) variant: Variant,
+  ) {
+    return this.files.issue(actor, { side: 'OWNER', requestId, attachmentId, fileId, variant });
+  }
   @Post(':id/proposals/:proposalId/select')
   @HttpCode(HttpStatus.OK)
   selectProposal(

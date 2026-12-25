@@ -2,6 +2,7 @@ import type { TranslationShape } from './vi';
 
 export const zh: TranslationShape = {
   reviewFiles: {
+    revoke: '撤销中国团队的查看权限',
     checked: '已检查文件，不含客户联系信息。',
     loading: '正在加载…',
     unavailable: '无法打开文件。',

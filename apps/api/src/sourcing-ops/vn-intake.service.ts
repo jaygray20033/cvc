@@ -781,14 +781,25 @@ export class VnIntakeService {
     });
   }
 
-  async authorizeTechnicalReview(actor: AccessPayload, requestId: string) {
+  async authorizeTechnicalReview(
+    actor: AccessPayload,
+    requestId: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
     const ctx = await this.requireVnActorContext(actor);
-    const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
+    if (actor.role !== 'sales') throw new ForbiddenException();
+    const sheet = await db.sourcingIntakeSheet.findUnique({
       where: { requestId },
-      select: { claimedByVnUserId: true, request: { select: { deletedAt: true } } },
+      select: {
+        claimedByVnUserId: true,
+        request: { select: { deletedAt: true, assignedToId: true } },
+      },
     });
     if (!sheet || sheet.request.deletedAt) throw new NotFoundException();
-    if (!ctx.isVnLead && actor.role !== 'admin' && sheet.claimedByVnUserId !== actor.sub)
+    if (
+      !ctx.isVnLead &&
+      (sheet.claimedByVnUserId !== actor.sub || sheet.request.assignedToId !== actor.sub)
+    )
       throw new ForbiddenException();
   }
 
@@ -921,7 +932,12 @@ export class VnIntakeService {
       ? sheet.request.referenceLinks.filter((u): u is string => typeof u === 'string')
       : [];
 
-    const reviewed = await reviewedFiles(this.prisma, sheet.request.attachments);
+    const reviewed = await reviewedFiles(
+      this.prisma,
+      sheet.request.attachments,
+      requestId,
+      sheet.cnTasks[0]?.id,
+    );
     const attachments = sheet.request.attachments
       .filter(
         (
@@ -936,6 +952,7 @@ export class VnIntakeService {
         fileObjectId: att.fileObjectId,
         kind: att.kind,
         approvedForCn: reviewed.has(att.id),
+        reviewTaskId: sheet.cnTasks[0]?.id ?? null,
         sortIndex: att.sortIndex,
         fileName: att.fileObject.s3Key.split('/').pop() ?? att.fileObjectId,
         declaredMime: att.fileObject.declaredMime,
@@ -1384,6 +1401,8 @@ export class VnIntakeService {
         });
         if (!updated.count)
           throw new ConflictException('Request is no longer available for publication');
+        if (input.options.some((option) => option.mediaFileIds?.length))
+          await this.authorizeTechnicalReview(actor, requestId, tx);
         const quotes = await tx.warehouseQuoteHistory.findMany({
           where: { rfqId: requestId, id: { in: input.options.map((o) => o.quoteId) } },
           include: { warehouseSupplier: true },
@@ -1474,6 +1493,7 @@ export class VnIntakeService {
             taskId: quote.cnTaskId,
             quoteId: quote.id,
             proposalId: proposal.id,
+            fileIds: mediaFileIds,
             priceCny: price,
             exchangeRateVnd: rate,
             unitPriceVnd: displayVnd,

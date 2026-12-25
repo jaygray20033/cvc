@@ -418,7 +418,12 @@ export class CnSourcingService {
           select: supplierSelect,
         })
       : [];
-    const reviewed = await reviewedFiles(this.prisma, task.intakeSheet.request.attachments);
+    const reviewed = await reviewedFiles(
+      this.prisma,
+      task.intakeSheet.request.attachments,
+      task.requestId,
+      taskId,
+    );
     const specs = parseNormalizedSpecs(task.intakeSheet.normalizedSpecs);
     const recommendedClusters = getClustersForCnTeam(task.teamCode);
     const suggestedKeywordsZh = buildSuggestedChineseKeywords({
@@ -1024,10 +1029,13 @@ export class CnSourcingService {
           const count = await tx.fileObject.count({
             where: {
               id: { in: evidence },
+              isPublic: false,
+              ownerType: 'user',
+              sizeBytes: { gt: 0, lte: 15 * 1024 * 1024 },
               ownerId: actor.sub,
               purpose: 'general',
               status: 'READY',
-              scanStatus: { notIn: ['INFECTED', 'ERROR'] },
+              scanStatus: 'CLEAN',
               declaredMime: { in: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
             },
           });
@@ -1247,7 +1255,12 @@ export class CnSourcingService {
               sourceNote: opt.sourceNote || null,
             },
           });
-          members.push({ taskId, quoteId: saved.id, fields: opt });
+          members.push({
+            taskId,
+            quoteId: saved.id,
+            fileIds: opt.quoteAttachmentFileIds,
+            fields: opt,
+          });
         }
 
         // 3. Complete CnSourcingTask & advance SourcingIntakeSheet -> CN_QUOTED

@@ -4,6 +4,7 @@ import { FilesModule } from '../files/files.module';
 import { AdminTeamsController } from './admin-teams.controller';
 import { CnSourcingController } from './cn-sourcing.controller';
 import { CnSourcingService } from './cn-sourcing.service';
+import { RfqAccessService } from './rfq-access.service';
 import { RfqFilesController } from './rfq-files.controller';
 import { RfqTranslationService } from './rfq-translation.service';
 import { SourcingDataSeparationService } from './sourcing-data-separation.service';
@@ -23,6 +24,7 @@ import { VnIntakeService } from './vn-intake.service';
     SourcingWarehouseController,
   ],
   providers: [
+    RfqAccessService,
     RfqTranslationService,
     SourcingDataSeparationService,
     VnIntakeService,
@@ -30,6 +32,7 @@ import { VnIntakeService } from './vn-intake.service';
     SourcingWarehouseService,
   ],
   exports: [
+    RfqAccessService,
     SourcingDataSeparationService,
     VnIntakeService,
     CnSourcingService,
