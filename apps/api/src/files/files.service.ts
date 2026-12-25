@@ -289,6 +289,13 @@ export class FilesService {
     if (!file) {
       throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Không tìm thấy tệp.' });
     }
+    if (
+      await this.prisma.sourcingContactFile.findUnique({
+        where: { fileObjectId: fileId },
+        select: { id: true },
+      })
+    )
+      throw new ForbiddenException();
     this.assertCanView(user, file.ownerId);
     if (
       user.sub !== file.ownerId &&
@@ -436,6 +443,13 @@ export class FilesService {
     if (!file) {
       throw new NotFoundException({ code: ErrorCode.NotFound, message: 'Không tìm thấy tệp.' });
     }
+    if (
+      await this.prisma.sourcingContactFile.findUnique({
+        where: { fileObjectId: fileId },
+        select: { id: true },
+      })
+    )
+      throw new ForbiddenException();
     this.assertCanView(user, file.ownerId);
     if (
       user.sub !== file.ownerId &&

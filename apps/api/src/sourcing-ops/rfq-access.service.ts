@@ -8,12 +8,13 @@ import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { CnSourcingService } from './cn-sourcing.service';
-import { assertRfqFile, cnScope, latest } from './rfq-file-review';
+import { assertRfqFile, cnScope, contactFile, latest } from './rfq-file-review';
 import { hasWarehouseEvidence } from './sourcing-data-access';
 import { VnIntakeService } from './vn-intake.service';
 
 export type Variant = 'original' | 'thumbnail';
 type Context = { requestId: string; fileId: string; variant: Variant } & (
+  | { side: 'CONTACT'; logId: string; attachmentId: string }
   | { side: 'CN'; taskId: string; attachmentId: string }
   | { side: 'VN' | 'OWNER'; attachmentId: string }
   | { side: 'BUYER'; proposalId: string }
@@ -38,6 +39,11 @@ export async function attachment(db: Prisma.TransactionClient, requestId: string
     },
     include: { fileObject: true, request: { select: { buyerId: true } } },
   });
+  if (!row) {
+    const added = await contactFile(db, requestId, id);
+    if (!added.addedAt) throw new NotFoundException();
+    return { ...added, request: { buyerId: null } };
+  }
   if (!row?.fileObject || row.request.buyerId !== row.fileObject.ownerId)
     throw new NotFoundException();
   return row;
@@ -55,7 +61,12 @@ export class RfqAccessService {
     const { requestId, fileId } = s;
     let stamp = '',
       kind = 'QUOTE';
-    if (s.side === 'BUYER' || s.side === 'QUOTE') {
+    if (s.side === 'CONTACT') {
+      await this.vn.authorizeTechnicalReview(user, requestId);
+      const link = await contactFile(this.db, requestId, s.attachmentId);
+      if (link.logId !== s.logId || link.fileObjectId !== fileId) throw new NotFoundException();
+      kind = link.kind;
+    } else if (s.side === 'BUYER' || s.side === 'QUOTE') {
       const buyer = s.side === 'BUYER';
       if (buyer && user.role !== 'buyer') throw new ForbiddenException();
       if (!buyer) await this.vn.authorizeTechnicalReview(user, requestId);

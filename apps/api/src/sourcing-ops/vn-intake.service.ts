@@ -28,7 +28,7 @@ import { ErrorCode } from '../common/errors/error-codes';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { reviewedFiles } from './rfq-file-review';
+import { assertContactFile, contactFile, reviewedFiles } from './rfq-file-review';
 import { checkTechnicalFields, RfqTranslationService } from './rfq-translation.service';
 import {
   assertNoCustomerPiiInCnPayload,
@@ -691,8 +691,13 @@ export class VnIntakeService {
           },
         },
         contactLogs: {
-          orderBy: { contactedAt: 'desc' },
+          orderBy: [{ contactedAt: 'desc' }, { sheetVersion: 'desc' }],
           include: {
+            files: {
+              include: {
+                fileObject: { select: { declaredMime: true, detectedMime: true, sizeBytes: true } },
+              },
+            },
             staffUser: {
               select: {
                 id: true,
@@ -789,7 +794,10 @@ export class VnIntakeService {
 
     const reviewed = await reviewedFiles(
       this.prisma,
-      sheet.request.attachments,
+      [
+        ...sheet.request.attachments,
+        ...sheet.contactLogs.flatMap((log) => (log.files ?? []).filter((file) => file.addedAt)),
+      ],
       requestId,
       sheet.cnTasks[0]?.id,
     );
@@ -945,6 +953,17 @@ export class VnIntakeService {
         dispatchedToCnAt: sheet.dispatchedToCnAt,
         proposalsPublishedAt: sheet.proposalsPublishedAt,
         contactLogs: sheet.contactLogs.map((log) => ({
+          speaker:
+            log.slaAction === 'CUSTOMER' || log.slaAction === 'RESUME' ? 'CUSTOMER' : 'STAFF',
+          files: (log.files ?? []).map((link) => ({
+            id: link.id,
+            fileObjectId: link.fileObjectId,
+            mime: link.fileObject.detectedMime ?? link.fileObject.declaredMime,
+            sizeBytes: link.fileObject.sizeBytes,
+            addedAt: link.addedAt,
+            approvedForCn: reviewed.has(link.id),
+            reviewTaskId: sheet.cnTasks[0]?.id ?? null,
+          })),
           id: log.id,
           channel: log.channel,
           summary: log.summary,
@@ -1696,6 +1715,43 @@ export class VnIntakeService {
     return this.getSheetDetail(actor, requestId, now);
   }
 
+  async addContactFile(
+    actor: AccessPayload,
+    requestId: string,
+    logId: string,
+    id: string,
+    expectedVersion: string,
+  ) {
+    await this.authorizeTechnicalReview(actor, requestId);
+    await this.prisma
+      .$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM sourcing_intake_sheets WHERE requestId=${requestId} FOR UPDATE`;
+        await this.authorizeTechnicalReview(actor, requestId, tx);
+        const row = await contactFile(tx, requestId, id);
+        if (row.logId !== logId || !row.log.replyAt) throw new NotFoundException();
+        const sheet = row.log.intakeSheet;
+        if (!['OPEN', 'QUOTED'].includes(sheet.request.status))
+          throw new ConflictException('Phiếu đã kết thúc xử lý.');
+        if (row.addedAt) return;
+        const version = editVersion(sheet.updatedAt, expectedVersion);
+        const checklist = normalizeIntakeChecklist(sheet.checklistState);
+        checklist.hasSufficientSpecsOrSample = false;
+        await tx.sourcingIntakeSheet.update({
+          where: { id: sheet.id, updatedAt: sheet.updatedAt },
+          data: {
+            updatedAt: version,
+            checklistState: checklist as unknown as Prisma.InputJsonValue,
+          },
+        });
+        await tx.sourcingContactFile.update({
+          where: { id, addedAt: null },
+          data: { addedAt: new Date(), addedBy: actor.sub },
+        });
+      })
+      .catch(mapWriteConflict);
+    return this.getSheetDetail(actor, requestId);
+  }
+
   async addContactLog(
     actor: AccessPayload,
     requestId: string,
@@ -1728,10 +1784,13 @@ export class VnIntakeService {
 
     const version = editVersion(sheet.updatedAt, input.expectedVersion);
     const waiting = sheet.status === 'WAITING_CUSTOMER_INFO';
-    if (
-      (input.markWaitingCustomerInfo && input.resumeInReview) ||
-      (input.replyAt && !input.resumeInReview)
-    )
+    const customer = !!(input.customerReply || input.resumeInReview);
+    if (input.customerReply && waiting) input = { ...input, resumeInReview: true };
+    if (customer && input.markWaitingCustomerInfo)
+      throw new UnprocessableEntityException('Không thể hỏi và ghi nhận trả lời cùng lúc.');
+    const fileIds = input.fileIds ?? [];
+    if (fileIds.length) await this.authorizeTechnicalReview(actor, requestId);
+    if ((input.markWaitingCustomerInfo && input.resumeInReview) || (input.replyAt && !customer))
       throw new UnprocessableEntityException('Thao tác liên hệ không hợp lệ.');
     if (
       (input.markWaitingCustomerInfo && waiting) ||
@@ -1757,14 +1816,19 @@ export class VnIntakeService {
           message: 'Xác nhận đã liên hệ khách trước khi chờ.',
         });
     }
-    const replyAt = input.resumeInReview ? new Date(input.replyAt ?? now) : null;
-    if (replyAt && (!sheet.slaPausedAt || replyAt < sheet.slaPausedAt || replyAt > now))
+    const replyAt = customer ? new Date(input.replyAt ?? now) : null;
+    if (
+      replyAt &&
+      ((waiting && (!sheet.slaPausedAt || replyAt < sheet.slaPausedAt)) || replyAt > now)
+    )
       throw new UnprocessableEntityException('Giờ phản hồi phải nằm trong vòng chờ hiện tại.');
     const slaAction = input.resumeInReview
       ? 'RESUME'
       : input.markWaitingCustomerInfo
         ? 'PAUSE'
-        : 'CONTACT';
+        : customer
+          ? 'CUSTOMER'
+          : 'CONTACT';
     let nextStatus = sheet.status as SourcingIntakeStatusCode;
     if (input.markWaitingCustomerInfo && sheet.status !== 'WAITING_CUSTOMER_INFO') {
       const check = sourcingIntakeTransition(
@@ -1790,6 +1854,14 @@ export class VnIntakeService {
 
     const publish = await this.prisma
       .$transaction(async (tx) => {
+        if (fileIds.length) {
+          await this.authorizeTechnicalReview(actor, requestId, tx);
+          const files = await tx.fileObject.findMany({
+            where: { id: { in: fileIds }, ownerId: actor.sub },
+          });
+          if (files.length !== fileIds.length) throw new ForbiddenException();
+          for (const file of files) assertContactFile(file);
+        }
         await tx.sourcingCustomerContactLog.create({
           data: {
             intakeSheetId: sheet.id,
@@ -1798,6 +1870,9 @@ export class VnIntakeService {
             contactedAt: now,
             replyAt,
             slaAction,
+            ...(fileIds.length
+              ? { files: { create: fileIds.map((fileObjectId) => ({ fileObjectId })) } }
+              : {}),
             sheetVersion: version,
             summary,
           },

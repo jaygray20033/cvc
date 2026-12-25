@@ -38,6 +38,7 @@ import { FilePreview } from '@/features/shared/FilePreview';
 import type { RfqTranslation } from '@/features/staff/vn-intake-api';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
+import { uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime } from '@/lib/format';
 import { formatSpec } from '@/lib/spec-unit';
 
@@ -732,6 +733,7 @@ function VnIntakeQueueDashboard() {
 
 const intakeTabs = ['requestTab', 'discussionTab', 'optionsTab'] as const;
 function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
+  const [originLog, showOrigin] = useState('');
   const [journal, setJournal] = useState(false);
   const [selectedTab, setTab] = useState<(typeof intakeTabs)[number] | null>(null);
   const fromPipeline = useLocation().state?.fromPipeline === true;
@@ -786,11 +788,17 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
       : allowedChannels[0];
   const manual = contactChannel === 'PHONE' || contactChannel === 'ZALO';
 
+  const [journalFiles, setJournalFiles] = useState<File[]>([]);
+  const [fileKey, resetPicker] = useState(0);
+  const [uploaded] = useState(() => new WeakMap<File, string>());
   const [replyTime, setReplyTime] = useState('');
   const [contactSummary, setContactSummary] = useState('');
   const validContact =
     !!contactChannel && contactSummary.trim().length >= 2 && /[\p{L}\p{N}]/u.test(contactSummary);
   useEffect(() => {
+    setJournalFiles([]);
+    resetPicker((k) => k + 1);
+    showOrigin('');
     setContactChannel(undefined);
     setContactSummary('');
     setReplyTime('');
@@ -1043,18 +1051,36 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   });
 
   const contactLogMutation = useMutation({
-    mutationFn: (opts: { markWaitingCustomerInfo?: boolean; resumeInReview?: boolean }) =>
-      vnIntakeApi.addContactLog(requestId, {
+    mutationFn: async (opts: {
+      markWaitingCustomerInfo?: boolean;
+      resumeInReview?: boolean;
+      customerReply?: boolean;
+    }) => {
+      const fileIds: string[] = [];
+      for (const file of journalFiles) {
+        const id = uploaded.get(file) ?? (await uploadPlatformFile(file, 'general')).fileId;
+        uploaded.set(file, id);
+        fileIds.push(id);
+      }
+      return vnIntakeApi.addContactLog(requestId, {
+        ...(fileIds.length ? { fileIds } : {}),
+        customerReply: opts.customerReply,
         expectedVersion,
-        replyAt: opts.resumeInReview && replyTime ? new Date(replyTime).toISOString() : undefined,
+        replyAt:
+          (opts.customerReply || opts.resumeInReview) && replyTime
+            ? new Date(replyTime).toISOString()
+            : undefined,
         channel: contactChannel,
         manualContactConfirmed:
           opts.markWaitingCustomerInfo && manual ? confirmedContact : undefined,
         summary: contactSummary.trim(),
         markWaitingCustomerInfo: opts.markWaitingCustomerInfo,
         resumeInReview: opts.resumeInReview,
-      }),
+      });
+    },
     onSuccess: (res, opts) => {
+      setJournalFiles([]);
+      resetPicker((k) => k + 1);
       setConfirmedContact(false);
       setContactSummary('');
       setReplyTime('');
@@ -1078,6 +1104,20 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
     },
   });
 
+  const promote = useMutation({
+    mutationFn: (path: string) =>
+      apiRequest<VnIntakeDetailResponse>(path + '/add', {
+        method: 'POST',
+        body: { expectedVersion },
+      }),
+    onSuccess: (res) => {
+      setVersion(res.intakeSheet.version ?? '');
+      setChecklist((previous) => ({ ...previous, hasSufficientSpecsOrSample: false }));
+      pushToast(t('vnIntake.fileAdded'), 'info');
+      void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+    },
+    onError: (error) => pushToast(error instanceof Error ? error.message : String(error), 'error'),
+  });
   const dispatchMutation = useMutation({
     mutationFn: async () => {
       const saved = await vnIntakeApi.updateSheet(requestId, buildUpdatePayload());
@@ -1125,6 +1165,20 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const canEdit = detail?.viewerContext.canEdit ?? false;
   const orig = detail?.customerOriginal;
   const sheet = detail?.intakeSheet;
+  const entries = [...(sheet?.contactLogs ?? [])].sort(
+    (a, b) => Date.parse(a.replyAt ?? a.contactedAt) - Date.parse(b.replyAt ?? b.contactedAt),
+  );
+  const supplements = entries.flatMap((log) =>
+    (log.files ?? []).filter((file) => file.addedAt).map((file) => ({ log, file })),
+  );
+  useEffect(() => {
+    if (!journal || !originLog) return;
+    const timer = setTimeout(
+      () => document.getElementById('journal-' + originLog)?.scrollIntoView?.({ block: 'center' }),
+      50,
+    );
+    return () => clearTimeout(timer);
+  }, [journal, originLog]);
   const waitingQuestion = sheet?.contactLogs.find((row) => row.slaAction === 'PAUSE');
   const shouldTranslate =
     canEdit &&
@@ -1173,7 +1227,8 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
     groupSave.isPending ||
     dispatchMutation.isPending ||
     translation.isPending ||
-    contactLogMutation.isPending;
+    contactLogMutation.isPending ||
+    promote.isPending;
   const actions = (group: Group) => {
     if (!canEdit) return null;
     const invalid =
@@ -1811,6 +1866,45 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               </section>
               <section className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 shadow-card">
                 {actions('files')}
+                {supplements.length > 0 && (
+                  <div className="space-y-3">
+                    <h4 className="font-semibold">{t('vnIntake.supplements')}</h4>
+                    {supplements.map(({ log, file }, i) => (
+                      <div key={file.id} className="min-w-0 rounded-md border border-line p-2">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            showOrigin(log.id);
+                            setJournal(true);
+                          }}
+                        >
+                          {t('vnIntake.viewOrigin')} ·{' '}
+                          {formatDateTime(log.replyAt ?? log.contactedAt, i18n.language)}
+                        </Button>
+                        {!file.approvedForCn && (
+                          <Badge tone="orange">{t('vnIntake.pendingReview')}</Badge>
+                        )}
+                        <FilePreview
+                          key={String(file.approvedForCn)}
+                          label={file.mime + ' #' + (i + 1)}
+                          endpoint={
+                            '/api/v1/staff/vn-intake/' +
+                            requestId +
+                            '/attachments/' +
+                            file.id +
+                            '/download'
+                          }
+                          review={{
+                            fileId: file.fileObjectId,
+                            approved: file.approvedForCn,
+                            taskId: file.reviewTaskId,
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {/* PII-Guarded Internal Technical Notes for China */}
                 <FormField
                   label={t('vnIntake.internalNotesCnLabel')}
@@ -1938,6 +2032,54 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                         )}
                       </FormField>
 
+                      <label className="block text-xs text-muted">
+                        {t('vnIntake.logFiles')}
+                        <input
+                          type="file"
+                          multiple
+                          key={fileKey}
+                          accept="image/png,image/jpeg,image/webp,video/mp4,application/pdf"
+                          className="mt-2 block w-full min-w-0 text-xs"
+                          disabled={busy}
+                          onChange={(e) => {
+                            const chosen = Array.from(e.target.files ?? []);
+                            if (
+                              chosen.length > 10 ||
+                              chosen.some(
+                                (f) =>
+                                  !f.size ||
+                                  f.size > 15 * 1024 * 1024 ||
+                                  ![
+                                    'image/png',
+                                    'image/jpeg',
+                                    'image/webp',
+                                    'video/mp4',
+                                    'application/pdf',
+                                  ].includes(f.type),
+                              )
+                            ) {
+                              e.target.value = '';
+                              setJournalFiles([]);
+                              pushToast(t('vnIntake.logFiles'), 'error');
+                              return;
+                            }
+                            setJournalFiles(chosen);
+                          }}
+                        />
+                      </label>
+                      {journalFiles.length > 0 && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => {
+                            setJournalFiles([]);
+                            resetPicker((k) => k + 1);
+                          }}
+                        >
+                          {t('vnIntake.clearFiles')}
+                        </Button>
+                      )}
                       {manual && sheet.status === 'IN_REVIEW' && !sheet.sla.completedAt && (
                         <Checkbox
                           label={t('vnIntake.confirmOutside')}
@@ -1957,18 +2099,28 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                           {t('vnIntake.logOnlyAction')}
                         </Button>
 
+                        <label className="text-xs">
+                          {t('vnIntake.replyTime')}
+                          <input
+                            type="datetime-local"
+                            step="1"
+                            value={replyTime}
+                            onChange={(e) => setReplyTime(e.target.value)}
+                            className="block rounded border border-line bg-surface p-2"
+                          />
+                        </label>
+                        {sheet.status !== 'WAITING_CUSTOMER_INFO' && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={!!draft || busy || !validContact}
+                            onClick={() => contactLogMutation.mutate({ customerReply: true })}
+                          >
+                            {t('vnIntake.recordCustomer')}
+                          </Button>
+                        )}
                         {sheet.status === 'WAITING_CUSTOMER_INFO' ? (
                           <>
-                            <label className="text-xs">
-                              {t('vnIntake.replyTime')}
-                              <input
-                                type="datetime-local"
-                                step="1"
-                                value={replyTime}
-                                onChange={(e) => setReplyTime(e.target.value)}
-                                className="block rounded border border-line bg-surface p-2"
-                              />
-                            </label>
                             <Button
                               size="sm"
                               variant="primary"
@@ -2174,19 +2326,37 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
           </footer>
           <Modal
             open={journal}
-            onClose={() => setJournal(false)}
+            onClose={() => {
+              showOrigin('');
+              setJournal(false);
+            }}
             title={t('vnIntake.contactLogTitle')}
           >
             <div className="[overflow-wrap:anywhere]">
               {sheet.contactLogs.length > 0 ? (
                 <ul className="space-y-2.5 text-xs">
-                  {sheet.contactLogs.map((log) => (
-                    <li key={log.id} className="rounded-md border border-line bg-surface p-3">
+                  {entries.map((log) => (
+                    <li
+                      key={log.id}
+                      id={'journal-' + log.id}
+                      className={cn(
+                        'rounded-md border border-line bg-surface p-3',
+                        originLog === log.id && 'ring-2 ring-teal',
+                      )}
+                    >
+                      <strong className="block mb-1 text-sm">
+                        {t(
+                          log.speaker === 'CUSTOMER'
+                            ? 'vnIntake.customerSaid'
+                            : 'vnIntake.staffSaid',
+                        )}{' '}
+                        · {formatDateTime(log.replyAt ?? log.contactedAt, i18n.language)}
+                      </strong>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <Badge tone="blue">{t(`vnIntake.channel${log.channel}`)}</Badge>
                           <span className="font-semibold text-ink">
-                            {log.staff.displayName ?? log.staff.email}
+                            {t('vnIntake.recordedBy')} {log.staff.displayName ?? log.staff.email}
                           </span>
                         </div>
                         <span className="text-[11px] text-muted">
@@ -2201,6 +2371,40 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                         </span>
                       </div>
                       <p className="mt-1.5 whitespace-pre-wrap text-ink">{log.summary}</p>
+                      {log.files?.map((file, i) => {
+                        const path =
+                          '/api/v1/staff/vn-intake/' +
+                          requestId +
+                          '/contact-logs/' +
+                          log.id +
+                          '/files/' +
+                          file.id;
+                        return (
+                          <div
+                            key={file.id}
+                            className="mt-2 space-y-2 rounded-md border border-line p-2"
+                          >
+                            <FilePreview
+                              label={file.mime + ' #' + (i + 1)}
+                              endpoint={path + '/download'}
+                            />
+                            {file.addedAt ? (
+                              <Badge tone="teal">{t('vnIntake.alreadyAdded')}</Badge>
+                            ) : (
+                              log.speaker === 'CUSTOMER' &&
+                              canEdit && (
+                                <Button
+                                  size="sm"
+                                  disabled={busy || !!draft}
+                                  onClick={() => promote.mutate(path)}
+                                >
+                                  {t('vnIntake.addToSheet')}
+                                </Button>
+                              )
+                            )}
+                          </div>
+                        );
+                      })}
                     </li>
                   ))}
                 </ul>

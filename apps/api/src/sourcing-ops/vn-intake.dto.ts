@@ -122,11 +122,18 @@ export const updateVnIntakeSheetSchema = z.object({
 
 export type UpdateVnIntakeSheetInput = z.infer<typeof updateVnIntakeSheetSchema>;
 
+export const promoteContactFileSchema = z.object({ expectedVersion: z.string().datetime() });
 export const addCustomerContactLogSchema = z.object({
   expectedVersion: z.string().datetime().optional(),
   replyAt: z.string().datetime().optional(),
   channel: z.enum(SOURCING_CONTACT_CHANNELS),
   summary: z.string().trim().min(2).max(2000),
+  customerReply: z.boolean().optional(),
+  fileIds: z
+    .array(z.string().cuid())
+    .max(10)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional(),
   manualContactConfirmed: z.boolean().optional(),
   markWaitingCustomerInfo: z.boolean().optional(),
   resumeInReview: z.boolean().optional(),

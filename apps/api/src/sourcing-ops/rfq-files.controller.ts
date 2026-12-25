@@ -22,7 +22,7 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PrismaService } from '../prisma/prisma.service';
 import { CnSourcingService } from './cn-sourcing.service';
 import { attachment, RfqAccessService, type Variant } from './rfq-access.service';
-import { assertRfqFile, decide, reviewRevision } from './rfq-file-review';
+import { assertRfqFile, contactFile, decide, reviewRevision } from './rfq-file-review';
 import { VnIntakeService } from './vn-intake.service';
 
 export const variantPipe = new ZodValidationPipe(
@@ -63,6 +63,25 @@ export class RfqFilesController {
     return new StreamableFile(stream, {
       type: mime,
       disposition: /^(image\/|video\/|application\/pdf$)/.test(mime) ? 'inline' : 'attachment',
+    });
+  }
+  @Get('vn-intake/:requestId/contact-logs/:logId/files/:id/download')
+  async forJournal(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Param('logId') logId: string,
+    @Param('id') id: string,
+    @Query('variant', variantPipe) variant: Variant,
+  ) {
+    await this.vn.authorizeTechnicalReview(user, requestId);
+    const row = await contactFile(this.db, requestId, id);
+    return this.access.issue(user, {
+      side: 'CONTACT',
+      requestId,
+      logId,
+      attachmentId: id,
+      fileId: row.fileObjectId,
+      variant,
     });
   }
   @Get('vn-intake/:requestId/attachments/:id/download')

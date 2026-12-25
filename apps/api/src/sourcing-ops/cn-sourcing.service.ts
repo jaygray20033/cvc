@@ -423,12 +423,27 @@ export class CnSourcingService {
           select: supplierSelect,
         })
       : [];
-    const reviewed = await reviewedFiles(
-      this.prisma,
-      task.intakeSheet.request.attachments,
-      task.requestId,
-      taskId,
-    );
+    const extra = await this.prisma.sourcingContactFile.findMany({
+      where: { addedAt: { not: null }, log: { intakeSheet: { requestId: task.requestId } } },
+      select: {
+        id: true,
+        fileObjectId: true,
+        fileObject: { select: { declaredMime: true, detectedMime: true, sizeBytes: true } },
+      },
+    });
+    const allFiles = [
+      ...task.intakeSheet.request.attachments,
+      ...extra.map((row) => ({
+        ...row,
+        kind:
+          (row.fileObject.detectedMime ?? row.fileObject.declaredMime) === 'application/pdf'
+            ? ('SPEC_DOCUMENT' as const)
+            : ('MEDIA' as const),
+        sortIndex: 0,
+        fileObject: { ...row.fileObject, id: row.fileObjectId, s3Key: row.id },
+      })),
+    ];
+    const reviewed = await reviewedFiles(this.prisma, allFiles, task.requestId, taskId);
     const specs = parseNormalizedSpecs(task.intakeSheet.normalizedSpecs);
     const recommendedClusters = getClustersForCnTeam(task.teamCode);
     const suggestedKeywordsZh = buildSuggestedChineseKeywords({
@@ -569,8 +584,8 @@ export class CnSourcingService {
                 (u): u is string => typeof u === 'string',
               )
             : [],
-          awaitingReview: task.intakeSheet.request.attachments.length - reviewed.size,
-          attachments: task.intakeSheet.request.attachments
+          awaitingReview: allFiles.length - reviewed.size,
+          attachments: allFiles
             .filter((att) => reviewed.has(att.id))
             .filter(
               (

@@ -197,17 +197,56 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     await expect(channels.locator('option')).toHaveCount(1);
     await expect(channels).toHaveValue('EMAIL');
     await capture(vn.page, '02-vn-waiting');
+    const extraImage = await buyer.page.screenshot({ clip: { x: 0, y: 0, width: 84, height: 80 } });
+    const upload = await vn.api<{ fileId: string; uploadUrl: string }>(
+      '/files/presign',
+      { purpose: 'general', mime: 'image/png', sizeBytes: extraImage.length },
+      200,
+    );
+    expect(new URL(upload.uploadUrl).origin).toBe(media);
+    expect(
+      (
+        await vn.page.request.put(upload.uploadUrl, {
+          data: extraImage,
+          headers: { 'Content-Type': 'image/png' },
+          maxRedirects: 0,
+        })
+      ).status(),
+    ).toBe(200);
+    await vn.api('/files/' + upload.fileId + '/confirm', {});
     await vn.api(
       path + '/contact-logs',
       {
         expectedVersion: waiting.intakeSheet.version,
         channel: 'EMAIL',
         summary: 'Đã xác nhận 3500 K',
+        fileIds: [upload.fileId],
         resumeInReview: true,
       },
       201,
     );
     expect((await inspect('IN_REVIEW')).intakeSheet.sla.isPaused).toBe(false);
+    await open(vn.page, '/app' + path, 2);
+    await vn.page.getByRole('button', { name: /Nhật ký/ }).click();
+    const journal = vn.page.getByRole('dialog');
+    await expect(journal.getByText('Đã xác nhận 3500 K')).toBeVisible();
+    await expect
+      .poll(() =>
+        journal
+          .locator('img')
+          .evaluateAll((nodes) =>
+            nodes.some((n) => n instanceof HTMLImageElement && n.naturalWidth === 84),
+          ),
+      )
+      .toBeTruthy();
+    await journal.getByRole('button', { name: 'Đưa vào phiếu nội bộ' }).click();
+    await expect(journal.getByText('Đã đưa vào phiếu')).toBeVisible();
+    await vn.page.keyboard.press('Escape');
+    await expect(vn.page.getByText('Chờ kiểm tra', { exact: true }).first()).toBeVisible();
+    await vn.page.getByRole('button', { name: /Xem lời khách/ }).click();
+    await expect(journal).toContainText('3500 K');
+    await vn.page.keyboard.press('Escape');
+    expect((await inspect('IN_REVIEW')).customerOriginal.attachments).toHaveLength(2);
     await vn.api(path + '/attachments/' + files[0].id + '/approve-cn', {
       fileObjectId: files[0].fileObjectId,
       confirmed: true,
@@ -325,7 +364,8 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     const ticket = await cn.api<Ticket>(task);
     expect(JSON.stringify(ticket).includes(qa.buyer.email)).toBe(false);
     expect(ticket.task.requirement.attachments.map((f) => f.id)).toEqual([files[0].id]);
-    expect(ticket.task.requirement.awaitingReview).toBe(1);
+    expect(ticket.task.requirement.awaitingReview).toBe(2);
+    expect(JSON.stringify(ticket)).not.toContain(upload.fileId);
     await cn.api(task + '/attachments/' + files[1].id + '/download', undefined, 403);
     await open(cn.page, '/app' + task, 1);
     await expect(cn.page.getByText(/色温/).first()).toBeVisible();

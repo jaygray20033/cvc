@@ -17,6 +17,39 @@ const documents = [
   'application/zip',
   'application/octet-stream',
 ];
+export function assertContactFile(file: Parameters<typeof assertRfqFile>[0]) {
+  const mime = file.detectedMime ?? file.declaredMime;
+  if (![...pictures, 'application/pdf', 'video/mp4'].includes(mime)) throw new ForbiddenException();
+  const kind = mime === 'application/pdf' ? ('SPEC_DOCUMENT' as const) : ('MEDIA' as const);
+  assertRfqFile(file, kind);
+  return kind;
+}
+
+export async function contactFile(db: Db, requestId: string, id: string) {
+  const row = await db.sourcingContactFile.findFirst({
+    where: { id, log: { intakeSheet: { requestId, request: { deletedAt: null } } } },
+    include: {
+      fileObject: true,
+      log: {
+        select: {
+          staffUserId: true,
+          replyAt: true,
+          intakeSheet: {
+            select: {
+              id: true,
+              updatedAt: true,
+              checklistState: true,
+              request: { select: { status: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!row || row.fileObject.ownerId !== row.log.staffUserId) throw new NotFoundException();
+  return { ...row, kind: assertContactFile(row.fileObject) };
+}
+
 export function assertRfqFile(
   file: {
     ownerType: string;
@@ -186,8 +219,18 @@ export async function bindBatchFiles(
           request: { buyerId: row.file.ownerId },
         },
       });
-      if (!link) continue;
-      assertRfqFile(row.file, link.kind);
+      if (!link) {
+        const added = await tx.sourcingContactFile.findFirst({
+          where: {
+            id: row.purpose,
+            fileObjectId: row.fileId,
+            addedAt: { not: null },
+            log: { staffUserId: row.file.ownerId, intakeSheet: { requestId } },
+          },
+        });
+        if (!added) continue;
+        assertContactFile(row.file);
+      } else assertRfqFile(row.file, link.kind);
       await decide(
         tx,
         { requestId, revisionId, fileId: row.fileId, target },

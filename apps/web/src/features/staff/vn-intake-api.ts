@@ -232,6 +232,16 @@ export interface VnIntakeDetailResponse {
     dispatchedToCnAt: string | null;
     proposalsPublishedAt: string | null;
     contactLogs: Array<{
+      speaker?: 'CUSTOMER' | 'STAFF';
+      files?: Array<{
+        id: string;
+        fileObjectId: string;
+        mime: string;
+        sizeBytes: number;
+        addedAt: string | null;
+        approvedForCn: boolean;
+        reviewTaskId: string | null;
+      }>;
       id: string;
       channel: SourcingContactChannelCode;
       summary: string;
@@ -355,6 +365,8 @@ export const vnIntakeApi = {
       expectedVersion: string;
       replyAt?: string;
       manualContactConfirmed?: boolean;
+      customerReply?: boolean;
+      fileIds?: string[];
       markWaitingCustomerInfo?: boolean;
       resumeInReview?: boolean;
     },

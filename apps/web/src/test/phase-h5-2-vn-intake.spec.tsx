@@ -141,7 +141,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     expect(select).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['linked', 'missing', 'quoted', 'sla', 'normal'])(
+  it.each(['linked', 'missing', 'quoted', 'sla', 'journal', 'normal'])(
     'J1.2 intake route %s',
     checkIntakeRoute,
     40000,
@@ -151,6 +151,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     const dueIso = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
     const createdIso = new Date(Date.now() - 40 * 60 * 60 * 1000).toISOString();
 
+    let promoted = false;
     let claimAttemptCount = 0;
     const published = vi.fn();
     const logged = vi.fn();
@@ -174,7 +175,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         rfqStatus:
           scenario === 'quoted'
             ? 'QUOTED'
-            : ['normal', 'sla'].includes(scenario)
+            : ['normal', 'sla', 'journal'].includes(scenario)
               ? 'OPEN'
               : 'CONVERTED',
         dealRoomId: scenario === 'linked' ? 'existing' : null,
@@ -258,7 +259,38 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         checklistComplete: Object.values(currentChecklist).every(Boolean),
         dispatchedToCnAt: currentStatus === 'SENT_TO_CN' ? new Date().toISOString() : null,
         proposalsPublishedAt: null,
-        contactLogs: [],
+        contactLogs:
+          scenario === 'journal'
+            ? [
+                {
+                  id: 'log2',
+                  staff: { displayName: 'Sales 2' },
+                  speaker: 'STAFF',
+                  contactedAt: dueIso,
+                  summary: 'Internal note',
+                  channel: 'PHONE',
+                  files: [],
+                },
+                {
+                  id: 'log1',
+                  staff: { displayName: 'Sales 1' },
+                  speaker: 'CUSTOMER',
+                  contactedAt: createdIso,
+                  replyAt: createdIso,
+                  summary: 'Customer answer',
+                  channel: 'ZALO',
+                  files: [
+                    {
+                      id: 'link1',
+                      fileObjectId: 'file1',
+                      mime: 'application/pdf',
+                      addedAt: promoted ? dueIso : null,
+                      approvedForCn: false,
+                    },
+                  ],
+                },
+              ]
+            : [],
         cnTasks: [
           {
             teamCode: 'CN01',
@@ -399,6 +431,16 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
           }
           return jsonResponse(buildDetailPayload());
         }
+        if (url.endsWith('/contact-logs/log1/files/link1/add') && method === 'POST') {
+          promoted = true;
+          return jsonResponse(buildDetailPayload(), 201);
+        }
+        if (url.endsWith('/download'))
+          return jsonResponse({
+            url: '/api/v1/staff/rfq-content/test',
+            mime: 'application/pdf',
+            expiresIn: 300,
+          });
         if (url.endsWith('/contact-logs') && method === 'POST') {
           const data = JSON.parse(String(init?.body)) as Record<string, unknown>;
           logged(data);
@@ -516,6 +558,21 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
       });
       expect(path).toBe('/app/staff/vn-intake/rfq-101');
       renderAt(path!);
+      if (scenario === 'journal') {
+        const t = viLocale.vnIntake;
+        await user.click(await screen.findByRole('button', { name: /Nhật ký.*2/ }));
+        const dialog = within(await screen.findByRole('dialog'));
+        expect(dialog.getAllByRole('listitem')[0]).toHaveTextContent('Customer answer');
+        expect(dialog.getAllByRole('listitem')[1]).toHaveTextContent('Internal note');
+        await user.click(dialog.getByRole('button', { name: t.addToSheet }));
+        await dialog.findByText(t.alreadyAdded);
+        expect(dialog.queryByRole('button', { name: t.addToSheet })).toBeNull();
+        await user.keyboard('{Escape}');
+        expect(await screen.findByText(t.pendingReview)).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /Xem lời khách/ }));
+        expect(await screen.findByRole('dialog')).toHaveTextContent('Customer answer');
+        return;
+      }
       if (scenario === 'sla') {
         const t = viLocale.vnIntake;
         const question = await screen.findByLabelText(t.questionLabel);

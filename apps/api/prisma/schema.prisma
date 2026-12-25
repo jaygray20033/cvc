@@ -555,6 +555,7 @@ enum ScanStatus {
 }
 
 model FileObject {
+  contactFile SourcingContactFile?
   flowMessages  SourcingMessageFile[]
   flowRevisions SourcingRevisionFile[]
 
@@ -5180,7 +5181,20 @@ model SourcingIntakeSheet {
   @@map("sourcing_intake_sheets")
 }
 
+model SourcingContactFile {
+  id String @id @default(cuid())
+  logId String
+  log SourcingCustomerContactLog @relation(fields: [logId], references: [id], onDelete: Cascade)
+  fileObjectId String @unique
+  fileObject FileObject @relation(fields: [fileObjectId], references: [id], onDelete: Restrict)
+  addedAt DateTime?
+  addedBy String?
+  @@index([logId])
+  @@map("sourcing_contact_files")
+}
+
 model SourcingCustomerContactLog {
+  files SourcingContactFile[]
   slaAction     String?                @db.VarChar(12)
   sheetVersion  DateTime?
   replyAt       DateTime?

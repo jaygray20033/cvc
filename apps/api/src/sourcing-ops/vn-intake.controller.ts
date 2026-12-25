@@ -22,6 +22,7 @@ import {
   addCustomerContactLogSchema,
   type DispatchToCnInput,
   dispatchToCnSchema,
+  promoteContactFileSchema,
   type PublishOptionsInput,
   publishOptionsSchema,
   type ReassignVnIntakeInput,
@@ -160,6 +161,17 @@ export class VnIntakeController {
     return this.vnIntake.updateSheet(user, requestId, body);
   }
 
+  @Post(':requestId/contact-logs/:logId/files/:id/add')
+  @ApiOperation({ summary: 'Đưa tệp từ phản hồi khách vào phiếu nội bộ để chờ duyệt' })
+  addContactFile(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Param('logId') logId: string,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(promoteContactFileSchema)) body: { expectedVersion: string },
+  ) {
+    return this.vnIntake.addContactFile(user, requestId, logId, id, body.expectedVersion);
+  }
   @Post(':requestId/contact-logs')
   @ApiOperation({
     summary:

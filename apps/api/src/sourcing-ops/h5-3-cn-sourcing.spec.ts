@@ -407,6 +407,7 @@ function buildCnSourcingHarness() {
         },
       })),
     },
+    sourcingContactFile: { findMany: async () => [] },
     cnSourcingTask: {
       findMany: jest.fn(async ({ where }: { where?: { teamCode?: string | { in: string[] } } }) => {
         const all = Object.values(tasksState);
