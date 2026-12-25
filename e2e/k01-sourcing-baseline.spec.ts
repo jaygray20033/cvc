@@ -238,6 +238,47 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     await open(vn.page, '/app' + path, 2);
     await expect(vn.page.getByText('Đã cho phép đội TQ xem').first()).toBeVisible();
     await capture(vn.page, '03-vn-review');
+    const workspace = vn.page;
+    await expect(workspace.getByRole('tab')).toHaveCount(3);
+    await expect(workspace.getByText(/Gợi ý từ Kho/)).toHaveCount(0);
+    expect(await vn.api<Intake>(path)).not.toHaveProperty('warehouseSuggestions');
+    await expect(workspace.getByRole('heading', { name: /Đèn/i }).first()).toBeVisible();
+    const bar = workspace.getByTestId('intake-actions');
+    for (const width of [1440, 768, 360]) {
+      await workspace.setViewportSize({ width, height: width === 360 ? 800 : 960 });
+      await workspace.evaluate(() => window.scrollTo(0, 0));
+      for (const group of ['product', 'demand', 'specs', 'files']) {
+        const columns = workspace.locator('[data-pair="' + group + '"] > section');
+        await expect(columns).toHaveCount(2);
+        const [a, b] = await columns.evaluateAll((nodes) =>
+          nodes.map((n) => n.getBoundingClientRect().toJSON()),
+        );
+        if (width < 1024) expect(b.top).toBeGreaterThanOrEqual(a.bottom);
+        else expect(b.left).toBeGreaterThanOrEqual(a.right);
+      }
+      expect(
+        await workspace.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      await expect(bar).toBeInViewport({ ratio: 0.99 });
+      await workspace.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+      await workspace.screenshot({
+        path: test.info().outputPath('k21-' + width + '.png'),
+        style: 'header span.truncate { visibility:hidden !important; }',
+      });
+      const notes = workspace.locator('[data-pair="files"] textarea');
+      await notes.focus();
+      await notes.scrollIntoViewIfNeeded();
+      expect(
+        (await notes.boundingBox())!.y + (await notes.boundingBox())!.height,
+      ).toBeLessThanOrEqual((await bar.boundingBox())!.y);
+      await bar.getByRole('button', { name: /Nhật ký/ }).click();
+      await expect(workspace.getByRole('dialog')).toContainText('3500 K');
+      await workspace.keyboard.press('Escape');
+      await expect(workspace.getByRole('dialog')).toHaveCount(0);
+    }
+    await workspace.setViewportSize({ width: 1440, height: 960 });
     const { dispatchedTask } = await vn.api<{ dispatchedTask: { id: string } }>(
       path + '/dispatch-cn',
       {
@@ -346,6 +387,9 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     );
     const form = vn.page.locator('#rfq-options');
     await expect(form.getByRole('checkbox')).toHaveCount(3);
+    await workspace.getByRole('tab', { name: /Trao đổi nội bộ.*2/ }).click();
+    await expect(workspace.getByRole('tabpanel')).toContainText('E27');
+    await workspace.getByRole('tab', { name: 'Phương án NCC' }).click();
     await capture(vn.page, '06-vn-return');
     const proposals = quotes.map((q) => ({
       quoteId: q.id,

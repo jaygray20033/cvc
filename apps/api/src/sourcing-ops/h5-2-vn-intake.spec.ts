@@ -709,9 +709,12 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
     if (url && process.env.NODE_ENV === 'development') {
       const db = new URL(url);
       if (
-        ['cvc-k13-test/cvc_k13', 'cvc-k14-test/cvc_k14', 'cvc-k15-test/cvc_k15'].includes(
-          db.hostname + db.pathname,
-        )
+        [
+          'cvc-k13-test/cvc_k13',
+          'cvc-k14-test/cvc_k14',
+          'cvc-k15-test/cvc_k15',
+          'cvc-k21-test/cvc_k21',
+        ].includes(db.hostname + db.pathname)
       )
         return new PrismaClient({ datasourceUrl: url });
     }
@@ -911,13 +914,13 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
     expect(resumed.customerOriginal.customerOriginalPayload).toEqual(customerOriginalFrozen);
   });
 
-  it('auto-maps confirmed category to CN01..CN09, surfaces Warehouse CNY suggestions, enforces 4-item checklist, and strips 100% customer PII on CN dispatch (DoD #2 & #3)', async () => {
+  it('auto-maps confirmed category to CN01..CN09, omits warehouse suggestions, enforces 4-item checklist, and strips 100% customer PII on CN dispatch (DoD #2 & #3)', async () => {
     const { service, notificationsMock } = buildStatefulVnIntakeHarness();
     const now = new Date('2026-12-12T11:00:00.000Z');
 
     await service.claimSheet(staffA, 'rfq-101', now);
 
-    // Selecting category `cat-lighting` auto-maps to CN01 and returns warehouse CNY quote history
+    // Selecting category `cat-lighting` auto-maps to CN01 without disclosing quote history
     const updatedPartial = await service.updateSheet(
       staffA,
       'rfq-101',
@@ -936,8 +939,7 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
     );
 
     expect(updatedPartial.intakeSheet.targetCnTeamCode).toBe('CN01');
-    expect(updatedPartial.warehouseSuggestions).toHaveLength(1);
-    expect(updatedPartial.warehouseSuggestions[0].recentQuotes[0].unitPriceCny).toBe('48.5');
+    expect(updatedPartial).not.toHaveProperty('warehouseSuggestions');
 
     // DoD #2: 3/4 checklist items -> dispatchToCn MUST fail with 422
     await expect(

@@ -75,24 +75,6 @@ function supplierSecrets(quote: ReviewQuote) {
   ].filter((value) => value && value.trim().length >= 2);
 }
 
-function stripVietnameseDiacritics(input: string): string {
-  return input
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase();
-}
-
-function tokenizeKeywords(raw: string | null | undefined): string[] {
-  if (!raw) return [];
-  const parts = raw
-    .split(/[\s,.;:/\\|()[\]{}+\-–—_]+/)
-    .map((token) => token.trim())
-    .filter((token) => token.length >= 2);
-  return [...new Set(parts)].slice(0, 6);
-}
-
 function parseNormalizedSpecs(raw: unknown): NormalizedBilingualSpec[] {
   if (!Array.isArray(raw)) return [];
   const rows: NormalizedBilingualSpec[] = [];
@@ -147,7 +129,6 @@ function buildInitialSpecsFromCustomerStructuredSpecs(raw: unknown): NormalizedB
 // - Team Lead (`VN_INTAKE_LEAD` / `admin`) backlog filtering & reassignment
 // - Read-only immutable customer original submission + Customer Contact Log (SLA pause/resume)
 // - Internal normalized sheet + automatic 40-category -> CN01..CN09 mapping
-// - Reusable Warehouse suggestions with latest CNY quotes
 // - Mandatory 4-item checklist gate + PII-stripped bilingual handoff sheet to China
 @Injectable()
 export class VnIntakeService {
@@ -597,124 +578,6 @@ export class VnIntakeService {
     };
   }
 
-  private async queryWarehouseSuggestions(params: {
-    categoryId: string | null;
-    productNameVi: string | null;
-    productNameZh: string | null;
-  }) {
-    const keywords = [
-      ...tokenizeKeywords(params.productNameVi),
-      ...tokenizeKeywords(params.productNameZh),
-    ];
-
-    const orClauses: Prisma.WarehouseProductSpecWhereInput[] = [];
-    if (params.categoryId) {
-      orClauses.push({ categoryId: params.categoryId });
-    }
-    for (const kw of keywords.slice(0, 4)) {
-      orClauses.push({ nameVi: { contains: kw } });
-      orClauses.push({ nameZh: { contains: kw } });
-      orClauses.push({ searchKeywords: { contains: kw } });
-    }
-
-    if (orClauses.length === 0) {
-      return [];
-    }
-
-    const candidates = await this.prisma.warehouseProductSpec.findMany({
-      where: { OR: orClauses },
-      take: 15,
-      orderBy: { updatedAt: 'desc' },
-      select: {
-        id: true,
-        categoryId: true,
-        nameVi: true,
-        nameZh: true,
-        canonicalSpecs: true,
-        defaultUnit: true,
-        category: {
-          select: { id: true, name: true, nameZh: true, cnTeamCode: true },
-        },
-        quoteHistories: {
-          take: 3,
-          orderBy: { quotedAt: 'desc' },
-          select: {
-            id: true,
-            quotedAt: true,
-            quantity: true,
-            unit: true,
-            unitPriceCny: true,
-            moq: true,
-            incoterms: true,
-            taxIncluded: true,
-            leadTimeDays: true,
-            specMatchStatus: true,
-            warehouseSupplier: {
-              select: {
-                id: true,
-                legalNameZh: true,
-                displayNameVi: true,
-                province: true,
-                city: true,
-                industrialCluster: true,
-                legalVerificationStatus: true,
-              },
-            },
-          },
-        },
-      },
-    });
-
-    const normalizedNeedle = stripVietnameseDiacritics(params.productNameVi ?? '');
-    const needleTokens = tokenizeKeywords(normalizedNeedle);
-
-    return candidates
-      .map((item) => {
-        let score = 0;
-        if (params.categoryId && item.categoryId === params.categoryId) {
-          score += 5;
-        }
-        const hay = stripVietnameseDiacritics(`${item.nameVi} ${item.nameZh ?? ''}`);
-        for (const t of needleTokens) {
-          if (hay.includes(t)) score += 3;
-        }
-        if (item.quoteHistories.length > 0) score += 2;
-        return { item, score };
-      })
-      .filter(({ score, item }) => score > 0 && item.quoteHistories.length > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 6)
-      .map(({ item }) => ({
-        productId: item.id,
-        nameVi: item.nameVi,
-        nameZh: item.nameZh,
-        defaultUnit: item.defaultUnit,
-        category: item.category,
-        canonicalSpecs: item.canonicalSpecs,
-        recentQuotes: item.quoteHistories.map((q) => ({
-          quoteId: q.id,
-          quotedAt: q.quotedAt,
-          unitPriceCny: q.unitPriceCny.toString(),
-          quantity: q.quantity,
-          unit: q.unit,
-          moq: q.moq,
-          incoterms: q.incoterms,
-          taxIncluded: q.taxIncluded,
-          leadTimeDays: q.leadTimeDays,
-          specMatchStatus: q.specMatchStatus,
-          supplier: {
-            id: q.warehouseSupplier.id,
-            legalNameZh: q.warehouseSupplier.legalNameZh,
-            displayNameVi: q.warehouseSupplier.displayNameVi,
-            province: q.warehouseSupplier.province,
-            city: q.warehouseSupplier.city,
-            industrialCluster: q.warehouseSupplier.industrialCluster,
-            legalVerificationStatus: q.warehouseSupplier.legalVerificationStatus,
-          },
-        })),
-      }));
-  }
-
   private async buildBilingualHandoffPreview(sheet: {
     requestId: string;
     requestNo: string;
@@ -921,12 +784,6 @@ export class VnIntakeService {
     const effectiveProductVi =
       sheet.normalizedProductNameVi ?? sheet.request.productName ?? sheet.request.title;
 
-    const warehouseSuggestions = await this.queryWarehouseSuggestions({
-      categoryId: effectiveCategoryId,
-      productNameVi: effectiveProductVi,
-      productNameZh: sheet.normalizedProductNameZh,
-    });
-
     const referenceLinks = Array.isArray(sheet.request.referenceLinks)
       ? sheet.request.referenceLinks.filter((u): u is string => typeof u === 'string')
       : [];
@@ -1112,7 +969,6 @@ export class VnIntakeService {
           clarifications: t.clarifications,
         })),
       },
-      warehouseSuggestions,
       bilingualHandoffPreview,
     };
   }

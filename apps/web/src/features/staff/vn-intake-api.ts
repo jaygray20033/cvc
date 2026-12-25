@@ -99,41 +99,6 @@ export interface VnIntakeDashboardResponse {
   limit: number;
 }
 
-export interface WarehouseQuoteSuggestionItem {
-  productId: string;
-  nameVi: string;
-  nameZh: string | null;
-  defaultUnit: string;
-  category: {
-    id: string;
-    name: string;
-    nameZh: string | null;
-    cnTeamCode: string | null;
-  } | null;
-  canonicalSpecs: unknown;
-  recentQuotes: Array<{
-    quoteId: string;
-    quotedAt: string;
-    unitPriceCny: string;
-    quantity: number;
-    unit: string;
-    moq: number;
-    incoterms: string;
-    taxIncluded: boolean;
-    leadTimeDays: number | null;
-    specMatchStatus: string;
-    supplier: {
-      id: string;
-      legalNameZh: string;
-      displayNameVi: string | null;
-      province: string | null;
-      city: string | null;
-      industrialCluster: string | null;
-      legalVerificationStatus: string;
-    };
-  }>;
-}
-
 export interface RfqTranslation {
   normalizedProductNameZh?: string;
   normalizedSpecs: NormalizedBilingualSpec[];
@@ -294,7 +259,6 @@ export interface VnIntakeDetailResponse {
       }>;
     }>;
   };
-  warehouseSuggestions: WarehouseQuoteSuggestionItem[];
   bilingualHandoffPreview: BilingualHandoffSheetView;
 }
 

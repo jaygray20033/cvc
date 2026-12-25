@@ -259,7 +259,14 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         dispatchedToCnAt: currentStatus === 'SENT_TO_CN' ? new Date().toISOString() : null,
         proposalsPublishedAt: null,
         contactLogs: [],
-        cnTasks: [],
+        cnTasks: [
+          {
+            teamCode: 'CN01',
+            clarifications: [
+              { id: 'q1', message: 'E27?', createdAt: createdIso, authorSide: 'CN' },
+            ],
+          },
+        ],
       },
       warehouseSuggestions: [
         {
@@ -609,8 +616,18 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     expect(await screen.findByText('0909888777')).toBeInTheDocument();
     expect(screen.getByText('Minh Phat Trading Co., Ltd')).toBeInTheDocument();
 
-    // Right column shows Warehouse CNY suggestion (¥48.50)
-    expect(screen.getByText(/¥48\.50/)).toBeInTheDocument();
+    expect(screen.queryByText(/¥48\.50/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    const titleInput = screen.getByRole('textbox', {
+      name: /Tên sản phẩm chuẩn hóa|Normalized product/i,
+    });
+    fireEvent.change(titleInput, { target: { value: 'LED K21' } });
+    await user.click(screen.getByRole('tab', { name: /Trao đổi nội bộ.*1/ }));
+    expect(screen.getByText('E27?')).toBeVisible();
+    await user.click(screen.getByRole('tab', { name: viLocale.vnIntake.optionsTab }));
+    expect(screen.getByText(viLocale.vnIntake.noOptions)).toBeVisible();
+    await user.click(screen.getByRole('tab', { name: viLocale.vnIntake.requestTab }));
+    expect(titleInput).toHaveValue('LED K21');
 
     // Dispatch button MUST be disabled before 4/4 checklist items & CN team are selected
     const dispatchBtn = screen.getByRole('button', {
