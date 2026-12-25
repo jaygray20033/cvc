@@ -35,6 +35,7 @@ export interface SendMailInput {
 }
 
 export interface MailQueueJobPayload {
+  requireCommittedLog?: boolean;
   logId: string;
   to: string;
   subject: string;
@@ -107,7 +108,10 @@ export class MailService implements OnModuleDestroy {
     });
   }
 
-  async send(input: SendMailInput): Promise<{
+  async send(
+    input: SendMailInput,
+    tx?: Prisma.TransactionClient,
+  ): Promise<{
     logId: string;
     status: EmailDeliveryStatus;
     deferred: boolean;
@@ -160,7 +164,8 @@ export class MailService implements OnModuleDestroy {
     }
 
     const initialStatus: EmailDeliveryStatus = delayMs > 0 ? 'DEFERRED' : 'QUEUED';
-    const logRow = await this.prisma.emailDeliveryLog.create({
+    const db = tx ?? this.prisma;
+    const logRow = await db.emailDeliveryLog.create({
       data: {
         userId: input.userId ?? null,
         toEmail: input.to.slice(0, 191),
@@ -178,6 +183,7 @@ export class MailService implements OnModuleDestroy {
     });
 
     const payload: MailQueueJobPayload = {
+      ...(tx ? { requireCommittedLog: true } : {}),
       logId: logRow.id,
       to: input.to,
       subject: input.subject,
@@ -199,7 +205,7 @@ export class MailService implements OnModuleDestroy {
     });
 
     if (job?.id) {
-      await this.prisma.emailDeliveryLog
+      await db.emailDeliveryLog
         .update({ where: { id: logRow.id }, data: { jobId: String(job.id) } })
         .catch(() => undefined);
     }
@@ -232,6 +238,16 @@ export class MailService implements OnModuleDestroy {
     attemptsMade = 0,
     maxAttempts = MAIL_JOB_ATTEMPTS,
   ): Promise<{ sent: boolean; deferred?: boolean; messageId?: string }> {
+    // A worker may pick up a contact email before the intake transaction commits.
+    // Retry via BullMQ without sending if the row is still invisible or rolled back.
+    if (
+      payload.requireCommittedLog &&
+      !(await this.prisma.emailDeliveryLog.findUnique({
+        where: { id: payload.logId },
+        select: { id: true },
+      }))
+    )
+      throw new Error('Email transaction not committed');
     if (isReservedCnRecipient(payload.to, this.production)) {
       await this.prisma.emailDeliveryLog.update({
         where: { id: payload.logId },

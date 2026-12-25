@@ -775,9 +775,27 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const [checklist, setChecklist] = useState<IntakeChecklistState>(EMPTY_INTAKE_CHECKLIST);
 
   // Contact log form state
-  const [contactChannel, setContactChannel] = useState<SourcingContactChannelCode>('ZALO');
+  const [selectedChannel, setContactChannel] = useState<SourcingContactChannelCode>();
+  const [confirmedContact, setConfirmedContact] = useState(false);
+  const allowedChannels = (detailQuery.data?.customerOriginal.preferredReplyChannels ?? []).filter(
+    (ch): ch is SourcingContactChannelCode => ['ZALO', 'PHONE', 'WEB_CHAT', 'EMAIL'].includes(ch),
+  );
+  const contactChannel =
+    selectedChannel && allowedChannels.includes(selectedChannel)
+      ? selectedChannel
+      : allowedChannels[0];
+  const manual = contactChannel === 'PHONE' || contactChannel === 'ZALO';
+
   const [replyTime, setReplyTime] = useState('');
   const [contactSummary, setContactSummary] = useState('');
+  const validContact =
+    !!contactChannel && contactSummary.trim().length >= 2 && /[\p{L}\p{N}]/u.test(contactSummary);
+  useEffect(() => {
+    setContactChannel(undefined);
+    setContactSummary('');
+    setReplyTime('');
+    setConfirmedContact(false);
+  }, [requestId]);
 
   // Modals & banners
   const [conflictBanner, setConflictBanner] = useState<string | null>(null);
@@ -1030,15 +1048,29 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
         expectedVersion,
         replyAt: opts.resumeInReview && replyTime ? new Date(replyTime).toISOString() : undefined,
         channel: contactChannel,
+        manualContactConfirmed:
+          opts.markWaitingCustomerInfo && manual ? confirmedContact : undefined,
         summary: contactSummary.trim(),
         markWaitingCustomerInfo: opts.markWaitingCustomerInfo,
         resumeInReview: opts.resumeInReview,
       }),
-    onSuccess: (res) => {
+    onSuccess: (res, opts) => {
+      setConfirmedContact(false);
       setContactSummary('');
       setReplyTime('');
       hydrateFromDetail(res);
-      pushToast(t('vnIntake.contactSavedToast'), 'info');
+      pushToast(
+        t(
+          !opts.markWaitingCustomerInfo
+            ? 'vnIntake.contactSavedToast'
+            : manual
+              ? 'vnIntake.manualRecorded'
+              : contactChannel === 'EMAIL'
+                ? 'vnIntake.emailQueued'
+                : 'vnIntake.webPosted',
+        ),
+        'info',
+      );
       void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
     },
     onError: (err) => {
@@ -1093,6 +1125,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const canEdit = detail?.viewerContext.canEdit ?? false;
   const orig = detail?.customerOriginal;
   const sheet = detail?.intakeSheet;
+  const waitingQuestion = sheet?.contactLogs.find((row) => row.slaAction === 'PAUSE');
   const shouldTranslate =
     canEdit &&
     (sheet?.status === 'IN_REVIEW' || sheet?.status === 'READY_FOR_CN') &&
@@ -1304,6 +1337,16 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
             </Notice>
           ) : null}
 
+          {sheet.status === 'WAITING_CUSTOMER_INFO' && (
+            <Notice variant="warning">
+              <strong>{t('vnIntake.waitingQuestion')}</strong>
+              {waitingQuestion && (
+                <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                  {t('vnIntake.channel' + waitingQuestion.channel)} · {waitingQuestion.summary}
+                </p>
+              )}
+            </Notice>
+          )}
           <h2 className="sr-only">{t('vnIntake.pageTitle')}</h2>
           <div
             role="tablist"
@@ -1839,42 +1882,75 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     subtitle={t('vnIntake.contactLogSubtitle')}
                   />
 
-                  {canEdit ? (
+                  {canEdit && !allowedChannels.length && (
+                    <Notice variant="warning">{t('vnIntake.noContactChannel')}</Notice>
+                  )}
+                  {canEdit && allowedChannels.length > 0 ? (
                     <div className="mb-4 space-y-3 rounded-md border border-line bg-surface-alt/30 p-3.5">
                       <FormField label={t('vnIntake.contactChannelLabel')}>
                         {(props) => (
                           <Select
                             {...props}
                             value={contactChannel}
-                            onChange={(e) =>
-                              setContactChannel(e.target.value as SourcingContactChannelCode)
-                            }
-                            options={[
-                              { value: 'PHONE', label: t('vnIntake.channelPHONE') },
-                              { value: 'ZALO', label: t('vnIntake.channelZALO') },
-                              { value: 'EMAIL', label: t('vnIntake.channelEMAIL') },
-                              { value: 'WEB_CHAT', label: t('vnIntake.channelWEB_CHAT') },
-                            ]}
+                            disabled={contactLogMutation.isPending}
+                            onChange={(e) => {
+                              setConfirmedContact(false);
+                              setContactChannel(e.target.value as SourcingContactChannelCode);
+                            }}
+                            options={allowedChannels.map((ch) => ({
+                              value: ch,
+                              label: t('vnIntake.channel' + ch),
+                            }))}
                           />
                         )}
                       </FormField>
 
-                      <FormField label={t('vnIntake.contactSummaryLabel')}>
+                      {sheet.status === 'IN_REVIEW' && (
+                        <p className="text-sm text-muted">
+                          {t(
+                            manual
+                              ? 'vnIntake.manualHint'
+                              : contactChannel === 'EMAIL'
+                                ? 'vnIntake.emailHint'
+                                : 'vnIntake.webHint',
+                          )}
+                        </p>
+                      )}
+                      <FormField
+                        label={t(
+                          sheet.status === 'IN_REVIEW'
+                            ? 'vnIntake.questionLabel'
+                            : 'vnIntake.contactSummaryLabel',
+                        )}
+                      >
                         {(props) => (
                           <Textarea
                             {...props}
                             value={contactSummary}
-                            onChange={(e) => setContactSummary(e.target.value)}
+                            disabled={contactLogMutation.isPending}
+                            maxLength={2000}
+                            onChange={(e) => {
+                              setConfirmedContact(false);
+                              setContactSummary(e.target.value);
+                            }}
                             placeholder={t('vnIntake.contactSummaryPlaceholder')}
                           />
                         )}
                       </FormField>
 
+                      {manual && sheet.status === 'IN_REVIEW' && !sheet.sla.completedAt && (
+                        <Checkbox
+                          label={t('vnIntake.confirmOutside')}
+                          checked={confirmedContact}
+                          disabled={busy}
+                          onChange={(e) => setConfirmedContact(e.target.checked)}
+                        />
+                      )}
                       <div className="flex flex-wrap gap-2">
                         <Button
                           size="sm"
                           variant="secondary"
-                          disabled={!!draft || busy || contactSummary.trim().length < 2}
+                          disabled={!!draft || busy || !validContact}
                           loading={contactLogMutation.isPending}
                           onClick={() => contactLogMutation.mutate({})}
                         >
@@ -1896,7 +1972,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                             <Button
                               size="sm"
                               variant="primary"
-                              disabled={!!draft || busy || contactSummary.trim().length < 2}
+                              disabled={!!draft || busy || !validContact}
                               loading={contactLogMutation.isPending}
                               onClick={() => contactLogMutation.mutate({ resumeInReview: true })}
                             >
@@ -1907,13 +1983,19 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                           <Button
                             size="sm"
                             variant="navy"
-                            disabled={!!draft || busy || contactSummary.trim().length < 2}
+                            disabled={
+                              !!draft ||
+                              busy ||
+                              !validContact ||
+                              (manual && !confirmedContact) ||
+                              (contactChannel === 'WEB_CHAT' && contactSummary.trim().length > 500)
+                            }
                             loading={contactLogMutation.isPending}
                             onClick={() =>
                               contactLogMutation.mutate({ markWaitingCustomerInfo: true })
                             }
                           >
-                            {t('vnIntake.logAndPauseSlaAction')}
+                            {t(manual ? 'vnIntake.logAndPauseSlaAction' : 'vnIntake.sendAndWait')}
                           </Button>
                         ) : null}
                       </div>

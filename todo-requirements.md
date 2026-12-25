@@ -11,7 +11,7 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | --------- | ------------------------------------------- | ------------: |
 | [K0](#k0) | Đối chiếu và chốt phạm vi                   |           3/3 |
 | [K1](#k1) | Dữ liệu, quyền và phiên bản                 |           5/5 |
-| [K2](#k2) | Sales Việt Nam tiếp nhận và chuyển phiếu    |           2/6 |
+| [K2](#k2) | Sales Việt Nam tiếp nhận và chuyển phiếu    |           3/6 |
 | [K3](#k3) | Trao đổi VN ↔ TQ và bổ sung phiếu           |           0/4 |
 | [K4](#k4) | Không gian làm việc và công cụ tìm nguồn TQ |           0/6 |
 | [K5](#k5) | Từng phương án TQ và bàn giao về Việt Nam   |          0/11 |
@@ -19,9 +19,9 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           0/6 |
 | [K8](#k8) | Phía khách, thông báo và tương thích        |           0/4 |
 | [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           0/4 |
-| **Tổng**  | **10 nhóm**                                 |     **10/54** |
+| **Tổng**  | **10 nhóm**                                 |     **11/54** |
 
-**Đã hoàn thành K2.2. Tiếp theo là K2.3.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
+**Đã hoàn thành K2.3. Tiếp theo là K2.4.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
 
 - **P0** — Phải có để luồng chính chạy đúng, bảo vệ dữ liệu và tránh gửi nhầm.
 - **P1** — Hoàn thiện công cụ, giao diện và vận hành. Vẫn thuộc phạm vi nghiệm thu.
@@ -96,7 +96,7 @@ Chủ dự án xác nhận 8/8 ngày 24/12/2026. Xem [bảng quyền, ngoại l�
 
 - [x] **K2.1 · P1 · Sắp lại trang tiếp nhận** (VN 1–3). Đầu trang hiện mã, tên hàng, trạng thái, thời gian còn lại, người phụ trách. Ba tab “Phiếu yêu cầu”, “Trao đổi nội bộ” có bộ đếm và “Phương án NCC”. Trái là phiếu khách chỉ đọc, phải là bản chuẩn hóa. Bỏ khối gợi ý kho khỏi trang này, giữ kho ở màn hình chuyên dùng. Giữ nhật ký và thanh hành động cố định, không che ô nhập. [Bố cục và kiểm thử](docs/k2-1-vn-intake.md).
 - [x] **K2.2 · P0 · Tự điền và sửa theo nhóm** (VN 3–4). Đối chiếu tên, ngành cha/con, thông số động, số lượng, đơn vị, nhu cầu, mô tả, tệp, kênh và giá mục tiêu. Chỉ mở sửa nhóm bên phải, có lưu và hủy. Gợi ý đội theo ngành đang hoạt động, hỗ trợ đổi có xác nhận. Giữ dịch phiếu đã cấu hình và bản gốc. Giá mục tiêu là tham khảo. Sửa một nhóm chỉ bỏ xác nhận liên quan. [Áp dụng Q4, Q8](#chot). [Lưu theo nhóm](docs/k2-2-intake-groups.md).
-- [ ] **K2.3 · P0 · Hỏi khách và chờ bổ sung** (VN 5–6). Bắt buộc câu hỏi cụ thể, chặn toàn khoảng trắng. Hiển thị đủ và chỉ các kênh khách đã chọn, không để Sales tự chọn kênh khác. Phân biệt ghi nhận liên hệ và gửi thành công theo Q5. Ghim lý do chờ, khóa chuyển TQ và dừng SLA. Ghi chú Sales không làm chạy lại giờ. Ghi nhận phản hồi khách mới tiếp tục thời gian còn lại, thiếu tiếp thì mở vòng chờ mới. [Áp dụng Q4, Q5](#chot).
+- [x] **K2.3 · P0 · Hỏi khách và chờ bổ sung** (VN 5–6). Bắt buộc câu hỏi cụ thể, chặn toàn khoảng trắng. Hiển thị đủ và chỉ các kênh khách đã chọn, không để Sales tự chọn kênh khác. Phân biệt ghi nhận liên hệ và gửi thành công theo Q5. Ghim lý do chờ, khóa chuyển TQ và dừng SLA. Ghi chú Sales không làm chạy lại giờ. Ghi nhận phản hồi khách mới tiếp tục thời gian còn lại, thiếu tiếp thì mở vòng chờ mới. [Áp dụng Q4, Q5](#chot). [Quy tắc liên hệ và kiểm thử](docs/k2-3-customer-wait.md).
 - [ ] **K2.4 · P0 · Nhật ký hai chiều và dùng lại tệp** (VN 7–8). Sắp theo thời gian, hiện người nói, người ghi, kênh, thời điểm, nội dung, ảnh, video và PDF. Phản hồi khách không tự sửa thông số. Cho đưa tệp từ lời khách vào phiếu đúng một lần, giữ liên kết về tin gốc, không cần tải lên lại. Tệp vừa thêm ở trạng thái chờ kiểm tra. [Áp dụng Q4, Q5, Q6](#chot).
 - [ ] **K2.5 · P0 · Duyệt từng tệp cho đội TQ** (VN 9–10). Có ảnh nhỏ, phóng to, đóng về đúng vị trí, phát video và mở PDF gốc. Báo lỗi đọc tệp và cho bổ sung bản thay thế. Yêu cầu mở xem, kiểm tra số điện thoại, logo, mã QR, địa chỉ và liên hệ, xác nhận an toàn trước khi cho phép. Có lựa chọn giữ nội bộ, xét lại trước khi gửi. Tệp thay đổi làm mất xác nhận tệp và bảo mật liên quan. [Áp dụng Q6](#chot).
 - [ ] **K2.6 · P0 · Kiểm tra 5/5 và xác nhận đích** (VN 11–12). Năm mục gồm (1) sản phẩm, ngành và đội, (2) số lượng, đơn vị và nhu cầu, (3) đủ thông số, (4) mọi tệp đã có quyết định, (5) bảo mật thông tin khách. Bỏ mục kiểm tra bản dịch. Chỉ mở mục 4 sau khi tất cả tệp có quyết định. Máy chủ chặn gửi khi thiếu xác nhận hoặc còn chờ khách. Hộp xác nhận hiện ngành mới nhất ngay sau tên sản phẩm, đội nhận và số tệp chia sẻ. Nếu sai, đóng và chọn “Điều chỉnh”. Ví dụ duyệt 2/3 thì TQ nhận đúng 2, không nhận danh tính, kênh hoặc nhật ký khách. Lưu nháp không gửi. Xem được bản thực tế đã chuyển. [Áp dụng Q4, Q6, Q8](#chot).
@@ -219,5 +219,6 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 25/12/2026 | K1.5         | Codex     | Đạt        | [49/49 ca API và nghiệp vụ, 14/14 ca giao diện](docs/k1-5-sla.md)                                                               | feat/k1-5-sourcing-sla · tiếp theo K2.1         |
 | 25/12/2026 | K2.1         | Codex     | Đạt        | [24/24 ca API và nghiệp vụ, 7/7 ca giao diện, Chromium 1440/768/360 px](docs/k2-1-vn-intake.md)                                 | feat/k2-1-vn-intake · tiếp theo K2.2            |
 | 25/12/2026 | K2.2         | Codex     | Đạt        | [34/34 ca API và nghiệp vụ, 7/7 ca giao diện, Chromium 1440/768/360 px](docs/k2-2-intake-groups.md)                             | feat/k2-2-intake-groups · tiếp theo K2.3        |
+| 25/12/2026 | K2.3         | Codex     | Đạt        | [35/35 ca API và nghiệp vụ, 7/7 ca giao diện, Chromium 1440/768/360 px](docs/k2-3-customer-wait.md)                             | feat/k2-3-customer-wait · tiếp theo K2.4        |
 
 **Điều kiện tick** — Đạt tiêu chí của mã, có bằng chứng và đã xử lý điểm cần chốt liên quan. Với mã triển khai, chạy lint, typecheck và test liên quan trong Docker, cập nhật tài liệu nếu đổi API hoặc dữ liệu, ghi commit riêng kèm mã. Với mã phân tích hoặc nghiệm thu, gắn biên bản hoặc kết quả đối chiếu. Ghi riêng mốc lên production sau khi triển khai và kiểm tra thực tế.

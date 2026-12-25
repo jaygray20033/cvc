@@ -64,7 +64,9 @@ describeSourcingDb('K1.5 SLA', () => {
   it('persists long and repeated waits, retains a breach and counts only server time', async () => {
     const f = await createSourcingFixture();
     try {
-      const id = await f.createRequest(),
+      const id = await f.createRequest(f.category.id, {
+          preferredReplyChannels: ['ZALO', 'PHONE'],
+        }),
         path = f.vnPath(id);
       const initial = (
         await f.api
@@ -82,6 +84,7 @@ describeSourcingDb('K1.5 SLA', () => {
           id,
           {
             channel: 'ZALO',
+            manualContactConfirmed: pause,
             summary: 'K15 technical specification',
             markWaitingCustomerInfo: pause,
             resumeInReview: !pause,
@@ -114,7 +117,9 @@ describeSourcingDb('K1.5 SLA', () => {
   it('rejects stale, duplicate and invalid events, prevents bypass via save, preserves the deadline on dispatch', async () => {
     const f = await createSourcingFixture();
     try {
-      const id = await f.createRequest(),
+      const id = await f.createRequest(f.category.id, {
+          preferredReplyChannels: ['ZALO', 'PHONE'],
+        }),
         path = f.vnPath(id);
       const initial = (
         await f.api
@@ -128,7 +133,11 @@ describeSourcingDb('K1.5 SLA', () => {
           .set(f.vn.auth)
           .send({ channel: 'PHONE', summary: 'K15 customer response', ...data });
       const patch = (data: object) => f.api.patch(path).set(f.vn.auth).send(data);
-      const pause = { expectedVersion: initial.version, markWaitingCustomerInfo: true };
+      const pause = {
+        manualContactConfirmed: true,
+        expectedVersion: initial.version,
+        markWaitingCustomerInfo: true,
+      };
       await patch({ expectedVersion: initial.version, status: 'WAITING_CUSTOMER_INFO' }).expect(
         409,
       );

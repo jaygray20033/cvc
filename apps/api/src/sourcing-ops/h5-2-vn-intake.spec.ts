@@ -715,6 +715,7 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
           'cvc-k15-test/cvc_k15',
           'cvc-k21-test/cvc_k21',
           'cvc-k22-test/cvc_k22',
+          'cvc-k23-test/cvc_k23',
         ].includes(db.hostname + db.pathname)
       )
         return new PrismaClient({ datasourceUrl: url });
@@ -886,6 +887,7 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
         channel: 'ZALO',
         summary: 'Đã nhắn Zalo hỏi lại khách về tiêu chuẩn chống nước IP66 và ảnh mẫu vỏ đèn.',
         markWaitingCustomerInfo: true,
+        manualContactConfirmed: true,
       },
       tPause,
     );

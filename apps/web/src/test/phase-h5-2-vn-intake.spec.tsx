@@ -518,15 +518,28 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
       renderAt(path!);
       if (scenario === 'sla') {
         const t = viLocale.vnIntake;
-        const question = await screen.findByLabelText(t.contactSummaryLabel);
+        const question = await screen.findByLabelText(t.questionLabel);
+        const channels = screen.getByLabelText(t.contactChannelLabel);
+        expect(
+          within(channels)
+            .getAllByRole('option')
+            .map((opt) => opt.textContent),
+        ).toEqual([t.channelZALO, t.channelPHONE]);
         const pause = screen.getByRole('button', { name: t.logAndPauseSlaAction });
         expect(pause).toBeDisabled();
         fireEvent.change(question, { target: { value: 'Công suất?' } });
+        expect(pause).toBeDisabled();
+        await user.click(screen.getByLabelText(t.confirmOutside));
         await user.click(pause);
         const resume = await screen.findByRole('button', { name: t.logAndResumeSlaAction });
         expect(resume).toBeDisabled();
         expect(logged).toHaveBeenCalledWith(
-          expect.objectContaining({ expectedVersion: createdIso, markWaitingCustomerInfo: true }),
+          expect.objectContaining({
+            expectedVersion: createdIso,
+            markWaitingCustomerInfo: true,
+            manualContactConfirmed: true,
+            channel: 'ZALO',
+          }),
         );
         fireEvent.change(screen.getByLabelText(t.contactSummaryLabel), { target: { value: '5W' } });
         fireEvent.change(screen.getByLabelText(t.replyTime), {
@@ -672,7 +685,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     await waitFor(() => expect(editButton()).toBeEnabled());
     expect(titleInput).toBeDisabled();
     // Check only 3/4 items -> dispatch button still disabled
-    const checkboxes = screen.getAllByRole('checkbox');
+    const checkboxes = screen.getAllByRole('checkbox', { name: /^[1-4]\. Đã/ });
     expect(checkboxes.length).toBeGreaterThanOrEqual(4);
     await user.click(checkboxes[0]);
     await user.click(checkboxes[1]);

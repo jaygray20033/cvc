@@ -3172,7 +3172,20 @@ export const vi = {
     contactSummaryLabel: 'Nội dung trao đổi / thông tin khách bổ sung',
     contactSummaryPlaceholder:
       'Ví dụ: Đã gọi Zalo xác nhận công suất đèn 100W, vỏ nhôm đúc IP66, khách hẹn gửi thêm ảnh mẫu...',
-    logAndPauseSlaAction: 'Ghi nhật ký & Chuyển Chờ khách bổ sung',
+    waitingQuestion: 'Chờ khách bổ sung · SLA tạm dừng',
+    noContactChannel: 'Khách chưa chọn kênh phản hồi. Chưa thể yêu cầu bổ sung.',
+    manualHint: 'Gọi hoặc nhắn cho khách bên ngoài trước khi xác nhận. Hệ thống chỉ ghi nhật ký.',
+    emailHint:
+      'Khi yêu cầu bổ sung, hệ thống xếp hàng email đến địa chỉ trên phiếu. Ghi nhật ký riêng sẽ không gửi thư.',
+    webHint:
+      'Khi yêu cầu bổ sung, hệ thống đăng thông báo cho tài khoản khách trên web (tối đa 500 ký tự). Ghi nhật ký riêng sẽ không gửi thông báo.',
+    confirmOutside: 'Tôi đã liên hệ với khách qua kênh này',
+    manualRecorded: 'Đã ghi nhận liên hệ ngoài hệ thống và tạm dừng SLA.',
+    emailQueued: 'Đã xếp hàng email và tạm dừng SLA. Chưa xác nhận thư đã đến.',
+    webPosted: 'Đã đăng thông báo web cho khách và tạm dừng SLA.',
+    logAndPauseSlaAction: 'Xác nhận chờ khách bổ sung',
+    sendAndWait: 'Gửi yêu cầu bổ sung và chờ khách',
+    questionLabel: 'Câu hỏi cần khách bổ sung hoặc ghi chú riêng',
     logOnlyAction: 'Chỉ ghi nhật ký liên hệ',
     logAndResumeSlaAction: 'Khách đã bổ sung · Tiếp tục xử lý',
     resumeSlaAction: 'Mở lại xử lý (Tiếp tục SLA)',

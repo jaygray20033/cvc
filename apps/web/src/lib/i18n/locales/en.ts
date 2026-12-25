@@ -3182,7 +3182,20 @@ export const en: TranslationShape = {
     contactSummaryLabel: 'Call / chat summary & clarified details',
     contactSummaryPlaceholder:
       'e.g., Confirmed via Zalo: 100W die-cast aluminum IP66 floodlight; customer sending sample photo...',
-    logAndPauseSlaAction: 'Log & Set Waiting Customer Info',
+    waitingQuestion: 'Waiting for customer · SLA paused',
+    noContactChannel: 'No reply channel selected. A follow-up cannot be sent.',
+    manualHint: 'Contact the customer outside CVC first. Only the contact is logged.',
+    emailHint:
+      'A request queues an email to the address on the form. Logging a note sends nothing.',
+    webHint:
+      'A request posts a web notification (500 characters max). Logging a note sends nothing.',
+    confirmOutside: 'I contacted the customer on this channel',
+    manualRecorded: 'External contact recorded. SLA paused.',
+    emailQueued: 'Email queued. Delivery is unconfirmed. SLA paused.',
+    webPosted: 'Web notification posted. SLA paused.',
+    logAndPauseSlaAction: 'Confirm waiting for customer',
+    sendAndWait: 'Send request and wait',
+    questionLabel: 'Question for the customer or private note',
     logOnlyAction: 'Save Contact Log Only',
     logAndResumeSlaAction: 'Info Received · Resume Review',
     resumeSlaAction: 'Resume Review (Unpause SLA)',

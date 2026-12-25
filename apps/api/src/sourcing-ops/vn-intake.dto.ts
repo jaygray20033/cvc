@@ -127,6 +127,7 @@ export const addCustomerContactLogSchema = z.object({
   replyAt: z.string().datetime().optional(),
   channel: z.enum(SOURCING_CONTACT_CHANNELS),
   summary: z.string().trim().min(2).max(2000),
+  manualContactConfirmed: z.boolean().optional(),
   markWaitingCustomerInfo: z.boolean().optional(),
   resumeInReview: z.boolean().optional(),
 });

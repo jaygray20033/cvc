@@ -1707,7 +1707,18 @@ export class VnIntakeService {
 
     const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
       where: { requestId },
-      include: { request: { select: { deletedAt: true, status: true } } },
+      include: {
+        request: {
+          select: {
+            deletedAt: true,
+            status: true,
+            preferredReplyChannels: true,
+            contactEmail: true,
+            buyerId: true,
+            requestNo: true,
+          },
+        },
+      },
     });
     if (!sheet || sheet.request.deletedAt) {
       throw new NotFoundException('Phiếu yêu cầu tìm nguồn không tồn tại.');
@@ -1728,6 +1739,24 @@ export class VnIntakeService {
       ((input.markWaitingCustomerInfo || input.resumeInReview) && sheet.proposalsPublishedAt)
     )
       staleWrite();
+    const allowed = sheet.request.preferredReplyChannels;
+    if (!Array.isArray(allowed) || !allowed.includes(input.channel))
+      throw new UnprocessableEntityException({
+        code: 'CONTACT_CHANNEL_NOT_SELECTED',
+        message: 'Chỉ dùng kênh khách đã chọn trên phiếu.',
+      });
+    const summary = input.summary.trim();
+    if (summary.length < 2 || !/[\p{L}\p{N}]/u.test(summary))
+      throw new UnprocessableEntityException('Vui lòng nhập nội dung cụ thể.');
+    if (input.markWaitingCustomerInfo) {
+      if (input.channel === 'WEB_CHAT' && summary.length > 500)
+        throw new UnprocessableEntityException('Thông báo web tối đa 500 ký tự.');
+      if ((input.channel === 'ZALO' || input.channel === 'PHONE') && !input.manualContactConfirmed)
+        throw new UnprocessableEntityException({
+          code: 'CONTACT_CONFIRM_REQUIRED',
+          message: 'Xác nhận đã liên hệ khách trước khi chờ.',
+        });
+    }
     const replyAt = input.resumeInReview ? new Date(input.replyAt ?? now) : null;
     if (replyAt && (!sheet.slaPausedAt || replyAt < sheet.slaPausedAt || replyAt > now))
       throw new UnprocessableEntityException('Giờ phản hồi phải nằm trong vòng chờ hiện tại.');
@@ -1759,9 +1788,9 @@ export class VnIntakeService {
 
     const slaUpdate = this.computePausedSlaTransition(sheet, nextStatus, now);
 
-    await this.prisma
-      .$transaction([
-        this.prisma.sourcingCustomerContactLog.create({
+    const publish = await this.prisma
+      .$transaction(async (tx) => {
+        await tx.sourcingCustomerContactLog.create({
           data: {
             intakeSheetId: sheet.id,
             channel: input.channel,
@@ -1770,10 +1799,10 @@ export class VnIntakeService {
             replyAt,
             slaAction,
             sheetVersion: version,
-            summary: input.summary,
+            summary,
           },
-        }),
-        this.prisma.sourcingIntakeSheet.update({
+        });
+        await tx.sourcingIntakeSheet.update({
           where: {
             id: sheet.id,
             updatedAt: sheet.updatedAt,
@@ -1787,9 +1816,23 @@ export class VnIntakeService {
             slaPausedTotalMs: slaUpdate.slaPausedTotalMs,
             slaBreached: slaUpdate.slaBreached,
           },
-        }),
-      ])
+        });
+        if (
+          input.markWaitingCustomerInfo &&
+          (input.channel === 'WEB_CHAT' || input.channel === 'EMAIL')
+        ) {
+          return this.notifications.stageCustomerQuestion(tx, {
+            buyerId: sheet.request.buyerId,
+            contactEmail: sheet.request.contactEmail,
+            requestNo: sheet.request.requestNo,
+            requestId,
+            question: summary,
+            channel: input.channel,
+          });
+        }
+      })
       .catch(mapWriteConflict);
+    publish?.();
 
     await this.audit.log({
       actorId: actor.sub,

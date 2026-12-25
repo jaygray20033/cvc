@@ -95,7 +95,7 @@ export function kycStatusText(status: string, reason?: string): string {
   return messages[status] ?? messages.PENDING;
 }
 
-function escapeHtmlAttr(value: string): string {
+export function escapeHtmlAttr(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;')

@@ -191,6 +191,11 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     const waiting = await inspect('WAITING_CUSTOMER_INFO');
     expect(waiting.intakeSheet.sla.isPaused).toBe(true);
     await open(vn.page, '/app' + path, 2);
+    await expect(vn.page.getByText('Chờ khách bổ sung · SLA tạm dừng')).toBeVisible();
+    await expect(vn.page.getByText(/Xác nhận nhiệt độ màu/).first()).toBeVisible();
+    const channels = vn.page.getByLabel('Kênh liên hệ', { exact: true });
+    await expect(channels.locator('option')).toHaveCount(1);
+    await expect(channels).toHaveValue('EMAIL');
     await capture(vn.page, '02-vn-waiting');
     await vn.api(
       path + '/contact-logs',

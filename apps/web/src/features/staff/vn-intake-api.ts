@@ -354,6 +354,7 @@ export const vnIntakeApi = {
       summary: string;
       expectedVersion: string;
       replyAt?: string;
+      manualContactConfirmed?: boolean;
       markWaitingCustomerInfo?: boolean;
       resumeInReview?: boolean;
     },

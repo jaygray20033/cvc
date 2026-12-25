@@ -1,11 +1,19 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@prisma/client';
 
 import { ErrorCode } from '../common/errors/error-codes';
 import { MailService } from '../common/mail/mail.service';
+import { escapeHtmlAttr } from '../common/mail/mail.templates';
 import { assertOwned } from '../common/policies/ownership';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -53,6 +61,70 @@ export class NotificationsService {
   async emit(event: string, userId: string, data: Record<string, unknown> = {}): Promise<void> {
     const deliver = await this.stage(this.prisma, event, userId, data);
     await deliver();
+  }
+
+  async stageCustomerQuestion(
+    tx: Prisma.TransactionClient,
+    input: {
+      buyerId: string;
+      requestId: string;
+      requestNo: string;
+      channel: 'EMAIL' | 'WEB_CHAT';
+      contactEmail: string | null;
+      question: string;
+    },
+  ) {
+    const { buyerId: userId, requestId, requestNo, question } = input;
+    const event = 'sourcing.customer_question';
+    const title = 'CVC — Cần bổ sung thông tin phiếu ' + requestNo;
+    const prefs = await tx.notificationPreference.findUnique({ where: { userId } });
+    const unavailable = new UnprocessableEntityException({
+      code: 'CONTACT_CHANNEL_DISABLED',
+      message: 'Kênh này chưa khả dụng. Phiếu chưa chuyển sang chờ.',
+    });
+    if (input.channel === 'EMAIL') {
+      if (
+        !input.contactEmail ||
+        prefs?.email === false ||
+        !(await this.settings.get<boolean>('notifications.emailEnabled'))
+      )
+        throw unavailable;
+      try {
+        await this.mail.send(
+          {
+            userId,
+            event,
+            to: input.contactEmail,
+            subject: title,
+            text: question,
+            html: '<p>' + escapeHtmlAttr(question).replace(/\n/g, '<br>') + '</p>',
+            category: 'OPTIONAL',
+          },
+          tx,
+        );
+      } catch {
+        throw new UnprocessableEntityException({
+          code: 'CONTACT_EMAIL_NOT_QUEUED',
+          message: 'Chưa xếp hàng được email. Phiếu chưa chuyển sang chờ.',
+        });
+      }
+      return;
+    }
+    if (prefs?.inApp === false) throw unavailable;
+    const data = { requestId, requestNo };
+    const row = await tx.notification.create({
+      data: { userId, event, title, body: question, data },
+    });
+    return () =>
+      this.realtime.toUser(userId, 'notification.new', {
+        id: row.id,
+        event,
+        title,
+        body: question,
+        data,
+        isMandatory: false,
+        createdAt: row.createdAt,
+      });
   }
 
   async stage(
