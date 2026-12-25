@@ -73,7 +73,7 @@ describeDb('Sourcing requests (P4.7/P4.8)', () => {
     buyer = await createUser(['buyer']);
     buyer2 = await createUser(['buyer']);
     sales = await createUser(['sales']);
-    admin = await createUser(['admin']);
+    admin = await createUser(['admin', 'admin_ops']);
   }, 60_000);
 
   afterAll(async () => {
@@ -99,7 +99,7 @@ describeDb('Sourcing requests (P4.7/P4.8)', () => {
   async function createReadyFile(declaredMime = 'image/png'): Promise<string> {
     const file = await prisma.fileObject.create({
       data: {
-        ownerType: 'sourcing_request',
+        ownerType: 'user',
         ownerId: buyer.id,
         bucket: 'files',
         s3Key: `p4d/rfq-${Date.now()}-${Math.floor(Math.random() * 1e9)}.bin`,

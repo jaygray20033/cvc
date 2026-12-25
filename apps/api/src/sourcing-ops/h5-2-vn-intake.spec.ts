@@ -708,7 +708,11 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
     const url = process.env.DATABASE_URL;
     if (url && process.env.NODE_ENV === 'development') {
       const db = new URL(url);
-      if (['cvc-k13-test/cvc_k13', 'cvc-k14-test/cvc_k14'].includes(db.hostname + db.pathname))
+      if (
+        ['cvc-k13-test/cvc_k13', 'cvc-k14-test/cvc_k14', 'cvc-k15-test/cvc_k15'].includes(
+          db.hostname + db.pathname,
+        )
+      )
         return new PrismaClient({ datasourceUrl: url });
     }
     return new PrismaClient({ datasourceUrl: 'mysql://root@127.0.0.1:3306/j11' });

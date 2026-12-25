@@ -32,6 +32,7 @@ export interface VnIntakeCategoryOption {
 }
 
 export interface VnIntakeSlaView {
+  completedAt?: string | null;
   slaDueAt: string;
   slaPausedAt?: string | null;
   slaPausedTotalMs?: number;
@@ -270,6 +271,8 @@ export interface VnIntakeDetailResponse {
       channel: SourcingContactChannelCode;
       summary: string;
       contactedAt: string;
+      replyAt?: string | null;
+      slaAction?: string | null;
       staff: {
         id: string;
         email: string;
@@ -384,6 +387,8 @@ export const vnIntakeApi = {
     body: {
       channel: SourcingContactChannelCode;
       summary: string;
+      expectedVersion: string;
+      replyAt?: string;
       markWaitingCustomerInfo?: boolean;
       resumeInReview?: boolean;
     },

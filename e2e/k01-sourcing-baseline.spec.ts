@@ -14,7 +14,7 @@ const root = 'http://api:3000/api/v1';
 type Attachment = { id: string; fileObjectId: string; approvedForCn: boolean };
 type Intake = {
   customerOriginal: { attachments: Attachment[]; createdAt: string };
-  intakeSheet: { status: string; sla: { isPaused: boolean; slaDueAt: string } };
+  intakeSheet: { version: string; status: string; sla: { isPaused: boolean; slaDueAt: string } };
 };
 type Ticket = {
   task: {
@@ -180,15 +180,26 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     expect(files.map((f) => f.fileObjectId).sort()).toEqual([...mediaFileIds].sort());
     await vn.api(
       path + '/contact-logs',
-      { channel: 'EMAIL', summary: 'Xác nhận nhiệt độ màu?', markWaitingCustomerInfo: true },
+      {
+        expectedVersion: claimed.intakeSheet.version,
+        channel: 'EMAIL',
+        summary: 'Xác nhận nhiệt độ màu?',
+        markWaitingCustomerInfo: true,
+      },
       201,
     );
-    expect((await inspect('WAITING_CUSTOMER_INFO')).intakeSheet.sla.isPaused).toBe(true);
+    const waiting = await inspect('WAITING_CUSTOMER_INFO');
+    expect(waiting.intakeSheet.sla.isPaused).toBe(true);
     await open(vn.page, '/app' + path, 2);
     await capture(vn.page, '02-vn-waiting');
     await vn.api(
       path + '/contact-logs',
-      { channel: 'EMAIL', summary: 'Đã xác nhận 3500 K', resumeInReview: true },
+      {
+        expectedVersion: waiting.intakeSheet.version,
+        channel: 'EMAIL',
+        summary: 'Đã xác nhận 3500 K',
+        resumeInReview: true,
+      },
       201,
     );
     expect((await inspect('IN_REVIEW')).intakeSheet.sla.isPaused).toBe(false);
@@ -199,7 +210,7 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     await vn.api(
       path,
       {
-        expectedVersion: claimed.intakeSheet.version,
+        expectedVersion: (await inspect('IN_REVIEW')).intakeSheet.version,
         normalizedProductNameVi: productName,
         normalizedProductNameZh: 'LED 球泡灯 10W',
         confirmedCategoryId: qa.categoryId,

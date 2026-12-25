@@ -3087,6 +3087,7 @@ export const vi = {
     slaHealthyBadge: 'Còn {{time}}',
     slaWarningBadge: 'Gấp · Còn {{time}}',
     slaBreachedBadge: 'Quá hạn {{time}}',
+    replyTime: 'Giờ khách trả lời (để trống nếu vừa nhận)',
     slaPausedBadge: 'Tạm dừng SLA (chờ khách)',
     slaCompletedBadge: 'Đã hoàn tất SLA',
     claimAction: 'Nhận xử lý phiếu',

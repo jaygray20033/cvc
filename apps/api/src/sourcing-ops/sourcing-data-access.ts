@@ -110,6 +110,7 @@ export const CN_SOURCING_INTAKE_SELECT = Prisma.validator<Prisma.SourcingIntakeS
   status: true,
   slaDueAt: true,
   slaPausedAt: true,
+  proposalsPublishedAt: true,
   slaBreached: true,
   normalizedProductNameVi: true,
   normalizedProductNameZh: true,

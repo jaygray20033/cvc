@@ -168,7 +168,8 @@ export class VnIntakeController {
   addContactLog(
     @CurrentUser() user: AccessPayload,
     @Param('requestId') requestId: string,
-    @Body(new ZodValidationPipe(addCustomerContactLogSchema)) body: AddCustomerContactLogInput,
+    @Body(new ZodValidationPipe(addCustomerContactLogSchema.required({ expectedVersion: true })))
+    body: AddCustomerContactLogInput,
   ) {
     return this.vnIntake.addContactLog(user, requestId, body);
   }

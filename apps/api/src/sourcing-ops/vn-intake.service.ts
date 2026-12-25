@@ -382,9 +382,8 @@ export class VnIntakeService {
     let cnQuotedReadyCount = 0;
 
     for (const row of allVisibleForKpi) {
-      const completedAt = POST_SLA_STATUSES.has(row.status)
-        ? (row.proposalsPublishedAt ?? row.slaDueAt)
-        : null;
+      const completedAt =
+        row.proposalsPublishedAt ?? (POST_SLA_STATUSES.has(row.status) ? row.slaDueAt : null);
       const sla = computeSourcingSlaState(
         {
           slaDueAt: row.slaDueAt,
@@ -393,7 +392,7 @@ export class VnIntakeService {
         },
         now,
       );
-      const isOpenSla = !POST_SLA_STATUSES.has(row.status);
+      const isOpenSla = !completedAt;
 
       if (row.status === 'NEW' && !row.claimedByVnUserId) unclaimedNewCount += 1;
       if (row.status === 'IN_REVIEW') inReviewCount += 1;
@@ -490,9 +489,9 @@ export class VnIntakeService {
 
     const mapped = rows
       .map((sheet) => {
-        const completedAt = POST_SLA_STATUSES.has(sheet.status)
-          ? (sheet.proposalsPublishedAt ?? sheet.slaDueAt)
-          : null;
+        const completedAt =
+          sheet.proposalsPublishedAt ??
+          (POST_SLA_STATUSES.has(sheet.status) ? sheet.slaDueAt : null);
         const sla = computeSourcingSlaState(
           {
             slaDueAt: sheet.slaDueAt,
@@ -503,7 +502,7 @@ export class VnIntakeService {
         );
         const checklist = normalizeIntakeChecklist(sheet.checklistState);
         const checklistCheckedCount = Object.values(checklist).filter(Boolean).length;
-        const isOpenSla = !POST_SLA_STATUSES.has(sheet.status);
+        const isOpenSla = !completedAt;
 
         return {
           id: sheet.id,
@@ -545,7 +544,8 @@ export class VnIntakeService {
             isPaused: sla.isPaused,
             remainingMs: sla.remainingMs,
             isWarning: isOpenSla && !sla.isPaused && sla.isWarning,
-            isBreached: isOpenSla && (sla.isBreached || sheet.slaBreached),
+            isBreached: sla.isBreached || sheet.slaBreached,
+            completedAt,
           },
           createdAt: sheet.request.createdAt,
           dispatchedToCnAt: sheet.dispatchedToCnAt,
@@ -562,7 +562,7 @@ export class VnIntakeService {
           case 'WARNING_12H':
             return item.sla.isWarning;
           case 'BREACHED':
-            return item.sla.isBreached;
+            return !item.sla.completedAt && item.sla.isBreached;
           case 'CN_QUOTED':
             return item.status === 'CN_QUOTED';
           case 'ALL':
@@ -897,9 +897,8 @@ export class VnIntakeService {
 
     if (!ctx.isVnLead && sheet.claimedByVnUserId && sheet.claimedByVnUserId !== actor.sub)
       throw new ForbiddenException('Phiếu này đang do nhân viên khác phụ trách.');
-    const completedAt = POST_SLA_STATUSES.has(sheet.status)
-      ? (sheet.proposalsPublishedAt ?? sheet.slaDueAt)
-      : null;
+    const completedAt =
+      sheet.proposalsPublishedAt ?? (POST_SLA_STATUSES.has(sheet.status) ? sheet.slaDueAt : null);
     const sla = computeSourcingSlaState(
       {
         slaDueAt: sheet.slaDueAt,
@@ -908,7 +907,7 @@ export class VnIntakeService {
       },
       now,
     );
-    const isOpenSla = !POST_SLA_STATUSES.has(sheet.status);
+    const isOpenSla = !completedAt;
 
     const checklistState = normalizeIntakeChecklist(sheet.checklistState);
     const checklistComplete = isIntakeChecklistComplete(checklistState);
@@ -1069,11 +1068,12 @@ export class VnIntakeService {
         sla: {
           slaDueAt: sla.slaDueAt,
           slaPausedAt: sheet.slaPausedAt,
-          slaPausedTotalMs: sheet.slaPausedTotalMs,
+          slaPausedTotalMs: Number(sheet.slaPausedTotalMs),
           isPaused: sla.isPaused,
           remainingMs: sla.remainingMs,
           isWarning: isOpenSla && !sla.isPaused && sla.isWarning,
-          isBreached: isOpenSla && (sla.isBreached || sheet.slaBreached),
+          isBreached: sla.isBreached || sheet.slaBreached,
+          completedAt,
         },
         normalizedProductNameVi: effectiveProductVi,
         normalizedProductNameZh: sheet.normalizedProductNameZh,
@@ -1093,6 +1093,9 @@ export class VnIntakeService {
           channel: log.channel,
           summary: log.summary,
           contactedAt: log.contactedAt,
+          slaAction: log.slaAction,
+          sheetVersion: log.sheetVersion,
+          replyAt: log.replyAt,
           staff: {
             id: log.staffUser.id,
             email: log.staffUser.email,
@@ -1368,7 +1371,7 @@ export class VnIntakeService {
 
   async publishOptions(actor: AccessPayload, requestId: string, input: PublishOptionsInput) {
     const ctx = await this.requireVnActorContext(actor);
-    const publishedAt = new Date();
+
     const deliver = await this.prisma
       .$transaction(async (tx) => {
         const sheet = await tx.sourcingIntakeSheet.findUniqueOrThrow({
@@ -1386,6 +1389,8 @@ export class VnIntakeService {
           },
         });
         this.assertCanMutateSheet(ctx, actor.sub, sheet);
+        const publishedAt = new Date();
+        const firstAt = sheet.proposalsPublishedAt ?? publishedAt;
         const transition = sourcingIntakeTransition(sheet.status, 'PROPOSALS_PUBLISHED', {
           role: this.actorTransitionRole(ctx),
         });
@@ -1394,10 +1399,15 @@ export class VnIntakeService {
           where: {
             requestId,
             status: sheet.status,
+            updatedAt: sheet.updatedAt,
             claimedByVnUserId: sheet.claimedByVnUserId,
             request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] }, dealRoom: null },
           },
-          data: { status: 'PROPOSALS_PUBLISHED', proposalsPublishedAt: publishedAt },
+          data: {
+            status: 'PROPOSALS_PUBLISHED',
+            proposalsPublishedAt: firstAt,
+            slaBreached: sheet.slaBreached || firstAt > sheet.slaDueAt,
+          },
         });
         if (!updated.count)
           throw new ConflictException('Request is no longer available for publication');
@@ -1579,7 +1589,9 @@ export class VnIntakeService {
       status: SourcingIntakeStatusCode;
       slaDueAt: Date;
       slaPausedAt: Date | null;
-      slaPausedTotalMs: number;
+      slaPausedTotalMs: bigint;
+      slaBreached: boolean;
+      proposalsPublishedAt: Date | null;
     },
     nextStatus: SourcingIntakeStatusCode,
     now: Date,
@@ -1591,7 +1603,14 @@ export class VnIntakeService {
   } {
     let slaDueAt = sheet.slaDueAt;
     let slaPausedAt = sheet.slaPausedAt;
-    let slaPausedTotalMs = sheet.slaPausedTotalMs;
+    let slaPausedTotalMs = Number(sheet.slaPausedTotalMs);
+    if (sheet.proposalsPublishedAt)
+      return {
+        slaDueAt,
+        slaPausedAt: null,
+        slaPausedTotalMs,
+        slaBreached: sheet.slaBreached || sheet.proposalsPublishedAt > slaDueAt,
+      };
 
     // Entering WAITING_CUSTOMER_INFO pauses the 48h SLA clock.
     if (nextStatus === 'WAITING_CUSTOMER_INFO' && !slaPausedAt) {
@@ -1611,7 +1630,7 @@ export class VnIntakeService {
       slaDueAt,
       slaPausedAt,
       slaPausedTotalMs,
-      slaBreached: snap.isBreached,
+      slaBreached: sheet.slaBreached || snap.isBreached,
     };
   }
 
@@ -1704,6 +1723,8 @@ export class VnIntakeService {
 
     let nextStatus = sheet.status as SourcingIntakeStatusCode;
     if (input.status && input.status !== sheet.status) {
+      if (sheet.status === 'WAITING_CUSTOMER_INFO' || input.status === 'WAITING_CUSTOMER_INFO')
+        throw new ConflictException('Ghi nhật ký liên hệ để dừng hoặc tiếp tục SLA.');
       const check = sourcingIntakeTransition(
         sheet.status as SourcingIntakeStatusCode,
         input.status,
@@ -1722,16 +1743,7 @@ export class VnIntakeService {
       nextStatus = input.status;
     }
 
-    const slaUpdate = this.computePausedSlaTransition(
-      {
-        status: sheet.status as SourcingIntakeStatusCode,
-        slaDueAt: sheet.slaDueAt,
-        slaPausedAt: sheet.slaPausedAt,
-        slaPausedTotalMs: sheet.slaPausedTotalMs,
-      },
-      nextStatus,
-      now,
-    );
+    const slaUpdate = this.computePausedSlaTransition(sheet, nextStatus, now);
 
     const changed = await this.prisma.sourcingIntakeSheet
       .updateMany({
@@ -1780,6 +1792,7 @@ export class VnIntakeService {
       entityType: 'SourcingIntakeSheet',
       entityId: sheet.id,
       after: {
+        previousVersion: sheet.updatedAt.toISOString(),
         status: nextStatus,
         confirmedCategoryId: nextCategoryId,
         targetCnTeamCode: nextTargetTeam,
@@ -1809,6 +1822,27 @@ export class VnIntakeService {
 
     this.assertCanMutateSheet(ctx, actor.sub, sheet);
 
+    const version = editVersion(sheet.updatedAt, input.expectedVersion);
+    const waiting = sheet.status === 'WAITING_CUSTOMER_INFO';
+    if (
+      (input.markWaitingCustomerInfo && input.resumeInReview) ||
+      (input.replyAt && !input.resumeInReview)
+    )
+      throw new UnprocessableEntityException('Thao tác liên hệ không hợp lệ.');
+    if (
+      (input.markWaitingCustomerInfo && waiting) ||
+      (input.resumeInReview && !waiting) ||
+      ((input.markWaitingCustomerInfo || input.resumeInReview) && sheet.proposalsPublishedAt)
+    )
+      staleWrite();
+    const replyAt = input.resumeInReview ? new Date(input.replyAt ?? now) : null;
+    if (replyAt && (!sheet.slaPausedAt || replyAt < sheet.slaPausedAt || replyAt > now))
+      throw new UnprocessableEntityException('Giờ phản hồi phải nằm trong vòng chờ hiện tại.');
+    const slaAction = input.resumeInReview
+      ? 'RESUME'
+      : input.markWaitingCustomerInfo
+        ? 'PAUSE'
+        : 'CONTACT';
     let nextStatus = sheet.status as SourcingIntakeStatusCode;
     if (input.markWaitingCustomerInfo && sheet.status !== 'WAITING_CUSTOMER_INFO') {
       const check = sourcingIntakeTransition(
@@ -1830,16 +1864,7 @@ export class VnIntakeService {
       nextStatus = 'IN_REVIEW';
     }
 
-    const slaUpdate = this.computePausedSlaTransition(
-      {
-        status: sheet.status as SourcingIntakeStatusCode,
-        slaDueAt: sheet.slaDueAt,
-        slaPausedAt: sheet.slaPausedAt,
-        slaPausedTotalMs: sheet.slaPausedTotalMs,
-      },
-      nextStatus,
-      now,
-    );
+    const slaUpdate = this.computePausedSlaTransition(sheet, nextStatus, now);
 
     await this.prisma
       .$transaction([
@@ -1849,6 +1874,9 @@ export class VnIntakeService {
             channel: input.channel,
             staffUserId: actor.sub,
             contactedAt: now,
+            replyAt,
+            slaAction,
+            sheetVersion: version,
             summary: input.summary,
           },
         }),
@@ -1860,6 +1888,7 @@ export class VnIntakeService {
           },
           data: {
             status: nextStatus,
+            updatedAt: version,
             slaDueAt: slaUpdate.slaDueAt,
             slaPausedAt: slaUpdate.slaPausedAt,
             slaPausedTotalMs: slaUpdate.slaPausedTotalMs,
@@ -1875,7 +1904,12 @@ export class VnIntakeService {
       action: 'sourcing_intake.customer_contact_logged',
       entityType: 'SourcingIntakeSheet',
       entityId: sheet.id,
-      after: { channel: input.channel, status: nextStatus },
+      after: {
+        channel: input.channel,
+        status: nextStatus,
+        slaAction,
+        version: version.toISOString(),
+      },
     });
 
     return this.getSheetDetail(actor, requestId, now);
@@ -2020,16 +2054,7 @@ export class VnIntakeService {
       });
     }
 
-    const slaUpdate = this.computePausedSlaTransition(
-      {
-        status: currentStatus,
-        slaDueAt: sheet.slaDueAt,
-        slaPausedAt: sheet.slaPausedAt,
-        slaPausedTotalMs: sheet.slaPausedTotalMs,
-      },
-      'SENT_TO_CN',
-      now,
-    );
+    const slaUpdate = this.computePausedSlaTransition(sheet, 'SENT_TO_CN', now);
 
     const deliveries: Array<() => Promise<void>> = [];
     const createdTask = await this.prisma
@@ -2119,6 +2144,7 @@ export class VnIntakeService {
         requestId,
         teamCode: targetTeam,
         taskKind: input.taskKind,
+        previousVersion: sheet.updatedAt.toISOString(),
         dispatchedAt: now.toISOString(),
       },
     });

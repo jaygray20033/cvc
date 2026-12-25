@@ -175,17 +175,17 @@ function stageBadgeTone(stage: string): BadgeTone {
   }
 }
 
-function CnSlaBadge({
-  sla,
-  completed,
-  nowMs,
-}: {
-  sla: CnSourcingSlaView;
-  completed: boolean;
-  nowMs: number;
-}) {
+function CnSlaBadge({ sla, nowMs }: { sla: CnSourcingSlaView; nowMs: number }) {
   const { t } = useTranslation();
-  if (completed) {
+  const received = useMemo(() => performance.now(), [sla]);
+  if (sla.completedAt) {
+    if (sla.isBreached)
+      return (
+        <Badge tone="red">
+          {t('vnIntake.slaCompletedBadge')} ·{' '}
+          {t('vnIntake.slaBreachedBadge', { time: formatDurationShort(sla.remainingMs) })}
+        </Badge>
+      );
     return (
       <Badge tone="teal">
         <Icon name="check" size={12} />
@@ -201,7 +201,7 @@ function CnSlaBadge({
       </Badge>
     );
   }
-  const liveRemaining = new Date(sla.slaDueAt).getTime() - nowMs;
+  const liveRemaining = sla.remainingMs - Math.max(0, nowMs - received);
   const isBreached = liveRemaining < 0 || sla.isBreached;
   const isWarning = !isBreached && liveRemaining <= 12 * 60 * 60 * 1000;
   const formatted = formatDurationShort(liveRemaining);
@@ -269,9 +269,9 @@ function CnSourcingQueueDashboard() {
   const [page, setPage] = useState(1);
   const [conflictBanner, setConflictBanner] = useState<string | null>(null);
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => performance.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    const timer = window.setInterval(() => setNowMs(performance.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -633,7 +633,7 @@ function CnSourcingQueueDashboard() {
                         <td className="px-3 py-3 align-top">
                           <CnSlaBadge
                             sla={item.sla}
-                            completed={Boolean(item.completedAt)}
+
                             nowMs={nowMs}
                           />
                         </td>
@@ -696,9 +696,9 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const queryClient = useQueryClient();
   const isZh = i18n.language === 'zh';
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => performance.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    const timer = window.setInterval(() => setNowMs(performance.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -1078,7 +1078,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     ? ` · ${isZh ? task.teamDefinition.nameZh : task.teamDefinition.nameVi}`
                     : ''}
                 </Badge>
-                <CnSlaBadge sla={task.sla} completed={Boolean(task.completedAt)} nowMs={nowMs} />
+                <CnSlaBadge sla={task.sla} nowMs={nowMs} />
               </div>
               <div className="flex flex-wrap gap-4 text-xs text-muted">
                 <span>

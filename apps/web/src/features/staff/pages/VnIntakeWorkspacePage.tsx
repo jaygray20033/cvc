@@ -96,7 +96,15 @@ function SlaCountdownBadge({
 }) {
   const { t } = useTranslation();
 
-  if (COMPLETED_INTAKE_STATUSES.has(status)) {
+  const received = useMemo(() => performance.now(), [sla]);
+  if (sla.completedAt || COMPLETED_INTAKE_STATUSES.has(status)) {
+    if (sla.isBreached)
+      return (
+        <Badge tone="red">
+          {t('vnIntake.slaCompletedBadge')} ·{' '}
+          {t('vnIntake.slaBreachedBadge', { time: formatDurationShort(sla.remainingMs) })}
+        </Badge>
+      );
     return (
       <Badge tone="teal">
         <Icon name="check" size={12} />
@@ -114,7 +122,7 @@ function SlaCountdownBadge({
     );
   }
 
-  const liveRemaining = new Date(sla.slaDueAt).getTime() - nowMs;
+  const liveRemaining = sla.remainingMs - Math.max(0, nowMs - received);
   const isBreached = liveRemaining < 0 || sla.isBreached;
   const isWarning = !isBreached && liveRemaining <= 12 * 60 * 60 * 1000;
   const formatted = formatDurationShort(liveRemaining);
@@ -170,9 +178,9 @@ function VnIntakeQueueDashboard() {
   const [reassignUserId, setReassignUserId] = useState('');
   const [reassignNote, setReassignNote] = useState('');
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => performance.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    const timer = window.setInterval(() => setNowMs(performance.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -729,9 +737,9 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => performance.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    const timer = window.setInterval(() => setNowMs(performance.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -765,6 +773,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
 
   // Contact log form state
   const [contactChannel, setContactChannel] = useState<SourcingContactChannelCode>('ZALO');
+  const [replyTime, setReplyTime] = useState('');
   const [contactSummary, setContactSummary] = useState('');
 
   // Modals & banners
@@ -929,6 +938,8 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const contactLogMutation = useMutation({
     mutationFn: (opts: { markWaitingCustomerInfo?: boolean; resumeInReview?: boolean }) =>
       vnIntakeApi.addContactLog(requestId, {
+        expectedVersion,
+        replyAt: opts.resumeInReview && replyTime ? new Date(replyTime).toISOString() : undefined,
         channel: contactChannel,
         summary: contactSummary.trim(),
         markWaitingCustomerInfo: opts.markWaitingCustomerInfo,
@@ -936,6 +947,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
       }),
     onSuccess: (res) => {
       setContactSummary('');
+      setReplyTime('');
       hydrateFromDetail(res);
       pushToast(t('vnIntake.contactSavedToast'), 'info');
       void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
@@ -1369,29 +1381,6 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                 <CardHeader
                   title={t('vnIntake.contactLogTitle')}
                   subtitle={t('vnIntake.contactLogSubtitle')}
-                  actions={
-                    canEdit ? (
-                      sheet.status === 'WAITING_CUSTOMER_INFO' ? (
-                        <Button
-                          size="sm"
-                          variant="soft"
-                          loading={saveMutation.isPending}
-                          onClick={() => saveMutation.mutate('IN_REVIEW')}
-                        >
-                          {t('vnIntake.resumeSlaAction')}
-                        </Button>
-                      ) : sheet.status === 'IN_REVIEW' ? (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          loading={saveMutation.isPending}
-                          onClick={() => saveMutation.mutate('WAITING_CUSTOMER_INFO')}
-                        >
-                          {t('vnIntake.pauseSlaAction')}
-                        </Button>
-                      ) : null
-                    ) : null
-                  }
                 />
 
                 {canEdit ? (
@@ -1437,16 +1426,28 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                       </Button>
 
                       {sheet.status === 'WAITING_CUSTOMER_INFO' ? (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          disabled={contactSummary.trim().length < 2}
-                          loading={contactLogMutation.isPending}
-                          onClick={() => contactLogMutation.mutate({ resumeInReview: true })}
-                        >
-                          {t('vnIntake.logAndResumeSlaAction')}
-                        </Button>
-                      ) : sheet.status === 'IN_REVIEW' ? (
+                        <>
+                          <label className="text-xs">
+                            {t('vnIntake.replyTime')}
+                            <input
+                              type="datetime-local"
+                              step="1"
+                              value={replyTime}
+                              onChange={(e) => setReplyTime(e.target.value)}
+                              className="block rounded border border-line bg-surface p-2"
+                            />
+                          </label>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            disabled={contactSummary.trim().length < 2}
+                            loading={contactLogMutation.isPending}
+                            onClick={() => contactLogMutation.mutate({ resumeInReview: true })}
+                          >
+                            {t('vnIntake.logAndResumeSlaAction')}
+                          </Button>
+                        </>
+                      ) : sheet.status === 'IN_REVIEW' && !sheet.sla.completedAt ? (
                         <Button
                           size="sm"
                           variant="navy"
@@ -1476,6 +1477,13 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                           </div>
                           <span className="text-[11px] text-muted">
                             {formatDateTime(log.contactedAt, i18n.language)}
+                            {log.slaAction === 'PAUSE' && ' · ' + t('vnIntake.pauseSlaAction')}
+                            {log.slaAction === 'RESUME' &&
+                              ' · ' +
+                                t('vnIntake.resumeSlaAction') +
+                                (log.replyAt
+                                  ? ' (' + formatDateTime(log.replyAt, i18n.language) + ')'
+                                  : '')}
                           </span>
                         </div>
                         <p className="mt-1.5 whitespace-pre-wrap text-ink">{log.summary}</p>

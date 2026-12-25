@@ -405,6 +405,7 @@ export class SourcingRequestsService {
           intakeSheet: {
             slaDueAt: { lt: now },
             slaPausedAt: null,
+            proposalsPublishedAt: null,
             status: { notIn: ['WAITING_CUSTOMER_INFO', 'PROPOSALS_PUBLISHED', 'DEAL_ROOM_OPENED'] },
           },
         },

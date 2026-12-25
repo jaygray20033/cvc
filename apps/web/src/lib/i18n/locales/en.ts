@@ -3097,6 +3097,7 @@ export const en: TranslationShape = {
     slaHealthyBadge: '{{time}} left',
     slaWarningBadge: 'Urgent · {{time}} left',
     slaBreachedBadge: 'Overdue by {{time}}',
+    replyTime: 'Customer reply time (leave empty if just received)',
     slaPausedBadge: 'SLA Paused (waiting customer)',
     slaCompletedBadge: 'SLA Completed',
     claimAction: 'Claim Ticket',

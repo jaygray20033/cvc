@@ -122,6 +122,8 @@ export const updateVnIntakeSheetSchema = z.object({
 export type UpdateVnIntakeSheetInput = z.infer<typeof updateVnIntakeSheetSchema>;
 
 export const addCustomerContactLogSchema = z.object({
+  expectedVersion: z.string().datetime().optional(),
+  replyAt: z.string().datetime().optional(),
   channel: z.enum(SOURCING_CONTACT_CHANNELS),
   summary: z.string().trim().min(2).max(2000),
   markWaitingCustomerInfo: z.boolean().optional(),

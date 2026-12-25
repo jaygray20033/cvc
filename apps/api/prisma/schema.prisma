@@ -5150,7 +5150,7 @@ model SourcingIntakeSheet {
   // 48h SLA engine.
   slaDueAt                DateTime
   slaPausedAt             DateTime?
-  slaPausedTotalMs        Int                  @default(0)
+  slaPausedTotalMs        BigInt               @default(0)
   slaBreached             Boolean              @default(false)
   // Normalized internal sheet (strictly PII-free so CN_SOURCING can read safely).
   normalizedProductNameVi String?              @db.VarChar(200)
@@ -5181,6 +5181,9 @@ model SourcingIntakeSheet {
 }
 
 model SourcingCustomerContactLog {
+  slaAction     String?                @db.VarChar(12)
+  sheetVersion  DateTime?
+  replyAt       DateTime?
   id            String                 @id @default(cuid())
   intakeSheetId String
   intakeSheet   SourcingIntakeSheet    @relation(fields: [intakeSheetId], references: [id], onDelete: Cascade)

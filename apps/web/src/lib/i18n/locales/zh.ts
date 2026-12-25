@@ -2920,6 +2920,7 @@ export const zh: TranslationShape = {
     slaHealthyBadge: '剩余 {{time}}',
     slaWarningBadge: '紧急 · 剩余 {{time}}',
     slaBreachedBadge: '已超时 {{time}}',
+    replyTime: '客户回复时间（刚收到可留空）',
     slaPausedBadge: 'SLA 已暂停（待客户补充）',
     slaCompletedBadge: 'SLA 已完成',
     claimAction: '认领处理',

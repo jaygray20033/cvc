@@ -16,6 +16,7 @@ export type CnQueueStageFilter =
   'DUE_SOON' | 'CLARIFICATION' | 'ALL' | 'PENDING_ACCEPT' | 'IN_PROGRESS' | 'COMPLETED';
 
 export interface CnSourcingSlaView {
+  completedAt?: string | null;
   slaDueAt: string;
   isPaused: boolean;
   remainingMs: number;

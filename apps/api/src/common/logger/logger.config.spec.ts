@@ -19,7 +19,9 @@ describe('logger redaction', () => {
       {
         password: 'supersecret',
         user: { password: 'nestedpass', cccd: '0123456789', bankAccount: '99998888' },
-        req: { headers: { authorization: 'Bearer tok' } },
+        summary: 'private contact',
+        body: { internalNotesForCn: 'private specs' },
+        req: { body: { summary: 'private reply' }, headers: { authorization: 'Bearer tok' } },
       },
       'test',
     );
@@ -30,6 +32,7 @@ describe('logger redaction', () => {
     expect(out).not.toContain('0123456789');
     expect(out).not.toContain('99998888');
     expect(out).not.toContain('Bearer tok');
+    expect(out).not.toContain('private');
     expect(out).toContain('[REDACTED]');
   });
 });

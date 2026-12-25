@@ -5,6 +5,12 @@ import type { Options } from 'pino-http';
 // Sensitive fields never written to logs (CLAUDE.md: no CCCD, account, token, OTP).
 export const redactPaths = [
   'req.headers.authorization',
+  'req.body.summary',
+  'summary',
+  '*.summary',
+  'req.body.internalNotesForCn',
+  'internalNotesForCn',
+  '*.internalNotesForCn',
   'req.headers.cookie',
   'res.headers["set-cookie"]',
   'password',

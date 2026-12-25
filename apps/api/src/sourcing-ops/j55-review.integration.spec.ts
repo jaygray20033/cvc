@@ -125,8 +125,17 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
       expect(await db.sourcingOptionProposal.count({ where: { requestId: id } })).toBe(0);
       const notifications = { userId: f.buyer.id, event: 'sourcing.proposals_published' };
       expect(await db.notification.count({ where: notifications })).toBe(0);
+      const readSla = async () =>
+        (await get(f.vnPath(id), f.vn.auth).expect(200)).body.intakeSheet.sla;
+      expect((await readSla()).completedAt).toBeNull();
       await publish({ reviewed: true, options }).expect(201);
+      const first = await readSla();
+      expect(first.completedAt).toBeTruthy();
       await publish({ reviewed: true, options }).expect(409);
+      expect(await readSla()).toMatchObject({
+        completedAt: first.completedAt,
+        remainingMs: first.remainingMs,
+      });
       const notices = await db.notification.findMany({ where: notifications });
       expect(notices).toHaveLength(1);
       expect(notices[0].data).toMatchObject({ requestId: id, count: 2 });

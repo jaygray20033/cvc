@@ -141,7 +141,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     expect(select).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['linked', 'missing', 'quoted', 'normal'])(
+  it.each(['linked', 'missing', 'quoted', 'sla', 'normal'])(
     'J1.2 intake route %s',
     checkIntakeRoute,
     40000,
@@ -153,6 +153,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
 
     let claimAttemptCount = 0;
     const published = vi.fn();
+    const logged = vi.fn();
     let currentChecklist = { ...EMPTY_INTAKE_CHECKLIST };
     let currentTargetTeam: string | null = null;
     let currentStatus = scenario === 'quoted' ? 'CN_QUOTED' : 'IN_REVIEW';
@@ -170,7 +171,12 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         requestId: 'rfq-101',
         requestNo: 'CVC-RFQ-2026-0101',
         workflow: 'STANDARD',
-        rfqStatus: scenario === 'quoted' ? 'QUOTED' : scenario === 'normal' ? 'OPEN' : 'CONVERTED',
+        rfqStatus:
+          scenario === 'quoted'
+            ? 'QUOTED'
+            : ['normal', 'sla'].includes(scenario)
+              ? 'OPEN'
+              : 'CONVERTED',
         dealRoomId: scenario === 'linked' ? 'existing' : null,
         createdAt: createdIso,
         productName: 'Solar LED Floodlight 100W IP66',
@@ -211,6 +217,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         customerOriginalPayload: { productName: 'Solar LED Floodlight 100W IP66' },
       },
       intakeSheet: {
+        version: currentStatus === 'WAITING_CUSTOMER_INFO' ? dueIso : createdIso,
         id: 'sheet-101',
         requestId: 'rfq-101',
         status: currentStatus,
@@ -224,7 +231,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
           slaDueAt: dueIso,
           slaPausedAt: null,
           slaPausedTotalMs: 0,
-          isPaused: false,
+          isPaused: currentStatus === 'WAITING_CUSTOMER_INFO',
           remainingMs: 8 * 60 * 60 * 1000,
           isWarning: true,
           isBreached: false,
@@ -385,6 +392,12 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
           }
           return jsonResponse(buildDetailPayload());
         }
+        if (url.endsWith('/contact-logs') && method === 'POST') {
+          const data = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          logged(data);
+          currentStatus = data.resumeInReview ? 'IN_REVIEW' : 'WAITING_CUSTOMER_INFO';
+          return jsonResponse(buildDetailPayload(), 201);
+        }
         if (url.includes('/api/v1/staff/vn-intake/rfq-101/dispatch-cn') && method === 'POST') {
           currentStatus = 'SENT_TO_CN';
           const detail = buildDetailPayload();
@@ -496,6 +509,33 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
       });
       expect(path).toBe('/app/staff/vn-intake/rfq-101');
       renderAt(path!);
+      if (scenario === 'sla') {
+        const t = viLocale.vnIntake;
+        const question = await screen.findByLabelText(t.contactSummaryLabel);
+        const pause = screen.getByRole('button', { name: t.logAndPauseSlaAction });
+        expect(pause).toBeDisabled();
+        fireEvent.change(question, { target: { value: 'Công suất?' } });
+        await user.click(pause);
+        const resume = await screen.findByRole('button', { name: t.logAndResumeSlaAction });
+        expect(resume).toBeDisabled();
+        expect(logged).toHaveBeenCalledWith(
+          expect.objectContaining({ expectedVersion: createdIso, markWaitingCustomerInfo: true }),
+        );
+        fireEvent.change(screen.getByLabelText(t.contactSummaryLabel), { target: { value: '5W' } });
+        fireEvent.change(screen.getByLabelText(t.replyTime), {
+          target: { value: '2026-12-25T09:30' },
+        });
+        await user.click(resume);
+        await screen.findByRole('button', { name: t.logAndPauseSlaAction });
+        expect(logged).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            expectedVersion: dueIso,
+            replyAt: new Date('2026-12-25T09:30').toISOString(),
+            resumeInReview: true,
+          }),
+        );
+        return;
+      }
       if (scenario === 'quoted') {
         await waitFor(() => expect(document.getElementById('rfq-options')).toBeInTheDocument());
         const pane = within(document.getElementById('rfq-options')!);

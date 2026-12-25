@@ -205,12 +205,16 @@ export class CnSourcingService {
         {
           slaDueAt: row.intakeSheet.slaDueAt,
           slaPausedAt: row.intakeSheet.slaPausedAt,
-          completedOrPublishedAt: row.completedAt,
+          completedOrPublishedAt: row.intakeSheet.proposalsPublishedAt,
         },
         now,
       );
       const dueSoon =
-        !row.completedAt && !sla.isPaused && !row.intakeSheet.slaBreached && sla.isWarning;
+        !row.completedAt &&
+        !row.intakeSheet.proposalsPublishedAt &&
+        !sla.isPaused &&
+        !row.intakeSheet.slaBreached &&
+        sla.isWarning;
       return { row, sla, dueSoon };
     });
     let dueSoonCount = 0;
@@ -300,8 +304,9 @@ export class CnSourcingService {
             slaDueAt: sla.slaDueAt,
             isPaused: sla.isPaused,
             remainingMs: sla.remainingMs,
-            isWarning: !row.completedAt && sla.isWarning,
-            isBreached: !row.completedAt && (sla.isBreached || row.intakeSheet.slaBreached),
+            completedAt: row.intakeSheet.proposalsPublishedAt,
+            isWarning: !row.intakeSheet.proposalsPublishedAt && !sla.isPaused && sla.isWarning,
+            isBreached: sla.isBreached || row.intakeSheet.slaBreached,
           },
         });
       });
@@ -503,7 +508,7 @@ export class CnSourcingService {
       {
         slaDueAt: task.intakeSheet.slaDueAt,
         slaPausedAt: task.intakeSheet.slaPausedAt,
-        completedOrPublishedAt: task.completedAt,
+        completedOrPublishedAt: task.intakeSheet.proposalsPublishedAt,
       },
       now,
     );
@@ -545,8 +550,9 @@ export class CnSourcingService {
           slaDueAt: sla.slaDueAt,
           isPaused: sla.isPaused,
           remainingMs: sla.remainingMs,
-          isWarning: !task.completedAt && sla.isWarning,
-          isBreached: !task.completedAt && (sla.isBreached || task.intakeSheet.slaBreached),
+          completedAt: task.intakeSheet.proposalsPublishedAt,
+          isWarning: !task.intakeSheet.proposalsPublishedAt && !sla.isPaused && sla.isWarning,
+          isBreached: sla.isBreached || task.intakeSheet.slaBreached,
         },
         requirement: {
           productNameZh: task.intakeSheet.normalizedProductNameZh,
