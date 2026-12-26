@@ -1,4 +1,4 @@
-﻿import { isCnQuotePrice } from '@cvc/shared';
+﻿import { type CnPreliminaryPayment, isCnQuotePrice } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,9 +11,12 @@ import { uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime, formatMoney } from '@/lib/format';
 
 import type { VnIntakeDetailResponse } from '../vn-intake-api';
+import { CnTermsSummary } from './CnTerms';
 import { QuoteSource } from './QuoteSource';
 
 interface Candidate {
+  deliveryPlace?: string | null;
+  preliminaryPayment?: CnPreliminaryPayment | null;
   specMatchStatus?: string;
   actualDetails?: string | null;
   id: string;
@@ -200,6 +203,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                 {formatMoney(q.unitPriceCny, 'CNY', i18n.language, 4)} · {q.quantity} {q.unit} · MOQ{' '}
                 {q.moq} · {q.incoterms}
               </label>
+              <CnTermsSummary quote={q} />
               {q.identityReviewRequired && (
                 <Notice variant="warning">{t('cnSourcing.reviewIdentity')}</Notice>
               )}

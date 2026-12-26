@@ -68,6 +68,7 @@ import { openIssues, StaffThread, useThread } from '../StaffThread';
 import { CnIdentity, useIdentityChecks } from './CnIdentity';
 import { CnProductPanel, evaluateProduct } from './CnProductPanel';
 import { CnSupplierLookup, SupplierOrigin } from './CnSupplierLookup';
+import { CnTerms, CnTermsSummary, evaluateTerms } from './CnTerms';
 import { CnWarehouse } from './CnWarehouse';
 import { QuoteSource } from './QuoteSource';
 
@@ -78,10 +79,6 @@ function quoteSources(option: OptionDraftState, checked: CnSourcingChannel[]): C
   );
   if (supplier?.account === 'external') choices.push('DIRECT_RECONTACT');
   return choices;
-}
-
-function validQuantity(qty: number, max = 100_000_000): boolean {
-  return Number.isInteger(qty) && qty >= 1 && qty <= max;
 }
 
 function createEmptyOptionDraft(
@@ -128,7 +125,9 @@ function createEmptyOptionDraft(
     moqRaw: '',
     incoterms: 'EXW',
     taxIncluded: null,
-    leadTimeDaysRaw: '15',
+    leadTimeDaysRaw: '',
+    deliveryPlace: '',
+    preliminaryPayment: { mode: '' },
     warrantyTerms: '',
     specMatchStatus: 'EXACT_MATCH',
     specDiffNotes: '',
@@ -969,17 +968,14 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         if (!hasExisting && !hasNewName)
           throw new Error(t('cnSourcing.validationSupplierRequired'));
         const pricing = evaluatePricing(opt);
-        if (
-          pricing.issues.length ||
-          opt.taxIncluded === null ||
-          (opt.leadTimeDaysRaw.trim() && !validQuantity(Number(opt.leadTimeDaysRaw), 365))
-        )
+        const terms = evaluateTerms(opt);
+        if (pricing.issues.length || opt.taxIncluded === null || !terms)
           throw new Error(
             t('cnSourcing.optionCardHeading', { index: index + 1 }) +
               ' · ' +
               (pricing.issues.length
                 ? t(`cnSourcing.${pricing.issues[0]}`)
-                : t('cnSourcing.invalidQuoteDetails')),
+                : t('cnTerms.required')),
           );
         const comparison = evaluateProduct(opt, original?.specifications ?? []);
         if (!comparison.ready || !comparison.product.confirmed)
@@ -1031,7 +1027,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           ...pricing.input,
           incoterms: opt.incoterms,
           taxIncluded: opt.taxIncluded,
-          leadTimeDays: opt.leadTimeDaysRaw.trim() ? Number(opt.leadTimeDaysRaw) : undefined,
+          ...terms,
           warrantyTerms: opt.warrantyTerms.trim() || undefined,
           ...(reviewId
             ? {
@@ -1228,7 +1224,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         'source',
         !!opt.sourceChannel && quoteSources(opt, checkedChannels).includes(opt.sourceChannel),
       ],
-      ['price', !pricing.issues.length],
+      ['price', !pricing.issues.length && !!evaluateTerms(opt)],
       [
         'match',
         !!name &&
@@ -1588,6 +1584,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         })}
                       </Badge>
                     </div>
+                    <CnTermsSummary quote={sq} />
                     {sq.specDiffNotes ? (
                       <p className="mt-1.5 text-[11px] text-muted">{sq.specDiffNotes}</p>
                     ) : null}
@@ -2899,7 +2896,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         )}
                       </FormField>
 
-                      <FormField label={t('cnSourcing.incotermsLabel')}>
+                      <FormField label={t('cnSourcing.incotermsLabel')} required>
                         {(props) => (
                           <Select
                             {...props}
@@ -2930,13 +2927,14 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           />
                         )}
                       </FormField>
-                      <FormField label={t('cnSourcing.leadTimeDaysLabel')}>
+                      <FormField label={t('cnSourcing.leadTimeDaysLabel')} required>
                         {(props) => (
                           <Input
                             {...props}
                             type="number"
                             min={1}
                             disabled={!canEdit}
+                            max={365}
                             value={opt.leadTimeDaysRaw}
                             onChange={(e) => updateOption(idx, { leadTimeDaysRaw: e.target.value })}
                           />
@@ -3107,6 +3105,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       ))}
                     </div>
 
+                    <CnTerms
+                      opt={opt}
+                      disabled={!canEdit}
+                      change={(patch) => updateOption(idx, patch)}
+                    />
                     {/* Specification Match & Differences */}
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {reviewId && canEdit && (

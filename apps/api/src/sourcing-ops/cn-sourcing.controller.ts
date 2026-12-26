@@ -132,7 +132,7 @@ export class CnSourcingController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      '提交企业资料、实际参数、产品图片、询价渠道及阶梯报价 / Gửi hồ sơ, sản phẩm đã xác nhận, ảnh, nguồn và báo giá CNY còn hạn, đủ MOQ, khớp bậc số lượng. Nguồn và ghi chú chỉ dùng nội bộ.',
+      '提交企业资料、实际参数、产品图片、询价渠道、阶梯报价及交货和付款条件 / Gửi hồ sơ, sản phẩm đã xác nhận, ảnh, nguồn và báo giá CNY còn hạn, đủ MOQ, khớp bậc số lượng, kèm điều kiện giao và thanh toán sơ bộ. Nguồn và ghi chú chỉ dùng nội bộ.',
   })
   submitResultsToVn(
     @CurrentUser() user: AccessPayload,

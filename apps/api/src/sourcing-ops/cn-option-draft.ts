@@ -1,5 +1,7 @@
 import {
+  CN_BALANCE_TIMINGS,
   CN_COMPANY_TYPES,
+  CN_PAYMENT_MODES,
   CN_QUOTE_SOURCES,
   CN_SOURCING_CHANNELS,
   normalizeCnCode,
@@ -60,6 +62,18 @@ const card = z
     incoterms: z.enum(SOURCING_INCOTERMS),
     taxIncluded: z.boolean().nullable(),
     leadTimeDaysRaw: raw,
+    deliveryPlace: z.string().max(300).optional(),
+    preliminaryPayment: z
+      .object({
+        mode: z.union([z.literal(''), z.enum(CN_PAYMENT_MODES)]),
+        depositPercent: raw.optional(),
+        balanceTiming: z.enum(CN_BALANCE_TIMINGS).optional(),
+        creditDays: raw.optional(),
+        description: z.string().max(500).optional(),
+        note: z.string().max(500).optional(),
+      })
+      .strict()
+      .optional(),
     warrantyTerms: z.string().max(2000),
     reviewB: id.optional(),
     reviewD: id.optional(),
@@ -118,7 +132,11 @@ export function protectedDraft(
           c.businessLicenseFileId ||
           c.businessCardFileId)) ||
       (!rights.costs && (c.companyFiles.length || c.unitPriceCny || c.tieredPrices.length)) ||
-      ((!rights.contacts || !rights.costs) && (c.quoteAttachmentFileIds.length > 0 || !!c.product)),
+      ((!rights.contacts || !rights.costs) &&
+        (c.quoteAttachmentFileIds.length > 0 ||
+          !!c.product ||
+          !!c.deliveryPlace ||
+          (!!c.preliminaryPayment && Object.values(c.preliminaryPayment).some(Boolean)))),
   );
 }
 export async function storeDraft(

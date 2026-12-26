@@ -733,6 +733,8 @@ async function runJourney(withRequests: boolean) {
       quantity: 10000,
       unit: 'pcs',
       taxIncluded: false,
+      deliveryPlace: 'Shanghai',
+      preliminaryPayment: { mode: 'UNCONFIRMED' },
       validUntil: '2099-12-31',
       moq: [100, 500, 1000][i],
       leadTimeDays: [15, 18, 12][i],

@@ -800,6 +800,20 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     fireEvent.change(screen.getAllByLabelText('成立年份')[2], { target: { value: '2012' } });
     fireEvent.change(screen.getAllByLabelText('工厂规模')[2], { target: { value: '100 人' } });
     fireEvent.change(screen.getAllByLabelText('认证')[2], { target: { value: 'ISO 9001' } });
+    for (const field of screen.getAllByLabelText(/交货地点或港口/))
+      fireEvent.change(field, { target: { value: '上海港' } });
+    for (const field of screen.getAllByLabelText(/生产交货周期/))
+      fireEvent.change(field, { target: { value: '12' } });
+    const methods = screen.getAllByLabelText(/付款方式/);
+    expect(methods[0]).toHaveValue('');
+    for (const [i, mode] of ['DEPOSIT', 'PREPAID', 'UNCONFIRMED'].entries())
+      fireEvent.change(methods[i], { target: { value: mode } });
+    fireEvent.change(screen.getByLabelText(/定金比例/), { target: { value: '35' } });
+    expect(screen.getByText(/尾款 · 65%/)).toBeVisible();
+    expect(screen.getByText(/定金比例须大于/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText(/尾款支付时间/), {
+      target: { value: 'AFTER_INSPECTION' },
+    });
     for (const field of screen.getAllByLabelText(/报价税费/))
       fireEvent.change(field, { target: { value: 'false' } });
     for (const field of screen.getAllByLabelText(/最小起订量/))
@@ -882,6 +896,13 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     expect(submitted?.options[0]).toMatchObject({
       contactPhone: '13800000002',
       websiteUrl: 'https://example.com/factory',
+      deliveryPlace: '上海港',
+      leadTimeDays: 12,
+      preliminaryPayment: {
+        mode: 'DEPOSIT',
+        depositPercent: '35',
+        balanceTiming: 'AFTER_INSPECTION',
+      },
       unitPriceCny: '4.50',
       quantity: 10000,
       taxIncluded: false,

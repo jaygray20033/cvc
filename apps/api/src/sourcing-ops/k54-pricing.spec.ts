@@ -5,6 +5,10 @@ import { cnSupplierOptionSubmissionSchema } from './cn-sourcing.dto';
 const offer = {
   existingWarehouseSupplierId: 'supplier',
   sourceChannel: 'INTERNAL_DB',
+  incoterms: 'EXW',
+  leadTimeDays: 15,
+  deliveryPlace: 'Shanghai',
+  preliminaryPayment: { mode: 'UNCONFIRMED' },
   quantity: 100,
   moq: 100,
   unit: '个',

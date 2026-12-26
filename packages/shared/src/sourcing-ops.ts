@@ -235,7 +235,7 @@ export function computeSourcingSlaState(
 }
 
 // Warehouse & Option Proposal shared enums.
-export const SOURCING_INCOTERMS = ['EXW', 'FOB', 'CIF', 'DDP'] as const;
+export const SOURCING_INCOTERMS = ['EXW', 'FOB', 'CIF', 'DDP', 'FCA', 'DAP'] as const;
 export type SourcingIncotermsCode = (typeof SOURCING_INCOTERMS)[number];
 
 export const WAREHOUSE_VERIFICATION_STATUSES = ['VERIFIED', 'PENDING', 'FLAGGED'] as const;

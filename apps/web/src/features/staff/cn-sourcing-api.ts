@@ -1,4 +1,4 @@
-import type { CnProduct } from '@cvc/shared';
+import type { CnPaymentDraft, CnPreliminaryPayment, CnProduct } from '@cvc/shared';
 import type { CN_COMPANY_TYPES, CnCompanyFile } from '@cvc/shared';
 import type {
   CnIndustrialClusterEntry,
@@ -120,6 +120,8 @@ export interface OptionDraftState {
   incoterms: SourcingIncotermsCode;
   taxIncluded: boolean | null;
   leadTimeDaysRaw: string;
+  deliveryPlace?: string;
+  preliminaryPayment?: CnPaymentDraft;
   warrantyTerms: string;
   reviewB?: string;
   reviewD?: string;
@@ -258,6 +260,8 @@ export interface CnSourcingTaskDetailResponse {
       incoterms: SourcingIncotermsCode | string;
       taxIncluded: boolean;
       leadTimeDays: number | null;
+      deliveryPlace?: string | null;
+      preliminaryPayment?: CnPreliminaryPayment | null;
       warrantyTerms: string | null;
       specMatchStatus: SpecMatchStatusCode | string;
       specDiffNotes: string | null;
@@ -333,7 +337,9 @@ export interface CnSupplierOptionSubmissionPayload {
   moq: number;
   incoterms: SourcingIncotermsCode;
   taxIncluded: boolean;
-  leadTimeDays?: number;
+  leadTimeDays: number;
+  deliveryPlace: string;
+  preliminaryPayment: CnPreliminaryPayment;
   warrantyTerms?: string;
   revisionReview?: { revisionId: string; product: true; verification: true };
   specMatchStatus: SpecMatchStatusCode;

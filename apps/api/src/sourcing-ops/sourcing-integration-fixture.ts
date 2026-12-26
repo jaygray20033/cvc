@@ -135,7 +135,16 @@ export async function createSourcingFixture(
     });
     return { id: row.id, name: 'lamp.png', group: 'photo' };
   }
-  const pricing = { unit: 'pcs', moq: 1, taxIncluded: false, validUntil: '2099-12-31' };
+  const pricing = {
+    incoterms: 'EXW',
+    leadTimeDays: 15,
+    deliveryPlace: 'Shanghai',
+    preliminaryPayment: { mode: 'UNCONFIRMED' },
+    unit: 'pcs',
+    moq: 1,
+    taxIncluded: false,
+    validUntil: '2099-12-31',
+  };
   const product = {
     title: '测试灯',
     brand: '',

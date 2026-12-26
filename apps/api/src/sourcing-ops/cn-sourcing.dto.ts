@@ -1,5 +1,7 @@
 import {
+  balancePercent,
   checkCnPricing,
+  CN_BALANCE_TIMINGS,
   CN_COMPANY_TYPES,
   CN_QUOTE_SOURCES,
   CN_SOURCING_CHANNELS,
@@ -102,6 +104,37 @@ export const companyRequired = z
     path: ['contactPhone'],
     message: 'Cần điện thoại hoặc WeChat. / 请填写电话或微信。',
   });
+const paymentNote = z.string().trim().max(500).optional();
+export const preliminaryPaymentSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('PREPAID'), note: paymentNote }).strict(),
+  z.object({ mode: z.literal('UNCONFIRMED'), note: paymentNote }).strict(),
+  z
+    .object({
+      mode: z.literal('DEPOSIT'),
+      depositPercent: z
+        .string()
+        .trim()
+        .refine((p) => balancePercent(p) !== null),
+      balanceTiming: z.enum(CN_BALANCE_TIMINGS),
+      note: paymentNote,
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal('DEFERRED'),
+      creditDays: z.number().int().positive().safe(),
+      note: paymentNote,
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal('OTHER'),
+      description: z.string().trim().min(1).max(500),
+      note: paymentNote,
+    })
+    .strict(),
+]);
+
 export const cnSupplierOptionSubmissionSchema = z
   .object({
     model: z.string().trim().max(191).optional(),
@@ -148,9 +181,11 @@ export const cnSupplierOptionSubmissionSchema = z
     quantity: z.number().int().min(1).max(100_000_000),
     unit: z.string().trim().min(1).max(32),
     moq: z.number().int().min(1).max(100_000_000),
-    incoterms: z.enum(SOURCING_INCOTERMS).default('EXW'),
+    incoterms: z.enum(SOURCING_INCOTERMS),
+    deliveryPlace: z.string().trim().min(1).max(300),
+    preliminaryPayment: preliminaryPaymentSchema,
     taxIncluded: z.boolean(),
-    leadTimeDays: z.number().int().min(1).max(365).optional(),
+    leadTimeDays: z.number().int().min(1).max(365),
     warrantyTerms: z.string().trim().max(300).optional(),
     revisionReview: z
       .object({

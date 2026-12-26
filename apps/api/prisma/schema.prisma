@@ -5098,6 +5098,8 @@ enum SourcingIncoterms {
   FOB
   CIF
   DDP
+  FCA
+  DAP
 }
 
 enum SpecMatchStatus {
@@ -5409,6 +5411,8 @@ model WarehouseQuoteHistory {
   incoterms              SourcingIncoterms    @default(EXW)
   taxIncluded            Boolean              @default(false)
   leadTimeDays           Int?
+  deliveryPlace          String?              @db.VarChar(300)
+  preliminaryPayment     Json?
   warrantyTerms          String?              @db.VarChar(300)
   specMatchStatus        SpecMatchStatus      @default(EXACT_MATCH)
   specDiffNotes          String?              @db.Text
