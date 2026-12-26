@@ -73,6 +73,7 @@ describeSourcingDb('I5.1 admin → VN → CN → supplier warehouse', () => {
         .expect(200);
       const older = await db.warehouseSupplier.create({
         data: {
+          ...f.company(),
           legalNameZh: f.supplierName,
           firstSourceChannel: 'FAIR_WECHAT',
           supplierId: (await f.registeredSupplier()).supplierId,
@@ -82,6 +83,7 @@ describeSourcingDb('I5.1 admin → VN → CN → supplier warehouse', () => {
       f.supplierNames.push(...names);
       const channels = ['INTERNAL_DB', '1688', 'ALIBABA'];
       const options = channels.map((sourceChannel, i) => ({
+        ...f.company(i),
         sourceChannel,
         sourceNote: 'i51-private-' + f.key,
         quantity: 200,

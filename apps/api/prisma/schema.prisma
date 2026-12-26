@@ -5283,6 +5283,10 @@ model CnSourcingClarification {
 }
 
 model WarehouseSupplier {
+  companyType String? @db.VarChar(32)
+  legalNameEn String? @db.VarChar(191)
+  companyAddress String? @db.VarChar(500)
+  mainProducts String? @db.VarChar(500)
   contacts WarehouseContact[]
   firstSourceChannel      String?                     @db.VarChar(32)
   identityReviewRequired  Boolean                     @default(false)
@@ -5376,6 +5380,7 @@ model WarehouseProductSpec {
 }
 
 model WarehouseQuoteHistory {
+  companyFiles Json?
   flowRevisions SourcingRevision[]
 
   currency               String               @default("CNY") @db.VarChar(3)

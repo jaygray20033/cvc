@@ -30,6 +30,7 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
       const known = await db.warehouseSupplier.create({
         data: {
           supplierId: supplier.supplierId,
+          ...f.company(),
           legalNameZh: f.supplierName,
           firstSourceChannel: '1688',
         },
@@ -65,6 +66,7 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
             },
             {
               sourceChannel: '1688',
+              ...f.company(1),
               legalNameZh: otherName,
               unitPriceCny: '12.7654',
               quantity: 200,

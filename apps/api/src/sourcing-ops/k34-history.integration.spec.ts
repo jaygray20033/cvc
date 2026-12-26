@@ -142,6 +142,7 @@ describeSourcingDb('K3.4', () => {
       const review = { revisionId: all[0].id, product: true, verification: true };
       const opt = {
         sourceChannel: '1688',
+        ...f.company(),
         legalNameZh: f.supplierName,
         contactPhone: '13801057719',
         contactWechat: 'wx-' + f.key,

@@ -32,6 +32,7 @@ describeSourcingDb('K3.3', () => {
                   product: true,
                   verification: true,
                 },
+                ...f.company(),
                 legalNameZh: f.supplierName,
                 contactPhone: '13801057719',
                 contactWechat: 'wx-' + f.key,

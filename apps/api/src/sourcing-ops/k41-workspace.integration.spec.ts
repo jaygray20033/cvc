@@ -27,6 +27,7 @@ describeSourcingDb('K4.1 sourcing workspace', () => {
           options: [
             {
               sourceChannel: '1688',
+              ...f.company(),
               legalNameZh: f.supplierName,
               contactPhone: '13801057719',
               contactWechat: 'wx-' + f.key,

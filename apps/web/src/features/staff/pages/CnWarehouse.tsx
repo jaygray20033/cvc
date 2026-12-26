@@ -153,6 +153,10 @@ function Overview({ s }: { s: SupplierProfile }) {
   const { t } = useTranslation();
   const fields = [
     ['sourcingWarehouse.supplierUscc', s.unifiedSocialCreditCode],
+    ['cnCompany.type', s.companyType ? t('cnCompany.' + s.companyType) : null],
+    ['cnCompany.legalNameEn', s.legalNameEn],
+    ['cnCompany.mainProducts', s.mainProducts],
+    ['cnCompany.companyAddress', s.companyAddress],
     ['supplierDirectory.year', s.establishedYear],
     ['supplierDirectory.scale', s.factoryScale],
     ...(s.rights.contacts
@@ -302,6 +306,21 @@ function Profile({ id, back, pick, find }: Picking & { id: string; back: () => v
                     endpoint={base + '/documents/card'}
                   />
                 )}
+                {s.rights.contacts &&
+                  s.rights.costs &&
+                  s.quotes.map((q) =>
+                    q.companyFiles?.length ? (
+                      <section key={q.id} className="space-y-2 [overflow-wrap:anywhere]">
+                        <p>
+                          {q.warehouseProduct.nameZh || q.warehouseProduct.nameVi} ·{' '}
+                          {q.quotedAt.slice(0, 10)}
+                        </p>
+                        {q.companyFiles.map((file) =>
+                          preview(file.id, t('cnCompany.' + file.group) + ' · ' + file.name),
+                        )}
+                      </section>
+                    ) : null,
+                  )}
                 {lib?.media.map(
                   (m) =>
                     m.type !== 'VIDEO' && m.fileId && preview(m.fileId, t('cnLibrary.' + m.type)),

@@ -132,7 +132,7 @@ export class CnSourcingController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      '每个方案须选择已核查的渠道或直接回访 / Mỗi báo giá phải có nguồn đã tra cứu hoặc liên hệ lại trực tiếp NCC ngoài hệ thống. Nguồn và ghi chú chỉ dùng nội bộ.',
+      '提交企业资料、附件和本次询价渠道 / Gửi hồ sơ doanh nghiệp, tệp theo nhóm và nguồn của từng phương án. Nguồn và ghi chú chỉ dùng nội bộ.',
   })
   submitResultsToVn(
     @CurrentUser() user: AccessPayload,

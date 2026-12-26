@@ -486,6 +486,21 @@ async function runJourney(withRequests: boolean) {
     await expect(cnComparison.getByText('0%', { exact: true })).toBeVisible();
     await expect(cn.page.locator('[data-testid^="cn-supplier-option-card-"]')).toHaveCount(1);
     await price.fill('5.25');
+    await firstCard.getByTestId('company-type').selectOption('TRADING');
+    await firstCard.getByTestId('company-code').fill('91442000ma5100001a');
+    await firstCard.getByTestId('company-companyAddress').fill('古镇 12');
+    const photo = {
+      name: 'K51-factory.png',
+      mimeType: 'image/png',
+      buffer: await readFile(test.info().outputPath('fixture-orange.png')),
+    };
+    const plant = firstCard.getByTestId('company-file-factory');
+    await plant.setInputFiles(photo);
+    await expect(firstCard.getByText(photo.name)).toBeVisible({ timeout: 30000 });
+    await firstCard.getByRole('button', { name: '移除文件' }).click();
+    await expect(firstCard.getByText(photo.name)).toHaveCount(0);
+    await plant.setInputFiles(photo);
+    await expect(firstCard.getByText(photo.name)).toBeVisible({ timeout: 30000 });
     await firstCard.getByTestId('cn-model').fill('BD-5E');
     await firstCard.getByTestId('cn-productName').fill('Boda LED');
     await cn.page.getByTestId('cn-result-notes').fill('K46 private memo');
@@ -598,6 +613,10 @@ async function runJourney(withRequests: boolean) {
     });
     const restored = resumed.page.getByTestId('cn-supplier-option-card-1');
     await expect(restored.getByTestId('cn-model')).toHaveValue('BD-5E', { timeout: 45000 });
+    await expect(restored.getByTestId('company-type')).toHaveValue('TRADING');
+    await expect(restored.getByTestId('company-code')).toHaveValue('91442000MA5100001A');
+    await expect(restored.getByTestId('company-companyAddress')).toHaveValue('古镇 12');
+    await expect(restored.getByText(photo.name)).toBeVisible();
     await expect(restored.getByText('K46-led.png')).toBeVisible();
     await expect(restored.getByTestId('cn-productName')).toHaveValue('Boda LED');
     await expect(resumed.page.getByTestId('cn-result-notes')).toHaveValue('K46 private memo');
@@ -662,6 +681,17 @@ async function runJourney(withRequests: boolean) {
     const sources = ['1688', 'ALIBABA', 'OTHER_B2B'];
     const options = sources.map((sourceChannel, i) => ({
       sourceChannel,
+      companyType: 'MANUFACTURER',
+      companyAddress: '古镇12',
+      mainProducts: 'LED',
+      province: '广东',
+      city: '中山',
+      contactName: '王',
+      contactWechat: 'wx-test',
+      unifiedSocialCreditCode: ('Q' + i + qa.tag.replace(/[^a-z0-9]/gi, '').slice(-16)).padEnd(
+        18,
+        'A',
+      ),
       legalNameZh: '灯具厂 ' + qa.tag + ' ' + i,
       unitPriceCny: ['4.50', '4.18', '4.72'][i],
       quantity: 10000,

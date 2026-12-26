@@ -217,6 +217,18 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     await china.getByRole('button', { name: /添加另一套供应商报价方案/ }).click();
     const supplierNames = ['储能测试 A ' + key, '储能测试 B ' + key];
     for (const [index, name] of supplierNames.entries()) {
+      const card = china.getByTestId('cn-supplier-option-card-' + (index + 1));
+      await card.getByTestId('company-type').selectOption('MANUFACTURER');
+      for (const [k, value] of Object.entries({
+        code: ('QA' + index + key.replace(/[^a-z0-9]/gi, '').slice(-15)).padEnd(18, 'A'),
+        province: '广东',
+        city: '中山',
+        companyAddress: '古镇 12',
+        mainProducts: 'LED',
+        contactName: '王',
+        contactWechat: 'wx-test',
+      }))
+        await card.getByTestId('company-' + k).fill(value);
       const channel = china.getByLabel(/该供应商发现渠道/).nth(index);
       await expect(channel).toHaveValue('');
       await channel.selectOption(index === 0 ? '1688' : 'ALIBABA');

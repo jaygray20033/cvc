@@ -304,6 +304,7 @@ export const FORBIDDEN_SUPPLIER_INTERNAL_KEYS_FOR_BUYER = [
   'contactWechat',
   'businessCardFileId',
   'businessLicenseFileId',
+  'companyFiles',
   'internalNotes',
   'warehouseSupplier',
 ] as const;
@@ -314,3 +315,15 @@ export function hasSupplementDetail(body: string) {
   const content = body.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '');
   return [...content].length >= 2 && /\p{L}/u.test(content);
 }
+
+export const CN_COMPANY_TYPES = ['MANUFACTURER', 'TRADING', 'DEALER'] as const;
+export const CN_COMPANY_GROUPS = ['license', 'card', 'profile', 'factory'] as const;
+export type CnCompanyGroup = (typeof CN_COMPANY_GROUPS)[number];
+export type CnCompanyFile = { group: CnCompanyGroup; id: string; name: string };
+export const cnCompanyMime = (group: CnCompanyGroup) => [
+  ...(group === 'profile' ? [] : ['image/jpeg', 'image/png', 'image/webp']),
+  ...(group === 'factory' ? [] : ['application/pdf']),
+];
+export const normalizeCnCode = (value: string) =>
+  value.normalize('NFKC').trim().replace(/\s/g, '').toUpperCase();
+export const validCnCode = (value: string) => /^[A-Z0-9]{18}$/.test(normalizeCnCode(value));

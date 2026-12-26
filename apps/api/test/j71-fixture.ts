@@ -93,6 +93,16 @@ export async function createJourney() {
     });
     const factory = await db.warehouseSupplier.create({
       data: {
+        companyType: 'MANUFACTURER',
+        companyAddress: '古镇12',
+        mainProducts: 'LED',
+        province: '广东',
+        city: '中山',
+        contactName: '王',
+        contactWechat: 'wx-test',
+        unifiedSocialCreditCode: ('JR' + tag.replace(/[^a-z0-9]/gi, '').slice(-16))
+          .padEnd(18, 'A')
+          .toUpperCase(),
         legalNameZh: company.name,
         supplierId: company.id,
         firstSourceChannel: 'INTERNAL_DB',

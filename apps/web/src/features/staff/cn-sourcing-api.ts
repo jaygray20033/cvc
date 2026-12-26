@@ -1,3 +1,4 @@
+import type { CN_COMPANY_TYPES, CnCompanyFile } from '@cvc/shared';
 import type {
   CnIndustrialClusterEntry,
   CnQuoteSource,
@@ -77,6 +78,11 @@ export interface CnSourcingQueueResponse {
 }
 
 export interface OptionDraftState {
+  legalNameEn: string;
+  companyType: (typeof CN_COMPANY_TYPES)[number] | '';
+  companyAddress: string;
+  mainProducts: string;
+  companyFiles: CnCompanyFile[];
   uid: string;
   productName: string;
   model: string;
@@ -128,6 +134,13 @@ export type CnDraftInput = {
   cards: (Omit<DraftCard, 'existingSupplier'> & { supplierId?: string })[];
 };
 export interface CnWarehouseSupplierOption {
+  legalNameEn?: string | null;
+  companyType?: string | null;
+  companyAddress?: string | null;
+  mainProducts?: string | null;
+  establishedYear?: number | null;
+  factoryScale?: string | null;
+  certificationsSummary?: string | null;
   account: 'linked' | 'external';
   canUseInternal: boolean;
   firstSourceChannel: string | null;
@@ -265,6 +278,11 @@ export interface CnSourcingTaskDetailResponse {
 }
 
 export interface CnSupplierOptionSubmissionPayload {
+  legalNameEn?: string;
+  companyType?: string;
+  companyAddress?: string;
+  mainProducts?: string;
+  companyFiles?: CnCompanyFile[];
   existingWarehouseSupplierId?: string;
   legalNameZh?: string;
   displayNameVi?: string;

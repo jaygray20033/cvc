@@ -5,6 +5,7 @@ import {
   computeSourcingSlaState,
   getClustersForCnTeam,
   isCnTeamCode,
+  normalizeCnCode,
   normalizeCnSourcingChannels,
   type NormalizedBilingualSpec,
   sourcingIntakeTransition,
@@ -25,6 +26,7 @@ import { ErrorCode } from '../common/errors/error-codes';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { checkCompanyFiles } from './cn-company';
 import { protectedDraft } from './cn-option-draft';
 import { savedDraft, storeDraft } from './cn-option-draft';
 import type {
@@ -34,6 +36,7 @@ import type {
   CnSubmitResultsInput,
   CnWarehouseSupplierSearchInput,
 } from './cn-sourcing.dto';
+import { companyRequired } from './cn-sourcing.dto';
 import { appliedFields, appliedRevision, reviewRevisionId } from './issue-correction';
 import { reviewedFiles } from './rfq-file-review';
 import {
@@ -56,6 +59,13 @@ import { warehouseRights } from './warehouse-access';
 const supplierSelect = {
   id: true,
   legalNameZh: true,
+  legalNameEn: true,
+  companyType: true,
+  companyAddress: true,
+  mainProducts: true,
+  establishedYear: true,
+  factoryScale: true,
+  certificationsSummary: true,
   displayNameVi: true,
   unifiedSocialCreditCode: true,
   province: true,
@@ -1147,6 +1157,7 @@ export class CnSourcingService {
           ...new Set(input.options.flatMap((opt) => opt.quoteAttachmentFileIds)),
         ];
 
+        await checkCompanyFiles(tx, actor.sub, input.options);
         const evidence = [
           ...new Set([
             ...quoteAttachmentFileIds,
@@ -1226,6 +1237,10 @@ export class CnSourcingService {
           let supplierId: string;
           // Omitted details must not erase a previously collected factory profile.
           const profile = {
+            legalNameEn: opt.legalNameEn || undefined,
+            companyType: opt.companyType,
+            companyAddress: opt.companyAddress,
+            mainProducts: opt.mainProducts,
             displayNameVi: opt.displayNameVi || undefined,
             province: opt.province || undefined,
             city: opt.city || undefined,
@@ -1238,8 +1253,14 @@ export class CnSourcingService {
             contactName: opt.contactName || undefined,
             contactPhone: opt.contactPhone || undefined,
             contactWechat: opt.contactWechat || undefined,
-            businessLicenseFileId: opt.businessLicenseFileId ?? undefined,
-            businessCardFileId: opt.businessCardFileId ?? undefined,
+            businessLicenseFileId:
+              opt.companyFiles?.find((f) => f.group === 'license')?.id ??
+              opt.businessLicenseFileId ??
+              undefined,
+            businessCardFileId:
+              opt.companyFiles?.find((f) => f.group === 'card')?.id ??
+              opt.businessCardFileId ??
+              undefined,
           };
           const enrichSupplier = async (supplier: {
             id: string;
@@ -1270,11 +1291,7 @@ export class CnSourcingService {
           if (opt.existingWarehouseSupplierId) {
             const existingSup = await tx.warehouseSupplier.findUnique({
               where: { id: opt.existingWarehouseSupplierId },
-              select: {
-                id: true,
-                unifiedSocialCreditCode: true,
-                ...CN_SUPPLIER_LINK_SELECT,
-              },
+              select: supplierSelect,
             });
             if (!existingSup) {
               throw new NotFoundException(
@@ -1296,11 +1313,24 @@ export class CnSourcingService {
               });
             supplierId = existingSup.id;
             changes.set(supplierId, 'updated');
-            if (creditCode && existingSup.unifiedSocialCreditCode?.toUpperCase() !== creditCode)
+            if (
+              creditCode &&
+              normalizeCnCode(existingSup.unifiedSocialCreditCode ?? '') !== creditCode
+            )
               throw new ConflictException(
                 'Mã doanh nghiệp không khớp hồ sơ đã chọn. Vui lòng đối chiếu pháp nhân.',
               );
 
+            if (
+              !companyRequired.safeParse({
+                ...existingSup,
+                ...Object.fromEntries(Object.entries(profile).filter(([, v]) => v !== undefined)),
+                legalNameZh: existingSup.legalNameZh,
+              }).success
+            )
+              throw new UnprocessableEntityException(
+                'Hãy hoàn tất hồ sơ doanh nghiệp. / 请补全企业资料。',
+              );
             await enrichSupplier(existingSup);
           } else {
             if (opt.sourceChannel === 'INTERNAL_DB' || opt.sourceChannel === 'DIRECT_RECONTACT')
@@ -1355,6 +1385,7 @@ export class CnSourcingService {
 
           const saved = await tx.warehouseQuoteHistory.create({
             data: {
+              companyFiles: opt.companyFiles?.length ? opt.companyFiles : undefined,
               warehouseSupplierId: supplierId,
               warehouseProductId: productSpec.id,
               rfqId: taskMeta.requestId,

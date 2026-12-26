@@ -18,7 +18,12 @@ export async function hasWarehouseEvidence(db: Prisma.TransactionClient, ids: st
   return (
     !!supplier ||
     !!(await db.warehouseQuoteHistory.findFirst({
-      where: { OR: ids.map((id) => ({ quoteAttachmentFileIds: { array_contains: [id] } })) },
+      where: {
+        OR: ids.flatMap((id) => [
+          { quoteAttachmentFileIds: { array_contains: [id] } },
+          { companyFiles: { array_contains: [{ id }] } },
+        ]),
+      },
       select: { id: true },
     }))
   );

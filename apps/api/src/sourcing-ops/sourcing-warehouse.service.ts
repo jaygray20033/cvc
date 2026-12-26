@@ -610,6 +610,10 @@ export class SourcingWarehouseService {
       select: {
         ...fields.warehouseSupplier.select,
         supplier: accountCounts,
+        legalNameEn: true,
+        companyType: true,
+        companyAddress: true,
+        mainProducts: true,
         internalNotes: true,
         establishedYear: true,
         factoryScale: true,
@@ -631,6 +635,7 @@ export class SourcingWarehouseService {
             validUntil: true,
             sourceChannel: true,
             leadTimeDays: true,
+            companyFiles: true,
             quoteAttachmentFileIds: true,
             warehouseProduct: {
               select: { id: true, nameVi: true, nameZh: true, canonicalSpecs: true },
@@ -662,6 +667,10 @@ export class SourcingWarehouseService {
     const candidate = canLink ? await linkCandidate(this.prisma, id) : null;
     return assertNoCustomerPiiInCnPayload({
       ...mapSupplier(row),
+      legalNameEn: row.legalNameEn,
+      companyType: row.companyType,
+      companyAddress: row.companyAddress,
+      mainProducts: row.mainProducts,
       assessment: row.internalNotes,
       library: await supplierLibrary(this.prisma, id, page, limit),
       account: linked ? 'linked' : 'external',

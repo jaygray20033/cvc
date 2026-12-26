@@ -727,6 +727,24 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     await user.type(legalNameInputs[1], '中山市古镇宏达光电制造厂');
     await user.type(priceInputs[2], '76.00');
 
+    for (const [i, card] of screen.getAllByTestId(/^cn-supplier-option-card-/).entries()) {
+      const field = (key: string) => within(card).getByTestId('company-' + key);
+      for (const [k, value] of Object.entries({
+        type: 'MANUFACTURER',
+        province: '广东',
+        city: '中山',
+        contactName: '王',
+        contactWechat: 'wx-test',
+        companyAddress: '古镇 12',
+        mainProducts: 'LED',
+      }))
+        fireEvent.change(field(k), { target: { value } });
+      if (i > 0) {
+        const code = '91442000ma5100001' + i;
+        fireEvent.change(field('code'), { target: { value: code } });
+        expect(field('code')).toHaveValue(code.toUpperCase());
+      }
+    }
     // Submit all 3 options back to Vietnam!
     const submitBtn = screen.getByRole('button', { name: /提交寻源结果回越南/ });
     const sources = screen.getAllByLabelText(/该供应商发现渠道/);
@@ -776,6 +794,10 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     expect(submitted?.options[1]).not.toHaveProperty('sourceNotes');
     expect(submitted?.options[2]?.validUntil).toBe('2027-01-31');
     expect(submitted?.options[2]).toMatchObject({
+      companyType: 'MANUFACTURER',
+      companyAddress: '古镇 12',
+      mainProducts: 'LED',
+      unifiedSocialCreditCode: '91442000MA51000012',
       establishedYear: 2012,
       factoryScale: '100 人',
       certificationsSummary: 'ISO 9001',

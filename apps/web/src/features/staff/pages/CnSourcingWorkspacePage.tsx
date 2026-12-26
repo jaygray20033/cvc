@@ -1,4 +1,11 @@
 import {
+  CN_COMPANY_GROUPS,
+  CN_COMPANY_TYPES,
+  cnCompanyMime,
+  normalizeCnCode,
+  validCnCode,
+} from '@cvc/shared';
+import {
   CN_SOURCING_CHANNELS,
   type CnMacroRegion,
   type CnQuoteSource,
@@ -86,6 +93,11 @@ function createEmptyOptionDraft(
     productName: '',
     model: '',
     quoteFileNames: [],
+    legalNameEn: '',
+    companyType: '',
+    companyAddress: '',
+    mainProducts: '',
+    companyFiles: [],
     legalNameZh: '',
     unifiedSocialCreditCode: '',
     province: '',
@@ -122,6 +134,39 @@ function createEmptyOptionDraft(
   };
 }
 
+function companyFields(s?: CnWarehouseSupplierOption): Partial<OptionDraftState> {
+  if (!s) return {};
+  return {
+    companyType: CN_COMPANY_TYPES.find((v) => v === s.companyType) ?? '',
+    companyAddress: s.companyAddress ?? '',
+    mainProducts: s.mainProducts ?? '',
+    legalNameEn: s.legalNameEn ?? '',
+    unifiedSocialCreditCode: normalizeCnCode(s.unifiedSocialCreditCode ?? ''),
+    province: s.province ?? '',
+    city: s.city ?? '',
+    industrialCluster: s.industrialCluster ?? '',
+    establishedYear: s.establishedYear?.toString() ?? '',
+    factoryScale: s.factoryScale ?? '',
+    certificationsSummary: s.certificationsSummary ?? '',
+    contactName: s.supplierContactName ?? '',
+    contactPhone: s.supplierContactPhone ?? '',
+    contactWechat: s.supplierContactWechat ?? '',
+    websiteUrl: s.websiteUrl ?? '',
+    source1688Url: s.source1688Url ?? '',
+  };
+}
+function companyReady(o: OptionDraftState) {
+  return !!(
+    o.companyType &&
+    o.companyAddress.trim() &&
+    o.mainProducts.trim() &&
+    o.province.trim() &&
+    o.city.trim() &&
+    o.contactName.trim() &&
+    (o.contactPhone.trim() || o.contactWechat.trim()) &&
+    validCnCode(o.unifiedSocialCreditCode)
+  );
+}
 function formatDurationShort(ms: number): string {
   const absTotalMin = Math.max(0, Math.floor(Math.abs(ms) / 60_000));
   const hours = Math.floor(absTotalMin / 60);
@@ -727,6 +772,34 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         setOptionsDraft(
           cards.map(({ supplierContactName, supplierContactPhone, ...card }) => ({
             ...card,
+            unifiedSocialCreditCode: normalizeCnCode(
+              card.existingSupplier?.unifiedSocialCreditCode || card.unifiedSocialCreditCode,
+            ),
+            companyFiles: [
+              ...(card.companyFiles ?? []),
+              ...(card.businessLicenseFileId
+                ? [
+                    {
+                      group: 'license' as const,
+                      id: card.businessLicenseFileId,
+                      name: card.businessLicenseName || t('cnCompany.license'),
+                    },
+                  ]
+                : []),
+              ...(card.businessCardFileId
+                ? [
+                    {
+                      group: 'card' as const,
+                      id: card.businessCardFileId,
+                      name: card.businessCardName || t('cnCompany.card'),
+                    },
+                  ]
+                : []),
+            ],
+            businessLicenseFileId: null,
+            businessLicenseName: '',
+            businessCardFileId: null,
+            businessCardName: '',
             contactName: supplierContactName ?? '',
             contactPhone: supplierContactPhone ?? '',
             contactWechat: card.contactWechat ?? '',
@@ -740,6 +813,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         setOptionsDraft(
           reQuoteSuppliers.map((supplier, index) => ({
             ...createEmptyOptionDraft(requirement.quantity, requirement.unit, index + 1),
+            ...companyFields(supplier),
             mode: 'EXISTING',
             existingSupplier: supplier,
             legalVerificationConfirmed: supplier.legalVerificationStatus === 'VERIFIED',
@@ -872,7 +946,18 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         if (opt.specMatchStatus !== 'EXACT_MATCH' && opt.specDiffNotes.trim().length < 2) {
           throw new Error(t('cnSourcing.validationSpecDiffRequired'));
         }
+        if (!companyReady(opt))
+          throw new Error(
+            t('cnSourcing.optionCardHeading', { index: index + 1 }) +
+              ' · ' +
+              t('cnCompany.required'),
+          );
         payloads.push({
+          companyType: opt.companyType,
+          companyAddress: opt.companyAddress.trim(),
+          mainProducts: opt.mainProducts.trim(),
+          legalNameEn: opt.legalNameEn.trim() || undefined,
+          companyFiles: opt.companyFiles,
           existingWarehouseSupplierId: hasExisting ? hasExisting.id : undefined,
           legalNameZh: opt.mode === 'NEW' ? opt.legalNameZh.trim() : undefined,
           unifiedSocialCreditCode: opt.unifiedSocialCreditCode.trim() || undefined,
@@ -969,6 +1054,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       detailQuery.data?.task.requirement.unit ?? 'pcs',
       1,
     ),
+    ...companyFields(supplier),
     uid: draft.uid,
     mode,
     existingSupplier: supplier,
@@ -1074,7 +1160,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       ? formatMoney(opt.unitPriceCny.trim(), 'CNY', i18n.language, 4)
       : '—';
     const checks = [
-      ['supplier', !!name && name.length >= 2],
+      ['supplier', !!name && name.length >= 2 && companyReady(opt)],
       [
         'source',
         !!opt.sourceChannel && quoteSources(opt, checkedChannels).includes(opt.sourceChannel),
@@ -2263,6 +2349,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         </FormField>
                       ))}
                     </div>
+                    <h3 className="font-semibold">A · {t('cnCompany.title')}</h3>
+                    {submitResultsMutation.isError && !companyReady(opt) && (
+                      <p role="alert" className="text-sm text-red-600">
+                        {t('cnCompany.required')}
+                      </p>
+                    )}
                     {isReQuote && opt.existingSupplier ? (
                       <div className="space-y-1 text-sm [overflow-wrap:anywhere]">
                         <strong>{opt.existingSupplier.legalNameZh}</strong>
@@ -2308,30 +2400,84 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             />
                           )}
                         </FormField>
-
-                        <FormField label={t('cnSourcing.creditCodeLabel')}>
-                          {(props) => (
-                            <Input
-                              {...props}
-                              disabled={!canEdit}
-                              value={opt.unifiedSocialCreditCode}
-                              onChange={(e) =>
-                                updateOption(idx, {
-                                  unifiedSocialCreditCode: e.target.value,
-                                })
-                              }
-                              placeholder={t('cnSourcing.creditCodePlaceholder')}
-                            />
-                          )}
-                        </FormField>
                       </div>
                     )}
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-                      <FormField label={t('cnSourcing.provinceLabel')}>
+                      <FormField label={t('cnSourcing.creditCodeLabel')} required>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            data-testid="company-code"
+                            disabled={!canEdit || !!opt.existingSupplier?.unifiedSocialCreditCode}
+                            aria-invalid={
+                              !!opt.unifiedSocialCreditCode &&
+                              !validCnCode(opt.unifiedSocialCreditCode)
+                            }
+                            value={opt.unifiedSocialCreditCode}
+                            onChange={(e) =>
+                              updateOption(idx, {
+                                unifiedSocialCreditCode: normalizeCnCode(e.target.value),
+                              })
+                            }
+                            placeholder={t('cnSourcing.creditCodePlaceholder')}
+                          />
+                        )}
+                      </FormField>
+                      <FormField label={t('cnCompany.type')} required>
+                        {(props) => (
+                          <select
+                            {...props}
+                            className="w-full rounded-md border border-line bg-surface p-2 text-sm"
+                            data-testid="company-type"
+                            disabled={!canEdit}
+                            value={opt.companyType}
+                            onChange={(e) =>
+                              updateOption(idx, {
+                                companyType:
+                                  CN_COMPANY_TYPES.find((v) => v === e.target.value) ?? '',
+                              })
+                            }
+                          >
+                            <option value="">—</option>
+                            {CN_COMPANY_TYPES.map((v) => (
+                              <option key={v} value={v}>
+                                {t('cnCompany.' + v)}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </FormField>
+                      {(['legalNameEn', 'companyAddress', 'mainProducts'] as const).map((k) => (
+                        <FormField
+                          key={k}
+                          label={t('cnCompany.' + k)}
+                          required={k !== 'legalNameEn'}
+                        >
+                          {(props) => (
+                            <Input
+                              {...props}
+                              data-testid={'company-' + k}
+                              maxLength={k === 'legalNameEn' ? 191 : 500}
+                              disabled={!canEdit}
+                              value={opt[k]}
+                              onChange={(e) => updateOption(idx, { [k]: e.target.value })}
+                            />
+                          )}
+                        </FormField>
+                      ))}
+                      {opt.unifiedSocialCreditCode && !validCnCode(opt.unifiedSocialCreditCode) && (
+                        <p role="alert" className="text-sm text-red-600">
+                          {t('cnCompany.code')}
+                        </p>
+                      )}
+
+                      <FormField label={t('cnSourcing.provinceLabel')} required>
                         {(props) => (
                           <Input
                             {...props}
                             disabled={!canEdit}
+                            data-testid="company-province"
+                            maxLength={100}
                             value={opt.province}
                             onChange={(e) => updateOption(idx, { province: e.target.value })}
                             placeholder={t('cnSourcing.provincePlaceholder')}
@@ -2339,11 +2485,13 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         )}
                       </FormField>
 
-                      <FormField label={t('cnSourcing.cityLabel')}>
+                      <FormField label={t('cnSourcing.cityLabel')} required>
                         {(props) => (
                           <Input
                             {...props}
                             disabled={!canEdit}
+                            data-testid="company-city"
+                            maxLength={100}
                             value={opt.city}
                             onChange={(e) => updateOption(idx, { city: e.target.value })}
                             placeholder={t('cnSourcing.cityPlaceholder')}
@@ -2388,34 +2536,45 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           />
                         )}
                       </FormField>
-                      <FormField label={t('cnSourcing.contactPhoneLabel')}>
+                      <FormField
+                        label={t('cnSourcing.contactPhoneLabel')}
+                        hint={t('cnCompany.contact')}
+                      >
                         {(props) => (
                           <Input
                             {...props}
                             disabled={!canEdit}
                             type="tel"
+                            data-testid="company-contactPhone"
                             maxLength={64}
                             value={opt.contactPhone}
                             onChange={(e) => updateOption(idx, { contactPhone: e.target.value })}
                           />
                         )}
                       </FormField>
-                      <FormField label={t('cnSourcing.contactNameLabel')}>
+                      <FormField label={t('cnSourcing.contactNameLabel')} required>
                         {(props) => (
                           <Input
                             {...props}
                             disabled={!canEdit}
+                            data-testid="company-contactName"
+                            maxLength={100}
                             value={opt.contactName}
                             onChange={(e) => updateOption(idx, { contactName: e.target.value })}
                           />
                         )}
                       </FormField>
 
-                      <FormField label={t('cnSourcing.contactWechatLabel')}>
+                      <FormField
+                        label={t('cnSourcing.contactWechatLabel')}
+                        hint={t('cnCompany.contact')}
+                      >
                         {(props) => (
                           <Input
                             {...props}
                             disabled={!canEdit}
+                            data-testid="company-contactWechat"
+                            maxLength={100}
                             value={opt.contactWechat}
                             onChange={(e) => updateOption(idx, { contactWechat: e.target.value })}
                           />
@@ -2527,60 +2686,61 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     </div>
                     {/* Business License (营业执照), Business Card & Legal Verification */}
                     <div className="grid grid-cols-1 gap-3 rounded-md border border-line bg-surface p-3 sm:grid-cols-2">
-                      <FormField label={t('cnSourcing.uploadLicenseLabel')}>
-                        {(props) => (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <input
-                              {...props}
-                              type="file"
-                              disabled={lockSupplier}
-                              accept="image/*,application/pdf"
-                              className="text-xs"
-                              onChange={(e) =>
-                                void handleFileUpload(e, `lic-${opt.uid}`, (fileId, fileName) =>
-                                  updateOption(idx, {
-                                    businessLicenseFileId: fileId,
-                                    businessLicenseName: fileName,
-                                  }),
-                                )
-                              }
-                            />
-                            {opt.businessLicenseFileId ? (
-                              <Badge tone="teal">
-                                {opt.businessLicenseName || t('cnSourcing.uploadedFileBadge')}
-                              </Badge>
-                            ) : null}
+                      {CN_COMPANY_GROUPS.map((group) => {
+                        const files = opt.companyFiles.filter((f) => f.group === group);
+                        const allowed = cnCompanyMime(group);
+                        return (
+                          <div key={group} className="min-w-0 space-y-2 text-sm">
+                            <label className="block font-medium">
+                              {t('cnCompany.' + group)} ({files.length}/10)
+                              <input
+                                className="block w-full min-w-0 text-xs"
+                                type="file"
+                                data-testid={'company-file-' + group}
+                                accept={allowed.join(',')}
+                                disabled={lockSupplier || files.length >= 10}
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (!f) return;
+                                  if (
+                                    !allowed.includes(f.type) ||
+                                    !f.size ||
+                                    f.size > 15 * 1024 * 1024
+                                  ) {
+                                    e.target.value = '';
+                                    pushToast(t('cnCompany.limit'), 'error');
+                                    return;
+                                  }
+                                  void handleFileUpload(e, group + opt.uid, (id, name) =>
+                                    updateOption(idx, {
+                                      companyFiles: [...opt.companyFiles, { group, id, name }],
+                                    }),
+                                  );
+                                }}
+                              />
+                            </label>
+                            {files.map((f) => (
+                              <div key={f.id} className="flex items-center justify-between gap-2">
+                                <span className="[overflow-wrap:anywhere]">{f.name}</span>
+                                <button
+                                  type="button"
+                                  className="shrink-0 text-red-600"
+                                  disabled={lockSupplier}
+                                  onClick={() =>
+                                    updateOption(idx, {
+                                      companyFiles: opt.companyFiles.filter(
+                                        (item) => item.id !== f.id,
+                                      ),
+                                    })
+                                  }
+                                >
+                                  {t('cnCompany.remove')}
+                                </button>
+                              </div>
+                            ))}
                           </div>
-                        )}
-                      </FormField>
-
-                      <FormField label={t('cnSourcing.uploadCardLabel')}>
-                        {(props) => (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <input
-                              {...props}
-                              type="file"
-                              disabled={lockSupplier}
-                              accept="image/*,application/pdf"
-                              className="text-xs"
-                              onChange={(e) =>
-                                void handleFileUpload(e, `card-${opt.uid}`, (fileId, fileName) =>
-                                  updateOption(idx, {
-                                    businessCardFileId: fileId,
-                                    businessCardName: fileName,
-                                  }),
-                                )
-                              }
-                            />
-                            {opt.businessCardFileId ? (
-                              <Badge tone="teal">
-                                {opt.businessCardName || t('cnSourcing.uploadedFileBadge')}
-                              </Badge>
-                            ) : null}
-                          </div>
-                        )}
-                      </FormField>
-
+                        );
+                      })}
                       <div className="sm:col-span-2">
                         <Checkbox
                           disabled={!canEdit}

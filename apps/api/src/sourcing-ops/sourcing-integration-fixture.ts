@@ -43,6 +43,21 @@ export async function createSourcingFixture(
   const productName = 'H7 LED ' + key;
   const productNameZh = '测试灯 ' + key;
   const supplierName = '测试供应商 ' + key;
+  function company(index = 0) {
+    return {
+      unifiedSocialCreditCode: ('QA' + index + key.replace(/-/g, ''))
+        .padEnd(18, 'A')
+        .slice(0, 18)
+        .toUpperCase(),
+      companyType: 'MANUFACTURER',
+      province: '广东',
+      city: '中山',
+      companyAddress: '古镇 12',
+      mainProducts: 'LED',
+      contactName: '王',
+      contactWechat: 'wx-' + key,
+    };
+  }
   const supplierNames = [supplierName];
   const privateContact = {
     contactPhone: '0908127456',
@@ -185,6 +200,7 @@ export async function createSourcingFixture(
         sourcingChannelsUsed: ['1688'],
         options: [
           {
+            ...company(),
             sourceChannel: '1688',
             ...(existingWarehouseSupplierId
               ? { existingWarehouseSupplierId }
@@ -305,6 +321,7 @@ export async function createSourcingFixture(
     vnPath,
     cnPath,
     quote,
+    company,
     prepareQuote,
     supplierName,
     supplierNames,

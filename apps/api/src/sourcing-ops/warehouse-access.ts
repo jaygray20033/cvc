@@ -39,6 +39,8 @@ const contacts = new Set([
   'contactWechat',
   'websiteUrl',
   'source1688Url',
+  'companyAddress',
+  'companyFiles',
   'businessCardFileId',
   'businessLicenseFileId',
 ]);
@@ -54,6 +56,7 @@ export function maskWarehouse(value: unknown, rights: Rights): unknown {
       if (
         (!rights.contacts && contacts.has(k)) ||
         (!rights.costs && costs.has(k)) ||
+        k === 'companyFiles' ||
         k === 'assessment' ||
         k === 'library' ||
         k === 'sourceNote'

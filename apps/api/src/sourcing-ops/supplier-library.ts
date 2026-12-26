@@ -171,7 +171,10 @@ export async function supplierMediaAllowed(db: PrismaClient, id: string, fileId:
         where: {
           warehouseSupplierId: id,
           quotedByUserId: file.ownerId,
-          quoteAttachmentFileIds: { array_contains: [fileId] },
+          OR: [
+            { quoteAttachmentFileIds: { array_contains: [fileId] } },
+            { companyFiles: { array_contains: [{ id: fileId }] } },
+          ],
         },
         select: { id: true },
       }))

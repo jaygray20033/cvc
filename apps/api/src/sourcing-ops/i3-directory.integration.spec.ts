@@ -27,6 +27,7 @@ describeSourcingDb('I3.1 supplier directory', () => {
               sourcingChannelsUsed: ['1688'],
               options: [
                 {
+                  ...f.company(),
                   legalNameZh: f.supplierName,
                   sourceChannel: '1688',
                   quantity: 200,
@@ -45,8 +46,9 @@ describeSourcingDb('I3.1 supplier directory', () => {
             sourcingChannelsUsed: ['1688'],
             options: [
               {
+                ...f.company(),
                 legalNameZh: f.supplierName,
-                unifiedSocialCreditCode: 'A' + f.key.toUpperCase(),
+
                 province: '广东',
                 ...(moq === 100
                   ? { establishedYear: 2012, factoryScale: '100', certificationsSummary: 'ISO' }

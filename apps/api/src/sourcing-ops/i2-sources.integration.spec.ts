@@ -139,6 +139,7 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
         const legalNameZh = f.supplierName + '-' + index;
         f.supplierNames.push(legalNameZh);
         return {
+          ...f.company(index),
           legalNameZh,
           quantity: 200,
           unitPriceCny: '12.05',
@@ -209,7 +210,12 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
     const f = await createSourcingFixture();
     try {
       const { id, taskPath } = await f.prepareQuote();
-      const basic = { legalNameZh: f.supplierName, quantity: 200, unitPriceCny: '22.00' };
+      const basic = {
+        ...f.company(),
+        legalNameZh: f.supplierName,
+        quantity: 200,
+        unitPriceCny: '22.00',
+      };
       const submit = (options: object[], sourcingChannelsUsed: readonly string[] = ['1688']) =>
         f.api
           .post(taskPath + '/submit-results')
@@ -225,15 +231,17 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
       expect(await f.prisma.warehouseQuoteHistory.count({ where: { rfqId: id } })).toBe(0);
       const existing = await f.prisma.warehouseSupplier.create({
         data: {
+          ...f.company(),
           legalNameZh: f.supplierName,
           supplierId: (await f.registeredSupplier()).supplierId,
         },
       });
-      const options = CN_SOURCING_CHANNELS.map((sourceChannel) => {
+      const options = CN_SOURCING_CHANNELS.map((sourceChannel, i) => {
         const legalNameZh = f.supplierName + '-' + sourceChannel;
         if (sourceChannel !== 'INTERNAL_DB') f.supplierNames.push(legalNameZh);
         return {
           ...basic,
+          ...f.company(i),
           sourceChannel,
           sourceNote: 'internal-' + sourceChannel,
           ...(sourceChannel === 'INTERNAL_DB'

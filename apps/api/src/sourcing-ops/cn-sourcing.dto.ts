@@ -1,14 +1,18 @@
 import {
+  CN_COMPANY_TYPES,
   CN_QUOTE_SOURCES,
   CN_SOURCING_CHANNELS,
   isCnQuotePrice,
   isCnTeamCode,
+  normalizeCnCode,
   normalizeCnSourcingChannels,
   SOURCING_INCOTERMS,
   SPEC_MATCH_STATUSES,
+  validCnCode,
 } from '@cvc/shared';
 import { z } from 'zod';
 
+import { companyFilesSchema } from './cn-company';
 import { optionDraft } from './cn-option-draft';
 
 export const CN_QUEUE_STAGE_FILTERS = [
@@ -75,12 +79,41 @@ export const tieredCnyPriceItemSchema = z
     path: ['maxQty'],
   });
 
+export const companyRequired = z
+  .object({
+    legalNameZh: z.string().trim().min(2).max(191),
+    unifiedSocialCreditCode: z
+      .string()
+      .refine(validCnCode, 'Cần mã doanh nghiệp 18 ký tự. / 请填写18位统一社会信用代码。'),
+    companyType: z.enum(CN_COMPANY_TYPES),
+    province: z.string().trim().min(1).max(100),
+    city: z.string().trim().min(1).max(100),
+    companyAddress: z.string().trim().min(1).max(500),
+    mainProducts: z.string().trim().min(1).max(500),
+    contactName: z.string().trim().min(1).max(100),
+    contactPhone: z.string().trim().max(64).nullish(),
+    contactWechat: z.string().trim().max(100).nullish(),
+  })
+  .refine((o) => !!(o.contactPhone || o.contactWechat), {
+    path: ['contactPhone'],
+    message: 'Cần điện thoại hoặc WeChat. / 请填写电话或微信。',
+  });
 export const cnSupplierOptionSubmissionSchema = z
   .object({
     existingWarehouseSupplierId: z.string().trim().max(64).optional(),
     legalNameZh: z.string().trim().max(191).optional(),
     displayNameVi: z.string().trim().max(191).optional(),
-    unifiedSocialCreditCode: z.string().trim().max(64).optional(),
+    legalNameEn: z.string().trim().max(191).optional(),
+    companyType: z.enum(CN_COMPANY_TYPES).optional(),
+    mainProducts: z.string().trim().min(1).max(500).optional(),
+    companyAddress: z.string().trim().min(1).max(500).optional(),
+    companyFiles: companyFilesSchema.optional(),
+    unifiedSocialCreditCode: z
+      .string()
+      .max(64)
+      .transform(normalizeCnCode)
+      .refine(validCnCode)
+      .optional(),
     province: z.string().trim().max(100).optional(),
     city: z.string().trim().max(100).optional(),
     industrialCluster: z.string().trim().max(191).optional(),
@@ -128,17 +161,12 @@ export const cnSupplierOptionSubmissionSchema = z
       .default([])
       .transform((ids) => [...new Set(ids)]),
   })
-  .refine(
-    (opt) =>
-      Boolean(
-        (opt.existingWarehouseSupplierId && opt.existingWarehouseSupplierId.length > 0) ||
-        (opt.legalNameZh && opt.legalNameZh.length >= 2),
-      ),
-    {
-      message: 'Either existingWarehouseSupplierId or legalNameZh (公司全称) is required.',
-      path: ['legalNameZh'],
-    },
-  )
+  .superRefine((opt, ctx) => {
+    if (opt.existingWarehouseSupplierId) return;
+    const result = companyRequired.safeParse(opt);
+    if (!result.success) for (const issue of result.error.issues) ctx.addIssue(issue);
+  })
+
   .refine(
     (opt) =>
       opt.specMatchStatus === 'EXACT_MATCH' ||

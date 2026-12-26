@@ -1,12 +1,16 @@
 import {
+  CN_COMPANY_TYPES,
   CN_QUOTE_SOURCES,
   CN_SOURCING_CHANNELS,
+  normalizeCnCode,
   SOURCING_INCOTERMS,
   SPEC_MATCH_STATUSES,
 } from '@cvc/shared';
 import { UnprocessableEntityException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
+
+import { checkCompanyFiles, companyFilesSchema } from './cn-company';
 
 const id = z.string().min(1).max(64);
 const short = z.string().max(191);
@@ -21,7 +25,12 @@ const card = z
     productName: z.string().max(500),
     model: short,
     legalNameZh: short,
-    unifiedSocialCreditCode: short,
+    legalNameEn: short.default(''),
+    companyAddress: z.string().max(500).default(''),
+    mainProducts: z.string().max(500).default(''),
+    companyType: z.union([z.enum(CN_COMPANY_TYPES), z.literal('')]).default(''),
+    companyFiles: companyFilesSchema.default([]),
+    unifiedSocialCreditCode: short.transform(normalizeCnCode),
     province: short,
     city: short,
     industrialCluster: short,
@@ -96,14 +105,16 @@ export function protectedDraft(
   return draft.cards.some(
     (c) =>
       (!rights.contacts &&
-        (c.supplierContactName ||
+        (c.companyAddress ||
+          c.companyFiles.length ||
+          c.supplierContactName ||
           c.supplierContactPhone ||
           c.contactWechat ||
           c.websiteUrl ||
           c.source1688Url ||
           c.businessLicenseFileId ||
           c.businessCardFileId)) ||
-      (!rights.costs && (c.unitPriceCny || c.tieredPrices.length)) ||
+      (!rights.costs && (c.companyFiles.length || c.unitPriceCny || c.tieredPrices.length)) ||
       ((!rights.contacts || !rights.costs) && c.quoteAttachmentFileIds.length > 0),
   );
 }
@@ -115,6 +126,7 @@ export async function storeDraft(
   allowed?: string[],
 ) {
   const { cards } = payload.draft;
+  await checkCompanyFiles(tx, userId, cards);
   const ids = [...new Set(cards.flatMap((c) => (c.supplierId ? [c.supplierId] : [])))];
   if (
     (allowed && cards.some((c) => !c.supplierId || !allowed.includes(c.supplierId))) ||

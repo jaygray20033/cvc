@@ -1,3 +1,5 @@
+import type { CnCompanyFile } from '@cvc/shared';
+
 import { apiRequest } from '@/lib/api-client';
 
 export type WarehouseRights = { contacts: boolean; costs: boolean; exportExcel: boolean };
@@ -194,6 +196,10 @@ type DirectoryRow = Pick<
 };
 export type SupplierProfile = Omit<SourcingWarehouseSupplier, 'latestQuote' | 'quotes'> & {
   rights: WarehouseRights;
+  companyAddress?: string | null;
+  legalNameEn?: string | null;
+  companyType?: string | null;
+  mainProducts?: string | null;
   assessment: string | null;
   library: null | {
     certificates: string | null;
@@ -234,6 +240,7 @@ export type SupplierProfile = Omit<SourcingWarehouseSupplier, 'latestQuote' | 'q
       | 'leadTimeDays'
       | 'validUntil'
     > & {
+      companyFiles?: CnCompanyFile[] | null;
       quoteAttachmentFileIds: string[];
       warehouseProduct: {
         id: string;

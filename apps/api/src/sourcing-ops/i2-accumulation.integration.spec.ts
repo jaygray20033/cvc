@@ -33,6 +33,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
       const card = await document(f.cn.id);
       const attachment = await document(f.cn.id);
       const profile = {
+        ...f.company(),
         legalNameZh: f.supplierName,
         displayNameVi: 'Xưởng ' + f.key,
         province: '广东',
@@ -52,7 +53,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
       const option = {
         ...profile,
         sourceChannel: '1688',
-        unifiedSocialCreditCode: f.key,
+        unifiedSocialCreditCode: f.company().unifiedSocialCreditCode.toLowerCase(),
         unitPriceCny: '12.0001',
         quantity: 200,
         unit: '个',
@@ -93,7 +94,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         tieredPrices: tiers,
         warehouseSupplier: {
           ...profile,
-          unifiedSocialCreditCode: f.key.toUpperCase(),
+          unifiedSocialCreditCode: f.company().unifiedSocialCreditCode,
           firstSourceChannel: '1688',
         },
         warehouseProduct: {
@@ -158,8 +159,9 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
     const f = await createSourcingFixture();
     try {
       const { taskPath } = await f.prepareQuote();
-      const code = 'A' + f.key.toUpperCase();
+      const code = f.company().unifiedSocialCreditCode;
       const basic = {
+        ...f.company(),
         legalNameZh: f.supplierName,
         quantity: 200,
         unitPriceCny: '17.9801',
@@ -182,13 +184,13 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
       );
       await send(taskPath, [
         { ...basic, sourceChannel: '1688', unifiedSocialCreditCode: code },
-        { ...basic, sourceChannel: 'ALIBABA', unifiedSocialCreditCode: 'B' + code },
+        { ...basic, sourceChannel: 'ALIBABA', unifiedSocialCreditCode: 'B' + code.slice(1) },
       ]).expect(200);
       const original = await f.prisma.warehouseSupplier.findUniqueOrThrow({
         where: { unifiedSocialCreditCode: code },
       });
       const other = await f.prisma.warehouseSupplier.findUniqueOrThrow({
-        where: { unifiedSocialCreditCode: 'B' + code },
+        where: { unifiedSocialCreditCode: 'B' + code.slice(1) },
       });
       expect(original.identityReviewRequired).toBe(false);
       expect(other).toMatchObject({
@@ -203,7 +205,9 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         quantity: 300,
         unitPriceCny: '16.0001',
       };
-      await send(next.taskPath, [{ ...linked, unifiedSocialCreditCode: 'B' + code }]).expect(409);
+      await send(next.taskPath, [
+        { ...linked, unifiedSocialCreditCode: 'B' + code.slice(1) },
+      ]).expect(409);
       await send(next.taskPath, [linked]).expect(200);
       const last = await f.prepareQuote();
       await send(last.taskPath, [
@@ -252,6 +256,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
     try {
       const { id, taskPath } = await f.prepareQuote();
       const option = {
+        ...f.company(),
         legalNameZh: f.supplierName,
         sourceChannel: '1688',
         quantity: 200,

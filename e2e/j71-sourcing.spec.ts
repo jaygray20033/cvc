@@ -213,6 +213,18 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
               },
               {
                 sourceChannel: '1688',
+                companyType: 'MANUFACTURER',
+                companyAddress: '古镇12',
+                mainProducts: 'LED',
+                province: '广东',
+                city: '中山',
+                contactName: '王',
+                contactWechat: 'wx-test',
+                unifiedSocialCreditCode: (
+                  'Q' +
+                  mode[0] +
+                  qa.tag.replace(/[^a-z0-9]/gi, '').slice(-16)
+                ).padEnd(18, 'A'),
                 legalNameZh: '灯具厂 ' + qa.tag + ' ' + mode,
                 unitPriceCny: '12.02',
                 quantity: 200,

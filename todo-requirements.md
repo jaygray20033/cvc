@@ -14,14 +14,14 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | [K2](#k2) | Sales Việt Nam tiếp nhận và chuyển phiếu    |           6/6 |
 | [K3](#k3) | Trao đổi VN ↔ TQ và bổ sung phiếu           |           4/4 |
 | [K4](#k4) | Không gian làm việc và công cụ tìm nguồn TQ |           6/6 |
-| [K5](#k5) | Từng phương án TQ và bàn giao về Việt Nam   |          0/11 |
+| [K5](#k5) | Từng phương án TQ và bàn giao về Việt Nam   |          1/11 |
 | [K6](#k6) | Sales VN kiểm tra và duyệt từng NCC         |           0/5 |
 | [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           0/6 |
 | [K8](#k8) | Phía khách, thông báo và tương thích        |           0/4 |
 | [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           0/4 |
-| **Tổng**  | **10 nhóm**                                 |     **24/54** |
+| **Tổng**  | **10 nhóm**                                 |     **25/54** |
 
-**Đã hoàn thành K4.6. Tiếp theo là K5.1.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
+**Đã hoàn thành K5.1. Tiếp theo là K5.2.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
 
 - **P0** — Phải có để luồng chính chạy đúng, bảo vệ dữ liệu và tránh gửi nhầm.
 - **P1** — Hoàn thiện công cụ, giao diện và vận hành. Vẫn thuộc phạm vi nghiệm thu.
@@ -125,7 +125,7 @@ Chủ dự án xác nhận 8/8 ngày 24/12/2026. Xem [bảng quyền, ngoại l�
 
 ## K5 · Từng phương án TQ và bàn giao về Việt Nam
 
-- [ ] **K5.1 · P0 · A — Hồ sơ doanh nghiệp** (TQ 11–13). Bắt buộc tên pháp lý tiếng Trung, mã 18 ký tự chữ và số được chuẩn hóa in hoa, loại hình, tỉnh, thành phố, địa chỉ, sản phẩm chính, đầu mối, điện thoại hoặc WeChat và kênh tìm lần này. Hỗ trợ tên Anh, năm thành lập, quy mô, khu công nghiệp, chứng chỉ, website và link 1688. Tách 4 nhóm tệp gồm giấy phép, danh thiếp hoặc chứng cứ, PDF năng lực, ảnh nhà xưởng. Cho bỏ tệp chọn nhầm trước khi lưu. [Áp dụng Q6](#chot).
+- [x] **K5.1 · P0 · A — Hồ sơ doanh nghiệp** (TQ 11–13). Bắt buộc tên pháp lý tiếng Trung, mã 18 ký tự chữ và số được chuẩn hóa in hoa, loại hình, tỉnh, thành phố, địa chỉ, sản phẩm chính, đầu mối, điện thoại hoặc WeChat và kênh tìm lần này. Hỗ trợ tên Anh, năm thành lập, quy mô, khu công nghiệp, chứng chỉ, website và link 1688. Tách 4 nhóm tệp gồm giấy phép, danh thiếp hoặc chứng cứ, PDF năng lực, ảnh nhà xưởng. Cho bỏ tệp chọn nhầm trước khi lưu. [Áp dụng Q6](#chot). [Hồ sơ, giới hạn với NCC cũ và kiểm thử](docs/k5-1-cn-company.md).
 - [ ] **K5.2 · P0 · A — Định danh và nguồn** (TQ 11–13). So trùng tức thì và kiểm lại lúc lưu với cả kho và các thẻ cùng phiếu. Trùng tên thì cảnh báo, trùng mã thì khóa hoàn tất A đến khi liên kết đúng hoặc sửa. Liên kết điền chỗ thiếu và khôi phục đúng tên, mã pháp lý. Đúng định dạng chưa đồng nghĩa đã xác minh. Lưu riêng nguồn đầu tiên, trạng thái TTH, kênh lần này và danh sách kênh đã tra. Ghi URL, khu/sạp hoặc tên hội chợ/gian hàng tương ứng. Giữ “Liên hệ lại trực tiếp” theo J5.2, tránh tính thành nguồn 1 hay lần tìm mới. [Áp dụng Q7](#chot).
 - [ ] **K5.3 · P0 · B — Sản phẩm thực tế so với yêu cầu** (TQ 14). Hiện hai cột theo từng thông số động, tên sản phẩm, model, thương hiệu. Cho sao chép yêu cầu sau cảnh báo ghi đè, tính lại khác biệt và bỏ xác nhận cũ. Thử với 9 dòng mẫu và số dòng khác. Dòng trống hoặc chưa biết không được coi là khớp. Khác kể cả tốt hơn phải giải thích, nêu phương án thay thế và xác nhận lại với NCC. Cần ít nhất một ảnh sản phẩm, hỗ trợ catalogue, tài liệu kỹ thuật, video hoặc link. Không sửa phiếu gốc. [Áp dụng Q6](#chot).
 - [ ] **K5.4 · P0 · C — Giá, MOQ và bậc số lượng** (TQ 15). Nhập giá CNY thực tế dương, lượng và MOQ dương, lượng ≥ MOQ, đơn vị, thuế, hiệu lực. Bậc nếu có phải tăng, không chồng, chỉ bậc cuối được mở và có bậc phủ lượng báo. Khi giá khác bậc tương ứng, chặn đến khi sửa hoặc áp dụng bậc. Hiện lại tổng ngay bằng Decimal. Thử 10.000 × 4,80 = 48.000 CNY rồi áp dụng 4,50 = 45.000 CNY. Không tự cộng thuế hoặc vận chuyển. [Áp dụng Q7](#chot).
@@ -233,5 +233,6 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 26/12/2026 | K4.4         | Codex     | Đạt        | [41/41 ca API và nghiệp vụ, 27/27 ca giao diện, 2/2 luồng Chromium, bốn tab kho NCC](docs/k4-4-cn-warehouse.md)                 | feat/k4-4-cn-warehouse · tiếp theo K4.5         |
 | 26/12/2026 | K4.5         | Codex     | Đạt        | [20/20 ca API và nghiệp vụ, 27/27 ca giao diện, 2/2 luồng Chromium, mẫu VI/ZH và hỏi VN](docs/k4-5-cn-inquiry.md)               | feat/k4-5-cn-inquiry · tiếp theo K4.6           |
 | 26/12/2026 | K4.6         | Codex     | Đạt        | [21/21 ca API và nghiệp vụ, 28/28 ca giao diện, 2/2 luồng Chromium, khôi phục thẻ và tệp](docs/k4-6-cn-drafts.md)               | feat/k4-6-cn-drafts · tiếp theo K5.1            |
+| 26/12/2026 | K5.1         | Codex     | Đạt        | [28/28 ca API và nghiệp vụ, 28/28 ca giao diện, 2/2 luồng Chromium, 4 nhóm tệp](docs/k5-1-cn-company.md)                        | feat/k5-1-cn-company · tiếp theo K5.2           |
 
 **Điều kiện tick** — Đạt tiêu chí của mã, có bằng chứng và đã xử lý điểm cần chốt liên quan. Với mã triển khai, chạy lint, typecheck và test liên quan trong Docker, cập nhật tài liệu nếu đổi API hoặc dữ liệu, ghi commit riêng kèm mã. Với mã phân tích hoặc nghiệm thu, gắn biên bản hoặc kết quả đối chiếu. Ghi riêng mốc lên production sau khi triển khai và kiểm tra thực tế.
