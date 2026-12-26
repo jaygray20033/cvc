@@ -13,6 +13,7 @@ describeSourcingDb('K5.2 supplier identity', () => {
         sourceNote: 'https://shop.1688.com',
         quantity: 200,
         product: f.product,
+        ...f.pricing,
         unitPriceCny: '4.6',
       };
       const send = (path: string, options: object[], channels = ['1688', 'ALIBABA']) =>
@@ -72,6 +73,7 @@ describeSourcingDb('K5.2 supplier identity', () => {
         sourceChannel: 'DIRECT_RECONTACT',
         quantity: 200,
         product: f.product,
+        ...f.pricing,
         unitPriceCny: '8.30',
         model: opt.model,
       };

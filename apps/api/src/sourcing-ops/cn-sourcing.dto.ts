@@ -1,4 +1,5 @@
 import {
+  checkCnPricing,
   CN_COMPANY_TYPES,
   CN_QUOTE_SOURCES,
   CN_SOURCING_CHANNELS,
@@ -141,14 +142,14 @@ export const cnSupplierOptionSubmissionSchema = z
     legalVerificationConfirmed: z.boolean().default(false),
     sourceChannel: z.enum(CN_QUOTE_SOURCES),
     sourceNote: z.string().trim().max(300).optional(),
-    validUntil: z.string().date().optional(),
+    validUntil: z.string().date(),
     unitPriceCny: cnQuotePriceSchema,
     tieredPrices: z.array(tieredCnyPriceItemSchema).max(10).optional(),
     quantity: z.number().int().min(1).max(100_000_000),
-    unit: z.string().trim().min(1).max(32).default('pcs'),
-    moq: z.number().int().min(1).max(100_000_000).default(1),
+    unit: z.string().trim().min(1).max(32),
+    moq: z.number().int().min(1).max(100_000_000),
     incoterms: z.enum(SOURCING_INCOTERMS).default('EXW'),
-    taxIncluded: z.boolean().default(false),
+    taxIncluded: z.boolean(),
     leadTimeDays: z.number().int().min(1).max(365).optional(),
     warrantyTerms: z.string().trim().max(300).optional(),
     revisionReview: z
@@ -168,6 +169,20 @@ export const cnSupplierOptionSubmissionSchema = z
       .transform((ids) => [...new Set(ids)]),
   })
   .superRefine((opt, ctx) => {
+    const messages = {
+      invalidAmount: ['unitPriceCny', 'Đơn giá, lượng báo và MOQ phải dương.'],
+      belowMoq: ['quantity', 'Lượng báo thấp hơn MOQ.'],
+      missingUnit: ['unit', 'Cần đơn vị báo giá.'],
+      missingTax: ['taxIncluded', 'Cần xác định thuế.'],
+      invalidDate: ['validUntil', 'Ngày hiệu lực không hợp lệ hoặc đã hết hạn.'],
+      invalidTiers: ['tieredPrices', 'Các bậc phải tăng, không chồng lấn và chỉ bậc cuối được mở.'],
+      uncovered: ['tieredPrices', 'Không có bậc phủ lượng báo.'],
+      mismatch: ['unitPriceCny', 'Đơn giá không khớp bậc áp dụng.'],
+    };
+    for (const error of checkCnPricing(opt).issues) {
+      const [field, message] = messages[error];
+      ctx.addIssue({ code: 'custom', path: [field], message });
+    }
     if (opt.existingWarehouseSupplierId) return;
     const result = companyRequired.safeParse(opt);
     if (!result.success) for (const issue of result.error.issues) ctx.addIssue(issue);

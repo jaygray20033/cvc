@@ -118,7 +118,7 @@ export interface OptionDraftState {
   unit: string;
   moqRaw: string;
   incoterms: SourcingIncotermsCode;
-  taxIncluded: boolean;
+  taxIncluded: boolean | null;
   leadTimeDaysRaw: string;
   warrantyTerms: string;
   reviewB?: string;
@@ -325,7 +325,7 @@ export interface CnSupplierOptionSubmissionPayload {
   legalVerificationConfirmed: boolean;
   sourceChannel: CnQuoteSource;
   sourceNote?: string;
-  validUntil?: string;
+  validUntil: string;
   unitPriceCny: string;
   tieredPrices?: TieredCnyPrice[];
   quantity: number;

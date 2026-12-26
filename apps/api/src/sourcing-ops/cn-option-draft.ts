@@ -58,7 +58,7 @@ const card = z
     unit: short,
     moqRaw: raw,
     incoterms: z.enum(SOURCING_INCOTERMS),
-    taxIncluded: z.boolean(),
+    taxIncluded: z.boolean().nullable(),
     leadTimeDaysRaw: raw,
     warrantyTerms: z.string().max(2000),
     reviewB: id.optional(),

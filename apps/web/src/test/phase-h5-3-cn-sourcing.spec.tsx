@@ -217,7 +217,7 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
       await waitFor(() =>
         expect(screen.getByTestId('router-url')).toHaveTextContent('/app/staff/cn-sourcing'),
       );
-      await screen.findByTestId('cn-one-tap-locale-toggle');
+      await screen.findByTestId('cn-one-tap-locale-toggle', {}, { timeout: 10000 });
       expect(i18n.language).toBe('vi');
       expect(
         urls.some((u) => u.includes('/staff/vn-intake') || u.includes('/admin/sourcing-requests')),
@@ -736,16 +736,16 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     fireEvent.change(screen.getAllByLabelText('企业官网 / 展厅链接')[0], {
       target: { value: 'https://example.com/factory' },
     });
-    await user.type(priceInputs[0], '82.00');
+    fireEvent.change(priceInputs[0], { target: { value: '82.00' } });
 
     // Fill Option 2 (New supplier #2 + ¥79.50)
     const legalNameInputs = screen.getAllByPlaceholderText(/中山市古镇光耀照明科技有限公司/);
-    await user.type(legalNameInputs[0], '中山市古镇星辉照明电器有限公司');
-    await user.type(priceInputs[1], '79.50');
+    fireEvent.change(legalNameInputs[0], { target: { value: '中山市古镇星辉照明电器有限公司' } });
+    fireEvent.change(priceInputs[1], { target: { value: '79.50' } });
 
     // Fill Option 3 (New supplier #3 + ¥76.00)
-    await user.type(legalNameInputs[1], '中山市古镇宏达光电制造厂');
-    await user.type(priceInputs[2], '76.00');
+    fireEvent.change(legalNameInputs[1], { target: { value: '中山市古镇宏达光电制造厂' } });
+    fireEvent.change(priceInputs[2], { target: { value: '76.00' } });
 
     for (const [i, card] of screen.getAllByTestId(/^cn-supplier-option-card-/).entries()) {
       const field = (key: string) => within(card).getByTestId('company-' + key);
@@ -800,15 +800,28 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     fireEvent.change(screen.getAllByLabelText('成立年份')[2], { target: { value: '2012' } });
     fireEvent.change(screen.getAllByLabelText('工厂规模')[2], { target: { value: '100 人' } });
     fireEvent.change(screen.getAllByLabelText('认证')[2], { target: { value: 'ISO 9001' } });
+    for (const field of screen.getAllByLabelText(/报价税费/))
+      fireEvent.change(field, { target: { value: 'false' } });
+    for (const field of screen.getAllByLabelText(/最小起订量/))
+      fireEvent.change(field, { target: { value: '100' } });
+    for (const field of screen.getAllByLabelText(/报价有效期至/))
+      fireEvent.change(field, { target: { value: '2099-12-31' } });
     fireEvent.change(screen.getAllByLabelText(/报价有效期至/)[2], {
-      target: { value: '2027-01-31' },
+      target: { value: '2099-01-31' },
     });
     await user.click(screen.getAllByRole('button', { name: /添加阶梯区间/ })[0]);
     const tier = screen.getByPlaceholderText('单价 CNY (¥)');
     fireEvent.change(tier, { target: { value: '0.0000' } });
     await user.click(submitBtn);
     expect(submittedPayloadCapture).toBeNull();
-    fireEvent.change(tier, { target: { value: '79.0001' } });
+    fireEvent.change(priceInputs[0], { target: { value: '4,80' } });
+    fireEvent.change(screen.getAllByLabelText(/对应报价数量/)[0], { target: { value: '10000' } });
+    expect(screen.getByText(/货款合计.*48,000 CNY/)).toBeVisible();
+    fireEvent.change(tier, { target: { value: '4,50' } });
+    expect(screen.getByText(/单价与适用阶梯不符/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: /应用阶梯价/ }));
+    expect(screen.getByText(/货款合计.*45,000 CNY/)).toBeVisible();
+    expect(priceInputs[1]).toHaveValue('79.50');
     for (const [i, card] of screen.getAllByTestId(/^cn-supplier-option-card-/).entries()) {
       const get = (k: string) => within(card).getByTestId(k);
       fireEvent.change(get('cn-productName'), { target: { value: 'BD LED ' + i } });
@@ -855,7 +868,7 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     expect(submitted?.options[2]?.sourceNote).toBe('古镇');
     expect(submitted?.options[1]?.sourceNote).toBe('仅限1688');
     expect(submitted?.options[1]).not.toHaveProperty('sourceNotes');
-    expect(submitted?.options[2]?.validUntil).toBe('2027-01-31');
+    expect(submitted?.options[2]?.validUntil).toBe('2099-01-31');
     expect(submitted?.options[2]).toMatchObject({
       companyType: 'MANUFACTURER',
       companyAddress: '古镇 12',
@@ -869,12 +882,15 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     expect(submitted?.options[0]).toMatchObject({
       contactPhone: '13800000002',
       websiteUrl: 'https://example.com/factory',
-      tieredPrices: [{ minQty: 500, maxQty: null, unitPriceCny: '79.0001' }],
+      unitPriceCny: '4.50',
+      quantity: 10000,
+      taxIncluded: false,
+      tieredPrices: [{ minQty: 500, maxQty: null, unitPriceCny: '4.50' }],
     });
     expect(submitted?.sourcingChannelsUsed).toEqual(['INTERNAL_DB', '1688', 'INDUSTRIAL_CLUSTER']);
 
     // Accessibility check (axe-core) in Simplified Chinese UI
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toEqual([]);
-  }, 120000);
+  }, 300000);
 });

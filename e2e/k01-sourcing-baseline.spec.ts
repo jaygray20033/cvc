@@ -731,6 +731,9 @@ async function runJourney(withRequests: boolean) {
       legalNameZh: '灯具厂 ' + qa.tag + ' ' + i,
       unitPriceCny: ['4.50', '4.18', '4.72'][i],
       quantity: 10000,
+      unit: 'pcs',
+      taxIncluded: false,
+      validUntil: '2099-12-31',
       moq: [100, 500, 1000][i],
       leadTimeDays: [15, 18, 12][i],
       incoterms: i === 2 ? 'FOB' : 'EXW',
@@ -898,7 +901,7 @@ async function runJourney(withRequests: boolean) {
       {
         expectedVersion: (await cn.api<{ task: { version: string } }>(task)).task.version,
         sourcingChannelsUsed: sources,
-        options: [{ ...options[0], unitPriceCny: '4.70' }],
+        options: [{ ...options[0], tieredPrices: [], unitPriceCny: '4.70' }],
       },
       409,
     );
@@ -973,7 +976,7 @@ async function runJourney(withRequests: boolean) {
       {
         expectedVersion: (await cn.api<{ task: { version: string } }>(task)).task.version,
         sourcingChannelsUsed: sources,
-        options: [{ ...options[0], unitPriceCny: '4.90' }],
+        options: [{ ...options[0], tieredPrices: [], unitPriceCny: '4.90' }],
       },
       422,
     );

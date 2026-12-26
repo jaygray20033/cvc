@@ -2,6 +2,7 @@ import {
   CN_COMPANY_GROUPS,
   CN_COMPANY_TYPES,
   cnCompanyMime,
+  cnQuoteToday,
   normalizeCnCode,
   validCnCode,
 } from '@cvc/shared';
@@ -53,6 +54,7 @@ import { useRealtimeSubscription } from '@/lib/realtime';
 import { bilingualUnit, formatSpec } from '@/lib/spec-unit';
 
 import { channelSites, searchAreas } from '../cn-area-search';
+import { evaluatePricing } from '../cn-pricing';
 import {
   type CnQueueStageFilter,
   cnSourcingApi,
@@ -121,11 +123,11 @@ function createEmptyOptionDraft(
     businessCardName: '',
     legalVerificationConfirmed: false,
     unitPriceCny: '',
-    quantityRaw: defaultQuantity ? String(defaultQuantity) : '100',
+    quantityRaw: defaultQuantity ? String(defaultQuantity) : '',
     unit: defaultUnit || 'pcs',
-    moqRaw: '100',
+    moqRaw: '',
     incoterms: 'EXW',
-    taxIncluded: false,
+    taxIncluded: null,
     leadTimeDaysRaw: '15',
     warrantyTerms: '',
     specMatchStatus: 'EXACT_MATCH',
@@ -964,25 +966,20 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               ' · ' +
               t('cnSourcing.requireSource'),
           );
-        if ((!hasExisting && !hasNewName) || !isCnQuotePrice(opt.unitPriceCny.trim())) {
+        if (!hasExisting && !hasNewName)
           throw new Error(t('cnSourcing.validationSupplierRequired'));
-        }
+        const pricing = evaluatePricing(opt);
         if (
-          !validQuantity(Number(opt.quantityRaw)) ||
-          !validQuantity(Number(opt.moqRaw)) ||
-          (opt.leadTimeDaysRaw.trim() && !validQuantity(Number(opt.leadTimeDaysRaw), 365)) ||
-          opt.tieredPrices.length > 10 ||
-          opt.tieredPrices.some(
-            (tier) =>
-              !validQuantity(tier.minQty) ||
-              (tier.maxQty != null && (!validQuantity(tier.maxQty) || tier.maxQty < tier.minQty)) ||
-              !isCnQuotePrice(tier.unitPriceCny.trim()),
-          )
+          pricing.issues.length ||
+          opt.taxIncluded === null ||
+          (opt.leadTimeDaysRaw.trim() && !validQuantity(Number(opt.leadTimeDaysRaw), 365))
         )
           throw new Error(
             t('cnSourcing.optionCardHeading', { index: index + 1 }) +
               ' · ' +
-              t('cnSourcing.invalidQuoteDetails'),
+              (pricing.issues.length
+                ? t(`cnSourcing.${pricing.issues[0]}`)
+                : t('cnSourcing.invalidQuoteDetails')),
           );
         const comparison = evaluateProduct(opt, original?.specifications ?? []);
         if (!comparison.ready || !comparison.product.confirmed)
@@ -1023,7 +1020,6 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           certificationsSummary: opt.certificationsSummary.trim() || undefined,
           sourceChannel: opt.sourceChannel,
           sourceNote: opt.sourceNotes[opt.sourceChannel]?.trim() || undefined,
-          validUntil: opt.validUntil || undefined,
           source1688Url: opt.source1688Url.trim() || undefined,
           websiteUrl: opt.websiteUrl.trim() || undefined,
           contactName: opt.contactName.trim() || undefined,
@@ -1032,14 +1028,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           businessLicenseFileId: opt.businessLicenseFileId ?? undefined,
           businessCardFileId: opt.businessCardFileId ?? undefined,
           legalVerificationConfirmed: opt.legalVerificationConfirmed,
-          unitPriceCny: opt.unitPriceCny.trim(),
-          tieredPrices: opt.tieredPrices.map((tier) => ({
-            ...tier,
-            unitPriceCny: tier.unitPriceCny.trim(),
-          })),
-          quantity: Number(opt.quantityRaw),
-          unit: opt.unit.trim() || 'pcs',
-          moq: Number(opt.moqRaw),
+          ...pricing.input,
           incoterms: opt.incoterms,
           taxIncluded: opt.taxIncluded,
           leadTimeDays: opt.leadTimeDaysRaw.trim() ? Number(opt.leadTimeDaysRaw) : undefined,
@@ -1229,8 +1218,9 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const tools = ['clusters', 'channels', 'warehouse', 'inquiry', 'ask'];
   const entries = optionsDraft.map((opt, index) => {
     const name = opt.mode === 'NEW' ? opt.legalNameZh.trim() : opt.existingSupplier?.legalNameZh;
-    const price = isCnQuotePrice(opt.unitPriceCny.trim())
-      ? formatMoney(opt.unitPriceCny.trim(), 'CNY', i18n.language, 4)
+    const pricing = evaluatePricing(opt);
+    const price = isCnQuotePrice(pricing.input.unitPriceCny)
+      ? formatMoney(pricing.input.unitPriceCny, 'CNY', i18n.language, 4)
       : '—';
     const checks = [
       ['supplier', !!name && name.length >= 2 && companyReady(opt) && !identities[index].blocked],
@@ -1238,12 +1228,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         'source',
         !!opt.sourceChannel && quoteSources(opt, checkedChannels).includes(opt.sourceChannel),
       ],
-      [
-        'price',
-        price !== '—' &&
-          validQuantity(Number(opt.quantityRaw)) &&
-          validQuantity(Number(opt.moqRaw)),
-      ],
+      ['price', !pricing.issues.length],
       [
         'match',
         !!name &&
@@ -1254,7 +1239,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       ],
     ] as const;
     const absent = checks.filter(([, ok]) => !ok).map(([key]) => key);
-    return { opt, index, name, price, absent, percent: 100 - 25 * absent.length };
+    return { opt, pricing, index, name, price, absent, percent: 100 - 25 * absent.length };
   });
   const active = entries.find((r) => r.opt.uid === focused) ?? entries[0];
   const jump = (uid: string, field?: string) => {
@@ -2380,7 +2365,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     </Button>
                   )}
                 </nav>
-                {optionsDraft.map((opt, idx) => (
+                {entries.map(({ opt, pricing, index: idx }) => (
                   <div
                     key={opt.uid}
                     id={opt.uid}
@@ -2890,7 +2875,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         )}
                       </FormField>
 
-                      <FormField label={t('cnSourcing.unitLabel')}>
+                      <FormField label={t('cnSourcing.unitLabel')} required>
                         {(props) => (
                           <Input
                             {...props}
@@ -2901,7 +2886,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         )}
                       </FormField>
 
-                      <FormField label={t('cnSourcing.moqLabel')}>
+                      <FormField label={t('cnSourcing.moqLabel')} required>
                         {(props) => (
                           <Input
                             {...props}
@@ -2933,11 +2918,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         )}
                       </FormField>
 
-                      <FormField label={t('cnSourcing.validUntil')}>
+                      <FormField label={t('cnSourcing.validUntil')} required>
                         {(props) => (
                           <Input
                             {...props}
                             type="date"
+                            min={cnQuoteToday()}
                             value={opt.validUntil}
                             disabled={!canEdit}
                             onChange={(e) => updateOption(idx, { validUntil: e.target.value })}
@@ -2973,12 +2959,51 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       </FormField>
                     </div>
 
-                    <Checkbox
-                      disabled={!canEdit}
-                      checked={opt.taxIncluded}
-                      onChange={(e) => updateOption(idx, { taxIncluded: e.target.checked })}
-                      label={t('cnSourcing.taxIncludedCheckboxLabel')}
-                    />
+                    <FormField label={t('cnSourcing.quoteTax')} required>
+                      {(props) => (
+                        <Select
+                          {...props}
+                          disabled={!canEdit}
+                          value={opt.taxIncluded == null ? '' : String(opt.taxIncluded)}
+                          onChange={(e) =>
+                            updateOption(idx, {
+                              taxIncluded: e.target.value === '' ? null : e.target.value === 'true',
+                            })
+                          }
+                          options={[
+                            { value: '', label: '—' },
+                            { value: 'true', label: t('vnIntake.warehouseTaxIncluded') },
+                            { value: 'false', label: t('vnIntake.warehouseTaxExcluded') },
+                          ]}
+                        />
+                      )}
+                    </FormField>
+                    <div
+                      className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm"
+                      aria-live="polite"
+                    >
+                      <p className="font-semibold break-words">
+                        {t('cnSourcing.goodsTotal')} ·{' '}
+                        {pricing.total ? formatMoney(pricing.total, 'CNY', i18n.language, 4) : '—'}
+                      </p>
+                      {pricing.issues.map((issue) => (
+                        <p className="text-red-700" key={issue}>
+                          {t(`cnSourcing.${issue}`)}
+                        </p>
+                      ))}
+                      {canEdit && pricing.issues.includes('mismatch') && pricing.applicable && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() =>
+                            updateOption(idx, { unitPriceCny: pricing.applicable!.unitPriceCny })
+                          }
+                        >
+                          {t('cnSourcing.applyTier')} ·{' '}
+                          {formatMoney(pricing.applicable.unitPriceCny, 'CNY', i18n.language, 4)}
+                        </Button>
+                      )}
+                    </div>
 
                     {/* Tiered CNY Pricing */}
                     <div className="space-y-2">
@@ -2988,6 +3013,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         </span>
                         {canEdit ? (
                           <Button
+                            disabled={opt.tieredPrices.length >= 10}
+                            type="button"
                             size="sm"
                             variant="ghost"
                             onClick={() =>
@@ -3048,6 +3075,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           <div className="sm:col-span-3">
                             <Input
                               disabled={!canEdit}
+                              inputMode="decimal"
                               aria-label={`${t('cnSourcing.tierPriceCnyPlaceholder')} ${tIdx + 1}`}
                               placeholder={t('cnSourcing.tierPriceCnyPlaceholder')}
                               value={tier.unitPriceCny}

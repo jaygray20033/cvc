@@ -135,6 +135,7 @@ export async function createSourcingFixture(
     });
     return { id: row.id, name: 'lamp.png', group: 'photo' };
   }
+  const pricing = { unit: 'pcs', moq: 1, taxIncluded: false, validUntil: '2099-12-31' };
   const product = {
     title: '测试灯',
     brand: '',
@@ -233,6 +234,7 @@ export async function createSourcingFixture(
               : { legalNameZh: supplierName }),
             contactPhone: '13801057719',
             contactWechat: 'wx-' + key,
+            ...pricing,
             unitPriceCny: price,
             quantity: 200,
           },
@@ -350,6 +352,7 @@ export async function createSourcingFixture(
     cnPath,
     quote,
     company,
+    pricing,
     prepareQuote,
     supplierName,
     supplierNames,

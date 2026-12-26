@@ -30,6 +30,7 @@ describeSourcingDb('H7 warehouse quotes and public data', () => {
                 existingWarehouseSupplierId: target,
                 product: { ...f.product, values: [path === other.taskPath ? '75W' : '200W'] },
                 quantity,
+                ...f.pricing,
                 unit: '个',
                 unitPriceCny,
               },

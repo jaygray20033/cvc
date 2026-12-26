@@ -852,6 +852,7 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
             city: '中山',
             contactWechat: 'wx-test',
             sourceChannel: 'INTERNAL_DB',
+            validUntil: '2099-12-31',
             unitPriceCny: '82.00',
             quantity: 1000,
             unit: '套',
@@ -888,6 +889,7 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
             companyAddress: '古镇 12',
             mainProducts: 'LED',
             sourceChannel: '1688',
+            validUntil: '2099-12-31',
             unitPriceCny: '79.50',
             tieredPrices: [
               { minQty: 500, maxQty: 999, unitPriceCny: '81.00' },
@@ -927,6 +929,7 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
             contactName: '王',
             contactWechat: 'wx-test',
             sourceChannel: 'INDUSTRIAL_CLUSTER',
+            validUntil: '2099-12-31',
             unitPriceCny: '76.00',
             quantity: 1000,
             unit: '套',

@@ -89,6 +89,7 @@ describeSourcingDb('I5.1 admin → VN → CN → supplier warehouse', () => {
         sourceChannel,
         sourceNote: 'i51-private-' + f.key,
         quantity: 200,
+        ...f.pricing,
         unitPriceCny: ['24.3121', '19.2782', '21.9253'][i],
         ...(i === 0 ? { existingWarehouseSupplierId: older.id } : { legalNameZh: names[i - 1] }),
       }));

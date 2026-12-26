@@ -37,6 +37,7 @@ describeSourcingDb('K3.3', () => {
                 contactPhone: '13801057719',
                 contactWechat: 'wx-' + f.key,
                 product: f.product,
+                ...f.pricing,
                 unitPriceCny: '12.00',
                 quantity: 200,
               },

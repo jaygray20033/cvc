@@ -257,6 +257,8 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
         .getByLabel(/最小起订量/)
         .nth(index)
         .fill(index === 0 ? '50' : '60');
+      await card.getByLabel(/报价税费/).selectOption('false');
+      await card.getByLabel(/报价有效期至/).fill('2099-12-31');
       await card.getByTestId('product-confirm').check();
     }
     const submittedQuotes = china.waitForResponse(

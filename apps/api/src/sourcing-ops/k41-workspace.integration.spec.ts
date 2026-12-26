@@ -32,6 +32,7 @@ describeSourcingDb('K4.1 sourcing workspace', () => {
               contactPhone: '13801057719',
               contactWechat: 'wx-' + f.key,
               product: f.product,
+              ...f.pricing,
               unitPriceCny: '5.25',
               quantity: 200,
             },

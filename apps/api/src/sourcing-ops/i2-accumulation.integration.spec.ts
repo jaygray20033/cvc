@@ -49,12 +49,13 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         businessLicenseFileId: license,
         businessCardFileId: card,
       };
-      const tiers = [{ minQty: 500, maxQty: 900, unitPriceCny: '11.0101' }];
+      const tiers = [{ minQty: 100, maxQty: 900, unitPriceCny: '12.0001' }];
       const option = {
         ...profile,
         sourceChannel: '1688',
         unifiedSocialCreditCode: f.company().unifiedSocialCreditCode.toLowerCase(),
         product: f.product,
+        ...f.pricing,
         unitPriceCny: '12.0001',
         quantity: 200,
         unit: '个',
@@ -123,6 +124,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         contactPhone: '13900000000',
         displayNameVi: 'Xưởng mới ' + f.key,
         product: f.product,
+        ...f.pricing,
         unitPriceCny: '10.0002',
         quantity: 800,
         unit: '个',
@@ -167,6 +169,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         legalNameZh: f.supplierName,
         quantity: 200,
         product: f.product,
+        ...f.pricing,
         unitPriceCny: '17.9801',
         leadTimeDays: 8,
         moq: 20,
@@ -207,6 +210,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         sourceChannel: 'DIRECT_RECONTACT',
         quantity: 300,
         product: f.product,
+        ...f.pricing,
         unitPriceCny: '16.0001',
       };
       await send(next.taskPath, [
@@ -270,6 +274,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         sourceChannel: '1688',
         quantity: 200,
         product: f.product,
+        ...f.pricing,
         unitPriceCny: '22.0123',
       };
       const submit = (options: object[]) =>

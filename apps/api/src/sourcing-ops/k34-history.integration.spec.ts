@@ -147,6 +147,7 @@ describeSourcingDb('K3.4', () => {
         legalNameZh: f.supplierName,
         contactPhone: '13801057719',
         contactWechat: 'wx-' + f.key,
+        ...f.pricing,
         unitPriceCny: '12.00',
         quantity: 200,
       };
