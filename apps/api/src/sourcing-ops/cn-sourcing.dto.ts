@@ -245,9 +245,16 @@ export const cnSubmitResultsSchema = z
     expectedVersion: z.string().datetime().optional(),
     sourcingChannelsUsed: checkedChannels.transform(normalizeCnSourcingChannels),
     cnResultNotes: z.string().trim().max(4000).nullable().optional(),
+    remainingDraft: optionDraft.optional(),
     options: z.array(cnSupplierOptionSubmissionSchema).min(1).max(10),
   })
-  .superRefine(({ options, sourcingChannelsUsed }, ctx) => {
+  .superRefine(({ options, sourcingChannelsUsed, remainingDraft }, ctx) => {
+    if (options.length + (remainingDraft?.cards.length ?? 0) > 10)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['remainingDraft'],
+        message: 'Tối đa 10 phương án. / 最多十个方案。',
+      });
     // Compare complete parsed options within this submission only. Different offers
     // from the same factory and subsequent RFQs must retain their own prices.
     const seen = new Set<string>();

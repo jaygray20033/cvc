@@ -19,6 +19,8 @@ import { CnReviewSummary } from './CnVerification';
 import { QuoteSource } from './QuoteSource';
 
 interface Candidate {
+  batch?: { id: string; revision: number; position: number; handoffNotes: string | null } | null;
+  model?: string | null;
   manualReview?: CnManualReview | null;
   fulfillment?: CnFulfillment | null;
   deliveryPlace?: string | null;
@@ -69,9 +71,16 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
   const { pushToast } = useToast();
   const client = useQueryClient();
   const request = detail.customerOriginal;
+  const readOnly = detail.intakeSheet.status === 'PROPOSALS_PUBLISHED';
   const base = `/api/v1/staff/vn-intake/${encodeURIComponent(request.requestId)}`;
   const candidates = useQuery({
-    queryKey: ['staff', 'proposal-candidates', request.requestId],
+    queryKey: [
+      'staff',
+      'proposal-candidates',
+      request.requestId,
+      detail.viewerContext.userId,
+      detail.intakeSheet.version,
+    ],
     queryFn: ({ signal }) => apiRequest<Candidate[]>(base + '/proposal-candidates', { signal }),
   });
   const downloadQuote = useMutation({
@@ -139,7 +148,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
   );
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (review || publish.isPending || publish.isSuccess) return;
+    if (readOnly || review || publish.isPending || publish.isSuccess) return;
     setError('');
     const data = new FormData(event.currentTarget);
     const read = (name: string) => String(data.get(name) ?? '').trim();
@@ -212,17 +221,32 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
               key={q.id}
               className="min-w-0 space-y-2 rounded-lg border border-line p-3 [overflow-wrap:anywhere]"
             >
+              {q.batch && (
+                <div className="text-sm text-teal">
+                  <strong>
+                    {t('cnBatch.batch')} #{q.batch.revision} · {q.batch.position + 1}
+                  </strong>{' '}
+                  {q.model}
+                  {q.batch.handoffNotes && (
+                    <p className="whitespace-pre-wrap">{q.batch.handoffNotes}</p>
+                  )}
+                </div>
+              )}
               <label>
-                <input
-                  type="checkbox"
-                  checked={selected.includes(q.id)}
-                  onChange={(e) => {
-                    if (!e.target.checked) setFiles((prev) => ({ ...prev, [q.id]: [] }));
-                    setSelected(
-                      e.target.checked ? [...selected, q.id] : selected.filter((id) => id !== q.id),
-                    );
-                  }}
-                />{' '}
+                {!readOnly && (
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(q.id)}
+                    onChange={(e) => {
+                      if (!e.target.checked) setFiles((prev) => ({ ...prev, [q.id]: [] }));
+                      setSelected(
+                        e.target.checked
+                          ? [...selected, q.id]
+                          : selected.filter((id) => id !== q.id),
+                      );
+                    }}
+                  />
+                )}{' '}
                 {q.warehouseSupplier.legalNameZh} · {t('buyer.rfq.internalCost')}{' '}
                 {formatMoney(q.unitPriceCny, 'CNY', i18n.language, 4)} · {q.quantity} {q.unit} · MOQ{' '}
                 {q.moq} · {q.incoterms}
@@ -338,9 +362,13 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
           ))}
           {reminder && <p>{t('buyer.rfq.contactReminder', { channels: reminder })}</p>}
           {error && <Notice variant="danger">{error}</Notice>}
-          <Button type="submit" disabled={!selected.length || publish.isPending}>
-            {t('buyer.rfq.reviewOptions')}
-          </Button>
+          {readOnly ? (
+            <Notice variant="info">{t('vnIntake.optionsSent')}</Notice>
+          ) : (
+            <Button type="submit" disabled={!selected.length || publish.isPending}>
+              {t('buyer.rfq.reviewOptions')}
+            </Button>
+          )}
         </form>
         {review && !publish.isSuccess && (
           <section className="space-y-4">

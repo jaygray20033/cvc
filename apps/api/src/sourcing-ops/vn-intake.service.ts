@@ -1251,13 +1251,43 @@ export class VnIntakeService {
       where: { rfqId: requestId },
       orderBy: { quotedAt: 'desc' },
       include: {
+        flowRevisions: {
+          where: { kind: 'CN_HANDOFF' },
+          take: 1,
+          select: {
+            fields: true,
+            members: {
+              take: 1,
+              select: { batchId: true, position: true, batch: { select: { revision: true } } },
+            },
+          },
+        },
         quotedByUser: { select: { profile: { select: { displayName: true } } } },
         warehouseSupplier: true,
       },
     });
     return quotes.map((q) => {
+      const revision = q.flowRevisions[0];
+      const member = revision?.members[0];
+      const fields = revision?.fields;
+      const notes =
+        fields &&
+        typeof fields === 'object' &&
+        !Array.isArray(fields) &&
+        typeof fields.handoffNotes === 'string'
+          ? fields.handoffNotes
+          : null;
       const secrets = supplierSecrets(q);
       return {
+        batch: member
+          ? {
+              id: member.batchId,
+              revision: member.batch.revision,
+              position: member.position,
+              handoffNotes: notes,
+            }
+          : null,
+        model: q.supplierModel,
         id: q.id,
         unitPriceCny: q.unitPriceCny,
         exchangeRateVnd: q.exchangeRateVnd,

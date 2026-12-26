@@ -3362,7 +3362,16 @@ export const en: TranslationShape = {
     original: 'Original quote',
     edit: 'Select a cell to edit that field.',
   },
+  cnBatch: {
+    select: 'Include in this batch',
+    required: 'Select at least one eligible offer.',
+    confirm: 'Send {{count}} offers to Vietnam',
+    sent: 'Sent',
+    batch: 'Handoff batch',
+    remaining: '{{count}} offers remain in the draft',
+  },
   desk: {
+    batch: 'Confirm handoff',
     compare: 'Compare offers',
     ready: 'Ready for handoff',
     sheet: 'Buyer request',

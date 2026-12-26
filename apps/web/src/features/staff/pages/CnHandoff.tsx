@@ -23,6 +23,7 @@ import { CnProgressLinks } from './CnProgress';
 import { CnTermsSummary, evaluateTerms } from './CnTerms';
 
 type Entry = {
+  index?: number;
   opt: OptionDraftState;
   name?: string | null;
   pricing: ReturnType<typeof evaluatePricing>;
@@ -59,7 +60,8 @@ export function CnHandoff({
     amount === null ? '—' : formatMoney(amount, 'CNY', i18n.language, 4);
   const delta = (amount: string | null) =>
     amount && !amount.startsWith('-') && amount !== '0' ? '+' + money(amount) : money(amount);
-  const heading = (i: number) => t('cnSourcing.optionCardHeading', { index: i + 1 });
+  const heading = (i: number) =>
+    t('cnSourcing.optionCardHeading', { index: (entries[i].index ?? i) + 1 });
   const columns = entries.map(({ opt: o, name, pricing, progress }, index) => {
     const diff = cnDifferences(pricing, base.pricing);
     const states = cnProductComparison(rows, o.product?.values ?? []).states;

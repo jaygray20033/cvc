@@ -17,7 +17,10 @@ export type Rights = typeof defaults;
 const key = 'warehouse.required';
 export const RequireWarehouse = (...rights: (keyof Rights)[]) => SetMetadata(key, rights);
 export const WarehouseView = () => SetMetadata('warehouse.view', true);
-export async function warehouseRights(db: PrismaService, user: AccessPayload): Promise<Rights> {
+export async function warehouseRights(
+  db: Pick<PrismaService, 'userRole' | 'warehouseAccess'>,
+  user: AccessPayload,
+): Promise<Rights> {
   if (
     user.role === 'admin' &&
     (await db.userRole.count({ where: { userId: user.sub, role: 'admin_super' } }))
@@ -58,6 +61,7 @@ export function maskWarehouse(value: unknown, rights: Rights): unknown {
         (!rights.costs && costs.has(k)) ||
         k === 'companyFiles' ||
         k === 'fulfillment' ||
+        k === 'handoffNotes' ||
         k === 'manualReview' ||
         k === 'assessment' ||
         k === 'library' ||

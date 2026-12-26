@@ -43,6 +43,7 @@ export async function recordBatch(
   authorId: string,
   target: SourcingAudience,
   items: Item[],
+  pendingOptions = 0,
 ) {
   if (!items.length || (target === 'CN' && items.length !== 1)) staleWrite();
   const time = new Date();
@@ -53,6 +54,13 @@ export async function recordBatch(
     update: { revision: { increment: 1 }, ...(buyer ? { boardVersion: { increment: 1 } } : {}) },
   });
   if (flow.selectedRevisionId) staleWrite();
+  // The lifecycle update serializes batches, including simultaneous tasks for one request.
+  if (
+    target === 'VN' &&
+    (await tx.sourcingFlowOption.count({ where: { requestId } })) + items.length + pendingOptions >
+      10
+  )
+    throw new ConflictException('Tối đa 10 phương án trên phiếu. / 每单最多十个方案。');
   const issues = await tx.sourcingIssue.findMany({
     where: { requestId, OR: [{ replyId: null }, { correctedInId: null }] },
     select: { optionId: true },

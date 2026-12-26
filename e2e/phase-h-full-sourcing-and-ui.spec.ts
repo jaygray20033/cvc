@@ -267,6 +267,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
       await card.getByTestId('product-confirm').check();
       for (const key of ['contact', 'legal', 'price', 'specs', 'capacity', 'terms'])
         await card.getByTestId('cn-check-' + key).check();
+      await card.getByTestId('cn-batch-select').check();
     }
     const submittedQuotes = china.waitForResponse(
       (response) =>
@@ -274,6 +275,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
         new URL(response.url()).pathname === api + cnPath + '/submit-results',
     );
     await china.getByRole('button', { name: '提交寻源结果回越南' }).click();
+    await china.getByTestId('cn-confirm-batch').click();
     expect((await submittedQuotes).ok()).toBe(true);
     const warehousePath = '/staff/sourcing-warehouse';
     const warehouse = await send<{

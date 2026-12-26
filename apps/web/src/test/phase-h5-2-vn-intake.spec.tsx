@@ -482,6 +482,12 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
               warehouseSupplier: { legalNameZh: 'Factory ' + id },
               sourceChannel: '1688',
               sourceNote: 'internal-only',
+              batch: {
+                id,
+                revision: id === 'a' ? 2 : 3,
+                position: 0,
+                handoffNotes: 'internal-batch-' + id,
+              },
               anonymizedSupplierSummary: {
                 province: '广东',
                 factoryScale: '200 人',
@@ -622,6 +628,8 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         const pane = within(document.getElementById('rfq-options')!);
         const labels = viLocale.buyer.rfq;
         for (const box of await pane.findAllByRole('checkbox')) await user.click(box);
+        expect(pane.getByText('internal-batch-a')).toBeVisible();
+        expect(pane.getByText('internal-batch-b')).toBeVisible();
         const prices = pane.getAllByLabelText(/Đơn giá gửi khách/);
         expect(prices).toHaveLength(2);
         for (const price of prices) {
@@ -635,7 +643,9 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         const preview = await pane.findByRole('table');
         expect(preview).toHaveTextContent('56.000');
         expect(preview).toHaveTextContent('广东');
-        expect(preview).not.toHaveTextContent(/internal-only|Factory|11[.,]9281|1688/);
+        expect(preview).not.toHaveTextContent(
+          /internal-batch|internal-only|Factory|11[.,]9281|1688/,
+        );
         expect(within(preview).queryByRole('button')).toBeNull();
         await user.click(pane.getByRole('button', { name: viLocale.common.edit }));
         expect(prices[0]).toHaveValue(16);

@@ -992,6 +992,7 @@ export class CnSourcingService {
         teamCode: true,
         taskKind: true,
         reQuoteContext: true,
+        requestId: true,
         acceptedByCnUserId: true,
         completedAt: true,
         updatedAt: true,
@@ -1054,6 +1055,12 @@ export class CnSourcingService {
                 'Không đủ quyền lưu thông tin kho. / 没有权限保存资料。',
               );
           }
+          if (
+            (await tx.sourcingFlowOption.count({ where: { requestId: meta.requestId } })) +
+              draft.cards.length >
+            10
+          )
+            throw new ConflictException('Tối đa 10 phương án trên phiếu. / 每单最多十个方案。');
           await storeDraft(
             tx,
             taskId,
@@ -1152,14 +1159,18 @@ export class CnSourcingService {
       if (!check.ok) {
         throw new UnprocessableEntityException({ code: check.code, message: check.message });
       }
-    } else if (currentIntakeStatus !== 'CN_QUOTED') {
+    } else if (
+      currentIntakeStatus !== 'CN_QUOTED' &&
+      currentIntakeStatus !== 'PROPOSALS_PUBLISHED'
+    ) {
       throw new UnprocessableEntityException({
         code: 'INVALID_CN_SUBMIT_STATE',
         message: `当前状态 (${currentIntakeStatus}) 不允许提交寻源报价。`,
       });
     }
 
-    editVersion(taskMeta.updatedAt, input.expectedVersion);
+    const nextVersion = editVersion(taskMeta.updatedAt, input.expectedVersion);
+    const remaining = input.remainingDraft;
     const reQuote = reQuoteFor(taskMeta);
     if (
       reQuote &&
@@ -1203,13 +1214,20 @@ export class CnSourcingService {
             acceptedByCnUserId: taskMeta.acceptedByCnUserId,
             teamCode: taskMeta.teamCode,
           },
-          data: { completedAt: now },
+          data: { updatedAt: nextVersion, completedAt: remaining ? null : now },
         });
         if (!claimed.count)
           throw new ConflictException({
             code: 'CN_SUBMISSION_CONFLICT',
             message: 'Phiếu đã được gửi hoặc thay đổi người phụ trách.',
           });
+        const prior = await tx.warehouseQuoteHistory.findMany({
+          where: { cnTaskId: taskId },
+          select: { warehouseSupplierId: true, supplierModel: true },
+        });
+        if (currentIntakeStatus === 'PROPOSALS_PUBLISHED' && !prior.length) staleWrite();
+        if (prior.length + input.options.length + (remaining?.cards.length ?? 0) > 10)
+          throw new ConflictException('Tối đa 10 phương án trên phiếu. / 每单最多十个方案。');
         await checkQuoteFiles(tx, actor.sub, input.options);
 
         await checkCompanyFiles(tx, actor.sub, input.options);
@@ -1481,6 +1499,11 @@ export class CnSourcingService {
           }
 
           if (
+            prior.some(
+              (r) =>
+                r.warehouseSupplierId === supplierId &&
+                (!model || !r.supplierModel || normalizeCnCode(r.supplierModel) === model),
+            ) ||
             resolved.some((r) => r.id === supplierId && (!model || !r.model || r.model === model))
           )
             identityConflict();
@@ -1533,11 +1556,49 @@ export class CnSourcingService {
             taskId,
             quoteId: saved.id,
             fileIds: opt.quoteAttachmentFileIds,
-            fields: opt,
+            fields: { ...opt, handoffNotes: input.cnResultNotes ?? null },
           });
         }
 
-        // 3. Complete CnSourcingTask & advance SourcingIntakeSheet -> CN_QUOTED
+        if (remaining) {
+          const rights = await warehouseRights(tx, actor);
+          const previous = await tx.cnOptionDraft.findUnique({
+            where: { taskId_userId: { taskId, userId: actor.sub } },
+          });
+          if (
+            protectedDraft(remaining, rights) ||
+            (previous && protectedDraft(savedDraft.parse(previous.payload).draft, rights))
+          )
+            throw new ForbiddenException();
+          // A sibling model can remain in the draft when its factory is first saved.
+          const cards = remaining.cards.map((card) => {
+            const match = resolved.find(
+              (r) =>
+                r.code &&
+                r.code === normalizeCnCode(card.unifiedSocialCreditCode) &&
+                normalizeCnCode(r.name) === normalizeCnCode(card.legalNameZh),
+            );
+            if (!match || card.supplierId) return card;
+            return {
+              ...card,
+              linkedUid: undefined,
+              mode: 'EXISTING' as const,
+              supplierId: match.id,
+            };
+          });
+          await storeDraft(
+            tx,
+            taskId,
+            actor.sub,
+            {
+              draft: { ...remaining, cards },
+              channels: input.sourcingChannelsUsed,
+              notes: input.cnResultNotes ?? null,
+            },
+            reQuote?.supplierIds,
+          );
+        }
+        // A partial handoff leaves the task editable. Only confirmed members enter VN history.
         await tx.cnSourcingTask.update({
           where: { id: taskId },
           data: {
@@ -1556,10 +1617,20 @@ export class CnSourcingService {
             claimedByVnUserId: vnRecipientId,
             status: currentIntakeStatus,
           },
-          data: { status: 'CN_QUOTED' },
+          data:
+            currentIntakeStatus === 'PROPOSALS_PUBLISHED'
+              ? { updatedAt: now }
+              : { status: 'CN_QUOTED' },
         });
         if (!advanced.count) throw new ConflictException('Trạng thái phiếu đã thay đổi.');
-        await recordBatch(tx, taskMeta.requestId, actor.sub, 'VN', members);
+        await recordBatch(
+          tx,
+          taskMeta.requestId,
+          actor.sub,
+          'VN',
+          members,
+          remaining?.cards.length,
+        );
         return vnRecipientId
           ? this.notifications.stage(tx, 'sourcing.cn_results_submitted', vnRecipientId, {
               requestId: taskMeta.requestId,
@@ -1590,7 +1661,8 @@ export class CnSourcingService {
         teamCode: taskMeta.teamCode,
         optionCount: input.options.length,
         channels: input.sourcingChannelsUsed,
-        completedAt: now.toISOString(),
+        completedAt: remaining ? null : now.toISOString(),
+        remaining: remaining?.cards.length ?? 0,
       },
     });
 

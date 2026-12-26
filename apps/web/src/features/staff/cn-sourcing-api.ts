@@ -454,6 +454,7 @@ export const cnSourcingApi = {
       expectedVersion: string;
       sourcingChannelsUsed: CnSourcingChannel[];
       cnResultNotes?: string | null;
+      remainingDraft?: CnDraftInput;
       options: CnSupplierOptionSubmissionPayload[];
     },
   ) =>

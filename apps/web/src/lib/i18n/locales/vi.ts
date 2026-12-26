@@ -3353,7 +3353,16 @@ export const vi = {
     original: 'Báo giá gốc',
     edit: 'Chọn ô để trở lại trường cần sửa.',
   },
+  cnBatch: {
+    select: 'Chọn gửi đợt này',
+    required: 'Chọn ít nhất một phương án đủ điều kiện.',
+    confirm: 'Gửi {{count}} phương án về VN',
+    sent: 'Đã gửi',
+    batch: 'Đợt bàn giao',
+    remaining: 'Còn {{count}} phương án trong nháp',
+  },
   desk: {
+    batch: 'Xác nhận đợt bàn giao',
     compare: 'So sánh phương án',
     ready: 'Đủ điều kiện bàn giao',
     sheet: 'Phiếu khách',

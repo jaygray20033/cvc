@@ -59,6 +59,7 @@ import { useRealtimeSubscription } from '@/lib/realtime';
 import { bilingualUnit, formatSpec } from '@/lib/spec-unit';
 
 import { channelSites, searchAreas } from '../cn-area-search';
+import { batchParent, cnDraft } from '../cn-batch';
 import { evaluatePricing } from '../cn-pricing';
 import {
   type CnQueueStageFilter,
@@ -781,15 +782,17 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const [resultNotes, setResultNotes] = useState('');
   const [optionsDraft, setOptionsDraft] = useState<OptionDraftState[]>([]);
   const [conflictBanner, setConflictBanner] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [attempted, setAttempted] = useState(false);
   const identities = useIdentityChecks(optionsDraft);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
 
   const [expectedVersion, setVersion] = useState('');
-  const hydrateFromTask = (data: CnSourcingTaskDetailResponse) => {
+  const hydrateFromTask = (data: CnSourcingTaskDetailResponse, replace = false) => {
     setVersion(data.task.version ?? '');
     setCheckedChannels(data.task.sourcingChannelsUsed);
     setResultNotes(data.task.cnResultNotes ?? '');
-    if (optionsDraft.length === 0) {
+    if (replace || optionsDraft.length === 0) {
       const { requirement, reQuoteSuppliers } = data.task;
       if (data.task.draft) {
         const { cards, active } = data.task.draft;
@@ -866,8 +869,6 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   };
 
   const reviewId = detailQuery.data?.task.reviewRevisionId;
-  const needsReview =
-    !!reviewId && optionsDraft.some((opt) => opt.reviewB !== reviewId || opt.reviewD !== reviewId);
   useEffect(() => {
     if (reviewId && detailQuery.data?.task.version) {
       setVersion(detailQuery.data.task.version);
@@ -924,15 +925,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     mutationFn: () =>
       cnSourcingApi.saveProgress(taskId, {
         expectedVersion,
-        draft: {
-          active: optionsDraft.find((o) => o.uid === focused)?.uid ?? optionsDraft[0].uid,
-          cards: optionsDraft.map(({ existingSupplier, contactName, contactPhone, ...card }) => ({
-            ...card,
-            supplierId: existingSupplier?.id,
-            supplierContactName: contactName,
-            supplierContactPhone: contactPhone,
-          })),
-        },
+        draft: cnDraft(optionsDraft, focused),
         sourcingChannelsUsed: checkedChannels,
         cnResultNotes: resultNotes.trim() || null,
       }),
@@ -950,15 +943,18 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
 
   const submitResultsMutation = useMutation({
     mutationFn: async () => {
+      if (!batchReady || chosen.length !== batch.length) throw new Error(t('cnBatch.required'));
+      const selected = batch.map((e) => e.opt);
+      const rest = optionsDraft.filter((o) => !selected.includes(o));
       if (
         !checkedChannels.length &&
-        optionsDraft.some((opt) => opt.sourceChannel !== 'DIRECT_RECONTACT')
+        selected.some((opt) => opt.sourceChannel !== 'DIRECT_RECONTACT')
       ) {
         throw new Error(t('cnSourcing.validationChannelRequired'));
       }
-      if (needsReview) throw new Error(t('thread.review'));
+
       const payloads: CnSupplierOptionSubmissionPayload[] = [];
-      for (const [index, opt] of optionsDraft.entries()) {
+      for (const { index, opt } of batch) {
         const hasExisting = opt.mode === 'EXISTING' && opt.existingSupplier;
         const hasNewName = opt.mode === 'NEW' && opt.legalNameZh.trim().length >= 2;
         if (
@@ -1024,9 +1020,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           companyFiles: opt.companyFiles,
           existingWarehouseSupplierId: hasExisting ? hasExisting.id : undefined,
           model: opt.model.trim() || undefined,
-          linkedOption: opt.linkedUid
-            ? optionsDraft.findIndex((c) => c.uid === opt.linkedUid)
-            : undefined,
+          linkedOption: batchParent(selected, opt),
           legalNameZh:
             opt.mode === 'NEW' ? opt.legalNameZh.trim() : opt.existingSupplier?.legalNameZh,
           unifiedSocialCreditCode: opt.unifiedSocialCreditCode.trim() || undefined,
@@ -1081,11 +1075,16 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         expectedVersion,
         sourcingChannelsUsed: checkedChannels,
         cnResultNotes: resultNotes.trim() || null,
+        remainingDraft: rest.length ? cnDraft(rest, focused) : undefined,
         options: payloads,
       });
     },
     onSuccess: (res) => {
-      hydrateFromTask(res);
+      setChosen([]);
+      setAttempted(false);
+      closeTool();
+      queryClient.setQueryData(['staff', 'cn-sourcing', 'detail', taskId, me?.id, activeRole], res);
+      hydrateFromTask(res, !res.task.completedAt);
       pushToast(t('cnSourcing.submitSuccessToast'), 'info');
       void queryClient.invalidateQueries({ queryKey: ['staff', 'cn-sourcing'] });
       void detailQuery.refetch();
@@ -1218,8 +1217,10 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     );
   };
 
-  const updateOption = (idx: number, patch: Partial<OptionDraftState>) =>
+  const updateOption = (idx: number, patch: Partial<OptionDraftState>) => {
+    setChosen((prev) => prev.filter((uid) => uid !== optionsDraft[idx]?.uid));
     setOptionsDraft((prev) => prev.map((o, i) => (i === idx ? editCnOption(o, patch) : o)));
+  };
 
   const tools = ['clusters', 'channels', 'warehouse', 'inquiry', 'ask'];
   const entries = optionsDraft.map((opt, index) => {
@@ -1246,6 +1247,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       absent: Object.values(progress.missing).flat(),
     };
   });
+  const batch = entries.filter((e) => chosen.includes(e.opt.uid) && e.progress.ready);
+  const batchReady = canEdit && !task?.draftLocked && !unresolved && batch.length > 0;
   const active = entries.find((r) => r.opt.uid === focused) ?? entries[0];
   const jump = (uid: string, field?: string) => {
     const card = document.getElementById(uid);
@@ -1292,7 +1295,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     if (hit) return selectCard(hit.uid);
     if (isReQuote || lockSupplier) return;
     const empty = blank();
-    if (!empty && optionsDraft.length >= 10) {
+    if (!empty && optionsDraft.length + (task?.submittedQuotes.length ?? 0) >= 10) {
       pushToast(t('cnCards.limit'), 'error');
       return;
     }
@@ -1306,6 +1309,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const removeEntry = entries.find((e) => e.opt.uid === removing);
   const confirmRemoval = () => {
     if (!removeEntry || lockSupplier) return;
+    setChosen((prev) => prev.filter((uid) => uid !== removing));
     const kept = optionsDraft.filter((o) => o.uid !== removing);
     if (!kept.length) kept.push(fresh());
     setOptionsDraft(kept);
@@ -1520,7 +1524,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-ink">
-                        #{idx + 1} · {sq.supplier.legalNameZh}
+                        {t('cnBatch.sent')} · {formatDateTime(sq.quotedAt, i18n.language)} · #
+                        {idx + 1} · {sq.supplier.legalNameZh}
                       </span>
                       <Badge
                         tone={
@@ -2248,20 +2253,35 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                 )}
               </div>
             )}
-            {(tool === 'preview' || tool === 'compare') && canEdit && !task.draftLocked && (
-              <CnHandoff
-                preview={tool === 'preview'}
-                entries={entries}
-                rows={original?.specifications ?? []}
-                channels={checkedChannels}
-                notes={resultNotes}
-                request={[task.requestNo, req.productNameZh || req.productNameVi]
-                  .filter(Boolean)
-                  .join(' · ')}
-                blocked={unresolved > 0}
-                edit={selectCard}
-                close={closeTool}
-              />
+            {(tool === 'preview' || tool === 'compare' || tool === 'batch') &&
+              canEdit &&
+              !task.draftLocked && (
+                <CnHandoff
+                  preview={tool !== 'compare'}
+                  entries={tool === 'batch' ? batch : entries}
+                  rows={original?.specifications ?? []}
+                  channels={checkedChannels}
+                  notes={resultNotes}
+                  request={[task.requestNo, req.productNameZh || req.productNameVi]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  blocked={unresolved > 0}
+                  edit={selectCard}
+                  close={closeTool}
+                />
+              )}
+            {tool === 'batch' && canEdit && (
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <p>{t('cnBatch.remaining', { count: entries.length - batch.length })}</p>
+                <Button
+                  data-testid="cn-confirm-batch"
+                  disabled={!batchReady || lockSupplier || chosen.length !== batch.length}
+                  loading={submitResultsMutation.isPending}
+                  onClick={() => submitResultsMutation.mutate()}
+                >
+                  {t('cnBatch.confirm', { count: batch.length })}
+                </Button>
+              </div>
             )}
           </Modal>
           <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[9rem_minmax(0,1fr)_14rem] 2xl:grid-cols-[10.5rem_minmax(0,1fr)_16rem]">
@@ -2365,7 +2385,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     </Button>
                   )}
                 </nav>
-                {entries.map(({ opt, pricing, index: idx }) => (
+                {entries.map(({ opt, pricing, index: idx, progress }) => (
                   <div
                     key={opt.uid}
                     id={opt.uid}
@@ -2378,6 +2398,25 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       <h4 className="text-sm font-bold text-ink">
                         {t('cnSourcing.optionCardHeading', { index: idx + 1 })}
                       </h4>
+                      {canEdit && (
+                        <label className="flex items-center gap-2 text-sm font-semibold text-teal">
+                          <input
+                            type="checkbox"
+                            data-testid="cn-batch-select"
+                            checked={chosen.includes(opt.uid) && progress.ready}
+                            disabled={lockSupplier || !progress.ready || unresolved > 0}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setChosen((prev) =>
+                                checked
+                                  ? [...prev.filter((uid) => uid !== opt.uid), opt.uid]
+                                  : prev.filter((uid) => uid !== opt.uid),
+                              );
+                            }}
+                          />
+                          {t('cnBatch.select')} · {progress.percent}%
+                        </label>
+                      )}
                       <div className="flex flex-wrap items-center gap-2">
                         {!isReQuote && (
                           <>
@@ -2426,7 +2465,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       link={(s, parent) => updateOption(idx, linkProfile(opt, s, parent))}
                       unlink={() => updateOption(idx, { linkedUid: undefined })}
                     />
-                    {submitResultsMutation.isError && !companyReady(opt) && (
+                    {(attempted || submitResultsMutation.isError) && !companyReady(opt) && (
                       <p role="alert" className="text-sm text-red-600">
                         {t('cnCompany.required')}
                       </p>
@@ -2702,7 +2741,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         label={t('cnSourcing.sourceChannelLabel')}
                         required
                         error={
-                          submitResultsMutation.isError && !opt.sourceChannel
+                          (attempted || submitResultsMutation.isError) && !opt.sourceChannel
                             ? t('cnSourcing.requireSource')
                             : undefined
                         }
@@ -3284,19 +3323,21 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     variant="primary"
                     icon="check"
                     disabled={
-                      saveProgressMutation.isPending ||
-                      uploadingKey !== null ||
-                      unresolved > 0 ||
-                      needsReview
+                      saveProgressMutation.isPending || uploadingKey !== null || unresolved > 0
                     }
                     loading={submitResultsMutation.isPending}
-                    onClick={() => submitResultsMutation.mutate()}
+                    onClick={() => {
+                      setAttempted(true);
+                      if (batchReady) {
+                        setChosen(batch.map((e) => e.opt.uid));
+                        openTool('batch');
+                      } else pushToast(t('cnBatch.required'), 'error');
+                    }}
                   >
                     {unresolved
                       ? t('thread.open', { count: unresolved })
-                      : needsReview
-                        ? t('thread.review')
-                        : t('cnSourcing.submitResultsAction')}
+                      : t('cnSourcing.submitResultsAction')}{' '}
+                    ({batch.length})
                   </Button>
                 </div>
               ) : null}

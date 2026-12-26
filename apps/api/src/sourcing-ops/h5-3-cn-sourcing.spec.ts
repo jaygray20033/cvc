@@ -565,6 +565,7 @@ function buildCnSourcingHarness() {
       ),
     },
     warehouseQuoteHistory: {
+      findMany: jest.fn(async () => []),
       create: jest.fn(
         async ({
           data,

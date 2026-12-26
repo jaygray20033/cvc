@@ -3174,7 +3174,16 @@ export const zh: TranslationShape = {
     original: '原始报价单',
     edit: '点击单元格返回对应字段编辑。',
   },
+  cnBatch: {
+    select: '本次提交',
+    required: '请选择至少一个符合条件的方案。',
+    confirm: '确认提交 {{count}} 个方案至越南',
+    sent: '已提交',
+    batch: '交接批次',
+    remaining: '草稿中剩余 {{count}} 个方案',
+  },
   desk: {
+    batch: '确认本次交接',
     compare: '方案对比',
     ready: '可提交越南团队',
     sheet: '客户需求单',

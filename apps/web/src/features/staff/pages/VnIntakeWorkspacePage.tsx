@@ -2450,9 +2450,11 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
             aria-labelledby="tab-optionsTab"
             hidden={tab !== 'optionsTab'}
           >
-            {canEdit && sheet.status === 'CN_QUOTED' ? (
+            {canEdit &&
+            (sheet.status === 'CN_QUOTED' ||
+              (tab === 'optionsTab' && sheet.status === 'PROPOSALS_PUBLISHED')) ? (
               <section id="rfq-options" className="scroll-mt-24">
-                <PublishOptionsForm key={requestId} detail={detail} />
+                <PublishOptionsForm key={requestId + sheet.status} detail={detail} />
               </section>
             ) : (
               <Card>

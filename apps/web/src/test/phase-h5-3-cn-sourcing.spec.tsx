@@ -255,6 +255,7 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
 
     let acceptedAtIso: string | null = null;
     let completedAtIso: string | null = null;
+    let draft: { active: string; cards: Array<{ model: string }> } | undefined;
     let submittedPayloadCapture: {
       sourcingChannelsUsed: string[];
       options: Array<Record<string, unknown>>;
@@ -275,6 +276,7 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
         canEdit: Boolean(acceptedAtIso) && !completedAtIso,
       },
       task: {
+        draft,
         id: 'cn-task-101',
         intakeSheetId: 'sheet-101',
         requestId: 'rfq-101',
@@ -461,7 +463,8 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
             sourcingChannelsUsed: string[];
             options: Array<Record<string, unknown>>;
           };
-          completedAtIso = '2026-12-12T15:00:00.000Z';
+          draft = JSON.parse(String(init?.body)).remainingDraft;
+          if (!draft) completedAtIso = '2026-12-12T15:00:00.000Z';
           return jsonResponse(buildTaskDetail());
         }
         if (url.includes('/api/v1/staff/cn-sourcing/cn-task-101')) {
@@ -812,6 +815,7 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     });
     // Submit all 3 options back to Vietnam!
     const submitBtn = screen.getByRole('button', { name: /提交寻源结果回越南/ });
+    for (const box of screen.getAllByTestId('cn-batch-select')) expect(box).toBeDisabled();
     const sources = allFields(/该供应商发现渠道/);
     expect(sources).toHaveLength(3);
     for (const source of sources) expect(source).toHaveValue('');
@@ -917,8 +921,30 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     fireEvent.change(priceInputs[1], { target: { value: '79.50' } });
     fireEvent.click(prices[1]);
     expect(within(progress).getAllByText('100%')).toHaveLength(3);
+    const choose = screen.getAllByTestId('cn-batch-select');
+    fireEvent.click(choose[1]);
     await user.click(submitBtn);
-
+    const preview = within(screen.getByRole('dialog'));
+    expect(preview.getAllByRole('article')).toHaveLength(1);
+    expect(preview.getByRole('article')).toHaveTextContent('79.5 CNY');
+    expect(preview.getByRole('article')).not.toHaveTextContent('BD-IP68');
+    expect(submittedPayloadCapture).toBeNull();
+    await close();
+    fireEvent.click(addOptionBtn);
+    fireEvent.change(
+      within(screen.getByTestId('cn-supplier-option-card-4')).getByTestId('cn-model'),
+      { target: { value: 'pending-4' } },
+    );
+    fireEvent.click(addOptionBtn);
+    fireEvent.change(
+      within(screen.getByTestId('cn-supplier-option-card-5')).getByTestId('cn-model'),
+      { target: { value: 'pending-5' } },
+    );
+    fireEvent.click(choose[0]);
+    fireEvent.click(choose[2]);
+    await user.click(submitBtn);
+    expect(within(screen.getByRole('dialog')).getAllByRole('article')).toHaveLength(3);
+    await user.click(screen.getByTestId('cn-confirm-batch'));
     await waitFor(() => expect(submittedPayloadCapture).not.toBeNull());
     const submitted = submittedPayloadCapture as unknown as {
       sourcingChannelsUsed: string[];
@@ -971,6 +997,13 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     });
     expect(submitted?.sourcingChannelsUsed).toEqual(['INTERNAL_DB', '1688', 'INDUSTRIAL_CLUSTER']);
 
+    expect(draft?.cards.map((c) => c.model)).toEqual(['pending-4', 'pending-5']);
+    await waitFor(() => expect(screen.getAllByTestId('cn-model')).toHaveLength(2));
+    const remaining = screen.getAllByTestId('cn-model');
+    expect(remaining[0]).toHaveValue('pending-4');
+    expect(remaining[1]).toHaveValue('pending-5');
+    fireEvent.change(remaining[0], { target: { value: 'updated-4' } });
+    expect(remaining[0]).toHaveValue('updated-4');
     // Accessibility check (axe-core) in Simplified Chinese UI
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toEqual([]);
