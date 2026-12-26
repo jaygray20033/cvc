@@ -70,6 +70,8 @@ async function runJourney(withRequests: boolean) {
         method = data === undefined ? 'GET' : 'POST',
       ): Promise<T> {
         const response = await page.request.fetch(root + path, {
+          // Retry a dropped keep-alive socket only for reads between UI interactions.
+          maxRetries: method === 'GET' ? 1 : 0,
           method,
           data,
           headers: token ? { Authorization: 'Bearer ' + token } : {},
@@ -126,6 +128,12 @@ async function runJourney(withRequests: boolean) {
       });
       expect(put.status()).toBe(200);
       await buyer.api('/files/' + file.fileId + '/confirm', {});
+      await expect
+        .poll(
+          async () => (await buyer.api<{ scanStatus: string }>('/files/' + file.fileId)).scanStatus,
+          { timeout: 15000 },
+        )
+        .toBe('CLEAN');
       mediaFileIds.push(file.fileId);
       await writeFile(test.info().outputPath('fixture-' + color + '.png'), body);
     }
@@ -140,6 +148,8 @@ async function runJourney(withRequests: boolean) {
         productName,
         categoryId: qa.categoryId,
         quantity: 10000,
+        targetUnitPrice: 4.5,
+        targetCurrency: 'CNY',
         contactEmail: qa.buyer.email,
         structuredSpecs: specs,
         mediaFileIds,
@@ -160,6 +170,7 @@ async function runJourney(withRequests: boolean) {
       await expect(page.getByText(requestNo, { exact: true }).first()).toBeVisible({
         timeout: 45000,
       });
+      if (page === cn.page) await page.getByTestId('cn-sheet').click();
       await expect
         .poll(() =>
           page
@@ -216,6 +227,12 @@ async function runJourney(withRequests: boolean) {
       ).status(),
     ).toBe(200);
     await vn.api('/files/' + upload.fileId + '/confirm', {});
+    await expect
+      .poll(
+        async () => (await vn.api<{ scanStatus: string }>('/files/' + upload.fileId)).scanStatus,
+        { timeout: 15000 },
+      )
+      .toBe('CLEAN');
     await vn.api(
       path + '/contact-logs',
       {
@@ -434,7 +451,37 @@ async function runJourney(withRequests: boolean) {
     await cn.api(task + '/attachments/' + files[1].id + '/download', undefined, 403);
     await open(cn.page, '/app' + task, 1);
     await expect(cn.page.getByText(/色温/).first()).toBeVisible();
+    const closeTool = async () => {
+      await cn.page.keyboard.press('Escape');
+      await expect(cn.page.getByRole('dialog')).toHaveCount(0);
+    };
+    await closeTool();
+    const firstCard = cn.page.getByTestId('cn-supplier-option-card-1');
+    const price = firstCard.locator('[data-entry="price"]');
+    await expect(firstCard).toBeVisible();
+    await expect(price).toHaveValue('');
+    await expect(cn.page.getByTestId('cn-summary')).toContainText(/4[.,]50? CNY/);
     await capture(cn.page, '04-cn-task');
+    await price.fill('5.25');
+    await cn.page.getByTestId('cn-preview').click();
+    await expect(cn.page.getByRole('dialog')).toContainText(/5[.,]25/);
+    await closeTool();
+    await cn.page.setViewportSize({ width: 360, height: 800 });
+    const mobile = cn.page.locator('nav').filter({ has: cn.page.getByTestId('cn-tool-ask') });
+    await expect(mobile.getByTestId('cn-ask-shortcut')).toBeVisible();
+    await expect
+      .poll(() => cn.page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(360);
+    for (const tool of ['clusters', 'channels', 'warehouse', 'inquiry']) {
+      await mobile.locator('button[aria-expanded]').click();
+      await expect(mobile.locator('[data-testid^="cn-tool-"]')).toHaveCount(5);
+      await mobile.getByTestId('cn-tool-' + tool).click();
+      await expect(cn.page.getByRole('dialog')).toBeVisible();
+      await closeTool();
+    }
+    await expect(price).toHaveValue('5.25');
+    await cn.page.setViewportSize({ width: 1440, height: 960 });
+    await cn.page.getByTestId('cn-tool-ask').click();
     const cnChat = cn.page.getByTestId('staff-thread');
     const vnChat = vn.page.getByTestId('staff-thread');
     await cnChat.locator('textarea').fill('请确认灯光颜色');
@@ -465,10 +512,7 @@ async function runJourney(withRequests: boolean) {
       .click();
     await expect(cnChat).toContainText('[zh] Ánh sáng trắng');
     await expect(cnChat.locator('li figure img')).toHaveCount(1);
-    await cn.page
-      .getByText(/3\. (录入供应商|Nhập phương án)/)
-      .first()
-      .click();
+    await closeTool();
     await expect(cn.page.getByTestId('cn-supplier-option-card-1')).toBeVisible();
     await capture(cn.page, '05-cn-entry');
     const asked = await cn.api<Ticket>(
@@ -510,6 +554,7 @@ async function runJourney(withRequests: boolean) {
     if (withRequests) {
       await cn.page.setViewportSize({ width: 360, height: 800 });
       await vn.page.setViewportSize({ width: 360, height: 800 });
+      await cn.page.getByTestId('cn-ask-shortcut').click();
       const groups = ['specs', 'product', 'files', 'notes'];
       for (const [index, group] of groups.entries()) {
         await cnChat.locator('select').selectOption(group);
@@ -585,6 +630,7 @@ async function runJourney(withRequests: boolean) {
         timeout: 25000,
       });
       await expect(line('REQ-01')).toContainText('1/2');
+      await closeTool();
       const option = cn.page.getByTestId('cn-supplier-option-card-1');
       const reviewB = option.getByRole('checkbox', { name: /^B ·/ });
       const reviewD = option.getByRole('checkbox', { name: /^D ·/ });
@@ -616,6 +662,7 @@ async function runJourney(withRequests: boolean) {
       await expect(line('REQ-01')).toContainText('2/2');
       await expect(reviewB).not.toBeChecked({ timeout: 25000 });
       await expect(reviewD).toBeDisabled();
+      await cn.page.getByTestId('cn-ask-shortcut').click();
       const cnHistory = cnChat.getByTestId('handoff-history');
       await history.getByRole('button').click();
       await cnHistory.getByRole('button').click();

@@ -580,6 +580,12 @@ export class CnSourcingService {
           isBreached: sla.isBreached || task.intakeSheet.slaBreached,
         },
         requirement: {
+          targetUnitPrice: reQuote
+            ? null
+            : ((
+                task.intakeSheet.request.targetUnitPrice ?? task.intakeSheet.request.targetPrice
+              )?.toString() ?? null),
+          targetCurrency: task.intakeSheet.request.targetCurrency,
           productNameZh: task.intakeSheet.normalizedProductNameZh,
           productNameVi: task.intakeSheet.normalizedProductNameVi,
           category: task.intakeSheet.confirmedCategory,

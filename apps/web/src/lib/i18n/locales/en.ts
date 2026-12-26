@@ -3346,6 +3346,23 @@ export const en: TranslationShape = {
     handoffNoCustomerPiiConfirm:
       '0 Customer PII fields present (Phone / Zalo / Email / Company = Stripped)',
   },
+  desk: {
+    sheet: 'Buyer request',
+    target: 'Target unit price (reference)',
+    tools: 'Tools',
+    clusters: 'Regions and clusters',
+    channels: 'Sourcing channels',
+    warehouse: 'Supplier directory',
+    inquiry: 'Inquiry template',
+    ask: 'Ask VN',
+    progress: 'Progress and comparison',
+    missing: 'Missing',
+    supplier: 'Supplier',
+    source: 'Source',
+    price: 'Price and quantity',
+    match: 'Specification check',
+    preview: 'Preview',
+  },
   cnSourcing: {
     pageEyebrow: 'CHINA SOURCING CENTER · SPECIALIZED INDUSTRY TEAMS',
     pageTitle: 'China Sourcing & Supplier Quoting Workspace',
@@ -3466,7 +3483,7 @@ export const en: TranslationShape = {
     lookupFailed: 'Could not load supplier records.',
     noMatches: 'No matching suppliers.',
     supplierContact: 'Supplier contact',
-    reviewChannels: 'Review searched channels in step 2',
+    reviewChannels: 'Sourcing channels',
     channelINTERNAL_DB: 'Source 1 · Suppliers registered with TTH',
     channelINTERNAL_DBDesc:
       'Choose this for suppliers found through TTH. The directory also includes external suppliers.',
@@ -3487,7 +3504,7 @@ export const en: TranslationShape = {
     internalMatchesTitle: 'Historical Suppliers & CNY Quotes in Internal Warehouse',
     internalMatchesEmpty: 'No historical quotes found for this category yet.',
     useWarehouseSupplierAction: 'Select Supplier into Option',
-    quotesSectionTitle: 'Supplier Profiles & CNY Quote Builder (1..N Options)',
+    quotesSectionTitle: 'Supplier options',
     quotesSectionSubtitle:
       'Submit 1..N vetted factory options (e.g., 3 suppliers) with business licenses (营业执照) and CNY quotes in one ticket.',
     addSupplierOptionAction: '+ Add Another Supplier Option',
@@ -3555,7 +3572,7 @@ export const en: TranslationShape = {
     resultNotesLabel: 'Overall sourcing summary for Vietnam team',
     resultNotesPlaceholder:
       'e.g., Vetted 3 Guzhen factories; Option 2 offers best EXW price with verified license...',
-    saveProgressAction: 'Save Channels & Draft',
+    saveProgressAction: 'Save channels and notes',
     submitResultsAction: 'Submit Results to Vietnam / 提交寻源结果',
     validationChannelRequired:
       'Check the channels searched or select Direct follow-up for an external supplier.',

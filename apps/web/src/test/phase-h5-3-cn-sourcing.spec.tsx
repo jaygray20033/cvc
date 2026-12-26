@@ -10,7 +10,15 @@ import {
   getClustersForCnTeam,
 } from '@cvc/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -286,6 +294,8 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
           isBreached: false,
         },
         requirement: {
+          targetUnitPrice: '4.5',
+          targetCurrency: 'CNY',
           productNameZh: '200W户外防水LED投光灯 IP66',
           productNameVi: 'Outdoor LED Floodlight 200W IP66',
           category: {
@@ -530,18 +540,34 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     const acceptBtn = screen.getByRole('button', { name: '接单处理' });
     await user.click(acceptBtn);
 
-    // Toolkit Tab 1 shows Guzhen cluster & 31-province directory in Simplified Chinese
+    // Start in the supplier editor, with no required tool sequence.
+    const firstCard = await screen.findByTestId('cn-supplier-option-card-1');
+    const price = within(firstCard).getByPlaceholderText('82.50');
+    expect(price).toHaveValue('');
+    expect(screen.getByTestId('cn-summary')).toHaveTextContent(/4\.5[0]? CNY/);
+    fireEvent.change(price, { target: { value: '5.25' } });
+    const close = async () =>
+      user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭' }));
+    await user.click(screen.getByTestId('cn-sheet'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('IP66');
+    await close();
+    await user.click(screen.getByTestId('cn-preview'));
+    expect(screen.getByRole('dialog')).toHaveTextContent(/5\.25/);
+    expect(submittedPayloadCapture).toBeNull();
+    await close();
+    expect(price).toHaveValue('5.25');
+    await user.click(screen.getByTestId('cn-tool-clusters'));
     expect(await screen.findByText(/古镇灯饰照明产业带/)).toBeInTheDocument();
     expect(screen.getByText(/中国大陆 31 省/)).toBeInTheDocument();
 
-    // 3. Switch to Tab 2 (6 Sourcing Channels) and check INTERNAL_DB + 1688 + INDUSTRIAL_CLUSTER
-    await user.click(screen.getByRole('tab', { name: /2\. 6大寻源渠道与数据仓/ }));
+    await close();
+    await user.click(screen.getByTestId('cn-tool-warehouse'));
     // J5.1: copying an existing supplier must not claim a search or choose the quote source.
     await user.click(screen.getByRole('button', { name: '选用此供应商填入方案' }));
     expect(screen.getByLabelText(/选择数据仓已有供应商/)).toHaveValue('wh-sup-existing-1');
     expect(screen.getByLabelText(/该供应商发现渠道/)).toHaveValue('');
-    await user.click(screen.getByRole('button', { name: /返回第 2 步/ }));
-    const channelCheckboxes = screen.getAllByRole('checkbox');
+    await user.click(screen.getByTestId('cn-tool-channels'));
+    const channelCheckboxes = within(screen.getByRole('dialog')).getAllByRole('checkbox');
     expect(channelCheckboxes).toHaveLength(6);
     for (const box of channelCheckboxes) expect(box).not.toBeChecked();
     expect(channelCheckboxes[0]).toHaveAccessibleName(/已入驻 TTH/);
@@ -549,8 +575,7 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     await user.click(channelCheckboxes[1]); // 1688
     await user.click(channelCheckboxes[4]); // INDUSTRIAL_CLUSTER
 
-    // 4. Switch to Tab 3 (Supplier & CNY Quotes) and submit 3 supplier options in 1 ticket!
-    await user.click(screen.getByRole('tab', { name: /3\. 录入供应商与人民币报价/ }));
+    await close();
 
     // Add 2 more supplier cards -> total 3 supplier option cards
     const addOptionBtn = screen.getByRole('button', { name: /\+ 添加另一套供应商报价方案/ });

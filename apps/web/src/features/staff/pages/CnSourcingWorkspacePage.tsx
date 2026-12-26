@@ -14,7 +14,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation,useNavigate, useParams } from 'react-router-dom';
 
 import { Icon } from '@/components/icons/Icon';
 import {
@@ -29,11 +29,11 @@ import {
   IconButton,
   Input,
   Metric,
+  Modal,
   Notice,
   Pagination,
   Select,
   Switch,
-  Tabs,
   Textarea,
   useToast,
 } from '@/components/ui';
@@ -43,7 +43,7 @@ import type { RfqTranslation } from '@/features/staff/vn-intake-api';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { uploadPlatformFile } from '@/lib/files-upload';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatMoney } from '@/lib/format';
 import { setActiveLocale } from '@/lib/i18n';
 import { useRealtimeSubscription } from '@/lib/realtime';
 import { bilingualUnit, formatSpec } from '@/lib/spec-unit';
@@ -720,7 +720,18 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   });
 
   // UI state
-  const [activeTab, setActiveTab] = useState('clusters');
+  const location = useLocation();
+  const [tool, setTool] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [focused, setFocused] = useState('');
+  const closeTool = useCallback(() => setTool(null), []);
+  const openTool = (name: string) => {
+    setExpanded(false);
+    setTool(name);
+  };
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has('messageId')) setTool('ask');
+  }, [location.key, location.search]);
 
   const [provinceRegion, setProvinceRegion] = useState<CnMacroRegion | 'ALL'>('ALL');
   const [provinceSearch, setProvinceSearch] = useState('');
@@ -746,7 +757,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
             legalVerificationConfirmed: supplier.legalVerificationStatus === 'VERIFIED',
           })),
         );
-        setActiveTab('quotes');
+        closeTool();
       } else {
         setOptionsDraft([createEmptyOptionDraft(requirement.quantity, requirement.unit, 1)]);
       }
@@ -990,7 +1001,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         },
       ];
     });
-    setActiveTab('quotes');
+    closeTool();
   };
 
   const detail = detailQuery.data;
@@ -1081,6 +1092,98 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     );
   };
 
+  const tools = ['clusters', 'channels', 'warehouse', 'inquiry', 'ask'];
+  const entries = optionsDraft.map((opt, index) => {
+    const name = opt.mode === 'NEW' ? opt.legalNameZh.trim() : opt.existingSupplier?.legalNameZh;
+    const price = isCnQuotePrice(opt.unitPriceCny.trim())
+      ? formatMoney(opt.unitPriceCny.trim(), 'CNY', i18n.language, 4)
+      : '—';
+    const checks = [
+      ['supplier', !!name && name.length >= 2],
+      [
+        'source',
+        !!opt.sourceChannel && quoteSources(opt, checkedChannels).includes(opt.sourceChannel),
+      ],
+      [
+        'price',
+        price !== '—' &&
+          validQuantity(Number(opt.quantityRaw)) &&
+          validQuantity(Number(opt.moqRaw)),
+      ],
+      [
+        'match',
+        !!name &&
+          price !== '—' &&
+          (opt.specMatchStatus === 'EXACT_MATCH' || opt.specDiffNotes.trim().length >= 2) &&
+          (!reviewId || (opt.reviewB === reviewId && opt.reviewD === reviewId)),
+      ],
+    ] as const;
+    const absent = checks.filter(([, ok]) => !ok).map(([key]) => key);
+    return { opt, index, name, price, absent, percent: 100 - 25 * absent.length };
+  });
+  const active = entries.find((r) => r.opt.uid === focused) ?? entries[0];
+  const jump = (uid: string, field?: string) => {
+    const card = document.getElementById(uid);
+    const control = field && card?.querySelector<HTMLElement>('[data-entry="' + field + '"]');
+    setFocused(uid);
+    const target = control || card;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'center' });
+  };
+  const comparison = (preview = false) => (
+    <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
+      {entries.map(({ opt, index, name, price, absent, percent }) => (
+        <section key={opt.uid} className="rounded-lg border border-line bg-surface p-3">
+          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-teal">
+            <span>{t('cnSourcing.optionCardHeading', { index: index + 1 })}</span>
+            <span>{percent}%</span>
+          </div>
+          <div className="my-2 h-1.5 overflow-hidden rounded-full bg-surface-alt">
+            <div className="h-full bg-teal" style={{ width: percent + '%' }} />
+          </div>
+          <strong>{name || '—'}</strong>
+          <p className="mt-1 font-mono text-sm">
+            {price} · {opt.quantityRaw || '—'} {opt.unit}
+          </p>
+          {preview && (
+            <div className="mt-2 space-y-1 text-sm">
+              <p>
+                {opt.sourceChannel || '—'} · MOQ {opt.moqRaw || '—'} · {opt.incoterms}
+              </p>
+              <p>
+                {t('cnSourcing.specMatch' + opt.specMatchStatus)} {opt.specDiffNotes}
+              </p>
+              <p>{opt.warrantyTerms}</p>
+            </div>
+          )}
+          {!!absent.length && (
+            <div className="mt-2 flex flex-wrap gap-1 text-xs">
+              <span className="w-full text-muted">{t('desk.missing')}</span>
+              {absent.map((field) =>
+                preview ? (
+                  <span key={field}>{t('desk.' + field)}</span>
+                ) : (
+                  <button
+                    type="button"
+                    key={field}
+                    onClick={() => jump(opt.uid, field)}
+                    className="rounded-md border border-line px-2 py-1.5 text-teal hover:bg-teal/10"
+                  >
+                    {t('desk.' + field)}
+                  </button>
+                ),
+              )}
+            </div>
+          )}
+        </section>
+      ))}
+      {unresolved > 0 && <p className="text-warning">{t('thread.open', { count: unresolved })}</p>}
+    </div>
+  );
+  const targetPrice =
+    req?.targetUnitPrice && req.targetCurrency
+      ? formatMoney(req.targetUnitPrice, req.targetCurrency, i18n.language)
+      : '—';
   return (
     <AsyncStateView
       isLoading={detailQuery.isLoading}
@@ -1168,196 +1271,61 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           ) : null}
 
           <h2 className="sr-only">{t('cnSourcing.pageTitle')}</h2>
-
-          {/* Top Split: Bilingual Requirement Sheet + Realtime Clarification Thread */}
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-            <div className="xl:col-span-7">
-              <Card className="h-full border-l-4 border-l-teal">
-                <CardHeader
-                  title={t('cnSourcing.reqCardTitle')}
-                  subtitle={t('cnSourcing.reqCardSubtitle')}
-                />
-
-                <div className="space-y-4 text-xs">
-                  <dl className="grid grid-cols-1 gap-3 rounded-md border border-line bg-surface-alt/40 p-3.5 sm:grid-cols-2">
-                    <div>
-                      <dt className="text-muted">{t('cnSourcing.reqProductZh')}</dt>
-                      <dd className="text-sm font-bold text-teal">{req.productNameZh ?? '—'}</dd>
-                      {translation.isFetching ? (
-                        <dd>{t('reviewFiles.translating')}</dd>
-                      ) : translation.isError || translation.data?.partial ? (
-                        <dd>
-                          <button
-                            type="button"
-                            className="text-teal underline"
-                            onClick={() => void translation.refetch()}
-                          >
-                            {t('reviewFiles.translate')}
-                          </button>
-                        </dd>
-                      ) : null}
-                    </div>
-                    <div>
-                      <dt className="text-muted">{t('cnSourcing.reqProductVi')}</dt>
-                      <dd className="font-semibold text-ink">{req.productNameVi ?? '—'}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted">{t('cnSourcing.reqCategory')}</dt>
-                      <dd className="font-medium text-ink">
-                        {req.category
-                          ? `${req.category.nameZh ?? req.category.name} (${req.category.name})`
-                          : '—'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted">{t('cnSourcing.reqQuantity')}</dt>
-                      <dd className="font-bold text-ink">
-                        {req.quantityUndetermined || req.quantity === null
-                          ? t('vnIntake.qtyUndeterminedBadge')
-                          : `${req.quantity.toLocaleString()} ${bilingualUnit(req.unit)}`}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  <div>
-                    <h4 className="mb-1.5 font-bold text-ink">{t('cnSourcing.reqSpecsTitle')}</h4>
-                    {req.specifications.length > 0 ? (
-                      <div className="divide-y divide-line rounded border border-line bg-surface">
-                        {req.specifications.map((sp, idx) => (
-                          <div key={idx} className="grid grid-cols-2 gap-3 px-3 py-2">
-                            <span className="font-medium text-muted">
-                              {sp.labelZh ? `${sp.labelZh} / ${sp.labelVi}` : sp.labelVi}
-                            </span>
-                            <span className="font-semibold text-ink">
-                              {sp.valueZh && sp.valueZh !== sp.valueVi
-                                ? formatSpec(sp.valueZh, sp.unit) +
-                                  ' (' +
-                                  formatSpec(sp.valueVi, sp.unit) +
-                                  ')'
-                                : formatSpec(sp.valueVi, bilingualUnit(sp.unit))}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-muted">{t('cnSourcing.reqSpecsEmpty')}</p>
-                    )}
-                  </div>
-
-                  {req.technicalNotesForCn ? (
-                    <div>
-                      <h4 className="mb-1 font-bold text-ink">{t('cnSourcing.reqTechNotes')}</h4>
-                      <p className="rounded border border-line bg-surface-alt/40 p-2.5 whitespace-pre-wrap text-ink">
-                        {req.technicalNotesForCn}
-                      </p>
-                    </div>
-                  ) : null}
-
-                  {req.awaitingReview ? (
-                    <p>
-                      {t('reviewFiles.waiting')} ({req.awaitingReview})
-                    </p>
-                  ) : null}
-                  {req.attachments.length > 0 ? (
-                    <div>
-                      <h4 className="mb-1 font-bold text-ink">
-                        {t('cnSourcing.reqAttachments', { count: req.attachments.length })}
-                      </h4>
-                      <ul className="space-y-1">
-                        {req.attachments.map((att) => (
-                          <li
-                            key={att.id}
-                            className="flex items-center justify-between rounded border border-line bg-surface px-2.5 py-1.5"
-                          >
-                            {detail.viewerContext.isLeadOrAdmin ||
-                            detail.viewerContext.isAcceptedByMe ? (
-                              <FilePreview
-                                label={att.kind}
-                                endpoint={
-                                  '/api/v1/staff/cn-sourcing/' +
-                                  encodeURIComponent(taskId) +
-                                  '/attachments/' +
-                                  encodeURIComponent(att.id) +
-                                  '/download'
-                                }
-                              />
-                            ) : (
-                              <Badge tone="blue">{att.kind}</Badge>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-
-                  {req.referenceLinks.length > 0 ? (
-                    <div>
-                      <h4 className="mb-1 font-bold text-ink">{t('cnSourcing.reqRefLinks')}</h4>
-                      <ul className="space-y-1">
-                        {req.referenceLinks.map((url, idx) => (
-                          <li key={idx}>
-                            <a
-                              href={url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 break-all text-teal underline"
-                            >
-                              <Icon name="link" size={12} />
-                              <span>{url}</span>
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-                </div>
-              </Card>
+          <section
+            className="min-w-0 rounded-xl border border-line bg-surface p-4 text-sm shadow-card [overflow-wrap:anywhere]"
+            data-testid="cn-summary"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <h2 className="line-clamp-2 text-base font-bold">
+                  {(isZh ? req.productNameZh : req.productNameVi) ||
+                    req.productNameVi ||
+                    req.productNameZh ||
+                    '—'}
+                </h2>
+                <p className="mt-1 text-sm text-muted">
+                  {t('cnSourcing.reqQuantity')} ·{' '}
+                  <b className="text-ink">
+                    {req.quantityUndetermined || req.quantity === null
+                      ? t('vnIntake.qtyUndeterminedBadge')
+                      : req.quantity.toLocaleString(i18n.language) + ' ' + bilingualUnit(req.unit)}
+                  </b>
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted">{t('desk.target')}</p>
+                <strong>{targetPrice}</strong>
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => openTool('sheet')}
+                data-testid="cn-sheet"
+              >
+                {t('desk.sheet')}
+              </Button>
             </div>
-
-            {/* Clarification Thread with Vietnam Intake */}
-            <div className="xl:col-span-5">
-              <Card className="h-full">
-                <CardHeader
-                  title={t('cnSourcing.clarifyCardTitle')}
-                  subtitle={t('cnSourcing.clarifyCardSubtitle')}
-                />
-
-                <div className="space-y-3 text-xs">
-                  {task.clarifications.length > 0 ? (
-                    <ul className="max-h-60 space-y-2 overflow-y-auto pr-1">
-                      {task.clarifications.map((cl) => (
-                        <li
-                          key={cl.id}
-                          className={cn(
-                            'rounded-md border p-2.5',
-                            cl.authorSide === 'CN'
-                              ? 'border-teal/40 bg-mint/40'
-                              : 'border-line bg-surface-alt/60',
-                          )}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <Badge tone={cl.authorSide === 'CN' ? 'teal' : 'blue'}>
-                              {cl.authorSide === 'CN'
-                                ? t('cnSourcing.clarifySideCN')
-                                : t('cnSourcing.clarifySideVN')}
-                            </Badge>
-                            <span className="text-[11px] text-muted">
-                              {formatDateTime(cl.createdAt, i18n.language)}
-                            </span>
-                          </div>
-                          <p className="mt-1.5 whitespace-pre-wrap text-ink">{cl.message}</p>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {(detail.viewerContext.isAcceptedByMe || detail.viewerContext.isLeadOrAdmin) && (
-                    <StaffThread key={taskId} task={taskId} />
-                  )}
-                </div>
-              </Card>
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs">
+              {req.specifications.slice(0, 4).map((s, i) => (
+                <span key={i} className="max-w-full truncate rounded-md bg-surface-alt px-2 py-1.5">
+                  {(isZh && s.labelZh) || s.labelVi} ·{' '}
+                  <b>{formatSpec((isZh && s.valueZh) || s.valueVi, s.unit)}</b>
+                </span>
+              ))}
+              {req.specifications.length > 4 && (
+                <button type="button" onClick={() => openTool('sheet')}>
+                  +{req.specifications.length - 4}
+                </button>
+              )}
+              <button
+                type="button"
+                className="font-semibold text-teal"
+                onClick={() => openTool('sheet')}
+              >
+                {t('cnSourcing.reqAttachments', { count: req.attachments.length })}
+              </button>
             </div>
-          </div>
-
+          </section>
           {/* Submitted Quotes History (if already submitted) */}
           {task.submittedQuotes.length > 0 ? (
             <Card>
@@ -1417,1148 +1385,1337 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               </div>
             </Card>
           ) : null}
+          <Modal
+            open={!!tool}
+            title={tool ? t('desk.' + tool) : ''}
+            onClose={closeTool}
+            maxWidthClass="max-w-4xl"
+          >
+            {tool === 'sheet' && (
+              <>
+                <p className="mb-3 text-sm">
+                  {t('desk.target')} · {targetPrice}
+                </p>{' '}
+                <Card className="h-full border-l-4 border-l-teal">
+                  <CardHeader
+                    title={t('cnSourcing.reqCardTitle')}
+                    subtitle={t('cnSourcing.reqCardSubtitle')}
+                  />
 
-          {/* Integrated 3-Tab Sourcing Toolkit */}
-          <Card>
-            <Tabs
-              value={activeTab}
-              onChange={setActiveTab}
-              items={[
-                {
-                  key: 'clusters',
-                  label: t('cnSourcing.toolkitTabClusters'),
-                  content: (
-                    <div className="space-y-6">
-                      {/* Recommended Clusters for this Team */}
-                      <div className="space-y-3">
-                        <div>
-                          <h3 className="text-base font-bold text-ink">
-                            {t('cnSourcing.clustersSectionTitle')}
-                          </h3>
-                          <p className="text-xs text-muted">
-                            {t('cnSourcing.clustersSectionSubtitle')}
-                          </p>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-                          {toolkit.recommendedClusters.map((cl) => (
-                            <div
-                              key={cl.id}
-                              className="rounded-md border border-teal/40 bg-mint/30 p-3.5 text-xs"
+                  <div className="space-y-4 text-xs">
+                    <dl className="grid grid-cols-1 gap-3 rounded-md border border-line bg-surface-alt/40 p-3.5 sm:grid-cols-2">
+                      <div>
+                        <dt className="text-muted">{t('cnSourcing.reqProductZh')}</dt>
+                        <dd className="text-sm font-bold text-teal">{req.productNameZh ?? '—'}</dd>
+                        {translation.isFetching ? (
+                          <dd>{t('reviewFiles.translating')}</dd>
+                        ) : translation.isError || translation.data?.partial ? (
+                          <dd>
+                            <button
+                              type="button"
+                              className="text-teal underline"
+                              onClick={() => void translation.refetch()}
                             >
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="font-bold text-ink">
-                                  {isZh
-                                    ? `${cl.provinceZh} · ${cl.cityZh}`
-                                    : `${cl.provinceVi} · ${cl.cityVi} (${cl.cityZh})`}
-                                </div>
-                                <Badge tone="teal">{t('cnSourcing.clustersPriorityBadge')}</Badge>
-                              </div>
-                              <div className="mt-1 font-semibold text-teal">
-                                {isZh ? cl.clusterZh : `${cl.clusterVi} (${cl.clusterZh})`}
-                              </div>
-                              <p className="mt-1 text-muted">
-                                {isZh ? cl.specialtyZh : cl.specialtyVi}
-                              </p>
-                              <div className="mt-2 text-[11px] text-ink">
-                                <span className="font-semibold">
-                                  {t('cnSourcing.clustersMarketLabel')}
-                                </span>{' '}
-                                {cl.wholesaleMarketOrZoneZh}
-                              </div>
-                              <div className="mt-2 flex flex-wrap gap-1.5">
-                                {cl.sampleKeywordsZh.map((kw) => (
-                                  <button
-                                    key={kw}
-                                    type="button"
-                                    onClick={() => void copyText(kw)}
-                                    className="inline-flex items-center gap-1 rounded border border-line bg-surface px-2 py-1 text-[11px] font-medium text-ink hover:border-teal hover:text-teal"
-                                  >
-                                    <Icon name="copy" size={11} />
-                                    <span>{kw}</span>
-                                  </button>
+                              {t('reviewFiles.translate')}
+                            </button>
+                          </dd>
+                        ) : null}
+                      </div>
+                      <div>
+                        <dt className="text-muted">{t('cnSourcing.reqProductVi')}</dt>
+                        <dd className="font-semibold text-ink">{req.productNameVi ?? '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted">{t('cnSourcing.reqCategory')}</dt>
+                        <dd className="font-medium text-ink">
+                          {req.category
+                            ? `${req.category.nameZh ?? req.category.name} (${req.category.name})`
+                            : '—'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted">{t('cnSourcing.reqQuantity')}</dt>
+                        <dd className="font-bold text-ink">
+                          {req.quantityUndetermined || req.quantity === null
+                            ? t('vnIntake.qtyUndeterminedBadge')
+                            : `${req.quantity.toLocaleString()} ${bilingualUnit(req.unit)}`}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <div>
+                      <h4 className="mb-1.5 font-bold text-ink">{t('cnSourcing.reqSpecsTitle')}</h4>
+                      {req.specifications.length > 0 ? (
+                        <div className="divide-y divide-line rounded border border-line bg-surface">
+                          {req.specifications.map((sp, idx) => (
+                            <div key={idx} className="grid grid-cols-2 gap-3 px-3 py-2">
+                              <span className="font-medium text-muted">
+                                {sp.labelZh ? `${sp.labelZh} / ${sp.labelVi}` : sp.labelVi}
+                              </span>
+                              <span className="font-semibold text-ink">
+                                {sp.valueZh && sp.valueZh !== sp.valueVi
+                                  ? formatSpec(sp.valueZh, sp.unit) +
+                                    ' (' +
+                                    formatSpec(sp.valueVi, sp.unit) +
+                                    ')'
+                                  : formatSpec(sp.valueVi, bilingualUnit(sp.unit))}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-muted">{t('cnSourcing.reqSpecsEmpty')}</p>
+                      )}
+                    </div>
+
+                    {req.technicalNotesForCn ? (
+                      <div>
+                        <h4 className="mb-1 font-bold text-ink">{t('cnSourcing.reqTechNotes')}</h4>
+                        <p className="rounded border border-line bg-surface-alt/40 p-2.5 whitespace-pre-wrap text-ink">
+                          {req.technicalNotesForCn}
+                        </p>
+                      </div>
+                    ) : null}
+
+                    {req.awaitingReview ? (
+                      <p>
+                        {t('reviewFiles.waiting')} ({req.awaitingReview})
+                      </p>
+                    ) : null}
+                    {req.attachments.length > 0 ? (
+                      <div>
+                        <h4 className="mb-1 font-bold text-ink">
+                          {t('cnSourcing.reqAttachments', { count: req.attachments.length })}
+                        </h4>
+                        <ul className="space-y-1">
+                          {req.attachments.map((att) => (
+                            <li
+                              key={att.id}
+                              className="flex items-center justify-between rounded border border-line bg-surface px-2.5 py-1.5"
+                            >
+                              {detail.viewerContext.isLeadOrAdmin ||
+                              detail.viewerContext.isAcceptedByMe ? (
+                                <FilePreview
+                                  label={att.kind}
+                                  endpoint={
+                                    '/api/v1/staff/cn-sourcing/' +
+                                    encodeURIComponent(taskId) +
+                                    '/attachments/' +
+                                    encodeURIComponent(att.id) +
+                                    '/download'
+                                  }
+                                />
+                              ) : (
+                                <Badge tone="blue">{att.kind}</Badge>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+
+                    {req.referenceLinks.length > 0 ? (
+                      <div>
+                        <h4 className="mb-1 font-bold text-ink">{t('cnSourcing.reqRefLinks')}</h4>
+                        <ul className="space-y-1">
+                          {req.referenceLinks.map((url, idx) => (
+                            <li key={idx}>
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 break-all text-teal underline"
+                              >
+                                <Icon name="link" size={12} />
+                                <span>{url}</span>
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </div>
+                </Card>
+              </>
+            )}
+            {tool === 'ask' && (
+              <>
+                {' '}
+                <Card className="h-full">
+                  <CardHeader
+                    title={t('cnSourcing.clarifyCardTitle')}
+                    subtitle={t('cnSourcing.clarifyCardSubtitle')}
+                  />
+
+                  <div className="space-y-3 text-xs">
+                    {task.clarifications.length > 0 ? (
+                      <ul className="max-h-60 space-y-2 overflow-y-auto pr-1">
+                        {task.clarifications.map((cl) => (
+                          <li
+                            key={cl.id}
+                            className={cn(
+                              'rounded-md border p-2.5',
+                              cl.authorSide === 'CN'
+                                ? 'border-teal/40 bg-mint/40'
+                                : 'border-line bg-surface-alt/60',
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <Badge tone={cl.authorSide === 'CN' ? 'teal' : 'blue'}>
+                                {cl.authorSide === 'CN'
+                                  ? t('cnSourcing.clarifySideCN')
+                                  : t('cnSourcing.clarifySideVN')}
+                              </Badge>
+                              <span className="text-[11px] text-muted">
+                                {formatDateTime(cl.createdAt, i18n.language)}
+                              </span>
+                            </div>
+                            <p className="mt-1.5 whitespace-pre-wrap text-ink">{cl.message}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {(detail.viewerContext.isAcceptedByMe ||
+                      detail.viewerContext.isLeadOrAdmin) && (
+                      <StaffThread key={taskId} task={taskId} />
+                    )}
+                  </div>
+                </Card>
+              </>
+            )}
+            {tool === 'clusters' && (
+              <div className="space-y-6">
+                {/* Recommended Clusters for this Team */}
+                <div className="space-y-3">
+                  <div>
+                    <h3 className="text-base font-bold text-ink">
+                      {t('cnSourcing.clustersSectionTitle')}
+                    </h3>
+                    <p className="text-xs text-muted">{t('cnSourcing.clustersSectionSubtitle')}</p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                    {toolkit.recommendedClusters.map((cl) => (
+                      <div
+                        key={cl.id}
+                        className="rounded-md border border-teal/40 bg-mint/30 p-3.5 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-bold text-ink">
+                            {isZh
+                              ? `${cl.provinceZh} · ${cl.cityZh}`
+                              : `${cl.provinceVi} · ${cl.cityVi} (${cl.cityZh})`}
+                          </div>
+                          <Badge tone="teal">{t('cnSourcing.clustersPriorityBadge')}</Badge>
+                        </div>
+                        <div className="mt-1 font-semibold text-teal">
+                          {isZh ? cl.clusterZh : `${cl.clusterVi} (${cl.clusterZh})`}
+                        </div>
+                        <p className="mt-1 text-muted">{isZh ? cl.specialtyZh : cl.specialtyVi}</p>
+                        <div className="mt-2 text-[11px] text-ink">
+                          <span className="font-semibold">
+                            {t('cnSourcing.clustersMarketLabel')}
+                          </span>{' '}
+                          {cl.wholesaleMarketOrZoneZh}
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {cl.sampleKeywordsZh.map((kw) => (
+                            <button
+                              key={kw}
+                              type="button"
+                              onClick={() => void copyText(kw)}
+                              className="inline-flex items-center gap-1 rounded border border-line bg-surface px-2 py-1 text-[11px] font-medium text-ink hover:border-teal hover:text-teal"
+                            >
+                              <Icon name="copy" size={11} />
+                              <span>{kw}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {toolkit.suggestedKeywordsZh.length > 0 ? (
+                    <div className="rounded-md border border-line bg-surface-alt/50 p-3 text-xs">
+                      <span className="mr-2 font-semibold text-ink">
+                        {t('cnSourcing.clustersKeywordsLabel')}
+                      </span>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {toolkit.suggestedKeywordsZh.map((kw) => (
+                          <Button
+                            key={kw}
+                            size="sm"
+                            variant="secondary"
+                            icon="copy"
+                            onClick={() => void copyText(kw)}
+                          >
+                            {kw}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+                {/* Full 31-Province Directory */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <h3 className="text-sm font-bold text-ink">
+                      {t('cnSourcing.provincesDirectoryTitle')}
+                    </h3>
+                    <div className="grid w-full grid-cols-1 gap-2 sm:w-auto sm:grid-cols-2">
+                      <Select
+                        aria-label={t('cnSourcing.provincesDirectoryTitle')}
+                        value={provinceRegion}
+                        onChange={(e) => setProvinceRegion(e.target.value as CnMacroRegion | 'ALL')}
+                        options={[
+                          { value: 'ALL', label: t('cnSourcing.provincesRegionAll') },
+                          {
+                            value: 'EAST_CENTRAL',
+                            label: t('cnSourcing.provincesRegionEastCentral'),
+                          },
+                          {
+                            value: 'WEST_NORTHEAST',
+                            label: t('cnSourcing.provincesRegionWestNortheast'),
+                          },
+                        ]}
+                      />
+                      <Input
+                        icon="search"
+                        aria-label={t('cnSourcing.provincesSearchPlaceholder')}
+                        value={provinceSearch}
+                        onChange={(e) => setProvinceSearch(e.target.value)}
+                        placeholder={t('cnSourcing.provincesSearchPlaceholder')}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="max-h-72 overflow-y-auto rounded border border-line">
+                    <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                      <thead className="sticky top-0 bg-surface-alt">
+                        <tr className="border-b border-line text-[11px] font-bold text-muted uppercase">
+                          <th className="px-3 py-2">{t('cnSourcing.colProvince')}</th>
+                          <th className="px-3 py-2">{t('cnSourcing.colKeyCities')}</th>
+                          <th className="px-3 py-2">{t('cnSourcing.colFocusProducts')}</th>
+                          <th className="px-3 py-2">{t('cnSourcing.colTeams')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {filteredProvinces.map((prov) => (
+                          <tr key={prov.code} className="hover:bg-surface-alt/40">
+                            <td className="px-3 py-2 font-bold text-ink">
+                              {prov.nameZh} ({prov.nameVi})
+                            </td>
+                            <td className="px-3 py-2 text-ink">
+                              {isZh ? prov.keyCitiesZh : prov.keyCitiesVi}
+                            </td>
+                            <td className="px-3 py-2 text-muted">
+                              {isZh ? prov.focusProductsZh : prov.focusProductsVi}
+                            </td>
+                            <td className="px-3 py-2">
+                              <div className="flex flex-wrap gap-1">
+                                {prov.teamCodes.map((tc) => (
+                                  <Badge key={tc} tone={tc === task.teamCode ? 'teal' : 'gray'}>
+                                    {tc}
+                                  </Badge>
                                 ))}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+            {tool === 'inquiry' && (
+              <div className="space-y-2 rounded-md border border-line bg-surface-alt/40 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-ink">
+                      {t('cnSourcing.inquiryTemplateTitle')}
+                    </h3>
+                    <p className="text-xs text-muted">{t('cnSourcing.inquiryTemplateSubtitle')}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon="copy"
+                      onClick={() => void copyText(toolkit.inquiryTemplate.zh)}
+                    >
+                      {t('cnSourcing.copyInquiryZhAction')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon="copy"
+                      onClick={() => void copyText(toolkit.inquiryTemplate.vi)}
+                    >
+                      {t('cnSourcing.copyInquiryViAction')}
+                    </Button>
+                  </div>
+                </div>
+                <pre className="overflow-x-auto rounded border border-line bg-surface p-3 font-sans text-xs leading-relaxed whitespace-pre-wrap text-ink">
+                  {toolkit.inquiryTemplate.zh}
+                </pre>
+              </div>
+            )}
+            {tool === 'channels' && (
+              <div className="space-y-4">
+                {' '}
+                <div>
+                  <h3 className="text-base font-bold text-ink">
+                    {t('cnSourcing.channelsSectionTitle')}
+                  </h3>
+                  <p className="text-xs text-muted">{t('cnSourcing.channelsSectionSubtitle')}</p>
+                </div>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {CN_SOURCING_CHANNELS.map((ch) => (
+                    <div
+                      key={ch}
+                      className={cn(
+                        'rounded-md border p-3.5 transition',
+                        checkedChannels.includes(ch)
+                          ? 'border-teal bg-mint/40'
+                          : 'border-line bg-surface',
+                      )}
+                    >
+                      <Checkbox
+                        disabled={!canEdit}
+                        checked={checkedChannels.includes(ch)}
+                        onChange={(e) => toggleChannel(ch, e.target.checked)}
+                        label={
+                          <div>
+                            <div className="font-bold text-ink">{t(`cnSourcing.channel${ch}`)}</div>
+                            <div className="mt-0.5 text-[11px] text-muted">
+                              {t(`cnSourcing.channel${ch}Desc`)}
+                            </div>
+                          </div>
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {tool === 'warehouse' && (
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-bold text-ink">
+                  {t('cnSourcing.internalMatchesTitle')}
+                </h3>
+                {toolkit.internalWarehouseMatches.length > 0 ? (
+                  <div className="space-y-2.5 text-xs">
+                    {toolkit.internalWarehouseMatches.map((m) => (
+                      <div
+                        key={m.productId}
+                        className="rounded-md border border-line bg-surface-alt/40 p-3"
+                      >
+                        <div className="font-bold text-ink">
+                          {m.nameZh ?? m.nameVi} ({m.nameVi})
+                        </div>
+                        <div className="mt-2 divide-y divide-line rounded border border-line bg-surface">
+                          {m.quotes.map((q) => (
+                            <div
+                              key={q.id}
+                              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                            >
+                              <div>
+                                <div className="font-semibold text-ink">
+                                  {q.supplier.legalNameZh}
+                                </div>
+                                <SupplierOrigin supplier={q.supplier} />
+                                <div className="mt-2 text-xs">{t('cnSourcing.quoteOrigin')}</div>
+                                <QuoteSource channel={q.sourceChannel} />
+                                <div className="text-[11px] text-muted">
+                                  {[q.supplier.province, q.supplier.industrialCluster]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <span className="font-mono font-bold text-teal">
+                                  {q.unitPriceCny ? '¥' + q.unitPriceCny + ' / ' + q.unit : '—'}
+                                </span>
+                                {canEdit ? (
+                                  <Button
+                                    size="sm"
+                                    variant="soft"
+                                    disabled={
+                                      lockSupplier ||
+                                      (isReQuote &&
+                                        optionsDraft.some(
+                                          (o) => o.existingSupplier?.id === q.supplier.id,
+                                        ))
+                                    }
+                                    onClick={() => applyWarehouseSupplierToDraft(q.supplier)}
+                                  >
+                                    {t('cnSourcing.useWarehouseSupplierAction')}
+                                  </Button>
+                                ) : null}
                               </div>
                             </div>
                           ))}
                         </div>
-
-                        {toolkit.suggestedKeywordsZh.length > 0 ? (
-                          <div className="rounded-md border border-line bg-surface-alt/50 p-3 text-xs">
-                            <span className="mr-2 font-semibold text-ink">
-                              {t('cnSourcing.clustersKeywordsLabel')}
-                            </span>
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
-                              {toolkit.suggestedKeywordsZh.map((kw) => (
-                                <Button
-                                  key={kw}
-                                  size="sm"
-                                  variant="secondary"
-                                  icon="copy"
-                                  onClick={() => void copyText(kw)}
-                                >
-                                  {kw}
-                                </Button>
-                              ))}
-                            </div>
-                          </div>
-                        ) : null}
                       </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted">{t('cnSourcing.internalMatchesEmpty')}</p>
+                )}
+              </div>
+            )}
+            {tool === 'preview' && (
+              <>
+                <p className="mb-3 font-semibold">
+                  {task.requestNo} · {req.productNameVi}
+                </p>
+                {comparison(true)}
+                <p className="mt-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{resultNotes}</p>
+              </>
+            )}
+          </Modal>
+          <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[9rem_minmax(0,1fr)_14rem] 2xl:grid-cols-[10.5rem_minmax(0,1fr)_16rem]">
+            <nav
+              aria-label={t('desk.tools')}
+              className="sticky top-[68px] z-20 rounded-xl border border-line bg-surface p-2 text-sm shadow-card xl:top-20"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-teal xl:hidden">
+                <button
+                  className="rounded-md bg-teal px-2 py-2 text-white"
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  {t('desk.tools')} {expanded ? '−' : '+'}
+                </button>
+                <button
+                  type="button"
+                  className="py-2"
+                  data-testid="cn-ask-shortcut"
+                  onClick={() => openTool('ask')}
+                >
+                  {t('desk.ask')}
+                  {unresolved ? ' (' + unresolved + ')' : ''}
+                </button>
+                {active && (
+                  <button
+                    type="button"
+                    className="py-2"
+                    onClick={() => jump(active.opt.uid, active.absent[0])}
+                  >
+                    #{active.index + 1} · {active.percent}%
+                  </button>
+                )}
+              </div>
+              <div className={cn('space-y-1 xl:block', !expanded && 'hidden')}>
+                {tools.map((key, i) => (
+                  <button
+                    type="button"
+                    key={key}
+                    data-testid={'cn-tool-' + key}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-3 text-left text-sm font-medium hover:bg-teal/10"
+                    onClick={() => openTool(key)}
+                  >
+                    <span className="rounded-md bg-teal/10 px-2 py-1 font-mono text-xs font-bold text-teal">
+                      {i + 1}
+                    </span>
+                    <span>
+                      {t('desk.' + key)}
+                      {key === 'channels'
+                        ? ' (' + checkedChannels.length + '/6)'
+                        : key === 'ask' && unresolved
+                          ? ' (' + unresolved + ')'
+                          : ''}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </nav>
+            <div className="min-w-0 rounded-xl border border-line bg-surface p-3 shadow-card sm:p-4">
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-bold text-ink">
+                      {t('cnSourcing.quotesSectionTitle')}
+                    </h3>
+                    <p className="text-xs text-muted">{t('cnSourcing.quotesSectionSubtitle')}</p>
+                  </div>
 
-                      {/* 1-Tap Factory Inquiry Script */}
-                      <div className="space-y-2 rounded-md border border-line bg-surface-alt/40 p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h3 className="text-sm font-bold text-ink">
-                              {t('cnSourcing.inquiryTemplateTitle')}
-                            </h3>
-                            <p className="text-xs text-muted">
-                              {t('cnSourcing.inquiryTemplateSubtitle')}
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
+                  {canEdit && !isReQuote ? (
+                    <Button
+                      size="sm"
+                      variant="soft"
+                      onClick={() =>
+                        setOptionsDraft((prev) => [
+                          ...prev,
+                          createEmptyOptionDraft(req.quantity, req.unit, prev.length + 1),
+                        ])
+                      }
+                    >
+                      {t('cnSourcing.addSupplierOptionAction')}
+                    </Button>
+                  ) : null}
+                </div>
+
+                {optionsDraft.map((opt, idx) => (
+                  <div
+                    key={opt.uid}
+                    id={opt.uid}
+                    tabIndex={-1}
+                    onFocus={() => setFocused(opt.uid)}
+                    data-testid={`cn-supplier-option-card-${idx + 1}`}
+                    className="min-w-0 space-y-4 rounded-lg border border-line bg-surface-alt/30 p-3 [overflow-wrap:anywhere] focus-within:border-teal sm:p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                      <h4 className="text-sm font-bold text-ink">
+                        {t('cnSourcing.optionCardHeading', { index: idx + 1 })}
+                      </h4>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!isReQuote && (
+                          <>
                             <Button
                               size="sm"
-                              variant="primary"
-                              icon="copy"
-                              onClick={() => void copyText(toolkit.inquiryTemplate.zh)}
+                              variant={opt.mode === 'NEW' ? 'primary' : 'secondary'}
+                              disabled={lockSupplier}
+                              onClick={() =>
+                                opt.mode !== 'NEW' && updateOption(idx, resetSupplier(opt, 'NEW'))
+                              }
                             >
-                              {t('cnSourcing.copyInquiryZhAction')}
+                              {t('cnSourcing.modeNewSupplier')}
                             </Button>
                             <Button
                               size="sm"
-                              variant="secondary"
-                              icon="copy"
-                              onClick={() => void copyText(toolkit.inquiryTemplate.vi)}
+                              variant={opt.mode === 'EXISTING' ? 'primary' : 'secondary'}
+                              disabled={lockSupplier}
+                              onClick={() =>
+                                opt.mode !== 'EXISTING' &&
+                                updateOption(idx, resetSupplier(opt, 'EXISTING'))
+                              }
                             >
-                              {t('cnSourcing.copyInquiryViAction')}
+                              {t('cnSourcing.modeExistingSupplier')}
                             </Button>
-                          </div>
-                        </div>
-                        <pre className="overflow-x-auto rounded border border-line bg-surface p-3 font-sans text-xs leading-relaxed whitespace-pre-wrap text-ink">
-                          {toolkit.inquiryTemplate.zh}
-                        </pre>
-                      </div>
-
-                      {/* Full 31-Province Directory */}
-                      <div className="space-y-3">
-                        <div className="flex flex-wrap items-end justify-between gap-3">
-                          <h3 className="text-sm font-bold text-ink">
-                            {t('cnSourcing.provincesDirectoryTitle')}
-                          </h3>
-                          <div className="grid w-full grid-cols-1 gap-2 sm:w-auto sm:grid-cols-2">
-                            <Select
-                              aria-label={t('cnSourcing.provincesDirectoryTitle')}
-                              value={provinceRegion}
-                              onChange={(e) =>
-                                setProvinceRegion(e.target.value as CnMacroRegion | 'ALL')
-                              }
-                              options={[
-                                { value: 'ALL', label: t('cnSourcing.provincesRegionAll') },
-                                {
-                                  value: 'EAST_CENTRAL',
-                                  label: t('cnSourcing.provincesRegionEastCentral'),
-                                },
-                                {
-                                  value: 'WEST_NORTHEAST',
-                                  label: t('cnSourcing.provincesRegionWestNortheast'),
-                                },
-                              ]}
-                            />
-                            <Input
-                              icon="search"
-                              aria-label={t('cnSourcing.provincesSearchPlaceholder')}
-                              value={provinceSearch}
-                              onChange={(e) => setProvinceSearch(e.target.value)}
-                              placeholder={t('cnSourcing.provincesSearchPlaceholder')}
-                            />
-                          </div>
-                        </div>
-
-                        <div className="max-h-72 overflow-y-auto rounded border border-line">
-                          <table className="w-full min-w-[680px] border-collapse text-left text-xs">
-                            <thead className="sticky top-0 bg-surface-alt">
-                              <tr className="border-b border-line text-[11px] font-bold text-muted uppercase">
-                                <th className="px-3 py-2">{t('cnSourcing.colProvince')}</th>
-                                <th className="px-3 py-2">{t('cnSourcing.colKeyCities')}</th>
-                                <th className="px-3 py-2">{t('cnSourcing.colFocusProducts')}</th>
-                                <th className="px-3 py-2">{t('cnSourcing.colTeams')}</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-line">
-                              {filteredProvinces.map((prov) => (
-                                <tr key={prov.code} className="hover:bg-surface-alt/40">
-                                  <td className="px-3 py-2 font-bold text-ink">
-                                    {prov.nameZh} ({prov.nameVi})
-                                  </td>
-                                  <td className="px-3 py-2 text-ink">
-                                    {isZh ? prov.keyCitiesZh : prov.keyCitiesVi}
-                                  </td>
-                                  <td className="px-3 py-2 text-muted">
-                                    {isZh ? prov.focusProductsZh : prov.focusProductsVi}
-                                  </td>
-                                  <td className="px-3 py-2">
-                                    <div className="flex flex-wrap gap-1">
-                                      {prov.teamCodes.map((tc) => (
-                                        <Badge
-                                          key={tc}
-                                          tone={tc === task.teamCode ? 'teal' : 'gray'}
-                                        >
-                                          {tc}
-                                        </Badge>
-                                      ))}
-                                    </div>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    </div>
-                  ),
-                },
-                {
-                  key: 'channels',
-                  label: t('cnSourcing.toolkitTabChannels'),
-                  content: (
-                    <div className="space-y-6">
-                      <div>
-                        <h3 className="text-base font-bold text-ink">
-                          {t('cnSourcing.channelsSectionTitle')}
-                        </h3>
-                        <p className="text-xs text-muted">
-                          {t('cnSourcing.channelsSectionSubtitle')}
-                        </p>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                        {CN_SOURCING_CHANNELS.map((ch) => (
-                          <div
-                            key={ch}
-                            className={cn(
-                              'rounded-md border p-3.5 transition',
-                              checkedChannels.includes(ch)
-                                ? 'border-teal bg-mint/40'
-                                : 'border-line bg-surface',
-                            )}
-                          >
-                            <Checkbox
-                              disabled={!canEdit}
-                              checked={checkedChannels.includes(ch)}
-                              onChange={(e) => toggleChannel(ch, e.target.checked)}
-                              label={
-                                <div>
-                                  <div className="font-bold text-ink">
-                                    {t(`cnSourcing.channel${ch}`)}
-                                  </div>
-                                  <div className="mt-0.5 text-[11px] text-muted">
-                                    {t(`cnSourcing.channel${ch}Desc`)}
-                                  </div>
-                                </div>
-                              }
-                            />
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Internal Warehouse Historical Matches */}
-                      <div className="space-y-2.5">
-                        <h3 className="text-sm font-bold text-ink">
-                          {t('cnSourcing.internalMatchesTitle')}
-                        </h3>
-                        {toolkit.internalWarehouseMatches.length > 0 ? (
-                          <div className="space-y-2.5 text-xs">
-                            {toolkit.internalWarehouseMatches.map((m) => (
-                              <div
-                                key={m.productId}
-                                className="rounded-md border border-line bg-surface-alt/40 p-3"
-                              >
-                                <div className="font-bold text-ink">
-                                  {m.nameZh ?? m.nameVi} ({m.nameVi})
-                                </div>
-                                <div className="mt-2 divide-y divide-line rounded border border-line bg-surface">
-                                  {m.quotes.map((q) => (
-                                    <div
-                                      key={q.id}
-                                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
-                                    >
-                                      <div>
-                                        <div className="font-semibold text-ink">
-                                          {q.supplier.legalNameZh}
-                                        </div>
-                                        <SupplierOrigin supplier={q.supplier} />
-                                        <div className="mt-2 text-xs">
-                                          {t('cnSourcing.quoteOrigin')}
-                                        </div>
-                                        <QuoteSource channel={q.sourceChannel} />
-                                        <div className="text-[11px] text-muted">
-                                          {[q.supplier.province, q.supplier.industrialCluster]
-                                            .filter(Boolean)
-                                            .join(' · ')}
-                                        </div>
-                                      </div>
-                                      <div className="flex items-center gap-3">
-                                        <span className="font-mono font-bold text-teal">
-                                          {q.unitPriceCny
-                                            ? '¥' + q.unitPriceCny + ' / ' + q.unit
-                                            : '—'}
-                                        </span>
-                                        {canEdit ? (
-                                          <Button
-                                            size="sm"
-                                            variant="soft"
-                                            disabled={
-                                              lockSupplier ||
-                                              (isReQuote &&
-                                                optionsDraft.some(
-                                                  (o) => o.existingSupplier?.id === q.supplier.id,
-                                                ))
-                                            }
-                                            onClick={() =>
-                                              applyWarehouseSupplierToDraft(q.supplier)
-                                            }
-                                          >
-                                            {t('cnSourcing.useWarehouseSupplierAction')}
-                                          </Button>
-                                        ) : null}
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="text-xs text-muted">
-                            {t('cnSourcing.internalMatchesEmpty')}
-                          </p>
+                          </>
                         )}
-                      </div>
-                    </div>
-                  ),
-                },
-                {
-                  key: 'quotes',
-                  label: t('cnSourcing.toolkitTabQuotes'),
-                  content: (
-                    <div className="space-y-5">
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <h3 className="text-base font-bold text-ink">
-                            {t('cnSourcing.quotesSectionTitle')}
-                          </h3>
-                          <p className="text-xs text-muted">
-                            {t('cnSourcing.quotesSectionSubtitle')}
-                          </p>
-                        </div>
-
-                        {canEdit && !isReQuote ? (
+                        {canEdit && optionsDraft.length > 1 ? (
                           <Button
+                            disabled={lockSupplier}
                             size="sm"
-                            variant="soft"
+                            variant="danger"
                             onClick={() =>
-                              setOptionsDraft((prev) => [
-                                ...prev,
-                                createEmptyOptionDraft(req.quantity, req.unit, prev.length + 1),
-                              ])
+                              setOptionsDraft((prev) => prev.filter((_, i) => i !== idx))
                             }
                           >
-                            {t('cnSourcing.addSupplierOptionAction')}
+                            {t('cnSourcing.removeOptionAction')}
                           </Button>
                         ) : null}
                       </div>
+                    </div>
 
-                      {optionsDraft.map((opt, idx) => (
-                        <div
-                          key={opt.uid}
-                          data-testid={`cn-supplier-option-card-${idx + 1}`}
-                          className="space-y-4 rounded-lg border-2 border-line bg-surface-alt/30 p-4"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-                            <h4 className="text-sm font-bold text-ink">
-                              {t('cnSourcing.optionCardHeading', { index: idx + 1 })}
-                            </h4>
-                            <div className="flex flex-wrap items-center gap-2">
-                              {!isReQuote && (
-                                <>
-                                  <Button
-                                    size="sm"
-                                    variant={opt.mode === 'NEW' ? 'primary' : 'secondary'}
-                                    disabled={lockSupplier}
-                                    onClick={() =>
-                                      opt.mode !== 'NEW' &&
-                                      updateOption(idx, resetSupplier(opt, 'NEW'))
-                                    }
-                                  >
-                                    {t('cnSourcing.modeNewSupplier')}
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant={opt.mode === 'EXISTING' ? 'primary' : 'secondary'}
-                                    disabled={lockSupplier}
-                                    onClick={() =>
-                                      opt.mode !== 'EXISTING' &&
-                                      updateOption(idx, resetSupplier(opt, 'EXISTING'))
-                                    }
-                                  >
-                                    {t('cnSourcing.modeExistingSupplier')}
-                                  </Button>
-                                </>
-                              )}
-                              {canEdit && optionsDraft.length > 1 ? (
-                                <Button
-                                  disabled={lockSupplier}
-                                  size="sm"
-                                  variant="danger"
-                                  onClick={() =>
-                                    setOptionsDraft((prev) => prev.filter((_, i) => i !== idx))
-                                  }
-                                >
-                                  {t('cnSourcing.removeOptionAction')}
-                                </Button>
-                              ) : null}
+                    {isReQuote && opt.existingSupplier ? (
+                      <div className="space-y-1 text-sm [overflow-wrap:anywhere]">
+                        <strong>{opt.existingSupplier.legalNameZh}</strong>
+                        <SupplierOrigin supplier={opt.existingSupplier} />
+                        {task.reQuoteSuppliers
+                          ?.filter((s) => s.id === opt.existingSupplier?.id)
+                          .map((s) => (
+                            <div key={s.id}>
+                              {[
+                                s.supplierContactName,
+                                s.supplierContactPhone,
+                                s.supplierContactWechat,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </div>
-                          </div>
-
-                          {isReQuote && opt.existingSupplier ? (
-                            <div className="space-y-1 text-sm [overflow-wrap:anywhere]">
-                              <strong>{opt.existingSupplier.legalNameZh}</strong>
-                              <SupplierOrigin supplier={opt.existingSupplier} />
-                              {task.reQuoteSuppliers
-                                ?.filter((s) => s.id === opt.existingSupplier?.id)
-                                .map((s) => (
-                                  <div key={s.id}>
-                                    {[
-                                      s.supplierContactName,
-                                      s.supplierContactPhone,
-                                      s.supplierContactWechat,
-                                    ]
-                                      .filter(Boolean)
-                                      .join(' · ')}
-                                  </div>
-                                ))}
-                            </div>
-                          ) : opt.mode === 'EXISTING' ? (
-                            <CnSupplierLookup
-                              selected={opt.existingSupplier}
-                              disabled={lockSupplier}
-                              onSelect={(s) =>
-                                updateOption(
-                                  idx,
-                                  s && s.id === opt.existingSupplier?.id
-                                    ? { existingSupplier: s, sourceChannel: '', sourceNotes: {} }
-                                    : resetSupplier(opt, 'EXISTING', s),
-                                )
-                              }
+                          ))}
+                      </div>
+                    ) : opt.mode === 'EXISTING' ? (
+                      <CnSupplierLookup
+                        selected={opt.existingSupplier}
+                        disabled={lockSupplier}
+                        onSelect={(s) =>
+                          updateOption(
+                            idx,
+                            s && s.id === opt.existingSupplier?.id
+                              ? { existingSupplier: s, sourceChannel: '', sourceNotes: {} }
+                              : resetSupplier(opt, 'EXISTING', s),
+                          )
+                        }
+                      />
+                    ) : (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+                        <FormField label={t('cnSourcing.legalNameZhLabel')} required>
+                          {(props) => (
+                            <Input
+                              {...props}
+                              disabled={!canEdit}
+                              data-entry="supplier"
+                              value={opt.legalNameZh}
+                              onChange={(e) => updateOption(idx, { legalNameZh: e.target.value })}
+                              placeholder={t('cnSourcing.legalNameZhPlaceholder')}
                             />
-                          ) : (
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                              <FormField label={t('cnSourcing.legalNameZhLabel')} required>
-                                {(props) => (
-                                  <Input
-                                    {...props}
-                                    disabled={!canEdit}
-                                    value={opt.legalNameZh}
-                                    onChange={(e) =>
-                                      updateOption(idx, { legalNameZh: e.target.value })
-                                    }
-                                    placeholder={t('cnSourcing.legalNameZhPlaceholder')}
-                                  />
-                                )}
-                              </FormField>
-
-                              <FormField label={t('cnSourcing.creditCodeLabel')}>
-                                {(props) => (
-                                  <Input
-                                    {...props}
-                                    disabled={!canEdit}
-                                    value={opt.unifiedSocialCreditCode}
-                                    onChange={(e) =>
-                                      updateOption(idx, {
-                                        unifiedSocialCreditCode: e.target.value,
-                                      })
-                                    }
-                                    placeholder={t('cnSourcing.creditCodePlaceholder')}
-                                  />
-                                )}
-                              </FormField>
-                            </div>
                           )}
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                            <FormField label={t('cnSourcing.provinceLabel')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  value={opt.province}
-                                  onChange={(e) => updateOption(idx, { province: e.target.value })}
-                                  placeholder={t('cnSourcing.provincePlaceholder')}
-                                />
-                              )}
-                            </FormField>
+                        </FormField>
 
-                            <FormField label={t('cnSourcing.cityLabel')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  value={opt.city}
-                                  onChange={(e) => updateOption(idx, { city: e.target.value })}
-                                  placeholder={t('cnSourcing.cityPlaceholder')}
-                                />
-                              )}
-                            </FormField>
-
-                            <FormField label={t('cnSourcing.clusterLabel')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  value={opt.industrialCluster}
-                                  onChange={(e) =>
-                                    updateOption(idx, { industrialCluster: e.target.value })
-                                  }
-                                  placeholder={t('cnSourcing.clusterPlaceholder')}
-                                />
-                              )}
-                            </FormField>
-
-                            <FormField label={t('cnSourcing.source1688UrlLabel')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  value={opt.source1688Url}
-                                  onChange={(e) =>
-                                    updateOption(idx, { source1688Url: e.target.value })
-                                  }
-                                  placeholder="https://detail.1688.com/..."
-                                />
-                              )}
-                            </FormField>
-
-                            <FormField label={t('cnSourcing.websiteUrlLabel')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  maxLength={500}
-                                  value={opt.websiteUrl}
-                                  onChange={(e) =>
-                                    updateOption(idx, { websiteUrl: e.target.value })
-                                  }
-                                />
-                              )}
-                            </FormField>
-                            <FormField label={t('cnSourcing.contactPhoneLabel')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  type="tel"
-                                  maxLength={64}
-                                  value={opt.contactPhone}
-                                  onChange={(e) =>
-                                    updateOption(idx, { contactPhone: e.target.value })
-                                  }
-                                />
-                              )}
-                            </FormField>
-                            <FormField label={t('cnSourcing.contactNameLabel')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  value={opt.contactName}
-                                  onChange={(e) =>
-                                    updateOption(idx, { contactName: e.target.value })
-                                  }
-                                />
-                              )}
-                            </FormField>
-
-                            <FormField label={t('cnSourcing.contactWechatLabel')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  value={opt.contactWechat}
-                                  onChange={(e) =>
-                                    updateOption(idx, { contactWechat: e.target.value })
-                                  }
-                                />
-                              )}
-                            </FormField>
-                          </div>
-
-                          <div className="grid gap-3 sm:grid-cols-3">
-                            <FormField label={t('supplierDirectory.year')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  inputMode="numeric"
-                                  maxLength={4}
-                                  value={opt.establishedYear}
-                                  onChange={(e) =>
-                                    updateOption(idx, { establishedYear: e.target.value })
-                                  }
-                                />
-                              )}
-                            </FormField>
-                            <FormField label={t('supplierDirectory.scale')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  maxLength={191}
-                                  value={opt.factoryScale}
-                                  onChange={(e) =>
-                                    updateOption(idx, { factoryScale: e.target.value })
-                                  }
-                                />
-                              )}
-                            </FormField>
-                            <FormField label={t('supplierDirectory.certs')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  maxLength={500}
-                                  value={opt.certificationsSummary}
-                                  onChange={(e) =>
-                                    updateOption(idx, { certificationsSummary: e.target.value })
-                                  }
-                                />
-                              )}
-                            </FormField>
-                          </div>
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <FormField
-                              label={t('cnSourcing.sourceChannelLabel')}
-                              required
-                              error={
-                                submitResultsMutation.isError && !opt.sourceChannel
-                                  ? t('cnSourcing.requireSource')
-                                  : undefined
+                        <FormField label={t('cnSourcing.creditCodeLabel')}>
+                          {(props) => (
+                            <Input
+                              {...props}
+                              disabled={!canEdit}
+                              value={opt.unifiedSocialCreditCode}
+                              onChange={(e) =>
+                                updateOption(idx, {
+                                  unifiedSocialCreditCode: e.target.value,
+                                })
                               }
-                              hint={
-                                canEdit && (
-                                  <button
-                                    type="button"
-                                    className="text-xs font-semibold text-teal underline"
-                                    onClick={() => setActiveTab('channels')}
-                                  >
-                                    {t('cnSourcing.reviewChannels')}
-                                  </button>
-                                )
-                              }
-                            >
-                              {(props) => (
-                                <Select
-                                  {...props}
-                                  value={opt.sourceChannel}
-                                  disabled={!canEdit}
-                                  onChange={(e) =>
-                                    updateOption(idx, {
-                                      sourceChannel: e.target
-                                        .value as OptionDraftState['sourceChannel'],
-                                    })
-                                  }
-                                  options={[
-                                    { value: '', label: t('cnSourcing.selectSource') },
-                                    ...quoteSources(opt, checkedChannels).map((ch) => ({
-                                      value: ch,
-                                      label: t(`cnSourcing.channel${ch}`),
-                                    })),
-                                  ]}
-                                />
-                              )}
-                            </FormField>
-                            <FormField label={t('cnSourcing.sourceNoteLabel')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  value={
-                                    opt.sourceChannel
-                                      ? (opt.sourceNotes[opt.sourceChannel] ?? '')
-                                      : ''
-                                  }
-                                  maxLength={300}
-                                  disabled={!canEdit || !opt.sourceChannel}
-                                  placeholder={t('cnSourcing.sourceHint')}
-                                  onChange={(e) =>
-                                    updateOption(idx, {
-                                      sourceNotes: {
-                                        ...opt.sourceNotes,
-                                        [opt.sourceChannel]: e.target.value,
-                                      },
-                                    })
-                                  }
-                                />
-                              )}
-                            </FormField>
-                          </div>
-                          {/* Business License (营业执照), Business Card & Legal Verification */}
-                          <div className="grid grid-cols-1 gap-3 rounded-md border border-line bg-surface p-3 sm:grid-cols-2">
-                            <FormField label={t('cnSourcing.uploadLicenseLabel')}>
-                              {(props) => (
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <input
-                                    {...props}
-                                    type="file"
-                                    disabled={lockSupplier}
-                                    accept="image/*,application/pdf"
-                                    className="text-xs"
-                                    onChange={(e) =>
-                                      void handleFileUpload(
-                                        e,
-                                        `lic-${opt.uid}`,
-                                        (fileId, fileName) =>
-                                          updateOption(idx, {
-                                            businessLicenseFileId: fileId,
-                                            businessLicenseName: fileName,
-                                          }),
-                                      )
-                                    }
-                                  />
-                                  {opt.businessLicenseFileId ? (
-                                    <Badge tone="teal">
-                                      {opt.businessLicenseName || t('cnSourcing.uploadedFileBadge')}
-                                    </Badge>
-                                  ) : null}
-                                </div>
-                              )}
-                            </FormField>
-
-                            <FormField label={t('cnSourcing.uploadCardLabel')}>
-                              {(props) => (
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <input
-                                    {...props}
-                                    type="file"
-                                    disabled={lockSupplier}
-                                    accept="image/*,application/pdf"
-                                    className="text-xs"
-                                    onChange={(e) =>
-                                      void handleFileUpload(
-                                        e,
-                                        `card-${opt.uid}`,
-                                        (fileId, fileName) =>
-                                          updateOption(idx, {
-                                            businessCardFileId: fileId,
-                                            businessCardName: fileName,
-                                          }),
-                                      )
-                                    }
-                                  />
-                                  {opt.businessCardFileId ? (
-                                    <Badge tone="teal">
-                                      {opt.businessCardName || t('cnSourcing.uploadedFileBadge')}
-                                    </Badge>
-                                  ) : null}
-                                </div>
-                              )}
-                            </FormField>
-
-                            <div className="sm:col-span-2">
-                              <Checkbox
-                                disabled={!canEdit}
-                                checked={opt.legalVerificationConfirmed}
-                                onChange={(e) =>
-                                  updateOption(idx, {
-                                    legalVerificationConfirmed: e.target.checked,
-                                  })
-                                }
-                                label={t('cnSourcing.legalVerifiedCheckboxLabel')}
-                              />
-                            </div>
-                          </div>
-
-                          {/* CNY Pricing, Incoterms, Tax, Lead Time & Warranty */}
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                            <FormField label={t('cnSourcing.unitPriceCnyLabel')} required>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  inputMode="decimal"
-                                  value={opt.unitPriceCny}
-                                  onChange={(e) =>
-                                    updateOption(idx, { unitPriceCny: e.target.value })
-                                  }
-                                  placeholder="82.50"
-                                />
-                              )}
-                            </FormField>
-
-                            <FormField label={t('cnSourcing.quantityLabel')} required>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  type="number"
-                                  min={1}
-                                  disabled={!canEdit}
-                                  value={opt.quantityRaw}
-                                  onChange={(e) =>
-                                    updateOption(idx, { quantityRaw: e.target.value })
-                                  }
-                                />
-                              )}
-                            </FormField>
-
-                            <FormField label={t('cnSourcing.unitLabel')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  value={opt.unit}
-                                  onChange={(e) => updateOption(idx, { unit: e.target.value })}
-                                />
-                              )}
-                            </FormField>
-
-                            <FormField label={t('cnSourcing.moqLabel')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  type="number"
-                                  min={1}
-                                  disabled={!canEdit}
-                                  value={opt.moqRaw}
-                                  onChange={(e) => updateOption(idx, { moqRaw: e.target.value })}
-                                />
-                              )}
-                            </FormField>
-
-                            <FormField label={t('cnSourcing.incotermsLabel')}>
-                              {(props) => (
-                                <Select
-                                  {...props}
-                                  disabled={!canEdit}
-                                  value={opt.incoterms}
-                                  onChange={(e) =>
-                                    updateOption(idx, {
-                                      incoterms: e.target.value as SourcingIncotermsCode,
-                                    })
-                                  }
-                                  options={SOURCING_INCOTERMS.map((inc) => ({
-                                    value: inc,
-                                    label: inc,
-                                  }))}
-                                />
-                              )}
-                            </FormField>
-
-                            <FormField label={t('cnSourcing.validUntil')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  type="date"
-                                  value={opt.validUntil}
-                                  disabled={!canEdit}
-                                  onChange={(e) =>
-                                    updateOption(idx, { validUntil: e.target.value })
-                                  }
-                                />
-                              )}
-                            </FormField>
-                            <FormField label={t('cnSourcing.leadTimeDaysLabel')}>
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  type="number"
-                                  min={1}
-                                  disabled={!canEdit}
-                                  value={opt.leadTimeDaysRaw}
-                                  onChange={(e) =>
-                                    updateOption(idx, { leadTimeDaysRaw: e.target.value })
-                                  }
-                                />
-                              )}
-                            </FormField>
-
-                            <FormField
-                              label={t('cnSourcing.warrantyTermsLabel')}
-                              className="lg:col-span-2"
-                            >
-                              {(props) => (
-                                <Input
-                                  {...props}
-                                  disabled={!canEdit}
-                                  value={opt.warrantyTerms}
-                                  onChange={(e) =>
-                                    updateOption(idx, { warrantyTerms: e.target.value })
-                                  }
-                                  placeholder={t('cnSourcing.warrantyTermsPlaceholder')}
-                                />
-                              )}
-                            </FormField>
-                          </div>
-
-                          <Checkbox
-                            disabled={!canEdit}
-                            checked={opt.taxIncluded}
-                            onChange={(e) => updateOption(idx, { taxIncluded: e.target.checked })}
-                            label={t('cnSourcing.taxIncludedCheckboxLabel')}
-                          />
-
-                          {/* Tiered CNY Pricing */}
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-semibold text-ink">
-                                {t('cnSourcing.tieredPricesTitle')}
-                              </span>
-                              {canEdit ? (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() =>
-                                    updateOption(idx, {
-                                      tieredPrices: [
-                                        ...opt.tieredPrices,
-                                        { minQty: 500, maxQty: null, unitPriceCny: '' },
-                                      ],
-                                    })
-                                  }
-                                >
-                                  {t('cnSourcing.addTierAction')}
-                                </Button>
-                              ) : null}
-                            </div>
-
-                            {opt.tieredPrices.map((tier, tIdx) => (
-                              <div key={tIdx} className="grid grid-cols-1 gap-2 sm:grid-cols-10">
-                                <div className="sm:col-span-3">
-                                  <Input
-                                    type="number"
-                                    min={1}
-                                    disabled={!canEdit}
-                                    aria-label={`${t('cnSourcing.tierMinQtyPlaceholder')} ${tIdx + 1}`}
-                                    placeholder={t('cnSourcing.tierMinQtyPlaceholder')}
-                                    value={tier.minQty || ''}
-                                    onChange={(e) =>
-                                      updateOption(idx, {
-                                        tieredPrices: opt.tieredPrices.map((tr, i) =>
-                                          i === tIdx
-                                            ? { ...tr, minQty: Number(e.target.value) }
-                                            : tr,
-                                        ),
-                                      })
-                                    }
-                                  />
-                                </div>
-                                <div className="sm:col-span-3">
-                                  <Input
-                                    type="number"
-                                    min={1}
-                                    disabled={!canEdit}
-                                    aria-label={`${t('cnSourcing.tierMaxQtyPlaceholder')} ${tIdx + 1}`}
-                                    placeholder={t('cnSourcing.tierMaxQtyPlaceholder')}
-                                    value={tier.maxQty ?? ''}
-                                    onChange={(e) =>
-                                      updateOption(idx, {
-                                        tieredPrices: opt.tieredPrices.map((tr, i) =>
-                                          i === tIdx
-                                            ? {
-                                                ...tr,
-                                                maxQty: e.target.value
-                                                  ? Number(e.target.value)
-                                                  : null,
-                                              }
-                                            : tr,
-                                        ),
-                                      })
-                                    }
-                                  />
-                                </div>
-                                <div className="sm:col-span-3">
-                                  <Input
-                                    disabled={!canEdit}
-                                    aria-label={`${t('cnSourcing.tierPriceCnyPlaceholder')} ${tIdx + 1}`}
-                                    placeholder={t('cnSourcing.tierPriceCnyPlaceholder')}
-                                    value={tier.unitPriceCny}
-                                    onChange={(e) =>
-                                      updateOption(idx, {
-                                        tieredPrices: opt.tieredPrices.map((tr, i) =>
-                                          i === tIdx ? { ...tr, unitPriceCny: e.target.value } : tr,
-                                        ),
-                                      })
-                                    }
-                                  />
-                                </div>
-                                <div className="flex items-center justify-end sm:col-span-1">
-                                  {canEdit ? (
-                                    <IconButton
-                                      icon="trash"
-                                      size="sm"
-                                      variant="danger"
-                                      aria-label={t('cnSourcing.removeTierAria')}
-                                      onClick={() =>
-                                        updateOption(idx, {
-                                          tieredPrices: opt.tieredPrices.filter(
-                                            (_, i) => i !== tIdx,
-                                          ),
-                                        })
-                                      }
-                                    />
-                                  ) : null}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-
-                          {/* Specification Match & Differences */}
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            {reviewId && canEdit && (
-                              <fieldset className="col-span-full space-y-2 rounded-lg border border-line bg-surface-alt p-3">
-                                <legend className="font-semibold">{t('thread.review')}</legend>
-                                <label className="block">
-                                  <input
-                                    type="checkbox"
-                                    checked={opt.reviewB === reviewId}
-                                    onChange={(e) =>
-                                      updateOption(idx, {
-                                        reviewB: e.target.checked ? reviewId : undefined,
-                                        reviewD: undefined,
-                                      })
-                                    }
-                                  />{' '}
-                                  {t('thread.reviewB')}
-                                </label>
-                                <label className="block">
-                                  <input
-                                    type="checkbox"
-                                    disabled={opt.reviewB !== reviewId}
-                                    checked={opt.reviewD === reviewId}
-                                    onChange={(e) =>
-                                      updateOption(idx, {
-                                        reviewD: e.target.checked ? reviewId : undefined,
-                                      })
-                                    }
-                                  />{' '}
-                                  {t('thread.reviewD')}
-                                </label>
-                              </fieldset>
-                            )}
-                            <FormField label={t('cnSourcing.specMatchLabel')}>
-                              {(props) => (
-                                <Select
-                                  {...props}
-                                  disabled={!canEdit}
-                                  value={opt.specMatchStatus}
-                                  onChange={(e) =>
-                                    updateOption(idx, {
-                                      specMatchStatus: e.target.value as SpecMatchStatusCode,
-                                    })
-                                  }
-                                  options={SPEC_MATCH_STATUSES.map((st) => ({
-                                    value: st,
-                                    label: t(`cnSourcing.specMatch${st}`),
-                                  }))}
-                                />
-                              )}
-                            </FormField>
-
-                            <FormField label={t('cnSourcing.uploadQuoteFilesLabel')}>
-                              {(props) => (
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <input
-                                    {...props}
-                                    type="file"
-                                    disabled={lockSupplier}
-                                    accept="image/*,application/pdf"
-                                    className="text-xs"
-                                    onChange={(e) =>
-                                      void handleFileUpload(e, `qfile-${opt.uid}`, (fileId) =>
-                                        updateOption(idx, {
-                                          quoteAttachmentFileIds: [
-                                            ...opt.quoteAttachmentFileIds,
-                                            fileId,
-                                          ],
-                                        }),
-                                      )
-                                    }
-                                  />
-                                  {opt.quoteAttachmentFileIds.length > 0 ? (
-                                    <Badge tone="teal">
-                                      {t('cnSourcing.quoteFilesCount', {
-                                        count: opt.quoteAttachmentFileIds.length,
-                                      })}
-                                    </Badge>
-                                  ) : null}
-                                </div>
-                              )}
-                            </FormField>
-
-                            {opt.specMatchStatus !== 'EXACT_MATCH' ? (
-                              <FormField
-                                label={t('cnSourcing.specDiffNotesLabel')}
-                                hint={t('cnSourcing.specDiffRequiredHint')}
-                                required
-                                fullWidth
-                              >
-                                {(props) => (
-                                  <Textarea
-                                    {...props}
-                                    disabled={!canEdit}
-                                    value={opt.specDiffNotes}
-                                    onChange={(e) =>
-                                      updateOption(idx, { specDiffNotes: e.target.value })
-                                    }
-                                    placeholder={t('cnSourcing.specDiffNotesPlaceholder')}
-                                  />
-                                )}
-                              </FormField>
-                            ) : null}
-                          </div>
-                        </div>
-                      ))}
-
-                      <FormField label={t('cnSourcing.resultNotesLabel')}>
+                              placeholder={t('cnSourcing.creditCodePlaceholder')}
+                            />
+                          )}
+                        </FormField>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+                      <FormField label={t('cnSourcing.provinceLabel')}>
                         {(props) => (
-                          <Textarea
+                          <Input
                             {...props}
                             disabled={!canEdit}
-                            value={resultNotes}
-                            onChange={(e) => setResultNotes(e.target.value)}
-                            placeholder={t('cnSourcing.resultNotesPlaceholder')}
+                            value={opt.province}
+                            onChange={(e) => updateOption(idx, { province: e.target.value })}
+                            placeholder={t('cnSourcing.provincePlaceholder')}
                           />
                         )}
                       </FormField>
 
-                      {canEdit ? (
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-                          <Button
-                            variant="secondary"
-                            loading={saveProgressMutation.isPending}
-                            onClick={() => saveProgressMutation.mutate()}
-                          >
-                            {t('cnSourcing.saveProgressAction')}
-                          </Button>
+                      <FormField label={t('cnSourcing.cityLabel')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            value={opt.city}
+                            onChange={(e) => updateOption(idx, { city: e.target.value })}
+                            placeholder={t('cnSourcing.cityPlaceholder')}
+                          />
+                        )}
+                      </FormField>
 
+                      <FormField label={t('cnSourcing.clusterLabel')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            value={opt.industrialCluster}
+                            onChange={(e) =>
+                              updateOption(idx, { industrialCluster: e.target.value })
+                            }
+                            placeholder={t('cnSourcing.clusterPlaceholder')}
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label={t('cnSourcing.source1688UrlLabel')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            value={opt.source1688Url}
+                            onChange={(e) => updateOption(idx, { source1688Url: e.target.value })}
+                            placeholder="https://detail.1688.com/..."
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label={t('cnSourcing.websiteUrlLabel')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            maxLength={500}
+                            value={opt.websiteUrl}
+                            onChange={(e) => updateOption(idx, { websiteUrl: e.target.value })}
+                          />
+                        )}
+                      </FormField>
+                      <FormField label={t('cnSourcing.contactPhoneLabel')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            type="tel"
+                            maxLength={64}
+                            value={opt.contactPhone}
+                            onChange={(e) => updateOption(idx, { contactPhone: e.target.value })}
+                          />
+                        )}
+                      </FormField>
+                      <FormField label={t('cnSourcing.contactNameLabel')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            value={opt.contactName}
+                            onChange={(e) => updateOption(idx, { contactName: e.target.value })}
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label={t('cnSourcing.contactWechatLabel')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            value={opt.contactWechat}
+                            onChange={(e) => updateOption(idx, { contactWechat: e.target.value })}
+                          />
+                        )}
+                      </FormField>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <FormField label={t('supplierDirectory.year')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            inputMode="numeric"
+                            maxLength={4}
+                            value={opt.establishedYear}
+                            onChange={(e) => updateOption(idx, { establishedYear: e.target.value })}
+                          />
+                        )}
+                      </FormField>
+                      <FormField label={t('supplierDirectory.scale')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            maxLength={191}
+                            value={opt.factoryScale}
+                            onChange={(e) => updateOption(idx, { factoryScale: e.target.value })}
+                          />
+                        )}
+                      </FormField>
+                      <FormField label={t('supplierDirectory.certs')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            maxLength={500}
+                            value={opt.certificationsSummary}
+                            onChange={(e) =>
+                              updateOption(idx, { certificationsSummary: e.target.value })
+                            }
+                          />
+                        )}
+                      </FormField>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <FormField
+                        label={t('cnSourcing.sourceChannelLabel')}
+                        required
+                        error={
+                          submitResultsMutation.isError && !opt.sourceChannel
+                            ? t('cnSourcing.requireSource')
+                            : undefined
+                        }
+                        hint={
+                          canEdit && (
+                            <button
+                              type="button"
+                              className="text-xs font-semibold text-teal underline"
+                              onClick={() => openTool('channels')}
+                            >
+                              {t('cnSourcing.reviewChannels')}
+                            </button>
+                          )
+                        }
+                      >
+                        {(props) => (
+                          <Select
+                            {...props}
+                            data-entry="source"
+                            value={opt.sourceChannel}
+                            disabled={!canEdit}
+                            onChange={(e) =>
+                              updateOption(idx, {
+                                sourceChannel: e.target.value as OptionDraftState['sourceChannel'],
+                              })
+                            }
+                            options={[
+                              { value: '', label: t('cnSourcing.selectSource') },
+                              ...quoteSources(opt, checkedChannels).map((ch) => ({
+                                value: ch,
+                                label: t(`cnSourcing.channel${ch}`),
+                              })),
+                            ]}
+                          />
+                        )}
+                      </FormField>
+                      <FormField label={t('cnSourcing.sourceNoteLabel')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            value={
+                              opt.sourceChannel ? (opt.sourceNotes[opt.sourceChannel] ?? '') : ''
+                            }
+                            maxLength={300}
+                            disabled={!canEdit || !opt.sourceChannel}
+                            placeholder={t('cnSourcing.sourceHint')}
+                            onChange={(e) =>
+                              updateOption(idx, {
+                                sourceNotes: {
+                                  ...opt.sourceNotes,
+                                  [opt.sourceChannel]: e.target.value,
+                                },
+                              })
+                            }
+                          />
+                        )}
+                      </FormField>
+                    </div>
+                    {/* Business License (营业执照), Business Card & Legal Verification */}
+                    <div className="grid grid-cols-1 gap-3 rounded-md border border-line bg-surface p-3 sm:grid-cols-2">
+                      <FormField label={t('cnSourcing.uploadLicenseLabel')}>
+                        {(props) => (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              {...props}
+                              type="file"
+                              disabled={lockSupplier}
+                              accept="image/*,application/pdf"
+                              className="text-xs"
+                              onChange={(e) =>
+                                void handleFileUpload(e, `lic-${opt.uid}`, (fileId, fileName) =>
+                                  updateOption(idx, {
+                                    businessLicenseFileId: fileId,
+                                    businessLicenseName: fileName,
+                                  }),
+                                )
+                              }
+                            />
+                            {opt.businessLicenseFileId ? (
+                              <Badge tone="teal">
+                                {opt.businessLicenseName || t('cnSourcing.uploadedFileBadge')}
+                              </Badge>
+                            ) : null}
+                          </div>
+                        )}
+                      </FormField>
+
+                      <FormField label={t('cnSourcing.uploadCardLabel')}>
+                        {(props) => (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              {...props}
+                              type="file"
+                              disabled={lockSupplier}
+                              accept="image/*,application/pdf"
+                              className="text-xs"
+                              onChange={(e) =>
+                                void handleFileUpload(e, `card-${opt.uid}`, (fileId, fileName) =>
+                                  updateOption(idx, {
+                                    businessCardFileId: fileId,
+                                    businessCardName: fileName,
+                                  }),
+                                )
+                              }
+                            />
+                            {opt.businessCardFileId ? (
+                              <Badge tone="teal">
+                                {opt.businessCardName || t('cnSourcing.uploadedFileBadge')}
+                              </Badge>
+                            ) : null}
+                          </div>
+                        )}
+                      </FormField>
+
+                      <div className="sm:col-span-2">
+                        <Checkbox
+                          disabled={!canEdit}
+                          checked={opt.legalVerificationConfirmed}
+                          onChange={(e) =>
+                            updateOption(idx, {
+                              legalVerificationConfirmed: e.target.checked,
+                            })
+                          }
+                          label={t('cnSourcing.legalVerifiedCheckboxLabel')}
+                        />
+                      </div>
+                    </div>
+
+                    {/* CNY Pricing, Incoterms, Tax, Lead Time & Warranty */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+                      <FormField label={t('cnSourcing.unitPriceCnyLabel')} required>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            inputMode="decimal"
+                            data-entry="price"
+                            value={opt.unitPriceCny}
+                            onChange={(e) => updateOption(idx, { unitPriceCny: e.target.value })}
+                            placeholder="82.50"
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label={t('cnSourcing.quantityLabel')} required>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            type="number"
+                            min={1}
+                            disabled={!canEdit}
+                            value={opt.quantityRaw}
+                            onChange={(e) => updateOption(idx, { quantityRaw: e.target.value })}
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label={t('cnSourcing.unitLabel')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            value={opt.unit}
+                            onChange={(e) => updateOption(idx, { unit: e.target.value })}
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label={t('cnSourcing.moqLabel')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            type="number"
+                            min={1}
+                            disabled={!canEdit}
+                            value={opt.moqRaw}
+                            onChange={(e) => updateOption(idx, { moqRaw: e.target.value })}
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label={t('cnSourcing.incotermsLabel')}>
+                        {(props) => (
+                          <Select
+                            {...props}
+                            disabled={!canEdit}
+                            value={opt.incoterms}
+                            onChange={(e) =>
+                              updateOption(idx, {
+                                incoterms: e.target.value as SourcingIncotermsCode,
+                              })
+                            }
+                            options={SOURCING_INCOTERMS.map((inc) => ({
+                              value: inc,
+                              label: inc,
+                            }))}
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label={t('cnSourcing.validUntil')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            type="date"
+                            value={opt.validUntil}
+                            disabled={!canEdit}
+                            onChange={(e) => updateOption(idx, { validUntil: e.target.value })}
+                          />
+                        )}
+                      </FormField>
+                      <FormField label={t('cnSourcing.leadTimeDaysLabel')}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            type="number"
+                            min={1}
+                            disabled={!canEdit}
+                            value={opt.leadTimeDaysRaw}
+                            onChange={(e) => updateOption(idx, { leadTimeDaysRaw: e.target.value })}
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField
+                        label={t('cnSourcing.warrantyTermsLabel')}
+                        className="lg:col-span-2"
+                      >
+                        {(props) => (
+                          <Input
+                            {...props}
+                            disabled={!canEdit}
+                            value={opt.warrantyTerms}
+                            onChange={(e) => updateOption(idx, { warrantyTerms: e.target.value })}
+                            placeholder={t('cnSourcing.warrantyTermsPlaceholder')}
+                          />
+                        )}
+                      </FormField>
+                    </div>
+
+                    <Checkbox
+                      disabled={!canEdit}
+                      checked={opt.taxIncluded}
+                      onChange={(e) => updateOption(idx, { taxIncluded: e.target.checked })}
+                      label={t('cnSourcing.taxIncludedCheckboxLabel')}
+                    />
+
+                    {/* Tiered CNY Pricing */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-ink">
+                          {t('cnSourcing.tieredPricesTitle')}
+                        </span>
+                        {canEdit ? (
                           <Button
-                            variant="primary"
-                            icon="check"
-                            disabled={uploadingKey !== null || unresolved > 0 || needsReview}
-                            loading={submitResultsMutation.isPending}
-                            onClick={() => submitResultsMutation.mutate()}
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              updateOption(idx, {
+                                tieredPrices: [
+                                  ...opt.tieredPrices,
+                                  { minQty: 500, maxQty: null, unitPriceCny: '' },
+                                ],
+                              })
+                            }
                           >
-                            {unresolved
-                              ? t('thread.open', { count: unresolved })
-                              : needsReview
-                                ? t('thread.review')
-                                : t('cnSourcing.submitResultsAction')}
+                            {t('cnSourcing.addTierAction')}
                           </Button>
+                        ) : null}
+                      </div>
+
+                      {opt.tieredPrices.map((tier, tIdx) => (
+                        <div key={tIdx} className="grid grid-cols-1 gap-2 sm:grid-cols-10">
+                          <div className="sm:col-span-3">
+                            <Input
+                              type="number"
+                              min={1}
+                              disabled={!canEdit}
+                              aria-label={`${t('cnSourcing.tierMinQtyPlaceholder')} ${tIdx + 1}`}
+                              placeholder={t('cnSourcing.tierMinQtyPlaceholder')}
+                              value={tier.minQty || ''}
+                              onChange={(e) =>
+                                updateOption(idx, {
+                                  tieredPrices: opt.tieredPrices.map((tr, i) =>
+                                    i === tIdx ? { ...tr, minQty: Number(e.target.value) } : tr,
+                                  ),
+                                })
+                              }
+                            />
+                          </div>
+                          <div className="sm:col-span-3">
+                            <Input
+                              type="number"
+                              min={1}
+                              disabled={!canEdit}
+                              aria-label={`${t('cnSourcing.tierMaxQtyPlaceholder')} ${tIdx + 1}`}
+                              placeholder={t('cnSourcing.tierMaxQtyPlaceholder')}
+                              value={tier.maxQty ?? ''}
+                              onChange={(e) =>
+                                updateOption(idx, {
+                                  tieredPrices: opt.tieredPrices.map((tr, i) =>
+                                    i === tIdx
+                                      ? {
+                                          ...tr,
+                                          maxQty: e.target.value ? Number(e.target.value) : null,
+                                        }
+                                      : tr,
+                                  ),
+                                })
+                              }
+                            />
+                          </div>
+                          <div className="sm:col-span-3">
+                            <Input
+                              disabled={!canEdit}
+                              aria-label={`${t('cnSourcing.tierPriceCnyPlaceholder')} ${tIdx + 1}`}
+                              placeholder={t('cnSourcing.tierPriceCnyPlaceholder')}
+                              value={tier.unitPriceCny}
+                              onChange={(e) =>
+                                updateOption(idx, {
+                                  tieredPrices: opt.tieredPrices.map((tr, i) =>
+                                    i === tIdx ? { ...tr, unitPriceCny: e.target.value } : tr,
+                                  ),
+                                })
+                              }
+                            />
+                          </div>
+                          <div className="flex items-center justify-end sm:col-span-1">
+                            {canEdit ? (
+                              <IconButton
+                                icon="trash"
+                                size="sm"
+                                variant="danger"
+                                aria-label={t('cnSourcing.removeTierAria')}
+                                onClick={() =>
+                                  updateOption(idx, {
+                                    tieredPrices: opt.tieredPrices.filter((_, i) => i !== tIdx),
+                                  })
+                                }
+                              />
+                            ) : null}
+                          </div>
                         </div>
+                      ))}
+                    </div>
+
+                    {/* Specification Match & Differences */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {reviewId && canEdit && (
+                        <fieldset className="col-span-full space-y-2 rounded-lg border border-line bg-surface-alt p-3">
+                          <legend className="font-semibold">{t('thread.review')}</legend>
+                          <label className="block">
+                            <input
+                              type="checkbox"
+                              checked={opt.reviewB === reviewId}
+                              onChange={(e) =>
+                                updateOption(idx, {
+                                  reviewB: e.target.checked ? reviewId : undefined,
+                                  reviewD: undefined,
+                                })
+                              }
+                            />{' '}
+                            {t('thread.reviewB')}
+                          </label>
+                          <label className="block">
+                            <input
+                              type="checkbox"
+                              disabled={opt.reviewB !== reviewId}
+                              checked={opt.reviewD === reviewId}
+                              onChange={(e) =>
+                                updateOption(idx, {
+                                  reviewD: e.target.checked ? reviewId : undefined,
+                                })
+                              }
+                            />{' '}
+                            {t('thread.reviewD')}
+                          </label>
+                        </fieldset>
+                      )}
+                      <FormField label={t('cnSourcing.specMatchLabel')}>
+                        {(props) => (
+                          <Select
+                            {...props}
+                            disabled={!canEdit}
+                            data-entry="match"
+                            value={opt.specMatchStatus}
+                            onChange={(e) =>
+                              updateOption(idx, {
+                                specMatchStatus: e.target.value as SpecMatchStatusCode,
+                              })
+                            }
+                            options={SPEC_MATCH_STATUSES.map((st) => ({
+                              value: st,
+                              label: t(`cnSourcing.specMatch${st}`),
+                            }))}
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label={t('cnSourcing.uploadQuoteFilesLabel')}>
+                        {(props) => (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              {...props}
+                              type="file"
+                              disabled={lockSupplier}
+                              accept="image/*,application/pdf"
+                              className="text-xs"
+                              onChange={(e) =>
+                                void handleFileUpload(e, `qfile-${opt.uid}`, (fileId) =>
+                                  updateOption(idx, {
+                                    quoteAttachmentFileIds: [...opt.quoteAttachmentFileIds, fileId],
+                                  }),
+                                )
+                              }
+                            />
+                            {opt.quoteAttachmentFileIds.length > 0 ? (
+                              <Badge tone="teal">
+                                {t('cnSourcing.quoteFilesCount', {
+                                  count: opt.quoteAttachmentFileIds.length,
+                                })}
+                              </Badge>
+                            ) : null}
+                          </div>
+                        )}
+                      </FormField>
+
+                      {opt.specMatchStatus !== 'EXACT_MATCH' ? (
+                        <FormField
+                          label={t('cnSourcing.specDiffNotesLabel')}
+                          hint={t('cnSourcing.specDiffRequiredHint')}
+                          required
+                          fullWidth
+                        >
+                          {(props) => (
+                            <Textarea
+                              {...props}
+                              disabled={!canEdit}
+                              value={opt.specDiffNotes}
+                              onChange={(e) => updateOption(idx, { specDiffNotes: e.target.value })}
+                              placeholder={t('cnSourcing.specDiffNotesPlaceholder')}
+                            />
+                          )}
+                        </FormField>
                       ) : null}
                     </div>
-                  ),
-                },
-              ]}
-            />
-          </Card>
+                  </div>
+                ))}
+
+                <FormField label={t('cnSourcing.resultNotesLabel')}>
+                  {(props) => (
+                    <Textarea
+                      {...props}
+                      disabled={!canEdit}
+                      value={resultNotes}
+                      onChange={(e) => setResultNotes(e.target.value)}
+                      placeholder={t('cnSourcing.resultNotesPlaceholder')}
+                    />
+                  )}
+                </FormField>
+              </div>
+            </div>
+            <aside className="min-w-0 space-y-2 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
+              <h3 className="font-bold">{t('desk.progress')}</h3>
+              {comparison()}
+            </aside>
+            <footer className="space-y-3 rounded-xl border border-line bg-surface p-3 shadow-card xl:col-span-full">
+              {canEdit ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 ">
+                  <Button
+                    variant="secondary"
+                    loading={saveProgressMutation.isPending}
+                    onClick={() => saveProgressMutation.mutate()}
+                  >
+                    {t('cnSourcing.saveProgressAction')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => openTool('preview')}
+                    data-testid="cn-preview"
+                  >
+                    {t('desk.preview')}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    icon="check"
+                    disabled={uploadingKey !== null || unresolved > 0 || needsReview}
+                    loading={submitResultsMutation.isPending}
+                    onClick={() => submitResultsMutation.mutate()}
+                  >
+                    {unresolved
+                      ? t('thread.open', { count: unresolved })
+                      : needsReview
+                        ? t('thread.review')
+                        : t('cnSourcing.submitResultsAction')}
+                  </Button>
+                </div>
+              ) : null}
+            </footer>
+          </div>
         </div>
       ) : null}
     </AsyncStateView>

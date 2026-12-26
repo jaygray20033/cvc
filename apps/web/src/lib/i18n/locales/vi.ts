@@ -3337,6 +3337,23 @@ export const vi = {
     handoffNotesLabel: 'Ghi chú kỹ thuật cho đội TQ / 技术与包装备注',
     handoffNoCustomerPiiConfirm: '0 trường PII khách hàng (SĐT / Zalo / Email / Công ty = Đã ẩn)',
   },
+  desk: {
+    sheet: 'Phiếu khách',
+    target: 'Đơn giá mục tiêu tham khảo',
+    tools: 'Công cụ',
+    clusters: 'Tỉnh và cụm ngành',
+    channels: 'Kênh tìm nguồn',
+    warehouse: 'Kho NCC',
+    inquiry: 'Mẫu hỏi giá',
+    ask: 'Hỏi VN',
+    progress: 'Tiến độ và so sánh',
+    missing: 'Cần bổ sung',
+    supplier: 'Nhà cung cấp',
+    source: 'Nguồn',
+    price: 'Giá và lượng',
+    match: 'Đối chiếu',
+    preview: 'Xem trước',
+  },
   cnSourcing: {
     pageEyebrow: 'TRUNG TÂM TÌM NGUỒN TRUNG QUỐC · ĐỘI NGÀNH HÀNG',
     pageTitle: 'Cổng Đội Tìm nguồn Trung Quốc & Báo giá NCC',
@@ -3458,7 +3475,7 @@ export const vi = {
     lookupFailed: 'Không tải được hồ sơ NCC.',
     noMatches: 'Không tìm thấy NCC phù hợp.',
     supplierContact: 'Liên hệ NCC',
-    reviewChannels: 'Xem và sửa các kênh đã tìm ở bước 2',
+    reviewChannels: 'Kênh tìm nguồn',
     channelINTERNAL_DB: 'Nguồn 1 · Nhà cung cấp đã tham gia TTH',
     channelINTERNAL_DBDesc:
       'Chỉ chọn khi tìm được NCC qua hệ thống TTH. Kho còn có hồ sơ NCC ngoài hệ thống.',
@@ -3478,7 +3495,7 @@ export const vi = {
     internalMatchesTitle: 'Nhà cung cấp & báo giá CNY lịch sử trong Kho dữ liệu nội bộ',
     internalMatchesEmpty: 'Chưa có nhà cung cấp lịch sử cho danh mục này trong kho.',
     useWarehouseSupplierAction: 'Chọn NCC này đưa vào phương án',
-    quotesSectionTitle: 'Biểu mẫu Nhập Phương án Nhà cung cấp & Báo giá CNY (1..N phương án)',
+    quotesSectionTitle: 'Phương án nhà cung cấp',
     quotesSectionSubtitle:
       'Có thể nộp nhiều phương án nhà cung cấp (ví dụ 3 nhà máy A/B/C) kèm giấy phép kinh doanh 营业执照 để đội VN so sánh.',
     addSupplierOptionAction: '+ Thêm phương án nhà cung cấp khác',
@@ -3547,7 +3564,7 @@ export const vi = {
     resultNotesLabel: 'Nhận xét tổng hợp bàn giao về Việt Nam',
     resultNotesPlaceholder:
       'Ví dụ: Đã thẩm định 3 xưởng gốc tại Cổ Trấn, Phương án 2 có giá EXW tốt nhất và đủ giấy phép kinh doanh...',
-    saveProgressAction: 'Lưu kênh & bản nháp',
+    saveProgressAction: 'Lưu kênh và ghi chú',
     submitResultsAction: 'Gửi kết quả về Việt Nam / 提交寻源结果',
     validationChannelRequired:
       'Tích kênh đã tìm hoặc chọn Liên hệ lại trực tiếp cho NCC ngoài hệ thống.',

@@ -125,6 +125,8 @@ export interface CnSourcingTaskDetailResponse {
     cnResultNotes: string | null;
     sla: CnSourcingSlaView;
     requirement: {
+      targetUnitPrice?: string | null;
+      targetCurrency?: 'VND' | 'CNY' | 'USD';
       productNameZh: string | null;
       productNameVi: string | null;
       category: {
