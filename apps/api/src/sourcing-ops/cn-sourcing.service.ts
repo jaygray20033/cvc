@@ -27,6 +27,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { checkCompanyFiles } from './cn-company';
+import { draftConflicts, identityConflict, identityMatches } from './cn-identity';
 import { protectedDraft } from './cn-option-draft';
 import { savedDraft, storeDraft } from './cn-option-draft';
 import type {
@@ -358,6 +359,10 @@ export class CnSourcingService {
     await this.requireCnActorContext(actor);
 
     const whereAnd: Prisma.WarehouseSupplierWhereInput[] = [];
+    if (query.identityName || query.identityCode) {
+      const matches = await identityMatches(this.prisma, query.identityName, query.identityCode);
+      whereAnd.push({ id: { in: matches.map((m) => m.id) } });
+    }
     if (query.id) whereAnd.push({ id: query.id });
     const linked = { supplier: { is: { accounts: { some: {} } } } };
     if (query.account) whereAnd.push(query.account === 'linked' ? linked : { NOT: linked });
@@ -380,7 +385,7 @@ export class CnSourcingService {
     const items = await this.prisma.warehouseSupplier.findMany({
       where: whereAnd.length > 0 ? { AND: whereAnd } : undefined,
       orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
-      take: query.limit,
+      take: query.identityName || query.identityCode ? 25 : query.limit,
       select: supplierSelect,
     });
 
@@ -453,6 +458,19 @@ export class CnSourcingService {
       : [];
     const draft = snapshot
       ? {
+          conflicts: await draftConflicts(
+            this.prisma,
+            snapshot.draft.cards.map((c) => {
+              const known = suppliers.find((s) => s.id === c.supplierId);
+              return known
+                ? {
+                    ...c,
+                    legalNameZh: known.legalNameZh,
+                    unifiedSocialCreditCode: known.unifiedSocialCreditCode ?? '',
+                  }
+                : c;
+            }),
+          ),
           active: snapshot.draft.active,
           cards: snapshot.draft.cards.map(({ supplierId, ...card }) => {
             const supplier = suppliers.find((s) => s.id === supplierId);
@@ -699,6 +717,8 @@ export class CnSourcingService {
             : [],
           sourceChannel: q.sourceChannel,
           validUntil: q.validUntil?.toISOString().slice(0, 10) ?? null,
+          model: q.supplierModel,
+          discoverySnapshot: q.discoverySnapshot,
           sourceNote: q.sourceNote,
           supplier: cnSupplierView(q.warehouseSupplier),
         })),
@@ -1233,8 +1253,21 @@ export class CnSourcingService {
         }
 
         // 2. Upsert/deduplicate WarehouseSupplier & append WarehouseQuoteHistory for each option (1..N)
+        const resolved: {
+          id: string;
+          name: string;
+          code: string;
+          model: string;
+          first: string | null;
+          account: string;
+        }[] = [];
         for (const opt of input.options) {
           let supplierId: string;
+          let first: string | null = opt.sourceChannel,
+            account = 'external',
+            name = opt.legalNameZh ?? '',
+            code = opt.unifiedSocialCreditCode ?? '';
+          const model = normalizeCnCode(opt.model ?? '');
           // Omitted details must not erase a previously collected factory profile.
           const profile = {
             legalNameEn: opt.legalNameEn || undefined,
@@ -1298,7 +1331,17 @@ export class CnSourcingService {
                 `数据仓供应商 (${opt.existingWarehouseSupplierId}) 不存在。`,
               );
             }
+            if (
+              opt.linkedOption !== undefined ||
+              (opt.legalNameZh !== undefined &&
+                normalizeCnCode(opt.legalNameZh) !== normalizeCnCode(existingSup.legalNameZh))
+            )
+              identityConflict();
             const membership = cnSupplierView(existingSup);
+            first = existingSup.firstSourceChannel ?? null;
+            account = membership.account;
+            name = existingSup.legalNameZh;
+            code = normalizeCnCode(existingSup.unifiedSocialCreditCode ?? '');
             if (opt.sourceChannel === 'INTERNAL_DB' && !membership.canUseInternal)
               throw new UnprocessableEntityException({
                 code: 'CN_SUPPLIER_LINK_REQUIRED',
@@ -1340,30 +1383,36 @@ export class CnSourcingService {
             const legalNameZh = (opt.legalNameZh ?? '').trim();
             const source1688Url = opt.source1688Url?.trim() || null;
 
-            // A matching name or storefront is a review hint, never proof of legal identity.
-            const dedupFound = creditCode
-              ? await tx.warehouseSupplier.findUnique({
-                  where: { unifiedSocialCreditCode: creditCode },
-                  select: { id: true, legalVerificationStatus: true, identityReviewRequired: true },
-                })
-              : null;
-            const possibleMatch =
-              !dedupFound &&
-              (await tx.warehouseSupplier.findFirst({
-                where: {
-                  OR: [
-                    ...(legalNameZh ? [{ legalNameZh }] : []),
-                    ...(source1688Url ? [{ source1688Url }] : []),
-                  ],
-                },
-                select: { id: true, legalVerificationStatus: true },
-              }));
-
-            if (dedupFound) {
-              supplierId = dedupFound.id;
-              changes.set(supplierId, 'matched_by_code');
-              await enrichSupplier(dedupFound);
+            if (opt.linkedOption !== undefined) {
+              const parent = resolved[opt.linkedOption];
+              if (
+                !parent ||
+                input.options[opt.linkedOption].existingWarehouseSupplierId ||
+                input.options[opt.linkedOption].linkedOption !== undefined ||
+                !code ||
+                parent.code !== code ||
+                normalizeCnCode(parent.name) !== normalizeCnCode(name)
+              )
+                identityConflict();
+              supplierId = parent.id;
+              first = parent.first;
+              account = parent.account;
             } else {
+              const matches = await identityMatches(tx, legalNameZh, code);
+              if (
+                matches.some(
+                  (row) => normalizeCnCode(row.unifiedSocialCreditCode ?? '') === code,
+                ) ||
+                resolved.some((row) => row.code === code)
+              )
+                identityConflict();
+              const possibleMatch =
+                matches.length > 0 ||
+                (source1688Url &&
+                  (await tx.warehouseSupplier.findFirst({
+                    where: { source1688Url },
+                    select: { id: true },
+                  })));
               const verified = opt.legalVerificationConfirmed && !possibleMatch;
               const createdSup = await tx.warehouseSupplier.create({
                 data: {
@@ -1383,8 +1432,19 @@ export class CnSourcingService {
             }
           }
 
+          if (
+            resolved.some((r) => r.id === supplierId && (!model || !r.model || r.model === model))
+          )
+            identityConflict();
+          resolved.push({ id: supplierId, name, code, model, first, account });
           const saved = await tx.warehouseQuoteHistory.create({
             data: {
+              supplierModel: opt.model || null,
+              discoverySnapshot: {
+                firstSourceChannel: first,
+                account,
+                searched: normalizeCnSourcingChannels(input.sourcingChannelsUsed),
+              },
               companyFiles: opt.companyFiles?.length ? opt.companyFiles : undefined,
               warehouseSupplierId: supplierId,
               warehouseProductId: productSpec.id,

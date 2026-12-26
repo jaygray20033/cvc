@@ -78,6 +78,7 @@ export interface CnSourcingQueueResponse {
 }
 
 export interface OptionDraftState {
+  linkedUid?: string;
   legalNameEn: string;
   companyType: (typeof CN_COMPANY_TYPES)[number] | '';
   companyAddress: string;
@@ -188,7 +189,16 @@ export interface CnSourcingTaskDetailResponse {
     sourcingChannelsUsed: CnSourcingChannel[];
     cnResultNotes: string | null;
     draftLocked?: boolean;
-    draft?: { active: string; cards: DraftCard[] } | null;
+    draft?: {
+      conflicts?: Array<{
+        uid: string;
+        warehouse: boolean;
+        duplicate: boolean;
+        nameWarning: boolean;
+      }>;
+      active: string;
+      cards: DraftCard[];
+    } | null;
     sla: CnSourcingSlaView;
     requirement: {
       targetUnitPrice?: string | null;
@@ -229,6 +239,12 @@ export interface CnSourcingTaskDetailResponse {
       createdAt: string;
     }>;
     submittedQuotes: Array<{
+      model?: string | null;
+      discoverySnapshot?: {
+        firstSourceChannel: string | null;
+        account: 'external' | 'linked';
+        searched: CnSourcingChannel[];
+      } | null;
       id: string;
       quotedAt: string;
       quantity: number;
@@ -278,6 +294,8 @@ export interface CnSourcingTaskDetailResponse {
 }
 
 export interface CnSupplierOptionSubmissionPayload {
+  model?: string;
+  linkedOption?: number;
   legalNameEn?: string;
   companyType?: string;
   companyAddress?: string;
@@ -355,11 +373,20 @@ export const cnSourcingApi = {
     ),
 
   searchSuppliers: (
-    params: { id?: string; q?: string; province?: string; account?: 'linked' | 'external' } = {},
+    params: {
+      identityName?: string;
+      identityCode?: string;
+      id?: string;
+      q?: string;
+      province?: string;
+      account?: 'linked' | 'external';
+    } = {},
     signal?: AbortSignal,
   ) =>
     apiRequest<{ items: CnWarehouseSupplierOption[] }>(
       `/api/v1/staff/cn-sourcing/suppliers${buildQuery({
+        identityName: params.identityName,
+        identityCode: params.identityCode,
         account: params.account,
         id: params.id,
         q: params.q,

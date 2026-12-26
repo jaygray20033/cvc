@@ -48,7 +48,11 @@ describeSourcingDb('I3.1 supplier directory', () => {
               {
                 ...f.company(),
                 legalNameZh: f.supplierName,
-
+                existingWarehouseSupplierId: (
+                  await f.prisma.warehouseSupplier.findUnique({
+                    where: { unifiedSocialCreditCode: f.company().unifiedSocialCreditCode },
+                  })
+                )?.id,
                 province: '广东',
                 ...(moq === 100
                   ? { establishedYear: 2012, factoryScale: '100', certificationsSummary: 'ISO' }

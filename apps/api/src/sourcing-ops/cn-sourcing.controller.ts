@@ -74,7 +74,7 @@ export class CnSourcingController {
   @Get('suppliers')
   @ApiOperation({
     summary:
-      '检索已入驻及外部供应商 / Tra cứu NCC trong kho theo id, q, province và account (linked hoặc external)',
+      '检索已入驻及外部供应商 / Tra cứu NCC theo id, q, province, account hoặc đối chiếu chính xác identityName, identityCode',
   })
   searchWarehouseSuppliers(
     @CurrentUser() user: AccessPayload,

@@ -38,6 +38,8 @@ export const cnSourcingQueueQuerySchema = z.object({
 export type CnSourcingQueueQueryInput = z.infer<typeof cnSourcingQueueQuerySchema>;
 
 export const cnWarehouseSupplierSearchSchema = z.object({
+  identityName: z.string().trim().min(1).max(191).optional(),
+  identityCode: z.string().trim().max(64).transform(normalizeCnCode).refine(validCnCode).optional(),
   id: z.string().trim().min(1).max(64).optional(),
   account: z.enum(['linked', 'external']).optional(),
   q: z.string().trim().max(120).optional(),
@@ -100,6 +102,8 @@ export const companyRequired = z
   });
 export const cnSupplierOptionSubmissionSchema = z
   .object({
+    model: z.string().trim().max(191).optional(),
+    linkedOption: z.number().int().min(0).max(8).optional(),
     existingWarehouseSupplierId: z.string().trim().max(64).optional(),
     legalNameZh: z.string().trim().max(191).optional(),
     displayNameVi: z.string().trim().max(191).optional(),

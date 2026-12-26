@@ -157,8 +157,8 @@ describeSourcingDb('K3.4', () => {
             expectedVersion: await f.version(taskPath, f.cn.auth),
             sourcingChannelsUsed: ['1688'],
             options: [
-              { ...opt, revisionReview: review },
-              { ...opt, unitPriceCny: '15.00', ...extra },
+              { ...opt, model: 'A', revisionReview: review },
+              { ...opt, model: 'B', linkedOption: 0, unitPriceCny: '15.00', ...extra },
             ],
           })
           .expect(status);

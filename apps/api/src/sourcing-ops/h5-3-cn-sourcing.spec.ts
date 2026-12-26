@@ -291,7 +291,8 @@ function buildCnSourcingHarness() {
         isActive: true,
       }),
     },
-    $queryRaw: async () => [{ isActive: true }],
+    $queryRaw: async (sql: TemplateStringsArray) =>
+      sql.join('').includes('warehouse_suppliers') ? [] : [{ isActive: true }],
 
     sourcingStaffProfile: {
       findUnique: jest.fn(async ({ where }: { where: { userId: string } }) => {
@@ -522,21 +523,7 @@ function buildCnSourcingHarness() {
         async ({ where }: { where: { id: string } }) =>
           warehouseSuppliers.find((s) => s.id === where.id) ?? null,
       ),
-      findFirst: jest.fn(
-        async ({
-          where,
-        }: {
-          where: { OR: Array<{ unifiedSocialCreditCode?: string; legalNameZh?: string }> };
-        }) =>
-          warehouseSuppliers.find((s) =>
-            where.OR.some(
-              (clause) =>
-                (clause.unifiedSocialCreditCode &&
-                  s.unifiedSocialCreditCode === clause.unifiedSocialCreditCode) ||
-                (clause.legalNameZh && s.legalNameZh === clause.legalNameZh),
-            ),
-          ) ?? null,
-      ),
+      findFirst: jest.fn(async () => null),
       create: jest.fn(
         async ({
           data,

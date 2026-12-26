@@ -211,8 +211,12 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
       await send(next.taskPath, [linked]).expect(200);
       const last = await f.prepareQuote();
       await send(last.taskPath, [
+        { ...basic, sourceChannel: 'ALIBABA', unifiedSocialCreditCode: code.toLowerCase() },
+      ]).expect(409);
+      await send(last.taskPath, [
         {
           ...basic,
+          existingWarehouseSupplierId: original.id,
           sourceChannel: 'ALIBABA',
           unifiedSocialCreditCode: code.toLowerCase(),
           unitPriceCny: '15.0001',

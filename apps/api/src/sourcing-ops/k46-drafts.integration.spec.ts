@@ -93,6 +93,10 @@ describeSourcingDb('K4.6 CN private option drafts', () => {
       const restored = await read();
       expect(restored.draft).toMatchObject({
         active: 'opt-2',
+        conflicts: [
+          { uid: 'opt-1', warehouse: false, duplicate: false },
+          { uid: 'opt-2', warehouse: false, duplicate: false },
+        ],
         cards: [
           {
             uid: 'opt-1',

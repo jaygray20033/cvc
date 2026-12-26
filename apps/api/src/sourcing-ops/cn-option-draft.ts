@@ -20,6 +20,7 @@ const filename = z.string().max(255);
 const card = z
   .object({
     uid,
+    linkedUid: uid.optional(),
     mode: z.enum(['NEW', 'EXISTING']),
     supplierId: id.optional(),
     productName: z.string().max(500),

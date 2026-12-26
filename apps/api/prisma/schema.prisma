@@ -5380,6 +5380,8 @@ model WarehouseProductSpec {
 }
 
 model WarehouseQuoteHistory {
+  discoverySnapshot Json?
+  supplierModel String? @db.VarChar(191)
   companyFiles Json?
   flowRevisions SourcingRevision[]
 

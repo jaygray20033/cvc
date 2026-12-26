@@ -294,6 +294,7 @@ export const FORBIDDEN_SUPPLIER_INTERNAL_KEYS_FOR_BUYER = [
   'unifiedSocialCreditCode',
   'source1688Url',
   'sourceChannel',
+  'discoverySnapshot',
   'sourceNote',
   'sourcingChannelsUsed',
   'quotedByUserId',

@@ -636,6 +636,23 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     await user.click(screen.getByTestId('cn-tool-warehouse'));
     await user.click(screen.getByRole('button', { name: '查看方案 2' }));
     expect(screen.queryByTestId('cn-supplier-option-card-3')).toBeNull();
+    const original = within(firstCard);
+    fireEvent.change(original.getByTestId('company-companyAddress'), {
+      target: { value: '新区 7' },
+    });
+    fireEvent.change(original.getByTestId('company-code'), {
+      target: { value: '91442000ma5100001a' },
+    });
+    await user.click(
+      within(await original.findByTestId('identity-collision', {}, { timeout: 5000 })).getByRole(
+        'button',
+        { name: '关联此档案' },
+      ),
+    );
+    expect(original.getByLabelText(/选择数据仓已有供应商/)).toHaveValue('wh-sup-existing-1');
+    expect(original.getByTestId('company-companyAddress')).toHaveValue('新区 7');
+    expect(original.getByTestId('company-code')).toBeDisabled();
+    expect(original.getByPlaceholderText('82.50')).toHaveValue('5.25');
     await user.click(within(firstCard).getByTestId('cn-remove'));
     await user.click(screen.getByTestId('cn-confirm-remove'));
     expect(screen.getByLabelText(/选择数据仓已有供应商/)).toHaveValue('wh-sup-existing-1');
@@ -740,11 +757,24 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
       }))
         fireEvent.change(field(k), { target: { value } });
       if (i > 0) {
+        if (i === 1) {
+          fireEvent.change(field('code'), { target: { value: '91442000ma5100001a' } });
+          expect(
+            await within(card).findByTestId('identity-collision', {}, { timeout: 5000 }),
+          ).toHaveTextContent('中山市古镇光耀照明科技有限公司');
+        }
+        if (i === 2) {
+          fireEvent.change(field('code'), { target: { value: '91442000ma51000011' } });
+          expect(within(card).getByText(/同一企业的各方案/)).toBeVisible();
+        }
         const code = '91442000ma5100001' + i;
         fireEvent.change(field('code'), { target: { value: code } });
         expect(field('code')).toHaveValue(code.toUpperCase());
       }
     }
+    await waitFor(() => expect(screen.queryAllByText(/正在核对资料库/)).toHaveLength(0), {
+      timeout: 5000,
+    });
     // Submit all 3 options back to Vietnam!
     const submitBtn = screen.getByRole('button', { name: /提交寻源结果回越南/ });
     const sources = screen.getAllByLabelText(/该供应商发现渠道/);

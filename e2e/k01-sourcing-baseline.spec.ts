@@ -487,7 +487,10 @@ async function runJourney(withRequests: boolean) {
     await expect(cn.page.locator('[data-testid^="cn-supplier-option-card-"]')).toHaveCount(1);
     await price.fill('5.25');
     await firstCard.getByTestId('company-type').selectOption('TRADING');
+    await firstCard.getByTestId('company-code').fill(('JR' + qa.tag).padEnd(18, 'A'));
+    await expect(firstCard.getByTestId('identity-collision')).toBeVisible();
     await firstCard.getByTestId('company-code').fill('91442000ma5100001a');
+    await expect(firstCard.getByTestId('identity-collision')).toHaveCount(0);
     await firstCard.getByTestId('company-companyAddress').fill('古镇 12');
     const photo = {
       name: 'K51-factory.png',

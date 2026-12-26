@@ -65,6 +65,7 @@ import {
   type OptionDraftState,
 } from '../cn-sourcing-api';
 import { openIssues, StaffThread, useThread } from '../StaffThread';
+import { CnIdentity, useIdentityChecks } from './CnIdentity';
 import { CnSupplierLookup, SupplierOrigin } from './CnSupplierLookup';
 import { CnWarehouse } from './CnWarehouse';
 import { QuoteSource } from './QuoteSource';
@@ -134,8 +135,7 @@ function createEmptyOptionDraft(
   };
 }
 
-function companyFields(s?: CnWarehouseSupplierOption): Partial<OptionDraftState> {
-  if (!s) return {};
+function companyFields(s: Partial<CnWarehouseSupplierOption> = {}): Partial<OptionDraftState> {
   return {
     companyType: CN_COMPANY_TYPES.find((v) => v === s.companyType) ?? '',
     companyAddress: s.companyAddress ?? '',
@@ -153,6 +153,29 @@ function companyFields(s?: CnWarehouseSupplierOption): Partial<OptionDraftState>
     contactWechat: s.supplierContactWechat ?? '',
     websiteUrl: s.websiteUrl ?? '',
     source1688Url: s.source1688Url ?? '',
+  };
+}
+function linkProfile(
+  opt: OptionDraftState,
+  s?: CnWarehouseSupplierOption,
+  parent?: OptionDraftState,
+): Partial<OptionDraftState> {
+  const fields = companyFields(s);
+  const fill = Object.fromEntries(
+    (Object.keys(fields) as (keyof OptionDraftState)[])
+      .filter((k) => !String(opt[k] ?? '').trim())
+      .map((k) => [k, s ? fields[k] : parent?.[k]]),
+  );
+  return {
+    ...fill,
+    mode: s ? 'EXISTING' : 'NEW',
+    existingSupplier: s,
+    linkedUid: s ? undefined : parent?.uid,
+    legalNameZh: s?.legalNameZh ?? parent?.legalNameZh ?? '',
+    unifiedSocialCreditCode: normalizeCnCode(
+      s?.unifiedSocialCreditCode ?? parent?.unifiedSocialCreditCode ?? '',
+    ),
+    legalVerificationConfirmed: false,
   };
 }
 function companyReady(o: OptionDraftState) {
@@ -758,6 +781,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const [resultNotes, setResultNotes] = useState('');
   const [optionsDraft, setOptionsDraft] = useState<OptionDraftState[]>([]);
   const [conflictBanner, setConflictBanner] = useState<string | null>(null);
+  const identities = useIdentityChecks(optionsDraft);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
 
   const [expectedVersion, setVersion] = useState('');
@@ -891,6 +915,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     onSuccess: (res) => {
       hydrateFromTask(res);
       pushToast(t('cnSourcing.progressSavedToast'), 'info');
+      if (res.task.draft?.conflicts?.some((c) => c.warehouse || c.duplicate || c.nameWarning))
+        pushToast(t('cnIdentity.saved'), 'info');
       void queryClient.invalidateQueries({ queryKey: ['staff', 'cn-sourcing'] });
     },
     onError: (err) => {
@@ -946,6 +972,10 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         if (opt.specMatchStatus !== 'EXACT_MATCH' && opt.specDiffNotes.trim().length < 2) {
           throw new Error(t('cnSourcing.validationSpecDiffRequired'));
         }
+        if (identities[index].blocked)
+          throw new Error(
+            t('cnSourcing.optionCardHeading', { index: index + 1 }) + ' · ' + t('cnIdentity.check'),
+          );
         if (!companyReady(opt))
           throw new Error(
             t('cnSourcing.optionCardHeading', { index: index + 1 }) +
@@ -959,7 +989,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           legalNameEn: opt.legalNameEn.trim() || undefined,
           companyFiles: opt.companyFiles,
           existingWarehouseSupplierId: hasExisting ? hasExisting.id : undefined,
-          legalNameZh: opt.mode === 'NEW' ? opt.legalNameZh.trim() : undefined,
+          model: opt.model.trim() || undefined,
+          linkedOption: opt.linkedUid
+            ? optionsDraft.findIndex((c) => c.uid === opt.linkedUid)
+            : undefined,
+          legalNameZh:
+            opt.mode === 'NEW' ? opt.legalNameZh.trim() : opt.existingSupplier?.legalNameZh,
           unifiedSocialCreditCode: opt.unifiedSocialCreditCode.trim() || undefined,
           province: opt.province.trim() || undefined,
           city: opt.city.trim() || undefined,
@@ -1056,6 +1091,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     ),
     ...companyFields(supplier),
     uid: draft.uid,
+    linkedUid: undefined,
     mode,
     existingSupplier: supplier,
     legalVerificationConfirmed: supplier?.legalVerificationStatus === 'VERIFIED',
@@ -1160,7 +1196,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       ? formatMoney(opt.unitPriceCny.trim(), 'CNY', i18n.language, 4)
       : '—';
     const checks = [
-      ['supplier', !!name && name.length >= 2 && companyReady(opt)],
+      ['supplier', !!name && name.length >= 2 && companyReady(opt) && !identities[index].blocked],
       [
         'source',
         !!opt.sourceChannel && quoteSources(opt, checkedChannels).includes(opt.sourceChannel),
@@ -1480,7 +1516,23 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     </div>
                     <SupplierOrigin supplier={sq.supplier} />
                     <div className="mt-2 text-xs">{t('cnSourcing.quoteOrigin')}</div>
+                    {sq.model && <strong>{sq.model}</strong>}
                     <QuoteSource channel={sq.sourceChannel} note={sq.sourceNote} />
+                    {sq.discoverySnapshot && (
+                      <div className="text-xs">
+                        {t(
+                          sq.discoverySnapshot.account === 'linked'
+                            ? 'cnSourcing.registeredSupplier'
+                            : 'cnSourcing.externalSupplier',
+                        )}{' '}
+                        · {t('cnSourcing.firstSource')}
+                        <QuoteSource channel={sq.discoverySnapshot.firstSourceChannel} />
+                        {t('cnIdentity.searched')}{' '}
+                        {sq.discoverySnapshot.searched
+                          .map((ch) => t(`cnSourcing.channel${ch}`))
+                          .join(' · ')}
+                      </div>
+                    )}
                     {sq.validUntil && (
                       <p>
                         {t('cnSourcing.validUntil')} {sq.validUntil}
@@ -2350,6 +2402,13 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       ))}
                     </div>
                     <h3 className="font-semibold">A · {t('cnCompany.title')}</h3>
+                    <CnIdentity
+                      check={identities[idx]}
+                      card={opt}
+                      disabled={lockSupplier || isReQuote}
+                      link={(s, parent) => updateOption(idx, linkProfile(opt, s, parent))}
+                      unlink={() => updateOption(idx, { linkedUid: undefined })}
+                    />
                     {submitResultsMutation.isError && !companyReady(opt) && (
                       <p role="alert" className="text-sm text-red-600">
                         {t('cnCompany.required')}
@@ -2671,7 +2730,15 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             }
                             maxLength={300}
                             disabled={!canEdit || !opt.sourceChannel}
-                            placeholder={t('cnSourcing.sourceHint')}
+                            placeholder={t(
+                              opt.sourceChannel === 'INDUSTRIAL_CLUSTER'
+                                ? 'cnIdentity.market'
+                                : opt.sourceChannel === 'FAIR_WECHAT'
+                                  ? 'cnIdentity.fair'
+                                  : ['ALIBABA', 'OTHER_B2B', '1688'].includes(opt.sourceChannel)
+                                    ? 'cnIdentity.url'
+                                    : 'cnSourcing.sourceHint',
+                            )}
                             onChange={(e) =>
                               updateOption(idx, {
                                 sourceNotes: {
