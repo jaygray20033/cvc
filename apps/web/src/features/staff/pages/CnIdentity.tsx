@@ -21,10 +21,14 @@ export function useIdentityChecks(cards: Card[]) {
       ? norm(c.unifiedSocialCreditCode)
       : undefined,
   }));
-  const signature = JSON.stringify(inputs);
-  const [settled, setSettled] = useState('');
+  // Editing one name must not mark every other supplier as pending.
+  const signature = JSON.stringify(
+    Object.fromEntries(cards.map((c, i) => [c.uid, JSON.stringify(inputs[i])])),
+  );
+  const [settled, setSettled] = useState<Record<string, string>>({});
+
   useEffect(() => {
-    const timer = setTimeout(() => setSettled(signature), 250);
+    const timer = setTimeout(() => setSettled(JSON.parse(signature)), 250);
     return () => clearTimeout(timer);
   }, [signature]);
   const queries = useQueries({
@@ -32,7 +36,9 @@ export function useIdentityChecks(cards: Card[]) {
       queryKey: ['staff', 'cn-sourcing', 'identity', me?.id, activeRole, cards[i].uid, input],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         cnSourcingApi.searchSuppliers(input, signal),
-      enabled: signature === settled && !!(input.identityName || input.identityCode),
+      enabled:
+        settled[cards[i].uid] === JSON.stringify(input) &&
+        !!(input.identityName || input.identityCode),
       retry: false,
       gcTime: 0,
     })),
@@ -40,7 +46,8 @@ export function useIdentityChecks(cards: Card[]) {
   return cards.map((c, i) => {
     const q = queries[i];
     const { identityCode: code, identityName: name } = inputs[i];
-    const pending = !!(name || code) && (signature !== settled || q.isPending);
+    const pending =
+      !!(name || code) && (settled[c.uid] !== JSON.stringify(inputs[i]) || q.isPending);
     const others = (q.data?.items ?? []).filter((s) => s.id !== c.existingSupplier?.id);
     const matches = others.filter((s) => code && norm(s.unifiedSocialCreditCode ?? '') === code);
     const warning =

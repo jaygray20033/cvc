@@ -55,6 +55,7 @@ export function CnTerms({
             <Input
               {...props}
               maxLength={300}
+              data-entry="deliveryPlace"
               value={opt.deliveryPlace ?? ''}
               onChange={(e) => change({ deliveryPlace: e.target.value })}
             />
@@ -64,6 +65,7 @@ export function CnTerms({
           {(props) => (
             <Select
               {...props}
+              data-entry="mode"
               value={payment.mode}
               options={[
                 empty,
@@ -89,6 +91,7 @@ export function CnTerms({
                     {...props}
                     inputMode="decimal"
                     maxLength={40}
+                    data-entry="depositPercent"
                     value={payment.depositPercent ?? ''}
                     onChange={(e) => patch({ depositPercent: e.target.value })}
                   />
@@ -102,6 +105,7 @@ export function CnTerms({
               {(props) => (
                 <Select
                   {...props}
+                  data-entry="balanceTiming"
                   value={payment.balanceTiming ?? ''}
                   options={[
                     empty,
@@ -125,6 +129,7 @@ export function CnTerms({
                 {...props}
                 inputMode="numeric"
                 maxLength={40}
+                data-entry="creditDays"
                 value={payment.creditDays ?? ''}
                 onChange={(e) => patch({ creditDays: e.target.value })}
               />
@@ -137,6 +142,7 @@ export function CnTerms({
               <Input
                 {...props}
                 maxLength={500}
+                data-entry="description"
                 value={payment.description ?? ''}
                 onChange={(e) => patch({ description: e.target.value })}
               />
@@ -148,6 +154,7 @@ export function CnTerms({
             <Input
               {...props}
               maxLength={500}
+              data-entry="note"
               value={payment.note ?? ''}
               onChange={(e) => patch({ note: e.target.value })}
             />

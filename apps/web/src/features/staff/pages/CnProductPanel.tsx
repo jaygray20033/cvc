@@ -285,6 +285,7 @@ export function CnProductPanel({
         <Input
           placeholder="https://"
           maxLength={2048}
+          data-entry="link"
           value={product.link}
           onChange={(e) => patch({ link: e.target.value })}
         />

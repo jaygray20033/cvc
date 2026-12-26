@@ -117,6 +117,7 @@ export function CnSupplierLookup({
           <Select
             {...props}
             disabled={disabled || suppliers.isPending}
+            data-entry="lookup"
             value={selected?.id ?? ''}
             onChange={(e) => onSelect(options.find((s) => s.id === e.target.value))}
             options={[

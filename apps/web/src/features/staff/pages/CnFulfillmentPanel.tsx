@@ -102,6 +102,7 @@ export function CnFulfillmentPanel({
                       {...props}
                       inputMode="decimal"
                       maxLength={40}
+                      data-entry="fee"
                       value={value.sampleFeeCny ?? ''}
                       onChange={(e) => change({ ...value, sampleFeeCny: e.target.value })}
                     />

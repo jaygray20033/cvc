@@ -1,4 +1,4 @@
-import { cnProductComparison, knownCnValue } from '@cvc/shared';
+import { cnProductComparison, cnProgress, knownCnValue } from '@cvc/shared';
 import {
   buildFactoryInquiryTemplate,
   buildSuggestedChineseKeywords,
@@ -525,6 +525,16 @@ export class CnSourcingService {
     const internal = new Set<string>();
     const reviewed = await reviewedFiles(this.prisma, allFiles, task.requestId, taskId, internal);
     const specs = parseNormalizedSpecs(task.intakeSheet.normalizedSpecs);
+    const commonIssue =
+      draft &&
+      (await this.prisma.sourcingIssue.findFirst({
+        where: {
+          requestId: task.requestId,
+          optionId: null,
+          OR: [{ replyId: null }, { correctedInId: null }],
+        },
+        select: { id: true },
+      }));
     const recommendedClusters = getClustersForCnTeam(task.teamCode);
     const suggestedKeywordsZh = buildSuggestedChineseKeywords({
       productNameZh: task.intakeSheet.normalizedProductNameZh,
@@ -648,7 +658,26 @@ export class CnSourcingService {
         acceptedByCnUserId: task.acceptedByCnUserId,
         acceptedAt: task.acceptedAt,
         completedAt: task.completedAt,
-        draft,
+        draft: draft && {
+          ...draft,
+          progress: draft.cards.map((card, i) => {
+            const conflict = draft.conflicts[i];
+            const progress = cnProgress(
+              {
+                ...card,
+                unifiedSocialCreditCode:
+                  card.existingSupplier?.unifiedSocialCreditCode || card.unifiedSocialCreditCode,
+                contactName: card.supplierContactName,
+                contactPhone: card.supplierContactPhone,
+              },
+              specs,
+              snapshot?.channels ?? normalizeCnSourcingChannels(task.sourcingChannelsUsed),
+              conflict.warehouse || conflict.duplicate,
+              reviewRevisionId(task.flowRevisions?.[0]),
+            );
+            return commonIssue ? { ...progress, ready: false } : progress;
+          }),
+        },
         draftLocked,
         sourcingChannelsUsed:
           snapshot?.channels ?? normalizeCnSourcingChannels(task.sourcingChannelsUsed),

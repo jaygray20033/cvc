@@ -117,7 +117,7 @@ export class CnSourcingController {
 
   @Patch(':taskId/progress')
   @ApiOperation({
-    summary: '保存方案草稿、渠道及备注 / Lưu nháp phương án, kênh tìm nguồn và ghi chú',
+    summary: '保存草稿并核算各方案进度 / Lưu nháp và kiểm tra tiến độ A–D từng phương án',
   })
   saveProgress(
     @CurrentUser() user: AccessPayload,

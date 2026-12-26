@@ -3159,6 +3159,7 @@ export const zh: TranslationShape = {
     handoffNoCustomerPiiConfirm: '0 客户隐私字段（电话 / Zalo / 邮箱 / 客户公司名 = 已完全屏蔽）',
   },
   desk: {
+    ready: '可提交越南团队',
     sheet: '客户需求单',
     target: '参考目标单价',
     tools: '工具',

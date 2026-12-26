@@ -57,6 +57,7 @@ export * from './claim-state-machine';
 export * from './cn-fulfillment';
 export * from './cn-industrial-clusters';
 export * from './cn-pricing';
+export * from './cn-progress';
 export * from './cn-terms';
 export * from './cn-verification';
 export * from './company-profile';

@@ -1,3 +1,4 @@
+import type { CnProgress } from '@cvc/shared';
 import type { CnManualReview } from '@cvc/shared';
 import type { CnFulfillment, CnFulfillmentDraft } from '@cvc/shared';
 import type { CnPaymentDraft, CnPreliminaryPayment, CnProduct } from '@cvc/shared';
@@ -198,6 +199,7 @@ export interface CnSourcingTaskDetailResponse {
     cnResultNotes: string | null;
     draftLocked?: boolean;
     draft?: {
+      progress?: CnProgress[];
       conflicts?: Array<{
         uid: string;
         warehouse: boolean;

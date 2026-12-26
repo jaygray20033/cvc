@@ -3338,6 +3338,7 @@ export const vi = {
     handoffNoCustomerPiiConfirm: '0 trường PII khách hàng (SĐT / Zalo / Email / Công ty = Đã ẩn)',
   },
   desk: {
+    ready: 'Đủ điều kiện bàn giao',
     sheet: 'Phiếu khách',
     target: 'Đơn giá mục tiêu tham khảo',
     tools: 'Công cụ',

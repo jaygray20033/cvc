@@ -12,7 +12,8 @@ import {
 import {
   CN_SOURCING_CHANNELS,
   type CnMacroRegion,
-  type CnQuoteSource,
+  cnProgress,
+  cnQuoteSources as quoteSources,
   type CnSourcingChannel,
   isCnQuotePrice,
   SOURCING_INCOTERMS,
@@ -72,21 +73,12 @@ import { openIssues, StaffThread, useThread } from '../StaffThread';
 import { CnFulfillmentPanel, CnFulfillmentSummary } from './CnFulfillmentPanel';
 import { CnIdentity, useIdentityChecks } from './CnIdentity';
 import { CnProductPanel, evaluateProduct } from './CnProductPanel';
+import { CnProgressLinks } from './CnProgress';
 import { CnSupplierLookup, SupplierOrigin } from './CnSupplierLookup';
 import { CnTerms, CnTermsSummary, evaluateTerms } from './CnTerms';
 import { CnReviewSummary, CnVerificationPanel, editCnOption } from './CnVerification';
 import { CnWarehouse } from './CnWarehouse';
 import { QuoteSource } from './QuoteSource';
-
-function quoteSources(option: OptionDraftState, checked: CnSourcingChannel[]): CnQuoteSource[] {
-  const supplier = option.mode === 'EXISTING' ? option.existingSupplier : undefined;
-  const choices: CnQuoteSource[] = checked.filter(
-    (ch) => ch !== 'INTERNAL_DB' || supplier?.canUseInternal,
-  );
-  if (supplier?.account === 'external') choices.push('DIRECT_RECONTACT');
-  return choices;
-}
-
 function createEmptyOptionDraft(
   defaultQuantity: number | null,
   defaultUnit: string,
@@ -1235,45 +1227,42 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     const price = isCnQuotePrice(pricing.input.unitPriceCny)
       ? formatMoney(pricing.input.unitPriceCny, 'CNY', i18n.language, 4)
       : '—';
-    const checks = [
-      ['supplier', !!name && name.length >= 2 && companyReady(opt) && !identities[index].blocked],
-      [
-        'source',
-        !!opt.sourceChannel && quoteSources(opt, checkedChannels).includes(opt.sourceChannel),
-      ],
-      [
-        'price',
-        !pricing.issues.length && !!evaluateTerms(opt) && !!normalizeFulfillment(opt.fulfillment),
-      ],
-      [
-        'match',
-        evaluateProduct(opt, original?.specifications ?? []).ready &&
-          !!opt.product?.confirmed &&
-          (!reviewId || opt.reviewB === reviewId),
-      ],
-      [
-        'verification',
-        completeCnReview(opt.manualReview) && (!reviewId || opt.reviewD === reviewId),
-      ],
-    ] as const;
-    const absent = checks.filter(([, ok]) => !ok).map(([key]) => key);
+    const progress = cnProgress(
+      opt,
+      original?.specifications ?? [],
+      checkedChannels,
+      identities[index].blocked,
+      reviewId,
+    );
     return {
       opt,
       pricing,
       index,
       name,
       price,
-      absent,
-      percent: 100 - 25 * new Set(absent.map((k) => (k === 'source' ? 'supplier' : k))).size,
+      progress,
+      percent: progress.percent,
+      absent: Object.values(progress.missing).flat(),
     };
   });
   const active = entries.find((r) => r.opt.uid === focused) ?? entries[0];
   const jump = (uid: string, field?: string) => {
     const card = document.getElementById(uid);
-    const control = field && card?.querySelector<HTMLElement>('[data-entry="' + field + '"]');
+    const control =
+      field &&
+      card?.querySelector<HTMLElement>(
+        '[data-entry="' + field + '"],[data-testid="' + field + '"]',
+      );
     setFocused(uid);
     const target = control || card;
-    target?.focus({ preventScroll: true });
+
+    if (control && control.matches(':disabled')) {
+      const label = control.closest('label');
+      if (label) {
+        label.tabIndex = -1;
+        label.focus({ preventScroll: true });
+      }
+    } else target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: 'center' });
   };
   const selectCard = (uid: string, field?: string) => {
@@ -1324,7 +1313,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   };
   const comparison = (preview = false) => (
     <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
-      {entries.map(({ opt, index, name, price, absent, percent }) => (
+      {entries.map(({ opt, index, name, price, progress, percent }) => (
         <section key={opt.uid} className="rounded-lg border border-line bg-surface p-3">
           <div className="flex items-center justify-between gap-2 text-xs font-semibold text-teal">
             <span>{t('cnSourcing.optionCardHeading', { index: index + 1 })}</span>
@@ -1352,27 +1341,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               <CnReviewSummary review={opt.manualReview} />
             </div>
           )}
-          {!!absent.length && (
-            <div className="mt-2 flex flex-wrap gap-1 text-xs">
-              <span className="w-full text-muted">{t('desk.missing')}</span>
-              {absent.map((field) =>
-                preview ? (
-                  <span key={field}>
-                    {field === 'verification' ? t('cnReview.title') : t('desk.' + field)}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    key={field}
-                    onClick={() => jump(opt.uid, field)}
-                    className="rounded-md border border-line px-2 py-1.5 text-teal hover:bg-teal/10"
-                  >
-                    {field === 'verification' ? t('cnReview.title') : t('desk.' + field)}
-                  </button>
-                ),
-              )}
-            </div>
-          )}
+          <CnProgressLinks
+            progress={progress}
+            rows={original?.specifications ?? []}
+            blocked={unresolved > 0}
+            jump={(field) => (preview ? selectCard(opt.uid, field) : jump(opt.uid, field))}
+          />
         </section>
       ))}
       {unresolved > 0 && <p className="text-warning">{t('thread.open', { count: unresolved })}</p>}
@@ -2699,6 +2673,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             disabled={!canEdit}
                             inputMode="numeric"
                             maxLength={4}
+                            data-entry="year"
                             value={opt.establishedYear}
                             onChange={(e) => updateOption(idx, { establishedYear: e.target.value })}
                           />
@@ -2775,6 +2750,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         {(props) => (
                           <Input
                             {...props}
+                            data-entry="sourceNote"
                             value={
                               opt.sourceChannel ? (opt.sourceNotes[opt.sourceChannel] ?? '') : ''
                             }
@@ -2902,6 +2878,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             type="number"
                             min={1}
                             disabled={!canEdit}
+                            data-entry="quantityRaw"
                             value={opt.quantityRaw}
                             onChange={(e) => updateOption(idx, { quantityRaw: e.target.value })}
                           />
@@ -2913,6 +2890,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           <Input
                             {...props}
                             disabled={!canEdit}
+                            data-entry="unit"
                             value={opt.unit}
                             onChange={(e) => updateOption(idx, { unit: e.target.value })}
                           />
@@ -2926,6 +2904,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             type="number"
                             min={1}
                             disabled={!canEdit}
+                            data-entry="moqRaw"
                             value={opt.moqRaw}
                             onChange={(e) => updateOption(idx, { moqRaw: e.target.value })}
                           />
@@ -2937,6 +2916,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           <Select
                             {...props}
                             disabled={!canEdit}
+                            data-entry="incoterms"
                             value={opt.incoterms}
                             onChange={(e) =>
                               updateOption(idx, {
@@ -2957,6 +2937,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             {...props}
                             type="date"
                             min={cnQuoteToday()}
+                            data-entry="validUntil"
                             value={opt.validUntil}
                             disabled={!canEdit}
                             onChange={(e) => updateOption(idx, { validUntil: e.target.value })}
@@ -2971,6 +2952,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             min={1}
                             disabled={!canEdit}
                             max={365}
+                            data-entry="leadTimeDaysRaw"
                             value={opt.leadTimeDaysRaw}
                             onChange={(e) => updateOption(idx, { leadTimeDaysRaw: e.target.value })}
                           />
@@ -2985,6 +2967,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           <Input
                             {...props}
                             disabled={!canEdit}
+                            data-entry="warrantyTerms"
                             value={opt.warrantyTerms}
                             onChange={(e) => updateOption(idx, { warrantyTerms: e.target.value })}
                             placeholder={t('cnSourcing.warrantyTermsPlaceholder')}
@@ -2998,6 +2981,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         <Select
                           {...props}
                           disabled={!canEdit}
+                          data-entry="taxIncluded"
                           value={opt.taxIncluded == null ? '' : String(opt.taxIncluded)}
                           onChange={(e) =>
                             updateOption(idx, {
@@ -3074,6 +3058,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                               disabled={!canEdit}
                               aria-label={`${t('cnSourcing.tierMinQtyPlaceholder')} ${tIdx + 1}`}
                               placeholder={t('cnSourcing.tierMinQtyPlaceholder')}
+                              data-entry={'tier-min-' + tIdx}
                               value={tier.minQty || ''}
                               onChange={(e) =>
                                 updateOption(idx, {
@@ -3091,6 +3076,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                               disabled={!canEdit}
                               aria-label={`${t('cnSourcing.tierMaxQtyPlaceholder')} ${tIdx + 1}`}
                               placeholder={t('cnSourcing.tierMaxQtyPlaceholder')}
+                              data-entry={'tier-max-' + tIdx}
                               value={tier.maxQty ?? ''}
                               onChange={(e) =>
                                 updateOption(idx, {
@@ -3112,6 +3098,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                               inputMode="decimal"
                               aria-label={`${t('cnSourcing.tierPriceCnyPlaceholder')} ${tIdx + 1}`}
                               placeholder={t('cnSourcing.tierPriceCnyPlaceholder')}
+                              data-entry={'tier-price-' + tIdx}
                               value={tier.unitPriceCny}
                               onChange={(e) =>
                                 updateOption(idx, {
@@ -3159,6 +3146,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           <label className="block">
                             <input
                               type="checkbox"
+                              data-entry="reviewB"
                               checked={opt.reviewB === reviewId}
                               onChange={(e) =>
                                 updateOption(idx, {
@@ -3173,6 +3161,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             <input
                               type="checkbox"
                               disabled={opt.reviewB !== reviewId}
+                              data-entry="reviewD"
                               checked={opt.reviewD === reviewId}
                               onChange={(e) =>
                                 updateOption(idx, {

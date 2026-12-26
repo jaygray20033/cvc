@@ -3347,6 +3347,7 @@ export const en: TranslationShape = {
       '0 Customer PII fields present (Phone / Zalo / Email / Company = Stripped)',
   },
   desk: {
+    ready: 'Ready for handoff',
     sheet: 'Buyer request',
     target: 'Target unit price (reference)',
     tools: 'Tools',

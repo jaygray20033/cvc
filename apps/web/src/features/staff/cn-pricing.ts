@@ -1,4 +1,4 @@
-import { checkCnPricing, isCnQuotePrice, validCnQuantity } from '@cvc/shared';
+import { checkCnPricing, cnPriceInput, isCnQuotePrice, validCnQuantity } from '@cvc/shared';
 import Decimal from 'decimal.js';
 
 import type { OptionDraftState } from './cn-sourcing-api';
@@ -17,21 +17,8 @@ export function evaluatePricing(
     | 'tieredPrices'
   >,
 ) {
-  const quantity = Number(opt.quantityRaw);
-  const unitPriceCny = opt.unitPriceCny.trim().replace(',', '.');
-  const tieredPrices = opt.tieredPrices.map((t) => ({
-    ...t,
-    unitPriceCny: t.unitPriceCny.trim().replace(',', '.'),
-  }));
-  const input = {
-    quantity,
-    unitPriceCny,
-    tieredPrices,
-    unit: opt.unit.trim(),
-    moq: Number(opt.moqRaw),
-    taxIncluded: opt.taxIncluded,
-    validUntil: opt.validUntil,
-  };
+  const input = cnPriceInput(opt);
+  const { quantity, unitPriceCny } = input;
   const total =
     validCnQuantity(quantity) && isCnQuotePrice(unitPriceCny)
       ? new QuoteDecimal(unitPriceCny).times(quantity).toFixed()
