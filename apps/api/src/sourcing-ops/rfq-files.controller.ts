@@ -1,3 +1,4 @@
+import { normalizeIntakeChecklist } from '@cvc/shared';
 import { Role } from '@cvc/shared';
 import {
   Body,
@@ -23,6 +24,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CnSourcingService } from './cn-sourcing.service';
 import { attachment, RfqAccessService, type Variant } from './rfq-access.service';
 import { assertRfqFile, contactFile, decide, reviewRevision } from './rfq-file-review';
+import { editVersion } from './sourcing-write';
 import { VnIntakeService } from './vn-intake.service';
 
 export const variantPipe = new ZodValidationPipe(
@@ -118,6 +120,23 @@ export class RfqFilesController {
   ) {
     return this.access.issue(user, { side: 'QUOTE', requestId, quoteId, fileId, variant });
   }
+  private async resetReview(
+    tx: import('@prisma/client').Prisma.TransactionClient,
+    requestId: string,
+  ) {
+    const sheet = await tx.sourcingIntakeSheet.findUniqueOrThrow({ where: { requestId } });
+    if (sheet.dispatchedToCnAt) return;
+    const checklist = normalizeIntakeChecklist(sheet.checklistState);
+    const updatedAt = editVersion(sheet.updatedAt);
+    await tx.sourcingIntakeSheet.update({
+      where: { requestId },
+      data: {
+        updatedAt,
+        checklistState: { ...checklist, hasReviewedFiles: false, hasProtectedCustomerData: false },
+      },
+    });
+    return { previous: sheet.updatedAt, current: updatedAt };
+  }
   @Post('vn-intake/:requestId/attachments/:id/approve-cn')
   @HttpCode(200)
   async approve(
@@ -163,7 +182,13 @@ export class RfqFilesController {
         input.decision,
         user.sub,
       );
-      return { approvedForCn: review.decision === 'SHARED', revisionId, sequence: review.sequence };
+      const version = !taskId ? await this.resetReview(tx, requestId) : undefined;
+      return {
+        version,
+        approvedForCn: review.decision === 'SHARED',
+        revisionId,
+        sequence: review.sequence,
+      };
     });
   }
   @Get('vn-intake/:requestId/file-reviews')
@@ -200,6 +225,7 @@ export class RfqFilesController {
         include: { attachment: true },
       });
       if (!row) throw new NotFoundException();
+      if (input.target === 'CN') await this.resetReview(tx, requestId);
       return decide(tx, key, row.attachment.purpose, 'REVOKED', user.sub);
     });
   }

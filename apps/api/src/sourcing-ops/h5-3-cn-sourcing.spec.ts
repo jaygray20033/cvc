@@ -346,7 +346,8 @@ function buildCnSourcingHarness() {
           hasClearProductAndCategory: true,
           hasSufficientSpecsOrSample: true,
           hasConfirmedPurchaseDemand: true,
-          hasVerifiedCustomerContact: true,
+          hasReviewedFiles: true,
+          hasProtectedCustomerData: true,
         },
         dispatchedToCnAt: dispatchedAt,
         proposalsPublishedAt: null,
@@ -407,6 +408,7 @@ function buildCnSourcingHarness() {
         },
       })),
     },
+    sourcingRevision: { findFirst: async () => null },
     sourcingContactFile: { findMany: async () => [] },
     cnSourcingTask: {
       findMany: jest.fn(async ({ where }: { where?: { teamCode?: string | { in: string[] } } }) => {

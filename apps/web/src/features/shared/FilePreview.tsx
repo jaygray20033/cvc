@@ -13,7 +13,13 @@ export function FilePreview({
 }: {
   label: string;
   endpoint: string;
-  review?: { fileId: string; approved?: boolean; internalOnly?: boolean; taskId?: string | null };
+  review?: {
+    onDecision?: (version: { previous: string; current: string }) => void;
+    fileId: string;
+    approved?: boolean;
+    internalOnly?: boolean;
+    taskId?: string | null;
+  };
 }) {
   const qc = useQueryClient();
   const [viewed, setViewed] = useState(false);
@@ -44,18 +50,22 @@ export function FilePreview({
   }, [large]);
   const approval = useMutation({
     mutationFn: (decision: 'SHARED' | 'REVOKED' | 'INTERNAL') =>
-      apiRequest(endpoint.replace(/\/download$/, '/approve-cn'), {
-        method: 'POST',
-        body: {
-          fileObjectId: review?.fileId,
-          taskId: review?.taskId,
-          confirmed: true,
-          decision,
-          proof: decision === 'SHARED' ? proof : undefined,
+      apiRequest<{ version?: { previous: string; current: string } }>(
+        endpoint.replace(/\/download$/, '/approve-cn'),
+        {
+          method: 'POST',
+          body: {
+            fileObjectId: review?.fileId,
+            taskId: review?.taskId,
+            confirmed: true,
+            decision,
+            proof: decision === 'SHARED' ? proof : undefined,
+          },
         },
-      }),
+      ),
     onError: clear,
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (res.version) review?.onDecision?.(res.version);
       clear();
       void qc.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
     },

@@ -257,6 +257,48 @@ const ZALO_HANDLE_RE = /\bzalo\s*[:=-]?\s*[a-z0-9_.+-]{3,}/i;
 const DIRECT_URL_RE = /https?:\/\/[^\s]+|(?:1688|alibaba|taobao)\.com/i;
 const WECHAT_HANDLE_RE = /\b(?:wechat|weixin|wx|微信)\s*[:：=-]?\s*[a-z0-9_-]{3,}/i;
 
+// Keep the buyer's original links intact. Only forward technical URLs after checking decoded text.
+export function cnReferenceLinks(
+  raw: unknown,
+  customer?: {
+    contactFullName?: string | null;
+    contactName?: string | null;
+    companyName?: string | null;
+    contactEmail?: string | null;
+    contactPhone?: string | null;
+    contactZalo?: string | null;
+  },
+): string[] {
+  if (!Array.isArray(raw)) return [];
+  const privateValues = [
+    customer?.contactFullName,
+    customer?.contactName,
+    customer?.companyName,
+    customer?.contactEmail,
+    customer?.contactPhone,
+    customer?.contactZalo,
+  ]
+    .map((v) => v?.trim().toLowerCase())
+    .filter((v): v is string => !!v);
+  return raw.filter((value): value is string => {
+    if (typeof value !== 'string') return false;
+    try {
+      const url = new URL(value);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return false;
+      const decoded = decodeURIComponent(value.replace(/\+/g, ' ')).toLowerCase();
+      return (
+        !/%[a-f0-9]{2}/i.test(decoded) &&
+        !privateValues.some((v) => decoded.includes(v)) &&
+        ![EMAIL_RE, PHONE_RE, ZALO_HANDLE_RE, WECHAT_HANDLE_RE].some((pattern) =>
+          pattern.test(decoded),
+        )
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
 export function assertPiiFreeNotesForCn(notes: string | null | undefined): void {
   if (!notes) return;
   if (EMAIL_RE.test(notes) || PHONE_RE.test(notes) || ZALO_HANDLE_RE.test(notes)) {

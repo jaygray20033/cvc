@@ -278,3 +278,46 @@ export async function bindBatchFiles(
     );
   }
 }
+
+/** Only files belonging to this request, including promoted customer replies. */
+export async function dispatchFiles(db: Db, requestId: string) {
+  const original = await db.sourcingRequestAttachment.findMany({
+    where: { requestId, kind: { in: ['SPEC_DOCUMENT', 'MEDIA'] } },
+    include: { fileObject: true, request: { select: { buyerId: true } } },
+    orderBy: { sortIndex: 'asc' },
+  });
+  const added = await db.sourcingContactFile.findMany({
+    where: { addedAt: { not: null }, log: { intakeSheet: { requestId } } },
+    include: { fileObject: true, log: { select: { staffUserId: true } } },
+    orderBy: { addedAt: 'asc' },
+  });
+  const links = [
+    ...original.map((l) => ({ ...l, owner: l.request.buyerId })),
+    ...added.map((l) => ({
+      ...l,
+      owner: l.log.staffUserId,
+      kind: l.fileObject.declaredMime === 'application/pdf' ? 'SPEC_DOCUMENT' : 'MEDIA',
+    })),
+  ];
+  const internal = new Set<string>();
+  const shared = await reviewedFiles(db, links, requestId, undefined, internal);
+  const attachments = [];
+  for (const row of links) {
+    if (internal.has(row.id)) continue;
+    const file = row.fileObject;
+    if (!file || row.owner !== file.ownerId || !shared.has(row.id))
+      throw new ConflictException({
+        code: 'INTAKE_FILES_PENDING',
+        message: 'Kiểm tra và quyết định cho từng tệp trước khi gửi.',
+      });
+    assertRfqFile(file, row.kind);
+    attachments.push({
+      id: row.id,
+      fileObjectId: file.id,
+      kind: row.kind,
+      declaredMime: file.declaredMime,
+      sizeBytes: file.sizeBytes,
+    });
+  }
+  return attachments;
+}

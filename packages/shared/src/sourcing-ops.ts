@@ -1,4 +1,4 @@
-// H5.1 — Shared vocabulary, sub-roles, 9 CN industry teams, 4-item intake
+// H5.1 — Shared vocabulary, sub-roles, 9 CN industry teams, 5-item intake
 // checklist, 48h SLA rules, and data-separation contracts for VN <-> CN
 // sourcing coordination & the reusable supplier/quote warehouse.
 
@@ -146,19 +146,21 @@ export function normalizeCnSourcingChannels(value: unknown): CnSourcingChannel[]
   ];
 }
 
-// Mandatory 4-item VN intake checklist before a sheet can move to READY_FOR_CN / SENT_TO_CN.
+// Mandatory 5-item VN intake checklist before a sheet can move to READY_FOR_CN / SENT_TO_CN.
 export interface IntakeChecklistState {
   hasClearProductAndCategory: boolean;
   hasSufficientSpecsOrSample: boolean;
   hasConfirmedPurchaseDemand: boolean;
-  hasVerifiedCustomerContact: boolean;
+  hasReviewedFiles: boolean;
+  hasProtectedCustomerData: boolean;
 }
 
 export const EMPTY_INTAKE_CHECKLIST: IntakeChecklistState = {
   hasClearProductAndCategory: false,
   hasSufficientSpecsOrSample: false,
   hasConfirmedPurchaseDemand: false,
-  hasVerifiedCustomerContact: false,
+  hasReviewedFiles: false,
+  hasProtectedCustomerData: false,
 };
 
 export function normalizeIntakeChecklist(value: unknown): IntakeChecklistState {
@@ -168,7 +170,8 @@ export function normalizeIntakeChecklist(value: unknown): IntakeChecklistState {
     hasClearProductAndCategory: raw.hasClearProductAndCategory === true,
     hasSufficientSpecsOrSample: raw.hasSufficientSpecsOrSample === true,
     hasConfirmedPurchaseDemand: raw.hasConfirmedPurchaseDemand === true,
-    hasVerifiedCustomerContact: raw.hasVerifiedCustomerContact === true,
+    hasReviewedFiles: raw.hasReviewedFiles === true,
+    hasProtectedCustomerData: raw.hasProtectedCustomerData === true,
   };
 }
 
@@ -178,7 +181,8 @@ export function isIntakeChecklistComplete(value: unknown): boolean {
     c.hasClearProductAndCategory &&
     c.hasSufficientSpecsOrSample &&
     c.hasConfirmedPurchaseDemand &&
-    c.hasVerifiedCustomerContact
+    c.hasReviewedFiles &&
+    c.hasProtectedCustomerData
   );
 }
 

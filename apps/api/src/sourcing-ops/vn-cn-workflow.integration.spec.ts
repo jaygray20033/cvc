@@ -67,6 +67,26 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
         .set(f.cn.auth)
         .send(preview)
         .expect(403);
+      await f.api
+        .patch(path)
+        .set(f.vn.auth)
+        .send({
+          ...f.sheet,
+          expectedVersion: await f.version(path, f.vn.auth),
+          checklistState: fullChecklist,
+        })
+        .expect(409);
+      for (const row of [one, two])
+        await f.api
+          .post(path + '/attachments/' + row.id + '/approve-cn')
+          .set(f.vn.auth)
+          .send({
+            confirmed: true,
+            decision: 'INTERNAL',
+            fileObjectId: row.fileObjectId,
+            taskId: null,
+          })
+          .expect(200);
       const post = path + '/attachments/' + one.id;
       await f.api
         .get(post + '/download')
@@ -125,7 +145,7 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
         .expect(200);
       const accepted = (await f.api.get(cn).set(f.cn.auth).expect(200)).body.task.requirement;
       expect(accepted.attachments).toHaveLength(1);
-      expect(accepted.awaitingReview).toBe(1);
+      expect(accepted.awaitingReview).toBe(0);
       const read = jest
         .spyOn(f.app.get(S3Service), 'getObjectStream')
         .mockImplementation(async () => Readable.from([Buffer.from('preview')]));
@@ -174,7 +194,7 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
       await open(original).expect(403);
       await open(second).expect(403);
       await open(download).expect(403);
-      expect((await review('SHARED')).body.sequence).toBe(3);
+      expect((await review('SHARED')).body.sequence).toBe(4);
       await open(original).expect(403);
       const renewed = await issue();
       await open(renewed).expect(200);
@@ -277,6 +297,33 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
           checklistState: fullChecklist,
         })
         .expect(200);
+      const verified = await f.version(path, f.vn.auth);
+      await f.api
+        .post(reviewPath)
+        .set(f.vn.auth)
+        .send({ ...payload, decision: 'INTERNAL' })
+        .expect(200);
+      await f.api
+        .post(path + '/dispatch-cn')
+        .set(f.vn.auth)
+        .send({ expectedVersion: verified })
+        .expect(409);
+      const reset = (await f.api.get(path).set(f.vn.auth)).body.intakeSheet;
+      expect(reset.checklistState).toMatchObject({
+        hasReviewedFiles: false,
+        hasProtectedCustomerData: false,
+      });
+      await f.api
+        .post(path + '/dispatch-cn')
+        .set(f.vn.auth)
+        .send({ expectedVersion: reset.version })
+        .expect(422);
+      await approve(null, await f.inspect(reviewPath.replace('/approve-cn', ''), 125)).expect(200);
+      await f.api
+        .patch(path)
+        .set(f.vn.auth)
+        .send({ expectedVersion: await f.version(path, f.vn.auth), checklistState: fullChecklist })
+        .expect(200);
       const first = (
         await f.api
           .post(path + '/dispatch-cn')
@@ -320,11 +367,74 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
         .send({ target: 'CN', confirmed: true })
         .expect(200);
       await read(first.id).expect(403);
+      const sent = (await f.api.get(path).set(f.vn.auth)).body.dispatchedHandoff;
+      expect(sent.category.nameVi).toBe(f.category.name);
+      expect(sent.attachments.map((a: { id: string }) => a.id)).toEqual([link.id]);
       await read(legacy.id).expect(200);
     } finally {
       await f.close();
     }
   }, 45000);
+  it('K2.6 accepts indicative MOQ without files only with sufficient specs, and saves drafts without dispatch', async () => {
+    const f = await createSourcingFixture();
+    try {
+      const id = await f.createRequest(f.category.id, {
+        quantity: undefined,
+        quantityUndetermined: true,
+        referenceLinks: [
+          'https://example.org/led',
+          'https://example.org/?mail=' + encodeURIComponent(f.privateContact.contactEmail),
+          'https://example.org/' + f.privateContact.contactZalo,
+        ],
+      });
+      const path = f.vnPath(id);
+      await f.api
+        .post(path + '/claim')
+        .set(f.vn.auth)
+        .expect(200);
+      const patch = async (fields: Record<string, unknown>) =>
+        f.api
+          .patch(path)
+          .set(f.vn.auth)
+          .send({ expectedVersion: await f.version(path, f.vn.auth), ...fields })
+          .expect(200);
+      const send = async () =>
+        f.api
+          .post(path + '/dispatch-cn')
+          .set(f.vn.auth)
+          .send({ expectedVersion: await f.version(path, f.vn.auth) });
+      await patch({
+        ...f.sheet,
+        normalizedQuantity: null,
+        normalizedSpecs: [],
+        checklistState: fullChecklist,
+      });
+      expect((await send()).status).toBe(422);
+      await patch({ normalizedSpecs: f.sheet.normalizedSpecs });
+      await patch({ checklistState: fullChecklist });
+      expect(await f.prisma.cnSourcingTask.count({ where: { requestId: id } })).toBe(0);
+      const sent = await send();
+      expect(sent.status).toBe(200);
+      expect(sent.body.bilingualHandoffSheet).toMatchObject({
+        quantityUndetermined: true,
+        quantity: null,
+        attachments: [],
+        customerPiiStripped: true,
+      });
+      expect(sent.body.detail.dispatchedHandoff).toEqual(sent.body.bilingualHandoffSheet);
+      expect(sent.body.detail.customerOriginal.referenceLinks).toHaveLength(3);
+      expect(sent.body.bilingualHandoffSheet.referenceLinks).toEqual(['https://example.org/led']);
+      const cn = f.cnPath(sent.body.dispatchedTask.id);
+      await f.api
+        .post(cn + '/accept')
+        .set(f.cn.auth)
+        .expect(200);
+      const ticket = (await f.api.get(cn).set(f.cn.auth).expect(200)).body.task;
+      expect(ticket.requirement.referenceLinks).toEqual(['https://example.org/led']);
+    } finally {
+      await f.close();
+    }
+  }, 90000);
   it('claims once, requires each checklist item and sends a PII-free handoff to CN01', async () => {
     const f = await createSourcingFixture();
     try {

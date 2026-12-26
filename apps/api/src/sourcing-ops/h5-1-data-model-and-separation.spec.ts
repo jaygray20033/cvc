@@ -202,14 +202,15 @@ describe('H5.1 — VN <-> CN Sourcing Data Model, 48h SLA, Checklist & Strict Da
       ]);
     });
 
-    it('blocks READY_FOR_CN and SENT_TO_CN until all 4 mandatory checklist items are ticked and CN team is set', () => {
+    it('blocks READY_FOR_CN and SENT_TO_CN until all 5 mandatory checklist items are ticked and CN team is set', () => {
       expect(isIntakeChecklistComplete(EMPTY_INTAKE_CHECKLIST)).toBe(false);
 
       const partialChecklist = {
         hasClearProductAndCategory: true,
         hasSufficientSpecsOrSample: true,
         hasConfirmedPurchaseDemand: true,
-        hasVerifiedCustomerContact: false,
+        hasReviewedFiles: false,
+        hasProtectedCustomerData: false,
       };
       expect(
         sourcingIntakeTransition(
@@ -220,7 +221,11 @@ describe('H5.1 — VN <-> CN Sourcing Data Model, 48h SLA, Checklist & Strict Da
         ),
       ).toMatchObject({ ok: false, code: 'CHECKLIST_INCOMPLETE' });
 
-      const fullChecklist = { ...partialChecklist, hasVerifiedCustomerContact: true };
+      const fullChecklist = {
+        ...partialChecklist,
+        hasReviewedFiles: true,
+        hasProtectedCustomerData: true,
+      };
       expect(
         sourcingIntakeTransition(
           'IN_REVIEW',

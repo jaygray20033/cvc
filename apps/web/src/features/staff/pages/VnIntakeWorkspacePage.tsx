@@ -594,7 +594,7 @@ function VnIntakeQueueDashboard() {
 
                       <td className="px-3 py-3 align-top">
                         <Badge tone={item.checklistComplete ? 'teal' : 'gray'}>
-                          {item.checklistCheckedCount}/4
+                          {item.checklistCheckedCount}/5
                         </Badge>
                       </td>
 
@@ -1112,13 +1112,19 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
       }),
     onSuccess: (res) => {
       setVersion(res.intakeSheet.version ?? '');
-      setChecklist((previous) => ({ ...previous, hasSufficientSpecsOrSample: false }));
+      setChecklist((previous) => ({
+        ...previous,
+        hasSufficientSpecsOrSample: false,
+        hasReviewedFiles: false,
+        hasProtectedCustomerData: false,
+      }));
       pushToast(t('vnIntake.fileAdded'), 'info');
       void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
     },
     onError: (error) => pushToast(error instanceof Error ? error.message : String(error), 'error'),
   });
-  const dispatchMutation = useMutation({
+  const [confirmation, setConfirmation] = useState<VnIntakeDetailResponse | null>(null);
+  const prepareDispatch = useMutation({
     mutationFn: async () => {
       const saved = await vnIntakeApi.updateSheet(requestId, buildUpdatePayload());
       if (!isIntakeChecklistComplete(saved.intakeSheet.checklistState)) {
@@ -1126,14 +1132,26 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
         throw new Error(t('vnIntake.checklistSubtitle'));
       }
       setVersion(saved.intakeSheet.version ?? '');
+      return saved;
+    },
+    onSuccess: (saved) => {
+      setConfirmation(saved);
+      queryClient.setQueryData(['staff', 'vn-intake', 'detail', requestId], saved);
+    },
+    onError: (err) => pushToast(err instanceof Error ? err.message : String(err), 'error'),
+  });
+  const dispatchMutation = useMutation({
+    mutationFn: async () => {
+      if (!confirmation || confirmation.bilingualHandoffPreview.requestId !== requestId)
+        throw new Error(t('vnIntake.checklistSubtitle'));
       return vnIntakeApi.dispatchToCn(requestId, {
-        expectedVersion: saved.intakeSheet.version ?? '',
-        targetCnTeamCode: targetCnTeamCode as CnTeamCode,
-        internalNotesForCn: internalNotesCn.trim() || null,
+        expectedVersion: confirmation.intakeSheet.version ?? '',
+        targetCnTeamCode: confirmation.intakeSheet.targetCnTeamCode as CnTeamCode,
       });
     },
     onSuccess: (res) => {
       hydrateFromDetail(res.detail);
+      setConfirmation(null);
       setHandoffModalSheet(res.bilingualHandoffSheet);
       pushToast(t('vnIntake.dispatchSuccessToast'), 'info');
       void queryClient.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
@@ -1185,7 +1203,15 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
     (sheet?.status === 'IN_REVIEW' || sheet?.status === 'READY_FOR_CN') &&
     Boolean(normProductVi.trim());
   useEffect(() => {
-    if (!shouldTranslate || draft || saveMutation.isPending || dispatchMutation.isPending) return;
+    if (
+      !shouldTranslate ||
+      draft ||
+      confirmation ||
+      prepareDispatch.isPending ||
+      saveMutation.isPending ||
+      dispatchMutation.isPending
+    )
+      return;
     const timer = setTimeout(() => translation.mutate(true), 350);
     return () => clearTimeout(timer);
   }, [shouldTranslate, requestId, Boolean(draft)]);
@@ -1223,6 +1249,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
       </div>
     );
   const busy =
+    prepareDispatch.isPending ||
     saveMutation.isPending ||
     groupSave.isPending ||
     dispatchMutation.isPending ||
@@ -1270,12 +1297,32 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
       </div>
     );
   };
+  const reviewFiles = [
+    ...(orig?.attachments ?? []).filter((a) => a.kind === 'MEDIA' || a.kind === 'SPEC_DOCUMENT'),
+    ...(sheet?.contactLogs ?? []).flatMap((log) => (log.files ?? []).filter((f) => f.addedAt)),
+  ];
+  const pendingFiles = reviewFiles.filter((f) => !f.approvedForCn && !f.internalOnly).length;
+  const sufficient =
+    normSpecs.some((s) => s.labelVi.trim() && s.valueVi.trim()) ||
+    !!internalNotesCn.trim() ||
+    reviewFiles.some((f) => f.approvedForCn);
+  const onDecision = ({ previous, current }: { previous: string; current: string }) => {
+    setVersion((old) => (old === previous ? current : old));
+    setChecklist((old) => ({ ...old, hasReviewedFiles: false, hasProtectedCustomerData: false }));
+    setConfirmation(null);
+  };
+  const destination = confirmation?.bilingualHandoffPreview;
   const canDispatchState = sheet?.status === 'IN_REVIEW' || sheet?.status === 'READY_FOR_CN';
   const dispatchUnlocked =
     canEdit &&
     !draft &&
     !busy &&
     canDispatchState &&
+    !pendingFiles &&
+    sufficient &&
+    Boolean(confirmedCategoryId) &&
+    !!normUnit.trim() &&
+    (!!orig?.quantityUndetermined || Number(normQtyRaw) > 0) &&
     isAllChecklistComplete &&
     hasValidCnTeam &&
     Boolean(normProductVi.trim()) &&
@@ -1357,9 +1404,13 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               <Button
                 variant="soft"
                 size="sm"
-                onClick={() => setHandoffModalSheet(detail.bilingualHandoffPreview)}
+                onClick={() =>
+                  setHandoffModalSheet(detail.dispatchedHandoff ?? detail.bilingualHandoffPreview)
+                }
               >
-                {t('vnIntake.previewHandoffAction')}
+                {t(
+                  detail.dispatchedHandoff ? 'vnIntake.viewSent' : 'vnIntake.previewHandoffAction',
+                )}
               </Button>
             </div>
           </div>
@@ -1828,6 +1879,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                                   att.internalOnly,
                                 ])}
                                 review={{
+                                  onDecision,
                                   fileId: att.fileObjectId,
                                   approved: att.approvedForCn,
                                   internalOnly: att.internalOnly,
@@ -1903,6 +1955,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                             '/download'
                           }
                           review={{
+                            onDecision,
                             fileId: file.fileObjectId,
                             approved: file.approvedForCn,
                             internalOnly: file.internalOnly,
@@ -2187,17 +2240,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     }
                     label={t('vnIntake.check1ProductAndCategory')}
                   />
-                  <Checkbox
-                    disabled={!canEdit || !!draft || busy}
-                    checked={checklist.hasSufficientSpecsOrSample}
-                    onChange={(e) =>
-                      setChecklist((prev) => ({
-                        ...prev,
-                        hasSufficientSpecsOrSample: e.target.checked,
-                      }))
-                    }
-                    label={t('vnIntake.check2SpecsOrSample')}
-                  />
+
                   <Checkbox
                     disabled={!canEdit || !!draft || busy}
                     checked={checklist.hasConfirmedPurchaseDemand}
@@ -2211,11 +2254,35 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   />
                   <Checkbox
                     disabled={!canEdit || !!draft || busy}
-                    checked={checklist.hasVerifiedCustomerContact}
+                    checked={checklist.hasSufficientSpecsOrSample}
                     onChange={(e) =>
                       setChecklist((prev) => ({
                         ...prev,
-                        hasVerifiedCustomerContact: e.target.checked,
+                        hasSufficientSpecsOrSample: e.target.checked,
+                      }))
+                    }
+                    label={t('vnIntake.check2SpecsOrSample')}
+                  />
+                  <Checkbox
+                    disabled={!canEdit || !!draft || busy || !!pendingFiles || !sufficient}
+                    checked={checklist.hasReviewedFiles && !pendingFiles}
+                    onChange={(e) =>
+                      setChecklist({ ...checklist, hasReviewedFiles: e.target.checked })
+                    }
+                    label={t(reviewFiles.length ? 'vnIntake.checkFiles' : 'vnIntake.noFiles')}
+                  />
+                  {!!pendingFiles && (
+                    <p className="text-xs text-warning">
+                      {t('vnIntake.filesPending', { count: pendingFiles })}
+                    </p>
+                  )}
+                  <Checkbox
+                    disabled={!canEdit || !!draft || busy}
+                    checked={checklist.hasProtectedCustomerData}
+                    onChange={(e) =>
+                      setChecklist((prev) => ({
+                        ...prev,
+                        hasProtectedCustomerData: e.target.checked,
                       }))
                     }
                     label={t('vnIntake.check4CustomerContact')}
@@ -2289,7 +2356,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
             {tab === 'requestTab' && (
               <>
                 <span className="mr-auto text-xs font-semibold text-teal">
-                  <span className="sm:hidden">{checklistCheckedCount}/4</span>
+                  <span className="sm:hidden">{checklistCheckedCount}/5</span>
                   <span className="hidden sm:inline">
                     {t('vnIntake.checklistProgress', { count: checklistCheckedCount })}
                   </span>
@@ -2323,8 +2390,8 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     icon="globe"
                     size="sm"
                     disabled={!dispatchUnlocked || saveMutation.isPending}
-                    loading={dispatchMutation.isPending}
-                    onClick={() => dispatchMutation.mutate()}
+                    loading={prepareDispatch.isPending}
+                    onClick={() => prepareDispatch.mutate()}
                   >
                     <span className="hidden sm:inline">{t('vnIntake.dispatchToCnAction')}</span>
                     <span className="sm:hidden">{t('vnIntake.sendShort')}</span>
@@ -2422,6 +2489,55 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               )}
             </div>
           </Modal>
+          <Modal
+            open={!!destination}
+            title={t('vnIntake.confirmDispatch')}
+            onClose={() => {
+              if (!dispatchMutation.isPending) setConfirmation(null);
+            }}
+            footer={
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  disabled={dispatchMutation.isPending}
+                  onClick={() => {
+                    setConfirmation(null);
+                    startGroup('product');
+                    document
+                      .querySelector('[data-pair="product"]')
+                      ?.scrollIntoView({ block: 'center' });
+                  }}
+                >
+                  {t('vnIntake.adjust')}
+                </Button>
+                <Button
+                  variant="primary"
+                  loading={dispatchMutation.isPending}
+                  disabled={
+                    !dispatchUnlocked || confirmation?.intakeSheet.version !== expectedVersion
+                  }
+                  onClick={() => dispatchMutation.mutate()}
+                >
+                  {t('vnIntake.sendNow')}
+                </Button>
+              </div>
+            }
+          >
+            {destination && (
+              <div className="space-y-3 break-words">
+                <strong>{destination.productNameVi}</strong>
+                <p>
+                  {t('vnIntake.confirmedCategoryLabel')} · {destination.category?.nameVi}
+                </p>
+                <p>
+                  {t('vnIntake.handoffTeamLabel')} · {destination.targetCnTeam?.code} ·{' '}
+                  {destination.targetCnTeam?.nameVi}
+                </p>
+                <p>{t('vnIntake.sharingCount', { count: destination.attachments.length })}</p>
+                <p className="text-sm text-muted">{t('vnIntake.handoffNoCustomerPiiConfirm')}</p>
+              </div>
+            )}
+          </Modal>
           {/* Bilingual Handoff Sheet Modal (Proves Customer PII is 100% Stripped) */}
           <Modal
             open={Boolean(handoffModalSheet)}
@@ -2436,6 +2552,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
           >
             {handoffModalSheet ? (
               <div className="space-y-4 text-xs">
+                <p>{t('vnIntake.sharingCount', { count: handoffModalSheet.attachments.length })}</p>
                 <Notice variant="info" title={t('vnIntake.handoffNoCustomerPiiConfirm')}>
                   {t('vnIntake.handoffPiiStrippedBanner')}
                 </Notice>

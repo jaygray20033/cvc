@@ -113,6 +113,11 @@ describeSourcingDb('K2.4 contact files', () => {
         .set(f.buyer.auth)
         .expect(404);
       await f.api
+        .post(link + '/approve-cn')
+        .set(f.vn.auth)
+        .send({ confirmed: true, decision: 'INTERNAL', fileObjectId: image.id, taskId: null })
+        .expect(200);
+      await f.api
         .patch(path)
         .set(f.vn.auth)
         .send({

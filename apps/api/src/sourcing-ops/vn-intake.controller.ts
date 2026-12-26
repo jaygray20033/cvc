@@ -190,7 +190,7 @@ export class VnIntakeController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Kiểm tra bắt buộc 4/4 checklist, xuất phiếu song ngữ Việt–Trung ẩn toàn bộ PII khách hàng và chuyển sang Đội Trung Quốc (CN01–CN09)',
+      'Kiểm tra bắt buộc 5/5 checklist, xuất phiếu song ngữ Việt–Trung ẩn toàn bộ PII khách hàng và chuyển sang Đội Trung Quốc (CN01–CN09)',
   })
   dispatchToCn(
     @CurrentUser() user: AccessPayload,

@@ -271,6 +271,7 @@ export interface VnIntakeDetailResponse {
       }>;
     }>;
   };
+  dispatchedHandoff?: BilingualHandoffSheetView | null;
   bilingualHandoffPreview: BilingualHandoffSheetView;
 }
 

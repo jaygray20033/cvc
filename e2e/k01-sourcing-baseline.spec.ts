@@ -266,6 +266,12 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
       .click();
     await expect(originals.nth(1).getByRole('checkbox')).toBeDisabled();
     await center(0);
+    const fileCheck = vn.page.getByRole('checkbox', { name: /^4\. Đã/ });
+    await expect(fileCheck).toBeDisabled();
+    await center(1);
+    await originals.nth(1).getByRole('button', { name: 'Giữ nội bộ' }).click();
+    await expect(originals.nth(1).getByText('Chỉ dùng nội bộ VN')).toBeVisible();
+    await center(0);
     await firstFile.getByRole('img').click();
     const viewer = vn.page.getByRole('dialog');
     await expect(viewer.getByRole('img')).toBeVisible();
@@ -277,6 +283,15 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     await safe.check();
     await firstFile.getByRole('button', { name: 'Xác nhận tệp an toàn cho đội TQ' }).click();
     await expect(firstFile.getByText('Đã cho phép đội TQ xem')).toBeVisible();
+    const added = vn.page.locator('figure').filter({ hasText: 'image/png #' });
+    await expect(fileCheck).toBeDisabled();
+    await added.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await added.getByRole('img').click();
+    await viewer.getByRole('button', { name: 'Đóng bản xem' }).click();
+    await added.getByRole('checkbox').check();
+    await added.getByRole('button', { name: 'Xác nhận tệp an toàn cho đội TQ' }).click();
+    await expect(added.getByText('Đã cho phép đội TQ xem')).toBeVisible();
+    await expect(fileCheck).toBeEnabled();
     await vn.api(
       path,
       {
@@ -299,7 +314,8 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
           hasClearProductAndCategory: true,
           hasSufficientSpecsOrSample: true,
           hasConfirmedPurchaseDemand: true,
-          hasVerifiedCustomerContact: true,
+          hasReviewedFiles: true,
+          hasProtectedCustomerData: true,
         },
       },
       200,
@@ -361,11 +377,11 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     await demand.getByRole('textbox').fill('件');
     await demand.getByRole('button', { name: 'Lưu nhóm' }).click();
     await expect(demand.getByRole('textbox')).toBeDisabled();
-    const checks = workspace.getByRole('checkbox', { name: /^[1-4]\. Đã/ });
-    await expect(checks).toHaveCount(4);
-    await expect(checks.nth(2)).not.toBeChecked();
-    for (const index of [0, 1, 3]) await expect(checks.nth(index)).toBeChecked();
-    await checks.nth(2).check();
+    const checks = workspace.getByRole('checkbox', { name: /^[1-5]\. Đã/ });
+    await expect(checks).toHaveCount(5);
+    await expect(checks.nth(1)).not.toBeChecked();
+    for (const index of [0, 2, 3, 4]) await expect(checks.nth(index)).toBeChecked();
+    await checks.nth(1).check();
     const saved = workspace.waitForResponse(
       (response) => response.url().endsWith(path) && response.request().method() === 'PATCH',
     );
@@ -374,13 +390,25 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     expect(
       (await vn.api<{ intakeSheet: { normalizedUnit: string } }>(path)).intakeSheet.normalizedUnit,
     ).toBe('件');
-    const { dispatchedTask } = await vn.api<{ dispatchedTask: { id: string } }>(
-      path + '/dispatch-cn',
-      {
-        expectedVersion: (await vn.api<{ intakeSheet: { version: string } }>(path)).intakeSheet
-          .version,
-      },
-    );
+    await inspect('IN_REVIEW');
+    const dispatchButton = bar.getByRole('button', { name: /Xuất phiếu song ngữ/ });
+    await dispatchButton.click();
+    const confirmDialog = workspace.getByRole('dialog');
+    await expect(confirmDialog).toContainText('Số tệp chia sẻ với đội TQ · 2');
+    await expect(confirmDialog).toContainText('CN01');
+    await confirmDialog.getByRole('button', { name: 'Điều chỉnh' }).click();
+    await inspect('IN_REVIEW');
+    await workspace
+      .locator('[data-pair="product"]')
+      .getByRole('button', { name: 'Hủy', exact: true })
+      .click();
+    await dispatchButton.click();
+    const posted = workspace.waitForResponse((res) => res.url().endsWith('/dispatch-cn'));
+    await confirmDialog.getByRole('button', { name: 'Xác nhận gửi' }).click();
+    const response = await posted;
+    expect(response.ok()).toBe(true);
+    const { dispatchedTask } = await response.json();
+    await expect(confirmDialog).toContainText('HANDOFF-');
     await inspect('SENT_TO_CN');
     const task = '/staff/cn-sourcing/' + dispatchedTask.id;
     await cn.notice('sourcing.cn_task_dispatched', 'taskId', dispatchedTask.id);
@@ -389,9 +417,13 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     await inspect('CN_ACCEPTED');
     const ticket = await cn.api<Ticket>(task);
     expect(JSON.stringify(ticket).includes(qa.buyer.email)).toBe(false);
-    expect(ticket.task.requirement.attachments.map((f) => f.id)).toEqual([files[0].id]);
-    expect(ticket.task.requirement.awaitingReview).toBe(2);
-    expect(JSON.stringify(ticket)).not.toContain(upload.fileId);
+    expect(ticket.task.requirement.attachments).toHaveLength(2);
+    expect(ticket.task.requirement.attachments.map((f) => f.fileObjectId)).toEqual(
+      expect.arrayContaining([files[0].fileObjectId, upload.fileId]),
+    );
+    expect(ticket.task.requirement.awaitingReview).toBe(0);
+    expect(JSON.stringify(ticket)).not.toContain(files[1].fileObjectId);
+    expect(JSON.stringify(ticket)).not.toContain('Đã xác nhận 3500 K');
     await cn.api(task + '/attachments/' + files[1].id + '/download', undefined, 403);
     await open(cn.page, '/app' + task, 1);
     await expect(cn.page.getByText(/色温/).first()).toBeVisible();

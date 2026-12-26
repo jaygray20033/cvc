@@ -193,6 +193,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         attachments: [
           {
             id: 'att-1',
+            internalOnly: true,
             fileObjectId: 'file-1',
             kind: 'SPEC_DOCUMENT',
             sortIndex: 0,
@@ -709,7 +710,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     await user.click(screen.getByRole('tab', { name: viLocale.vnIntake.requestTab }));
     expect(titleInput).toHaveValue('LED K21');
 
-    // Dispatch button MUST be disabled before 4/4 checklist items & CN team are selected
+    // Dispatch button MUST be disabled before 5/5 checklist items & CN team are selected
     const dispatchBtn = screen.getByRole('button', {
       name: /Xuất phiếu song ngữ & Gửi sang Đội Trung Quốc|Export Bilingual Sheet/i,
     });
@@ -741,20 +742,27 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     await user.click(product.getByRole('button', { name: viLocale.vnIntake.saveGroup }));
     await waitFor(() => expect(editButton()).toBeEnabled());
     expect(titleInput).toBeDisabled();
-    // Check only 3/4 items -> dispatch button still disabled
-    const checkboxes = screen.getAllByRole('checkbox', { name: /^[1-4]\. Đã/ });
-    expect(checkboxes.length).toBeGreaterThanOrEqual(4);
+    // Check only 3/5 items -> dispatch button still disabled
+    const checkboxes = screen.getAllByRole('checkbox', { name: /^[1-5]\. Đã/ });
+    expect(checkboxes.length).toBe(5);
     await user.click(checkboxes[0]);
     await user.click(checkboxes[1]);
     await user.click(checkboxes[2]);
     expect(dispatchBtn).toBeDisabled();
 
-    // Check 4th item -> 4/4 completed -> dispatch button unlocks!
+    // The privacy confirmation is mandatory even when all files stay internal.
     await user.click(checkboxes[3]);
+    expect(dispatchBtn).toBeDisabled();
+    await user.click(checkboxes[4]);
     await waitFor(() => expect(dispatchBtn).not.toBeDisabled());
 
     // Dispatch to China -> Bilingual Handoff Modal opens with customer PII stripped!
     await user.click(dispatchBtn);
+    const confirmDialog = await screen.findByRole('dialog');
+    expect(confirmDialog).toHaveTextContent('Lighting & Electrical');
+    expect(confirmDialog).toHaveTextContent('Số tệp chia sẻ với đội TQ · 0');
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Xác nhận gửi' }));
+    await screen.findByText('HANDOFF-CVC-RFQ-2026-0101');
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('HANDOFF-CVC-RFQ-2026-0101');
     expect(dialog.textContent).toContain('CN01');

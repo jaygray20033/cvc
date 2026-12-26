@@ -248,7 +248,7 @@ export function sourcingIntakeTransition(
       return {
         ok: false,
         code: 'CHECKLIST_INCOMPLETE',
-        message: 'Cần hoàn tất đủ 4 mục checklist kiểm tra phiếu trước khi chuyển tìm nguồn.',
+        message: 'Cần hoàn tất đủ 5 mục checklist kiểm tra phiếu trước khi chuyển tìm nguồn.',
       };
     }
   }

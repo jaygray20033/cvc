@@ -88,20 +88,27 @@ test('J7.11 buyer upload, VN review, Chinese handoff and supplier approval image
       additionalRequirements: 'được in logo của cửa hàng lên',
     });
     const path = '/staff/vn-intake/' + id;
-    const claimed = await sales.call<{ intakeSheet: { version: string } }>(path + '/claim', {});
+    await sales.call<{ intakeSheet: { version: string } }>(path + '/claim', {});
     await buyer.page.goto(site + '/app/buyer/rfqs/' + id);
     await rendered(buyer.page, 2);
     await expect(buyer.page.getByText('5 W', { exact: true })).toBeVisible();
     await sales.page.goto(site + '/app' + path);
     await rendered(sales.page, 2);
     await expect(sales.page.locator('input[value="防水球泡灯"]')).toBeVisible({ timeout: 15000 });
-    await sales.page.locator('figure input[type=checkbox]').first().check();
-    await sales.page.locator('figure button').first().click();
+    const figures = sales.page.locator('figure');
+    await figures.nth(1).getByRole('button', { name: 'Giữ nội bộ' }).click();
+    await expect(figures.nth(1).getByText('Chỉ dùng nội bộ VN')).toBeVisible();
+    await figures.first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await figures.first().getByRole('img').click();
+    await sales.page.getByRole('button', { name: 'Đóng bản xem' }).click();
+    await figures.first().getByRole('checkbox').check();
+    await figures.first().getByRole('button', { name: 'Xác nhận tệp an toàn cho đội TQ' }).click();
     await expect(sales.page.getByText('Đã cho phép đội TQ xem')).toBeVisible();
     await sales.call(
       path,
       {
-        expectedVersion: claimed.intakeSheet.version,
+        expectedVersion: (await sales.call<{ intakeSheet: { version: string } }>(path)).intakeSheet
+          .version,
         normalizedProductNameVi: name,
         confirmedCategoryId: qa.categoryId,
         targetCnTeamCode: 'CN01',
@@ -111,7 +118,8 @@ test('J7.11 buyer upload, VN review, Chinese handoff and supplier approval image
           hasClearProductAndCategory: true,
           hasSufficientSpecsOrSample: true,
           hasConfirmedPurchaseDemand: true,
-          hasVerifiedCustomerContact: true,
+          hasReviewedFiles: true,
+          hasProtectedCustomerData: true,
         },
       },
       'PATCH',

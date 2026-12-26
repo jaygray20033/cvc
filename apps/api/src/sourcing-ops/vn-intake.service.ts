@@ -28,13 +28,14 @@ import { ErrorCode } from '../common/errors/error-codes';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { assertContactFile, contactFile, reviewedFiles } from './rfq-file-review';
+import { assertContactFile, contactFile, dispatchFiles, reviewedFiles } from './rfq-file-review';
 import { checkTechnicalFields, RfqTranslationService } from './rfq-translation.service';
 import {
   assertNoCustomerPiiInCnPayload,
   assertPiiFreeNotesForCn,
   buildAnonymizedSupplierSummary,
   CN_SOURCING_TASK_SELECT,
+  cnReferenceLinks,
   hasWarehouseEvidence,
   proposalText,
 } from './sourcing-data-access';
@@ -129,7 +130,7 @@ function buildInitialSpecsFromCustomerStructuredSpecs(raw: unknown): NormalizedB
 // - Team Lead (`VN_INTAKE_LEAD` / `admin`) backlog filtering & reassignment
 // - Read-only immutable customer original submission + Customer Contact Log (SLA pause/resume)
 // - Internal normalized sheet + automatic 40-category -> CN01..CN09 mapping
-// - Mandatory 4-item checklist gate + PII-stripped bilingual handoff sheet to China
+// - Mandatory 5-item checklist gate + PII-stripped bilingual handoff sheet to China
 @Injectable()
 export class VnIntakeService {
   private readonly logger = new Logger(VnIntakeService.name);
@@ -519,7 +520,7 @@ export class VnIntakeService {
             : null,
           claimedAt: sheet.claimedAt,
           checklistCheckedCount,
-          checklistComplete: checklistCheckedCount === 4,
+          checklistComplete: checklistCheckedCount === 5,
           sla: {
             slaDueAt: sla.slaDueAt,
             isPaused: sla.isPaused,
@@ -578,36 +579,39 @@ export class VnIntakeService {
     };
   }
 
-  private async buildBilingualHandoffPreview(sheet: {
-    requestId: string;
-    requestNo: string;
-    targetCnTeamCode: string | null;
-    normalizedProductNameVi: string | null;
-    normalizedProductNameZh: string | null;
-    confirmedCategory: {
-      id: string;
-      name: string;
-      nameZh: string | null;
-      cnTeamCode: string | null;
-    } | null;
-    normalizedSpecs: NormalizedBilingualSpec[];
-    normalizedQuantity: number | null;
-    quantityUndetermined: boolean;
-    normalizedUnit: string | null;
-    internalNotesForCn: string | null;
-    referenceLinks: string[];
-    technicalAttachments: Array<{
-      id: string;
-      fileObjectId: string;
-      kind: string;
-      declaredMime: string;
-      sizeBytes: number;
-    }>;
-    slaDueAt: Date;
-    dispatchedToCnAt: Date | null;
-  }) {
+  private async buildBilingualHandoffPreview(
+    sheet: {
+      requestId: string;
+      requestNo: string;
+      targetCnTeamCode: string | null;
+      normalizedProductNameVi: string | null;
+      normalizedProductNameZh: string | null;
+      confirmedCategory: {
+        id: string;
+        name: string;
+        nameZh: string | null;
+        cnTeamCode: string | null;
+      } | null;
+      normalizedSpecs: NormalizedBilingualSpec[];
+      normalizedQuantity: number | null;
+      quantityUndetermined: boolean;
+      normalizedUnit: string | null;
+      internalNotesForCn: string | null;
+      referenceLinks: string[];
+      technicalAttachments: Array<{
+        id: string;
+        fileObjectId: string;
+        kind: string;
+        declaredMime: string;
+        sizeBytes: number;
+      }>;
+      slaDueAt: Date;
+      dispatchedToCnAt: Date | null;
+    },
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
     const teamDef = sheet.targetCnTeamCode
-      ? await this.prisma.cnSourcingTeam.findUnique({ where: { code: sheet.targetCnTeamCode } })
+      ? await db.cnSourcingTeam.findUnique({ where: { code: sheet.targetCnTeamCode } })
       : null;
 
     // Strictly technical, bilingual & 100% free of customer PII keys/values.
@@ -825,6 +829,18 @@ export class VnIntakeService {
         sizeBytes: att.fileObject.sizeBytes,
       }));
 
+    const sentRevision = sheet.dispatchedToCnAt
+      ? await this.prisma.sourcingRevision.findFirst({
+          where: { requestId, kind: 'VN_DISPATCH', approvedAt: { not: null } },
+          orderBy: { version: 'desc' },
+          select: { fields: true },
+        })
+      : null;
+    const stored = sentRevision?.fields;
+    const dispatchedHandoff =
+      stored && typeof stored === 'object' && !Array.isArray(stored)
+        ? (stored.handoff ?? null)
+        : null;
     const bilingualHandoffPreview = await this.buildBilingualHandoffPreview({
       requestId: sheet.requestId,
       requestNo: sheet.request.requestNo,
@@ -837,16 +853,29 @@ export class VnIntakeService {
       quantityUndetermined: sheet.request.quantityUndetermined,
       normalizedUnit: sheet.normalizedUnit ?? sheet.request.quantityUnit,
       internalNotesForCn: sheet.internalNotesForCn,
-      referenceLinks,
-      technicalAttachments: attachments
-        .filter((a) => a.kind === 'SPEC_DOCUMENT' || a.kind === 'MEDIA')
-        .map((a) => ({
-          id: a.id,
-          fileObjectId: a.fileObjectId,
-          kind: a.kind,
-          declaredMime: a.declaredMime,
-          sizeBytes: a.sizeBytes,
-        })),
+      referenceLinks: cnReferenceLinks(referenceLinks, sheet.request),
+      technicalAttachments: [
+        ...attachments
+          .filter((a) => a.approvedForCn)
+          .map(({ id, fileObjectId, kind, declaredMime, sizeBytes }) => ({
+            id,
+            fileObjectId,
+            kind,
+            declaredMime,
+            sizeBytes,
+          })),
+        ...sheet.contactLogs.flatMap((log) =>
+          (log.files ?? [])
+            .filter((f) => f.addedAt && reviewed.has(f.id))
+            .map((f) => ({
+              id: f.id,
+              fileObjectId: f.fileObjectId,
+              kind: f.fileObject.declaredMime === 'application/pdf' ? 'SPEC_DOCUMENT' : 'MEDIA',
+              declaredMime: f.fileObject.declaredMime,
+              sizeBytes: f.fileObject.sizeBytes,
+            })),
+        ),
+      ],
       slaDueAt: sheet.slaDueAt,
       dispatchedToCnAt: sheet.dispatchedToCnAt,
     });
@@ -918,7 +947,7 @@ export class VnIntakeService {
           : [],
         customerOriginalPayload: sheet.request.customerOriginalPayload,
       },
-      // Right Column — Internal normalized sheet, 48h SLA, Contact Logs & 4-item Checklist
+      // Right Column — Internal normalized sheet, 48h SLA, Contact Logs & 5-item Checklist
       intakeSheet: {
         version: sheet.updatedAt,
         id: sheet.id,
@@ -992,6 +1021,7 @@ export class VnIntakeService {
         })),
       },
       bilingualHandoffPreview,
+      dispatchedHandoff,
     };
   }
 
@@ -1637,6 +1667,8 @@ export class VnIntakeService {
     )
       nextChecklist.hasSufficientSpecsOrSample = false;
 
+    if (nextChecklist.hasReviewedFiles && !sheet.dispatchedToCnAt)
+      await dispatchFiles(this.prisma, requestId);
     let nextStatus = sheet.status as SourcingIntakeStatusCode;
     if (input.status && input.status !== sheet.status) {
       if (sheet.status === 'WAITING_CUSTOMER_INFO' || input.status === 'WAITING_CUSTOMER_INFO')
@@ -1740,7 +1772,8 @@ export class VnIntakeService {
         const version = editVersion(sheet.updatedAt, expectedVersion);
         const checklist = normalizeIntakeChecklist(sheet.checklistState);
         checklist.hasSufficientSpecsOrSample = false;
-        checklist.hasVerifiedCustomerContact = false;
+        checklist.hasReviewedFiles = false;
+        checklist.hasProtectedCustomerData = false;
         await tx.sourcingIntakeSheet.update({
           where: { id: sheet.id, updatedAt: sheet.updatedAt },
           data: {
@@ -1932,8 +1965,8 @@ export class VnIntakeService {
   }
 
   /**
-   * H5.2 DoD #2 & #3 — Mandatory 4-item checklist gate & PII-free bilingual dispatch to China:
-   * - Rejects unless all 4 checklist items are ticked (`422 INTAKE_CHECKLIST_INCOMPLETE`).
+   * H5.2 DoD #2 & #3 — Mandatory 5-item checklist gate & PII-free bilingual dispatch to China:
+   * - Rejects unless all 5 checklist items are ticked (`422 INTAKE_CHECKLIST_INCOMPLETE`).
    * - Rejects unless a valid CN team (`CN01..CN09`) is set (`422 CN_TEAM_REQUIRED`).
    * - Rejects if internal notes contain customer phone/Zalo/email/company name.
    * - Creates `CnSourcingTask` (`dispatchedAt = now`, `acceptedAt = null`) and returns the
@@ -1951,8 +1984,11 @@ export class VnIntakeService {
     const sheet = await this.prisma.sourcingIntakeSheet.findUnique({
       where: { requestId },
       include: {
+        confirmedCategory: true,
         request: {
           select: {
+            quantityUndetermined: true,
+            referenceLinks: true,
             id: true,
             requestNo: true,
             productName: true,
@@ -1982,7 +2018,7 @@ export class VnIntakeService {
       throw new UnprocessableEntityException({
         code: 'INTAKE_CHECKLIST_INCOMPLETE',
         message:
-          'Chưa hoàn tất đủ 4/4 mục checklist kiểm tra phiếu bắt buộc. Không thể gửi phiếu sang Đội Trung Quốc.',
+          'Chưa hoàn tất đủ 5/5 mục checklist kiểm tra phiếu bắt buộc. Không thể gửi phiếu sang Đội Trung Quốc.',
       });
     }
 
@@ -2034,6 +2070,15 @@ export class VnIntakeService {
       internalNotesForCn: effectiveNotes,
     };
     checkTechnicalFields(technical, sheet.request);
+    if (
+      !sheet.confirmedCategoryId ||
+      !sheet.confirmedCategory ||
+      !sheet.normalizedUnit?.trim() ||
+      (!sheet.request.quantityUndetermined && !sheet.normalizedQuantity)
+    )
+      throw new UnprocessableEntityException(
+        'Cần xác nhận ngành hàng, số lượng hoặc MOQ khảo sát và đơn vị tính.',
+      );
     const translated = await this.translations?.suggest(requestId, technical);
     const roleForTransition = this.actorTransitionRole(ctx);
     const currentStatus = sheet.status as SourcingIntakeStatusCode;
@@ -2082,7 +2127,7 @@ export class VnIntakeService {
     const slaUpdate = this.computePausedSlaTransition(sheet, 'SENT_TO_CN', now);
 
     const deliveries: Array<() => Promise<void>> = [];
-    const createdTask = await this.prisma
+    const { createdTask, handoff } = await this.prisma
       .$transaction(async (tx) => {
         await lockActiveTeam(tx, targetTeam);
         const changed = await tx.sourcingIntakeSheet.updateMany({
@@ -2113,6 +2158,35 @@ export class VnIntakeService {
 
         if (!changed.count) staleWrite();
         const sent = await tx.sourcingIntakeSheet.findUniqueOrThrow({ where: { id: sheet.id } });
+        const technicalAttachments = await dispatchFiles(tx, requestId);
+        if (
+          !technicalAttachments.length &&
+          !technical.normalizedSpecs.some((s) => s.valueVi?.trim() || s.valueZh?.trim()) &&
+          !effectiveNotes?.trim()
+        )
+          throw new UnprocessableEntityException(
+            'Cần có thông số kỹ thuật hoặc tệp mẫu đã được phép chia sẻ.',
+          );
+        const handoff = await this.buildBilingualHandoffPreview(
+          {
+            requestId,
+            requestNo: sheet.request.requestNo,
+            targetCnTeamCode: targetTeam,
+            normalizedProductNameVi: effectiveProductVi,
+            normalizedProductNameZh: sent.normalizedProductNameZh,
+            confirmedCategory: sheet.confirmedCategory,
+            normalizedSpecs: parseNormalizedSpecs(sent.normalizedSpecs),
+            normalizedQuantity: sent.normalizedQuantity,
+            quantityUndetermined: sheet.request.quantityUndetermined,
+            normalizedUnit: sent.normalizedUnit,
+            internalNotesForCn: sent.internalNotesForCn,
+            referenceLinks: cnReferenceLinks(sheet.request.referenceLinks, sheet.request),
+            technicalAttachments,
+            slaDueAt: sent.slaDueAt,
+            dispatchedToCnAt: now,
+          },
+          tx,
+        );
         const createdTask = await tx.cnSourcingTask.create({
           data: {
             intakeSheetId: sheet.id,
@@ -2138,6 +2212,7 @@ export class VnIntakeService {
               unit: sent.normalizedUnit,
               team: targetTeam,
               checklist,
+              handoff,
             },
           },
         ]);
@@ -2153,7 +2228,7 @@ export class VnIntakeService {
               effectiveProductVi,
           })),
         );
-        return createdTask;
+        return { createdTask, handoff };
       })
       .catch(mapWriteConflict);
 
@@ -2179,7 +2254,7 @@ export class VnIntakeService {
     return {
       detail,
       dispatchedTask: sanitizedCnTask,
-      bilingualHandoffSheet: detail.bilingualHandoffPreview,
+      bilingualHandoffSheet: handoff,
     };
   }
 

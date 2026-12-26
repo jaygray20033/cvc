@@ -6983,7 +6983,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Kiểm tra bắt buộc 4/4 checklist, xuất phiếu song ngữ Việt–Trung ẩn toàn bộ PII khách hàng và chuyển sang Đội Trung Quốc (CN01–CN09) */
+        /** Kiểm tra bắt buộc 5/5 checklist, xuất phiếu song ngữ Việt–Trung ẩn toàn bộ PII khách hàng và chuyển sang Đội Trung Quốc (CN01–CN09) */
         post: operations["VnIntakeController_dispatchToCn"];
         delete?: never;
         options?: never;

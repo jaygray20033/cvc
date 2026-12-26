@@ -16,7 +16,8 @@ export const fullChecklist = {
   hasClearProductAndCategory: true,
   hasSufficientSpecsOrSample: true,
   hasConfirmedPurchaseDemand: true,
-  hasVerifiedCustomerContact: true,
+  hasReviewedFiles: true,
+  hasProtectedCustomerData: true,
 };
 
 const specs = [

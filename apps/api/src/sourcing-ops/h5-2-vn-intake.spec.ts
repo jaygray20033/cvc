@@ -371,6 +371,8 @@ function buildStatefulVnIntakeHarness() {
       }),
     },
     auditLog: { findMany: async () => [] },
+    sourcingRequestAttachment: { findMany: async () => [] },
+    sourcingContactFile: { findMany: async () => [] },
     sourcingRevision: { findFirst: async () => null },
     sourcingIntakeSheet: {
       groupBy: jest.fn(async () => []),
@@ -718,6 +720,7 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
           'cvc-k23-test/cvc_k23',
           'cvc-k24-test/cvc_k24',
           'cvc-k25-test/cvc_k25',
+          'cvc-k26-test/cvc_k26',
         ].includes(db.hostname + db.pathname)
       )
         return new PrismaClient({ datasourceUrl: url });
@@ -919,7 +922,7 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
     expect(resumed.customerOriginal.customerOriginalPayload).toEqual(customerOriginalFrozen);
   });
 
-  it('auto-maps confirmed category to CN01..CN09, omits warehouse suggestions, enforces 4-item checklist, and strips 100% customer PII on CN dispatch (DoD #2 & #3)', async () => {
+  it('auto-maps confirmed category to CN01..CN09, omits warehouse suggestions, enforces 5-item checklist, and strips 100% customer PII on CN dispatch (DoD #2 & #3)', async () => {
     const { service, notificationsMock } = buildStatefulVnIntakeHarness();
     const now = new Date('2026-12-12T11:00:00.000Z');
 
@@ -937,7 +940,8 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
           hasClearProductAndCategory: true,
           hasSufficientSpecsOrSample: true,
           hasConfirmedPurchaseDemand: true,
-          hasVerifiedCustomerContact: false, // 3/4 only!
+          hasReviewedFiles: false,
+          hasProtectedCustomerData: false, // 3/5 only!
         },
       },
       now,
@@ -946,7 +950,7 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
     expect(updatedPartial.intakeSheet.targetCnTeamCode).toBe('CN01');
     expect(updatedPartial).not.toHaveProperty('warehouseSuggestions');
 
-    // DoD #2: 3/4 checklist items -> dispatchToCn MUST fail with 422
+    // DoD #2: 3/5 checklist items -> dispatchToCn MUST fail with 422
     await expect(
       service.dispatchToCn(staffA, 'rfq-101', { taskKind: 'FULL_SOURCING' }, now),
     ).rejects.toThrow(UnprocessableEntityException);
@@ -970,7 +974,7 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
       ),
     ).rejects.toThrow(UnprocessableEntityException);
 
-    // Complete 4/4 checklist items + clean technical notes -> dispatch succeeds!
+    // Complete 5/5 checklist items + clean technical notes -> dispatch succeeds!
     await service.updateSheet(
       staffA,
       'rfq-101',
@@ -981,7 +985,8 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
           hasClearProductAndCategory: true,
           hasSufficientSpecsOrSample: true,
           hasConfirmedPurchaseDemand: true,
-          hasVerifiedCustomerContact: true,
+          hasReviewedFiles: true,
+          hasProtectedCustomerData: true,
         },
       },
       now,
@@ -995,7 +1000,8 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
           hasClearProductAndCategory: true,
           hasSufficientSpecsOrSample: true,
           hasConfirmedPurchaseDemand: true,
-          hasVerifiedCustomerContact: true,
+          hasReviewedFiles: true,
+          hasProtectedCustomerData: true,
         },
       },
       now,

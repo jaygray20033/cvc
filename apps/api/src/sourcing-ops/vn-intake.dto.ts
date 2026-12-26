@@ -102,7 +102,8 @@ export const intakeChecklistSchema = z.object({
   hasClearProductAndCategory: z.boolean(),
   hasSufficientSpecsOrSample: z.boolean(),
   hasConfirmedPurchaseDemand: z.boolean(),
-  hasVerifiedCustomerContact: z.boolean(),
+  hasReviewedFiles: z.boolean(),
+  hasProtectedCustomerData: z.boolean(),
 });
 
 export const updateVnIntakeSheetSchema = z.object({

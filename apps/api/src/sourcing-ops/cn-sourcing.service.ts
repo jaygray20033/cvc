@@ -37,6 +37,7 @@ import {
   assertNoCustomerPiiInCnPayload,
   CN_SOURCING_TASK_SELECT,
   CN_SUPPLIER_LINK_SELECT,
+  cnReferenceLinks,
   cnSupplierView,
   warehouseContact,
 } from './sourcing-data-access';
@@ -443,7 +444,16 @@ export class CnSourcingService {
         fileObject: { ...row.fileObject, id: row.fileObjectId, s3Key: row.id },
       })),
     ];
-    const reviewed = await reviewedFiles(this.prisma, allFiles, task.requestId, taskId);
+    const dispatched = await this.prisma.sourcingRevision.findFirst({
+      where: { requestId: task.requestId, taskId, kind: 'VN_DISPATCH', approvedAt: { not: null } },
+      orderBy: { version: 'desc' },
+      select: { fields: true },
+    });
+    const fields = dispatched?.fields;
+    const handoff =
+      fields && typeof fields === 'object' && !Array.isArray(fields) ? fields.handoff : null;
+    const internal = new Set<string>();
+    const reviewed = await reviewedFiles(this.prisma, allFiles, task.requestId, taskId, internal);
     const specs = parseNormalizedSpecs(task.intakeSheet.normalizedSpecs);
     const recommendedClusters = getClustersForCnTeam(task.teamCode);
     const suggestedKeywordsZh = buildSuggestedChineseKeywords({
@@ -579,12 +589,12 @@ export class CnSourcingService {
           specifications: specs,
           technicalNotesForCn: task.intakeSheet.internalNotesForCn,
           specFilesProvided: task.intakeSheet.request.specFilesProvided,
-          referenceLinks: Array.isArray(task.intakeSheet.request.referenceLinks)
-            ? task.intakeSheet.request.referenceLinks.filter(
-                (u): u is string => typeof u === 'string',
-              )
-            : [],
-          awaitingReview: allFiles.length - reviewed.size,
+          referenceLinks: cnReferenceLinks(
+            handoff && typeof handoff === 'object' && !Array.isArray(handoff)
+              ? handoff.referenceLinks
+              : task.intakeSheet.request.referenceLinks,
+          ),
+          awaitingReview: allFiles.length - reviewed.size - internal.size,
           attachments: allFiles
             .filter((att) => reviewed.has(att.id))
             .filter(
