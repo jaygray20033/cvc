@@ -1,5 +1,5 @@
 import { hasSupplementDetail, SUPPLEMENT_GROUPS, type SupplementGroup } from '@cvc/shared';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
@@ -8,8 +8,14 @@ import { FilePreview } from '@/features/shared/FilePreview';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
 
 type Issue = { code: string; group: SupplementGroup; replied: boolean; corrected: boolean };
-type EditRequest = { onEdit?: (issue: Issue, body: string) => void; editBlocked?: boolean };
+type EditRequest = {
+  version?: string;
+  baseRevision?: string;
+  onEdit?: (issue: Issue, body: string) => void;
+  editBlocked?: boolean;
+};
 type Message = {
+  replyToId?: string | null;
   issue?: Issue | null;
   id: string;
   speaker: string;
@@ -21,6 +27,7 @@ type Message = {
   attachments: (string | null)[];
 };
 type Thread = {
+  baseRevision?: string;
   canRequest?: boolean;
   side: string;
   canSend: boolean;
@@ -54,22 +61,143 @@ export function ThreadCount({ task }: { task: string }) {
     </>
   );
 }
+function IssueActions({
+  url,
+  id,
+  issue,
+  files,
+  version,
+  baseRevision,
+  editBlocked,
+  refresh,
+}: EditRequest & {
+  url: string;
+  id: string;
+  issue: Issue;
+  files: Thread['files'];
+  refresh: () => unknown;
+}) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const key = useRef('');
+  const [text, setText] = useState('');
+  const [file, select] = useState('');
+  const needsFile = issue.group === 'files';
+  const action = useMutation({
+    mutationFn: (step: 'reply' | 'correct') => {
+      if (step === 'correct')
+        return apiRequest(url + '/' + id + '/correction', {
+          method: 'POST',
+          body: {
+            expectedVersion: version,
+            baseRevision,
+            ...(needsFile ? { attachmentId: file } : {}),
+          },
+        });
+      key.current ||= crypto.randomUUID();
+      return apiRequest(url, {
+        method: 'POST',
+        body: { clientKey: key.current, replyToId: id, body: text.trim(), attachments: [] },
+      });
+    },
+    onSettled: async (_, error, step) => {
+      await refresh();
+      if (step === 'correct' || (error instanceof ApiClientError && error.status === 409))
+        await client.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+    },
+  });
+  const btn = 'rounded-lg bg-teal px-3 py-2 text-white disabled:opacity-50';
+  return (
+    <fieldset disabled={action.isPending} className="min-w-0 space-y-2 border-t border-line pt-2">
+      {!issue.replied && (
+        <>
+          <textarea
+            aria-label={t('thread.reply') + ' ' + issue.code}
+            className="w-full rounded-md border border-line bg-surface p-2"
+            placeholder={t('thread.reply')}
+            maxLength={2000}
+            value={text}
+            onChange={(e) => {
+              key.current = '';
+              setText(e.target.value);
+            }}
+          />
+          <button
+            type="button"
+            className={btn}
+            disabled={!hasSupplementDetail(text)}
+            onClick={() => action.mutate('reply')}
+          >
+            {t('thread.reply')}
+          </button>
+        </>
+      )}
+      {!issue.corrected && (
+        <div className="flex flex-wrap gap-2">
+          {needsFile && (
+            <select
+              className="w-full rounded-md border border-line bg-surface p-2"
+              aria-label={t('thread.newFile')}
+              value={file}
+              onChange={(e) => select(e.target.value)}
+            >
+              <option value="">{t('thread.newFile')}</option>
+              {files.map((f, i) => (
+                <option key={f.id} value={f.id}>
+                  {t('thread.file')} {i + 1} · {f.kind}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            className={btn}
+            disabled={
+              editBlocked ||
+              !version ||
+              !baseRevision ||
+              (needsFile && !files.some((f) => f.id === file))
+            }
+            onClick={() => action.mutate('correct')}
+          >
+            {t('thread.correct')}
+          </button>
+        </div>
+      )}
+      {action.error && (
+        <p role="alert">{t(action.variables === 'correct' ? 'thread.notSent' : 'thread.failed')}</p>
+      )}
+    </fieldset>
+  );
+}
+
+function grouped(messages: Message[]) {
+  const replies = new Map(messages.filter((m) => m.replyToId).map((m) => [m.replyToId, m]));
+  return messages.flatMap((m) => {
+    if (m.replyToId) return [];
+    const reply = replies.get(m.id);
+    return reply ? [m, reply] : [m];
+  });
+}
+
 function Line({
   m,
   url,
   own,
   download,
   files,
+  baseRevision,
   refresh,
   onEdit,
   editBlocked,
+  version,
 }: EditRequest & {
   m: Message;
   url: string;
   own: boolean;
   download: string;
   files: Thread['files'];
-  refresh: () => void;
+  refresh: () => unknown;
 }) {
   const { t, i18n } = useTranslation();
   const ref = useRef<HTMLLIElement>(null);
@@ -112,7 +240,18 @@ function Line({
           <strong className="text-teal">
             {m.issue.code} · {t('thread.' + m.issue.group)}
           </strong>
-          <span>{t(m.issue.corrected && m.issue.replied ? 'thread.done' : 'thread.pending')}</span>
+          <span>
+            {Number(m.issue.replied) + Number(m.issue.corrected)}/2 ·{' '}
+            {t(
+              m.issue.corrected
+                ? m.issue.replied
+                  ? 'thread.done'
+                  : 'thread.needReply'
+                : m.issue.replied
+                  ? 'thread.needChange'
+                  : 'thread.pending',
+            )}
+          </span>
           {onEdit && (!m.issue.corrected || !m.issue.replied) && (
             <button
               type="button"
@@ -151,6 +290,13 @@ function Line({
           {t(translate.isError ? 'thread.translateError' : 'thread.translate')}
         </button>
       )}
+      {onEdit && m.issue && (!m.issue.replied || !m.issue.corrected) && (
+        <IssueActions
+          {...{ url, files, version, baseRevision, editBlocked, refresh }}
+          issue={m.issue}
+          id={m.id}
+        />
+      )}
     </li>
   );
 }
@@ -161,6 +307,7 @@ export function StaffThread({
   active = true,
   onEdit,
   editBlocked,
+  version,
 }: EditRequest & {
   task: string;
   request?: string;
@@ -169,6 +316,12 @@ export function StaffThread({
   const { t } = useTranslation();
   const location = useLocation();
   const { data, error, refetch } = useThread(task);
+  const client = useQueryClient();
+  const latestQuestion = data?.messages.filter((m) => m.issue).slice(-1)[0]?.id;
+  useEffect(() => {
+    if (request && latestQuestion)
+      void client.invalidateQueries({ queryKey: ['staff', 'vn-intake', 'detail', request] });
+  }, [request, latestQuestion, client]);
   const [showFiles, setShowFiles] = useState(false);
   const [group, changeGroup] = useState<SupplementGroup | ''>('');
   const [body, setBody] = useState('');
@@ -259,7 +412,7 @@ export function StaffThread({
       )}
       {data.messages.length ? (
         <ol className="max-h-96 space-y-3 overflow-y-auto p-1">
-          {data.messages.map((m) => (
+          {grouped(data.messages).map((m) => (
             <Line
               key={m.id}
               m={m}
@@ -268,7 +421,9 @@ export function StaffThread({
               url={url}
               download={download}
               refresh={refetch}
-              onEdit={onEdit}
+              version={version}
+              baseRevision={data.baseRevision}
+              onEdit={data.canSend ? onEdit : undefined}
               editBlocked={editBlocked}
             />
           ))}

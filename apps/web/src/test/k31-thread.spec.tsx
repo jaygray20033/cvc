@@ -123,7 +123,24 @@ it('keeps incomplete requests distinct from unread messages and opens the reques
     </MemoryRouter>,
   );
   await screen.findByText('Còn 3 yêu cầu');
-  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByRole('combobox', { name: 'Chọn tệp mới đã duyệt' })).toBeVisible();
+  expect(screen.getAllByText(/^0\/2/)).toHaveLength(2);
+  expect(screen.getByText(/^1\/2/)).toBeVisible();
+  expect(screen.getByText(/^2\/2/)).toBeVisible();
+  const reply = screen.getByLabelText('Trả lời yêu cầu REQ-02');
+  const send = screen.getAllByRole('button', { name: 'Trả lời yêu cầu' })[1];
+  fireEvent.change(reply, { target: { value: '?!' } });
+  expect(send).toBeDisabled();
+  fireEvent.change(reply, { target: { value: 'Khách cần hộp xanh' } });
+  fireEvent.click(send);
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      '/api/v1/staff/sourcing-thread/t3',
+      expect.objectContaining({
+        body: expect.objectContaining({ replyToId: 'm1', body: 'Khách cần hộp xanh' }),
+      }),
+    ),
+  );
   const buttons = screen.getAllByRole('button', { name: 'Mở nhóm chỉnh sửa' });
   expect(buttons).toHaveLength(3);
   fireEvent.click(buttons[1]);

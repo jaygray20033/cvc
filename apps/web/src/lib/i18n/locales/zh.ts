@@ -2878,6 +2878,12 @@ export const zh: TranslationShape = {
     reportResolvedToast: '违规举报已处理。',
   },
   thread: {
+    reply: '回复请求',
+    correct: '发送已保存的修订版',
+    newFile: '选择已审核的新文件',
+    needReply: '待回复',
+    needChange: '待发送修订版',
+    notSent: '发送失败。请检查版本、对应组的修改和文件授权后重试。',
     kind: '消息类型',
     normal: '普通消息',
     request: '要求补充',

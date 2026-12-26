@@ -1023,6 +1023,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       ? taskId
       : undefined,
   );
+  const { refetch: reloadTask } = detailQuery;
+  const applied = thread.data?.baseRevision;
+  useEffect(() => {
+    if (applied) void reloadTask();
+  }, [applied, reloadTask]);
   const unresolved = openIssues(thread.data).length;
   const isReQuote = !!task?.reQuoteSuppliers?.length;
   const lockSupplier = !canEdit || uploadingKey !== null || submitResultsMutation.isPending;

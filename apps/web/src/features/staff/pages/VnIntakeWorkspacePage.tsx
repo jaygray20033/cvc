@@ -853,6 +853,20 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
     }
   }, [sheetSyncKey]);
 
+  // A clarification can advance the sheet version while VN stays on the thread.
+  const incoming = detailQuery.data?.intakeSheet;
+  useEffect(() => {
+    if (
+      incoming?.dispatchedToCnAt &&
+      !draft &&
+      incoming.version &&
+      incoming.version > expectedVersion &&
+      detailQuery.data &&
+      !detailQuery.isFetching
+    )
+      hydrateFromDetail(detailQuery.data);
+  }, [incoming?.version, detailQuery.isFetching, Boolean(draft), expectedVersion]);
+
   const categories = catalogQuery.data?.categories ?? [];
   const cnTeams = (catalogQuery.data?.cnTeams ?? []).filter((team) => team.isActive !== false);
 
@@ -2328,6 +2342,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               <CardHeader title={t('vnIntake.discussionTab')} />
               {activeTask && (
                 <StaffThread
+                  version={expectedVersion}
                   key={activeTask.id}
                   task={activeTask.id}
                   request={requestId}

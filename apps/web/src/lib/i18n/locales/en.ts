@@ -3056,6 +3056,12 @@ export const en: TranslationShape = {
     reportResolvedToast: 'Storefront violation report processed.',
   },
   thread: {
+    reply: 'Reply to request',
+    correct: 'Send saved revision',
+    newFile: 'Select a newly approved file',
+    needReply: 'Reply needed',
+    needChange: 'Revision needed',
+    notSent: 'Could not send. Check the version, group changes and file approval, then retry.',
     kind: 'Message type',
     normal: 'Message',
     request: 'Request details',

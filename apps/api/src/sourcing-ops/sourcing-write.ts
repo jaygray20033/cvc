@@ -78,6 +78,7 @@ export async function recordBatch(
         : target === 'VN' && taskId
           ? await tx.sourcingRevision.findFirst({
               where: { requestId, taskId, kind: 'VN_DISPATCH' },
+              orderBy: { version: 'desc' },
             })
           : null;
     // A legacy handoff may predate the version tables. Never infer a file approval.

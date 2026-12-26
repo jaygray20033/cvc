@@ -321,3 +321,23 @@ export async function dispatchFiles(db: Db, requestId: string) {
   }
   return attachments;
 }
+
+export async function attachment(db: Prisma.TransactionClient, requestId: string, id: string) {
+  const row = await db.sourcingRequestAttachment.findFirst({
+    where: {
+      id,
+      requestId,
+      kind: { in: ['SPEC_DOCUMENT', 'MEDIA'] },
+      request: { deletedAt: null },
+    },
+    include: { fileObject: true, request: { select: { buyerId: true } } },
+  });
+  if (!row) {
+    const added = await contactFile(db, requestId, id);
+    if (!added.addedAt) throw new NotFoundException();
+    return { ...added, request: { buyerId: null } };
+  }
+  if (!row?.fileObject || row.request.buyerId !== row.fileObject.ownerId)
+    throw new NotFoundException();
+  return row;
+}

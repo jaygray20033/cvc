@@ -548,6 +548,38 @@ async function runJourney(withRequests: boolean) {
         409,
       );
       await inspect('CN_ACCEPTED');
+      const line = (code: string) => vnChat.locator('li').filter({ hasText: code });
+      const reply = async (code: string) => {
+        await line(code).locator('textarea').fill('Đã xác nhận với khách');
+        await line(code).getByRole('button', { name: 'Trả lời yêu cầu' }).click();
+      };
+      await reply('REQ-01');
+      await expect(line('REQ-01')).toContainText('1/2');
+      const note = line('REQ-04');
+      await note.getByRole('button', { name: 'Mở nhóm chỉnh sửa' }).click();
+      const panel = workspace.locator('[data-pair="files"]');
+      await panel.locator('textarea').fill('Đóng hộp màu xanh');
+      const currentSheet = await inspect('CN_ACCEPTED');
+      const savedNote = workspace.waitForResponse(
+        (response) => response.url().endsWith(path) && response.request().method() === 'PATCH',
+      );
+      await panel.getByRole('button', { name: 'Lưu nhóm' }).click();
+      const response = await savedNote;
+      expect(response.request().postDataJSON().expectedVersion).toBe(
+        currentSheet.intakeSheet.version,
+      );
+      expect(response.status()).toBe(200);
+      await workspace.getByRole('tab', { name: /Trao đổi nội bộ/ }).click();
+      await expect(note).toContainText('0/2');
+      await note.getByRole('button', { name: 'Gửi bản đã lưu' }).click();
+      await expect(note).toContainText('1/2');
+      await reply('REQ-04');
+      await expect(note).toContainText('2/2');
+      await expect(vnChat.getByText('Còn 3 yêu cầu')).toBeVisible();
+      await expect(cnChat.locator('li').filter({ hasText: 'REQ-04' })).toContainText('2/2', {
+        timeout: 25000,
+      });
+      await expect(line('REQ-01')).toContainText('1/2');
       return;
     }
     await cn.api(task + '/submit-results', {

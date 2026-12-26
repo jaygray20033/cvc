@@ -23,6 +23,7 @@ import { chatProvider, safeChatText } from '../deal-rooms/translation.provider';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { correction, sendCorrection } from './issue-correction';
 import { attachment } from './rfq-access.service';
 import { assertRfqFile, cnScope } from './rfq-file-review';
 import { assertPiiFreeNotesForCn } from './sourcing-data-access';
@@ -31,12 +32,14 @@ import { VnIntakeService } from './vn-intake.service';
 
 const send = z
   .object({
+    replyToId: z.string().min(1).max(40).optional(),
     group: z.enum(SUPPLEMENT_GROUPS).optional(),
     clientKey: z.string().uuid(),
     body: z.string().trim().min(1).max(2000),
     attachments: z.array(z.string().min(1).max(191)).max(10),
   })
   .strict()
+  .refine((input) => !input.replyToId || (!input.group && hasSupplementDetail(input.body)))
   .refine((input) => !input.group || hasSupplementDetail(input.body), {
     path: ['body'],
     message: 'Cần mô tả cụ thể nội dung bổ sung.',
@@ -148,12 +151,19 @@ export class ThreadController {
         body: true,
         occurredAt: true,
         seenAt: true,
+        replyToId: true,
         question: { select: { id: true, field: true, replyId: true, correctedInId: true } },
         files: { select: { fileId: true } },
       },
       orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
     });
+    const revision = await this.db.sourcingRevision.findFirst({
+      where: { requestId, taskId, kind: 'VN_DISPATCH', approvedAt: { not: null } },
+      orderBy: { version: 'desc' },
+      select: { id: true },
+    });
     return {
+      baseRevision: revision?.id,
       side,
       canSend,
       canRequest: canSend && canRequest,
@@ -199,6 +209,7 @@ export class ThreadController {
       });
       if (existing) {
         if (
+          existing.replyToId !== (input.replyToId ?? null) ||
           existing.question?.field !== input.group ||
           existing.body !== input.body ||
           files.length !== existing.files.length ||
@@ -206,6 +217,19 @@ export class ThreadController {
         )
           throw new ConflictException();
         return;
+      }
+      if (input.replyToId) {
+        if (side !== 'VN') throw new ForbiddenException();
+        const issue = await tx.sourcingIssue.findFirst({
+          where: {
+            requestId,
+            questionId: input.replyToId,
+            optionId: null,
+            question: { ...scope, speaker: 'CN' },
+          },
+        });
+        if (!issue) throw new ForbiddenException();
+        if (issue.replyId) throw new ConflictException();
       }
       if (input.group && !canRequest) throw new ForbiddenException();
       const sender = await tx.user.findUniqueOrThrow({
@@ -223,12 +247,21 @@ export class ThreadController {
           id,
           recordedById: user.sub,
           speaker: side,
+          replyToId: input.replyToId,
           threadName: sender.profile?.displayName?.slice(0, 120) || user.sub,
           threadTeam: side === 'VN' ? 'VN' : teamCode,
           body: input.body,
           occurredAt: new Date(),
         },
       });
+      if (input.replyToId)
+        await tx.sourcingIssue.update({
+          where: {
+            requestId_questionId: { requestId, questionId: input.replyToId },
+            replyId: null,
+          },
+          data: { replyId: id },
+        });
       if (input.group) {
         // Per-request numbering under the same lock as batch publication.
         await tx.$queryRaw`SELECT requestId FROM sourcing_lifecycles WHERE requestId=${requestId} FOR UPDATE`;
@@ -255,6 +288,37 @@ export class ThreadController {
         recipient,
         { requestId, requestNo: request.requestNo, taskId, messageId: id, teamCode },
       );
+    });
+    await deliver?.();
+    return { id };
+  }
+  @Post(':id/correction')
+  async correct(
+    @CurrentUser() user: AccessPayload,
+    @Param('taskId') taskId: string,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(correction)) input: z.infer<typeof correction>,
+  ) {
+    const deliver = await this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM cn_sourcing_tasks WHERE id=${taskId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT s.id FROM sourcing_intake_sheets s JOIN cn_sourcing_tasks t ON s.id=t.intakeSheetId WHERE t.id=${taskId} FOR UPDATE`;
+      const { side, canSend, requestId, request, teamCode, recipient } = await this.access(
+        tx,
+        user,
+        taskId,
+      );
+      if (side !== 'VN' || !canSend || !recipient) throw new ForbiddenException();
+      await this.vn.authorizeTechnicalReview(user, requestId, tx);
+      const revisionId = await sendCorrection(tx, requestId, taskId, user.sub, id, input);
+      if (revisionId)
+        return this.notifications.stage(tx, 'sourcing.thread_cn', recipient, {
+          requestId,
+          taskId,
+          requestNo: request.requestNo,
+          messageId: id,
+          teamCode,
+          revisionId,
+        });
     });
     await deliver?.();
     return { id };

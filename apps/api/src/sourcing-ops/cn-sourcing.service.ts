@@ -32,6 +32,7 @@ import type {
   CnSubmitResultsInput,
   CnWarehouseSupplierSearchInput,
 } from './cn-sourcing.dto';
+import { appliedFields, appliedRevision } from './issue-correction';
 import { reviewedFiles } from './rfq-file-review';
 import {
   assertNoCustomerPiiInCnPayload,
@@ -195,9 +196,11 @@ export class CnSourcingService {
           : {}),
       },
       orderBy: [{ dispatchedAt: 'desc' }],
-      select: CN_SOURCING_TASK_SELECT,
+      select: { ...CN_SOURCING_TASK_SELECT, flowRevisions: appliedRevision },
     });
 
+    for (const row of allTasksInScope)
+      Object.assign(row.intakeSheet, appliedFields(row.flowRevisions?.[0]?.fields));
     // Defense-in-depth runtime PII verification on raw Prisma result
     assertNoCustomerPiiInCnPayload(allTasksInScope);
 
@@ -395,7 +398,7 @@ export class CnSourcingService {
         request: { deletedAt: null },
         ...(!isLeadOrAdmin ? { teamCode: { in: ctx.cnTeamCodes } } : {}),
       },
-      select: CN_SOURCING_TASK_SELECT,
+      select: { ...CN_SOURCING_TASK_SELECT, flowRevisions: appliedRevision },
     });
 
     if (!task) {
@@ -412,6 +415,7 @@ export class CnSourcingService {
 
     if (!isLeadOrAdmin && task.acceptedByCnUserId && task.acceptedByCnUserId !== actor.sub)
       throw new ForbiddenException();
+    Object.assign(task.intakeSheet, appliedFields(task.flowRevisions?.[0]?.fields));
     assertNoCustomerPiiInCnPayload(task);
 
     const reQuote = reQuoteFor(task);
@@ -444,12 +448,7 @@ export class CnSourcingService {
         fileObject: { ...row.fileObject, id: row.fileObjectId, s3Key: row.id },
       })),
     ];
-    const dispatched = await this.prisma.sourcingRevision.findFirst({
-      where: { requestId: task.requestId, taskId, kind: 'VN_DISPATCH', approvedAt: { not: null } },
-      orderBy: { version: 'desc' },
-      select: { fields: true },
-    });
-    const fields = dispatched?.fields;
+    const fields = task.flowRevisions?.[0]?.fields;
     const handoff =
       fields && typeof fields === 'object' && !Array.isArray(fields) ? fields.handoff : null;
     const internal = new Set<string>();
@@ -941,6 +940,7 @@ export class CnSourcingService {
         acceptedAt: true,
         dispatchedByVnUserId: true,
         taskKind: true,
+        flowRevisions: appliedRevision,
         reQuoteContext: true,
         intakeSheet: {
           select: {
@@ -1014,6 +1014,7 @@ export class CnSourcingService {
         code: 'REQUOTE_SUPPLIER_MISMATCH',
         message: 'Chỉ gửi báo giá của NCC được chọn để hỏi lại. / 请仅提交指定供应商的报价。',
       });
+    Object.assign(taskMeta.intakeSheet, appliedFields(taskMeta.flowRevisions?.[0]?.fields));
     const productNameVi =
       taskMeta.intakeSheet.normalizedProductNameVi ??
       taskMeta.intakeSheet.normalizedProductNameZh ??

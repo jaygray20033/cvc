@@ -7838,6 +7838,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/staff/sourcing-thread/{taskId}/{id}/correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ThreadController_correct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/staff/sourcing-thread/{taskId}/{id}/seen": {
         parameters: {
             query?: never;
@@ -19556,6 +19572,26 @@ export interface operations {
             header?: never;
             path: {
                 taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ThreadController_correct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                id: string;
             };
             cookie?: never;
         };

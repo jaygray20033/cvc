@@ -9,7 +9,7 @@ import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { CnSourcingService } from './cn-sourcing.service';
-import { assertRfqFile, cnScope, contactFile, latest } from './rfq-file-review';
+import { assertRfqFile, attachment, cnScope, contactFile, latest } from './rfq-file-review';
 import { hasWarehouseEvidence } from './sourcing-data-access';
 import { VnIntakeService } from './vn-intake.service';
 
@@ -30,25 +30,7 @@ type Ticket = {
   stamp: string;
 };
 const ttl = 300;
-export async function attachment(db: Prisma.TransactionClient, requestId: string, id: string) {
-  const row = await db.sourcingRequestAttachment.findFirst({
-    where: {
-      id,
-      requestId,
-      kind: { in: ['SPEC_DOCUMENT', 'MEDIA'] },
-      request: { deletedAt: null },
-    },
-    include: { fileObject: true, request: { select: { buyerId: true } } },
-  });
-  if (!row) {
-    const added = await contactFile(db, requestId, id);
-    if (!added.addedAt) throw new NotFoundException();
-    return { ...added, request: { buyerId: null } };
-  }
-  if (!row?.fileObject || row.request.buyerId !== row.fileObject.ownerId)
-    throw new NotFoundException();
-  return row;
-}
+export { attachment } from './rfq-file-review';
 @Injectable()
 export class RfqAccessService {
   constructor(

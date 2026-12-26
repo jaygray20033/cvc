@@ -3046,6 +3046,13 @@ export const vi = {
     reportResolvedToast: 'Đã xử lý báo cáo vi phạm gian hàng.',
   },
   thread: {
+    reply: 'Trả lời yêu cầu',
+    correct: 'Gửi bản đã lưu',
+    newFile: 'Chọn tệp mới đã duyệt',
+    needReply: 'Cần trả lời',
+    needChange: 'Cần gửi bản sửa',
+    notSent:
+      'Chưa gửi được. Kiểm tra phiên bản, thay đổi đúng nhóm và quyền chia sẻ tệp rồi thử lại.',
     kind: 'Loại tin',
     normal: 'Tin nhắn thường',
     request: 'Yêu cầu bổ sung',

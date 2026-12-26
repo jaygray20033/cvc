@@ -142,8 +142,11 @@ export async function createSourcingFixture(
     normalizedUnit: '个',
   };
 
-  async function prepareQuote(overrides: Partial<typeof sheet> = {}) {
-    const id = await createRequest();
+  async function prepareQuote(
+    overrides: Partial<typeof sheet> = {},
+    fields: Record<string, unknown> = {},
+  ) {
+    const id = await createRequest(category.id, fields);
     await api
       .post(vnPath(id) + '/claim')
       .set(vn.auth)
