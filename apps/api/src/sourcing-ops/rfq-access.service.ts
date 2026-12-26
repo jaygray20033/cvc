@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -13,7 +14,7 @@ import { hasWarehouseEvidence } from './sourcing-data-access';
 import { VnIntakeService } from './vn-intake.service';
 
 export type Variant = 'original' | 'thumbnail';
-type Context = { requestId: string; fileId: string; variant: Variant } & (
+type Context = { requestId: string; fileId: string; variant: Variant; inspect?: string } & (
   | { side: 'CONTACT'; logId: string; attachmentId: string }
   | { side: 'CN'; taskId: string; attachmentId: string }
   | { side: 'VN' | 'OWNER'; attachmentId: string }
@@ -141,6 +142,44 @@ export class RfqAccessService {
       s.variant === 'thumbnail' ? 'image/webp' : (file.detectedMime ?? file.declaredMime);
     return { stamp: stamp + ':' + file.updatedAt.toISOString(), file, mime };
   }
+  private async sequence(db: Prisma.TransactionClient, scope: Context) {
+    const { requestId, fileId, inspect } = scope;
+    const rev = await cnScope(db, requestId, inspect === 'original' ? undefined : inspect);
+    return rev
+      ? ((await latest(db, { requestId, fileId, revisionId: rev.id, target: 'CN' }))?.sequence ?? 0)
+      : 0;
+  }
+
+  async requireInspection(
+    db: Prisma.TransactionClient,
+    user: AccessPayload,
+    proof: string | undefined,
+    requestId: string,
+    attachmentId: string,
+    fileId: string,
+    taskId: string | undefined,
+    updatedAt: Date,
+  ) {
+    const raw = proof && (await this.cache.get('rfq-read:' + proof));
+    if (!raw) throw new ForbiddenException('Mở lại tệp gốc trước khi duyệt.');
+    const ticket = JSON.parse(raw) as Ticket & { sequence: number };
+    const s = ticket.scope;
+    if (
+      ticket.user !== user.sub ||
+      ticket.sid !== user.sid ||
+      ticket.role !== user.role ||
+      ticket.expires <= Date.now() ||
+      s.side !== 'VN' ||
+      s.variant !== 'original' ||
+      s.requestId !== requestId ||
+      s.attachmentId !== attachmentId ||
+      s.fileId !== fileId ||
+      s.inspect !== (taskId ?? 'original') ||
+      ticket.stamp !== ':' + updatedAt.toISOString() ||
+      ticket.sequence !== (await this.sequence(db, s))
+    )
+      throw new ForbiddenException('Tệp hoặc quyền đã thay đổi. Mở lại tệp trước khi duyệt.');
+  }
   async issue(user: AccessPayload, scope: Context) {
     const { stamp, mime } = await this.check(user, scope);
     const id = randomUUID();
@@ -168,6 +207,27 @@ export class RfqAccessService {
       throw new ForbiddenException();
     const { file, stamp, mime } = await this.check(user, ticket.scope);
     if (stamp !== ticket.stamp) throw new ForbiddenException();
-    return { mime, stream: await this.files.streamRfq(user, file, ticket.scope.variant) };
+    const scope = ticket.scope;
+    const inspecting = scope.side === 'VN' && scope.variant === 'original' && !!scope.inspect;
+    const sequence = inspecting ? await this.sequence(this.db, scope) : 0;
+    const stream = await this.files.streamRfq(user, file, scope.variant);
+    if (!inspecting) return { mime, stream };
+    const cache = this.cache;
+    // Only a complete transfer of the explicitly requested original qualifies.
+    async function* inspected() {
+      let bytes = 0;
+      for await (const chunk of stream) {
+        bytes += Buffer.byteLength(chunk);
+        yield chunk;
+      }
+      const remaining = ticket.expires - Date.now();
+      if (bytes === file.sizeBytes && remaining > 0)
+        await cache.setWithTtl(
+          'rfq-read:' + id,
+          JSON.stringify({ ...ticket, sequence }),
+          remaining,
+        );
+    }
+    return { mime, stream: Readable.from(inspected()) };
   }
 }

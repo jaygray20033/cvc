@@ -1,5 +1,17 @@
 export const vi = {
   reviewFiles: {
+    keep: 'Giữ nội bộ',
+    internal: 'Chỉ dùng nội bộ VN',
+    again: 'Xét lại',
+    inspect:
+      'Mở bản gốc trước khi xác nhận. Kiểm tra số điện thoại, logo, mã QR, địa chỉ và thông tin liên hệ khác.',
+    closePreview: 'Đóng bản xem',
+    zoomIn: 'Phóng to',
+    zoomOut: 'Thu nhỏ',
+    replaceFile: 'Bổ sung bản thay thế',
+    replaceHint:
+      'Giữ bản lỗi ở nội bộ. Đính kèm bản mới khi ghi lời khách, sau đó đưa tệp từ nhật ký vào phiếu và duyệt lại.',
+    decisionFailed: 'Không thể lưu quyết định. Tải lại phiếu và mở lại bản gốc.',
     revoke: 'Thu hồi quyền xem của đội TQ',
     checked: 'Tôi đã kiểm tra tệp và xác nhận không chứa thông tin liên hệ của khách.',
     loading: 'Đang tải tệp…',

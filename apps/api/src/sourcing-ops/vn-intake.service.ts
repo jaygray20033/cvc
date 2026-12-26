@@ -792,6 +792,7 @@ export class VnIntakeService {
       ? sheet.request.referenceLinks.filter((u): u is string => typeof u === 'string')
       : [];
 
+    const internal = new Set<string>();
     const reviewed = await reviewedFiles(
       this.prisma,
       [
@@ -800,6 +801,7 @@ export class VnIntakeService {
       ],
       requestId,
       sheet.cnTasks[0]?.id,
+      internal,
     );
     const attachments = sheet.request.attachments
       .filter(
@@ -815,6 +817,7 @@ export class VnIntakeService {
         fileObjectId: att.fileObjectId,
         kind: att.kind,
         approvedForCn: reviewed.has(att.id),
+        internalOnly: internal.has(att.id),
         reviewTaskId: sheet.cnTasks[0]?.id ?? null,
         sortIndex: att.sortIndex,
         fileName: att.fileObject.s3Key.split('/').pop() ?? att.fileObjectId,
@@ -962,6 +965,7 @@ export class VnIntakeService {
             sizeBytes: link.fileObject.sizeBytes,
             addedAt: link.addedAt,
             approvedForCn: reviewed.has(link.id),
+            internalOnly: internal.has(link.id),
             reviewTaskId: sheet.cnTasks[0]?.id ?? null,
           })),
           id: log.id,
@@ -1736,6 +1740,7 @@ export class VnIntakeService {
         const version = editVersion(sheet.updatedAt, expectedVersion);
         const checklist = normalizeIntakeChecklist(sheet.checklistState);
         checklist.hasSufficientSpecsOrSample = false;
+        checklist.hasVerifiedCustomerContact = false;
         await tx.sourcingIntakeSheet.update({
           where: { id: sheet.id, updatedAt: sheet.updatedAt },
           data: {

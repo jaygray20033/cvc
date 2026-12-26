@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 
 import { Test } from '@nestjs/testing';
 import type { SourcingStaffRole } from '@prisma/client';
@@ -6,6 +7,7 @@ import request from 'supertest';
 
 import { AppModule } from '../app.module';
 import { TokenService } from '../auth/token.service';
+import { S3Service as InspectionStorage } from '../common/storage/s3.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 export const describeSourcingDb = process.env.RUN_DB_TESTS === '1' ? describe : describe.skip;
@@ -276,6 +278,24 @@ export async function createSourcingFixture(
     user,
     registeredSupplier,
     createRequest,
+    async inspect(path: string, size: number, taskId = 'original') {
+      const existing = jest.isMockFunction(app.get(InspectionStorage).getObjectStream);
+      const mock = jest
+        .spyOn(app.get(InspectionStorage), 'getObjectStream')
+        .mockImplementationOnce(async () => Readable.from([Buffer.alloc(size)]));
+      try {
+        const url: string = (
+          await api
+            .get(path + '/download?inspect=' + taskId)
+            .set(vn.auth)
+            .expect(200)
+        ).body.url;
+        await api.get(url).set(vn.auth).expect(200);
+        return url.split('/').pop()!;
+      } finally {
+        if (!existing) mock.mockRestore();
+      }
+    },
     versions,
     version,
     vnPath,

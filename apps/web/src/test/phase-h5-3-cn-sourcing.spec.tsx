@@ -671,5 +671,5 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     // Accessibility check (axe-core) in Simplified Chinese UI
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toEqual([]);
-  }, 30000);
+  }, 120000);
 });

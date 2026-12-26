@@ -179,6 +179,7 @@ export interface VnIntakeDetailResponse {
       kind: 'SPEC_DOCUMENT' | 'MEDIA' | 'OTHER' | string;
       sortIndex: number;
       approvedForCn?: boolean;
+      internalOnly?: boolean;
       reviewTaskId?: string | null;
       fileName: string;
       declaredMime: string;
@@ -240,6 +241,7 @@ export interface VnIntakeDetailResponse {
         sizeBytes: number;
         addedAt: string | null;
         approvedForCn: boolean;
+        internalOnly?: boolean;
         reviewTaskId: string | null;
       }>;
       id: string;

@@ -33,6 +33,7 @@ const confirmation = z
     confirmed: z.literal(true),
     fileObjectId: z.string().cuid(),
     taskId: z.string().cuid().nullable().optional(),
+    proof: z.string().uuid().optional(),
     decision: z.enum(['SHARED', 'INTERNAL', 'REVOKED']).default('SHARED'),
   })
   .strict();
@@ -90,11 +91,17 @@ export class RfqFilesController {
     @Param('requestId') requestId: string,
     @Param('id') id: string,
     @Query('variant', variantPipe) variant: Variant,
+    @Query(
+      'inspect',
+      new ZodValidationPipe(z.union([z.literal('original'), z.string().cuid()]).optional()),
+    )
+    inspect?: string,
   ) {
     await this.vn.authorizeTechnicalReview(user, requestId);
     const link = await attachment(this.db, requestId, id);
     return this.access.issue(user, {
       side: 'VN',
+      inspect,
       requestId,
       attachmentId: id,
       fileId: link.fileObjectId!,
@@ -137,6 +144,17 @@ export class RfqFilesController {
         throw new ConflictException('Tải lại để chọn đúng lần gửi.');
       const taskId = input.taskId ?? tasks[0]?.id;
       if (taskId && !tasks.some((t) => t.id === taskId)) throw new NotFoundException();
+      if (input.decision === 'SHARED')
+        await this.access.requireInspection(
+          tx,
+          user,
+          input.proof,
+          requestId,
+          id,
+          input.fileObjectId,
+          taskId,
+          link.fileObject!.updatedAt,
+        );
       const revisionId = await reviewRevision(tx, requestId, taskId, user.sub);
       const review = await decide(
         tx,

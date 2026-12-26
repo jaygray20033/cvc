@@ -2,6 +2,17 @@ import type { TranslationShape } from './vi';
 
 export const zh: TranslationShape = {
   reviewFiles: {
+    keep: '仅限内部',
+    internal: '仅越南团队可见',
+    again: '重新审核',
+    inspect: '请先打开原件。检查电话号码、标志、二维码、地址及其他联系信息。',
+    closePreview: '关闭预览',
+    zoomIn: '放大',
+    zoomOut: '缩小',
+    replaceFile: '补充替代文件',
+    replaceHint:
+      '将损坏的文件保留在内部。在记录客户回复时附上新文件，从日志添加到需求单并重新审核。',
+    decisionFailed: '保存失败。请刷新需求单并重新打开原件。',
     revoke: '撤销中国团队的查看权限',
     checked: '已检查文件，不含客户联系信息。',
     loading: '正在加载…',

@@ -138,7 +138,12 @@ describeSourcingDb('K2.4 contact files', () => {
       await f.api
         .post(link + '/approve-cn')
         .set(f.vn.auth)
-        .send({ confirmed: true, fileObjectId: image.id, taskId })
+        .send({
+          confirmed: true,
+          fileObjectId: image.id,
+          taskId,
+          proof: await f.inspect(link, 122, taskId),
+        })
         .expect(200);
       const visible = await read();
       expect(visible).toContain(image.id);

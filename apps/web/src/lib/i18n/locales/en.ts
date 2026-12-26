@@ -2,6 +2,18 @@ import type { TranslationShape } from './vi';
 
 export const en: TranslationShape = {
   reviewFiles: {
+    keep: 'Keep internal',
+    internal: 'Vietnam staff only',
+    again: 'Review again',
+    inspect:
+      'Open the original first. Check for phone numbers, logos, QR codes, addresses and other contact details.',
+    closePreview: 'Close preview',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    replaceFile: 'Add replacement',
+    replaceHint:
+      'Keep the broken file internal. Attach the new file to a customer reply, add it from the journal and review it separately.',
+    decisionFailed: 'Decision failed. Reload the request and reopen the original.',
     revoke: 'Revoke CN access',
     checked: 'I checked the file and it contains no customer contact details.',
     loading: 'Loading file…',

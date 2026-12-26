@@ -247,10 +247,36 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     await expect(journal).toContainText('3500 K');
     await vn.page.keyboard.press('Escape');
     expect((await inspect('IN_REVIEW')).customerOriginal.attachments).toHaveLength(2);
-    await vn.api(path + '/attachments/' + files[0].id + '/approve-cn', {
-      fileObjectId: files[0].fileObjectId,
-      confirmed: true,
-    });
+    const originals = vn.page.locator('figure').filter({ hasText: 'MEDIA #' });
+    vn.page.setDefaultTimeout(15000);
+    await expect(originals).toHaveCount(2);
+    const firstFile = originals.first();
+    const center = async (index: number) =>
+      originals
+        .nth(index)
+        .evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await center(1);
+    const safe = firstFile.getByRole('checkbox');
+    await expect(safe).toBeDisabled();
+    await originals.nth(1).getByRole('button', { name: 'Giữ nội bộ' }).click();
+    await expect(originals.nth(1).getByText('Chỉ dùng nội bộ VN')).toBeVisible();
+    await originals
+      .nth(1)
+      .getByRole('button', { name: /Xét lại/ })
+      .click();
+    await expect(originals.nth(1).getByRole('checkbox')).toBeDisabled();
+    await center(0);
+    await firstFile.getByRole('img').click();
+    const viewer = vn.page.getByRole('dialog');
+    await expect(viewer.getByRole('img')).toBeVisible();
+    await viewer.getByRole('button', { name: 'Phóng to' }).click();
+    await expect(viewer.getByRole('img')).toHaveJSProperty('complete', true);
+    await viewer.getByRole('button', { name: 'Đóng bản xem' }).click();
+    await expect(safe).toBeEnabled();
+    await center(0);
+    await safe.check();
+    await firstFile.getByRole('button', { name: 'Xác nhận tệp an toàn cho đội TQ' }).click();
+    await expect(firstFile.getByText('Đã cho phép đội TQ xem')).toBeVisible();
     await vn.api(
       path,
       {

@@ -165,7 +165,13 @@ export async function decide(
     data: { ...key, actorId, decision, sequence: (last?.sequence ?? 0) + 1, decidedAt },
   });
 }
-export async function reviewedFiles(db: Db, links: Link[], requestId: string, taskId?: string) {
+export async function reviewedFiles(
+  db: Db,
+  links: Link[],
+  requestId: string,
+  taskId?: string,
+  internal?: Set<string>,
+) {
   const result = new Set<string>();
   if (!links.length) return result;
   const revision = await cnScope(db, requestId, taskId);
@@ -177,7 +183,12 @@ export async function reviewedFiles(db: Db, links: Link[], requestId: string, ta
       grants: { where: { target: 'CN' }, orderBy: { sequence: 'desc' }, take: 1 },
     },
   });
-  for (const file of files)
+  for (const file of files) {
+    if (
+      file.grants[0]?.decision === 'INTERNAL' &&
+      links.some((l) => l.id === file.purpose && l.fileObjectId === file.fileId)
+    )
+      internal?.add(file.purpose);
     if (
       file.grants[0]?.decision === 'SHARED' &&
       file.file.status === 'READY' &&
@@ -186,6 +197,7 @@ export async function reviewedFiles(db: Db, links: Link[], requestId: string, ta
       links.some((l) => l.id === file.purpose && l.fileObjectId === file.fileId)
     )
       result.add(file.purpose);
+  }
   return result;
 }
 
@@ -210,7 +222,7 @@ export async function bindBatchFiles(
     });
     for (const row of pending) {
       const grant = row.grants[0];
-      if (!grant || grant.decision !== 'SHARED') continue;
+      if (!grant || (grant.decision !== 'SHARED' && grant.decision !== 'INTERNAL')) continue;
       const link = await tx.sourcingRequestAttachment.findFirst({
         where: {
           requestId,
@@ -219,6 +231,17 @@ export async function bindBatchFiles(
           request: { buyerId: row.file.ownerId },
         },
       });
+      if (grant.decision === 'INTERNAL') {
+        await decide(
+          tx,
+          { requestId, revisionId, fileId: row.fileId, target },
+          row.purpose,
+          grant.decision,
+          grant.actorId,
+          grant.decidedAt,
+        );
+        continue;
+      }
       if (!link) {
         const added = await tx.sourcingContactFile.findFirst({
           where: {

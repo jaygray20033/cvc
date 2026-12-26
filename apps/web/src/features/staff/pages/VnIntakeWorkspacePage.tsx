@@ -1825,10 +1825,12 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                                   att.fileObjectId,
                                   att.reviewTaskId,
                                   att.approvedForCn,
+                                  att.internalOnly,
                                 ])}
                                 review={{
                                   fileId: att.fileObjectId,
                                   approved: att.approvedForCn,
+                                  internalOnly: att.internalOnly,
                                   taskId: att.reviewTaskId,
                                 }}
                               />
@@ -1882,11 +1884,16 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                           {t('vnIntake.viewOrigin')} ·{' '}
                           {formatDateTime(log.replyAt ?? log.contactedAt, i18n.language)}
                         </Button>
-                        {!file.approvedForCn && (
+                        {!file.approvedForCn && !file.internalOnly && (
                           <Badge tone="orange">{t('vnIntake.pendingReview')}</Badge>
                         )}
                         <FilePreview
-                          key={String(file.approvedForCn)}
+                          key={JSON.stringify([
+                            file.approvedForCn,
+                            file.internalOnly,
+                            file.fileObjectId,
+                            file.reviewTaskId,
+                          ])}
                           label={file.mime + ' #' + (i + 1)}
                           endpoint={
                             '/api/v1/staff/vn-intake/' +
@@ -1898,6 +1905,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                           review={{
                             fileId: file.fileObjectId,
                             approved: file.approvedForCn,
+                            internalOnly: file.internalOnly,
                             taskId: file.reviewTaskId,
                           }}
                         />
@@ -2037,6 +2045,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                         <input
                           type="file"
                           multiple
+                          id="vn-replacement-upload"
                           key={fileKey}
                           accept="image/png,image/jpeg,image/webp,video/mp4,application/pdf"
                           className="mt-2 block w-full min-w-0 text-xs"

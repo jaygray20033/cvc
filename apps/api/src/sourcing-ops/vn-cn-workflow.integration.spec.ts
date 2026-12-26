@@ -108,10 +108,20 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
       expect(blocked.attachments).toHaveLength(0);
       const download = cn + '/attachments/' + one.id + '/download';
       await f.api.get(download).set(f.cn.auth).expect(403);
+      const denied = async (proof?: string) =>
+        f.api
+          .post(post + '/approve-cn')
+          .set(f.vn.auth)
+          .send({ confirmed: true, fileObjectId: one.fileObjectId, proof })
+          .expect(403);
+      await denied();
+      await denied(await f.inspect(post, 123));
+      await denied(await f.inspect(post, 100, dispatched.body.dispatchedTask.id));
+      const proof = await f.inspect(post, 123, dispatched.body.dispatchedTask.id);
       await f.api
         .post(post + '/approve-cn')
         .set(f.vn.auth)
-        .send({ confirmed: true, fileObjectId: one.fileObjectId })
+        .send({ confirmed: true, fileObjectId: one.fileObjectId, proof })
         .expect(200);
       const accepted = (await f.api.get(cn).set(f.cn.auth).expect(200)).body.task.requirement;
       expect(accepted.attachments).toHaveLength(1);
@@ -151,11 +161,16 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
             confirmed: true,
             fileObjectId: one.fileObjectId,
             decision,
+            proof:
+              decision === 'SHARED'
+                ? await f.inspect(post, 123, dispatched.body.dispatchedTask.id)
+                : undefined,
             taskId: dispatched.body.dispatchedTask.id,
           })
           .expect(200);
       const second = await issue('?variant=thumbnail');
       await review('REVOKED');
+      await denied(proof);
       await open(original).expect(403);
       await open(second).expect(403);
       await open(download).expect(403);
@@ -228,11 +243,11 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
         .get(owner)
         .set((await f.user('buyer')).auth)
         .expect(404);
-      const approve = (taskId?: string | null) =>
+      const approve = (taskId?: string | null, proof?: string) =>
         f.api
           .post(path + '/attachments/' + link.id + '/approve-cn')
           .set(f.vn.auth)
-          .send({ confirmed: true, fileObjectId: file.id, taskId });
+          .send({ confirmed: true, fileObjectId: file.id, taskId, proof });
       const admin = await f.user('admin');
       await f.prisma.userRole.create({ data: { userId: admin.id, role: 'admin_ops' } });
       const reviewPath = path + '/attachments/' + link.id + '/approve-cn';
@@ -248,7 +263,11 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
         .set((await f.user('sales', 'VN_INTAKE_LEAD')).auth)
         .send({ ...payload, decision: 'INTERNAL' })
         .expect(200);
-      await approve(null).expect(200);
+      expect(
+        (await f.api.get(path).set(f.vn.auth).expect(200)).body.customerOriginal.attachments[0]
+          .internalOnly,
+      ).toBe(true);
+      await approve(null, await f.inspect(reviewPath.replace('/approve-cn', ''), 125)).expect(200);
       await f.api
         .patch(path)
         .set(f.vn.auth)
@@ -283,7 +302,10 @@ describeSourcingDb('H7 VN/CN intake handoff', () => {
       });
       await read(legacy.id).expect(403);
       await approve().expect(409);
-      await approve(legacy.id).expect(200);
+      await approve(
+        legacy.id,
+        await f.inspect(reviewPath.replace('/approve-cn', ''), 125, legacy.id),
+      ).expect(200);
       await read(legacy.id).expect(200);
       const history = (
         await f.api
