@@ -508,7 +508,45 @@ async function runJourney(withRequests: boolean) {
       await mobile.locator('button[aria-expanded]').click();
       await expect(mobile.locator('[data-testid^="cn-tool-"]')).toHaveCount(5);
       await mobile.getByTestId('cn-tool-' + tool).click();
-      await expect(cn.page.getByRole('dialog')).toBeVisible();
+      const panel = cn.page.getByRole('dialog');
+      await expect(panel).toBeVisible();
+      if (tool === 'clusters' || tool === 'channels') {
+        expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+          1,
+        );
+      }
+      if (tool === 'clusters') {
+        const rows = panel.getByTestId('cn-areas').getByRole('listitem');
+        await expect(rows).toHaveCount(31);
+        await panel.getByRole('combobox').selectOption('WEST_NORTHEAST');
+        await expect(rows).toHaveCount(16);
+        await panel.getByRole('combobox').selectOption('EAST_CENTRAL');
+        await expect(rows).toHaveCount(15);
+        await panel.locator('input:not([type="checkbox"])').fill('古镇');
+        await expect(rows).toHaveCount(1);
+        await expect(rows.first()).toContainText('广东省');
+      }
+      if (tool === 'channels') {
+        const boxes = panel.getByRole('checkbox');
+        await expect(boxes).toHaveCount(6);
+        for (const index of [0, 1, 4, 2, 2]) await boxes.nth(index).click();
+        await expect(panel.getByTestId('cn-channel-count')).toContainText('3/6');
+        expect(cn.page.context().pages()).toHaveLength(1);
+        const saved = cn.page.waitForResponse(
+          (res) => res.url().endsWith('/progress') && res.request().method() === 'PATCH',
+        );
+        await panel.getByTestId('cn-save-channels').click();
+        expect((await saved).status()).toBe(200);
+        const after = await cn.api<{
+          task: { sourcingChannelsUsed: string[]; submittedQuotes: unknown[] };
+        }>(task);
+        expect(after.task.sourcingChannelsUsed.sort()).toEqual([
+          '1688',
+          'INDUSTRIAL_CLUSTER',
+          'INTERNAL_DB',
+        ]);
+        expect(after.task.submittedQuotes).toEqual([]);
+      }
       await closeTool();
     }
     await expect(price).toHaveValue('5.25');

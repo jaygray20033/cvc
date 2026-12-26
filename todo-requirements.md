@@ -13,15 +13,15 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | [K1](#k1) | Dữ liệu, quyền và phiên bản                 |           5/5 |
 | [K2](#k2) | Sales Việt Nam tiếp nhận và chuyển phiếu    |           6/6 |
 | [K3](#k3) | Trao đổi VN ↔ TQ và bổ sung phiếu           |           4/4 |
-| [K4](#k4) | Không gian làm việc và công cụ tìm nguồn TQ |           2/6 |
+| [K4](#k4) | Không gian làm việc và công cụ tìm nguồn TQ |           3/6 |
 | [K5](#k5) | Từng phương án TQ và bàn giao về Việt Nam   |          0/11 |
 | [K6](#k6) | Sales VN kiểm tra và duyệt từng NCC         |           0/5 |
 | [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           0/6 |
 | [K8](#k8) | Phía khách, thông báo và tương thích        |           0/4 |
 | [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           0/4 |
-| **Tổng**  | **10 nhóm**                                 |     **20/54** |
+| **Tổng**  | **10 nhóm**                                 |     **21/54** |
 
-**Đã hoàn thành K4.2. Tiếp theo là K4.3.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
+**Đã hoàn thành K4.3. Tiếp theo là K4.4.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
 
 - **P0** — Phải có để luồng chính chạy đúng, bảo vệ dữ liệu và tránh gửi nhầm.
 - **P1** — Hoàn thiện công cụ, giao diện và vận hành. Vẫn thuộc phạm vi nghiệm thu.
@@ -116,7 +116,7 @@ Chủ dự án xác nhận 8/8 ngày 24/12/2026. Xem [bảng quyền, ngoại l�
 
 - [x] **K4.1 · P1 · Mở phiếu là nhập phương án được ngay** (TQ 1–4). Đầu trang có mã, đội, SLA, chuyển VI/ZH, tóm tắt chỉ đọc gồm sản phẩm, số lượng, thông số, tệp và giá mục tiêu tham khảo. Nút “Phiếu khách” mở bản đầy đủ rồi quay về đúng vị trí. Thanh 5 công cụ cố định, giữa là phương án, bên phải là tiến độ, so sánh và việc thiếu, dưới là lưu, xem trước, gửi. Không buộc qua từng bước mới được nhập. [Màn hình và kiểm thử](docs/k4-1-cn-workspace.md).
 - [x] **K4.2 · P0 · Đúng nội dung và đúng người xem** (TQ 3–4, 20, 25). Đối chiếu bản VN đã gửi, ảnh phóng lớn, video phát được, PDF mở hoặc tải, liên kết an toàn mở tab mới. Ẩn tên, công ty, liên hệ và tệp nội bộ của khách khỏi cả phản hồi API. Đổi ngôn ngữ giữ quyền, thời gian và dữ liệu. Mở phiếu trống có 1 thẻ 0%, giá chưa có hiển thị “—”. Mục tiêu 4,50 CNY không tự điền vào giá NCC và cho phép chào cao hơn. [Áp dụng Q6, Q8](#chot). [Quyền xem và kiểm thử](docs/k4-2-cn-sheet.md).
-- [ ] **K4.3 · P1 · Công cụ 1 và 2, tra địa bàn và kênh** (TQ 5). Tìm tỉnh, thành phố, cụm ngành trong bộ 31 địa bàn, lọc vùng và ngành ưu tiên, sao chép từ khóa Trung. Đánh dấu hoặc bỏ dấu kênh đã tra, ví dụ 3/6. Gồm kho TTH đã đăng ký, 1688, Alibaba.com, B2B khác, chợ sỉ/trung tâm thương mại/cụm xưởng, hội chợ/hiệp hội/quan hệ. Thao tác này không tự tạo NCC hay báo giá. Chỉ mở trang ngoài khi bấm.
+- [x] **K4.3 · P1 · Công cụ 1 và 2, tra địa bàn và kênh** (TQ 5). Tìm tỉnh, thành phố, cụm ngành trong bộ 31 địa bàn, lọc vùng và ngành ưu tiên, sao chép từ khóa Trung. Đánh dấu hoặc bỏ dấu kênh đã tra, ví dụ 3/6. Gồm kho TTH đã đăng ký, 1688, Alibaba.com, B2B khác, chợ sỉ/trung tâm thương mại/cụm xưởng, hội chợ/hiệp hội/quan hệ. Thao tác này không tự tạo NCC hay báo giá. Chỉ mở trang ngoài khi bấm. [Tra cứu và kiểm thử](docs/k4-3-cn-tools.md).
 - [ ] **K4.4 · P1 · Công cụ 3, tra kho NCC** (TQ 8–10). Gộp danh sách đã tham gia và chưa tham gia, tìm theo tên, thành phố, mã, model, lọc trạng thái TTH, giữ kết quả khi quay lại. Bốn tab gồm tổng quan pháp lý và liên hệ, hồ sơ và ảnh gốc, sản phẩm và video, lịch sử và đánh giá. Xem chứng nhận, thông số, giá theo ngày và lượng, mẫu, đơn và đánh giá theo quyền kho.
 - [ ] **K4.5 · P1 · Công cụ 4 và 5, mẫu hỏi giá và hỏi VN** (TQ 6, 19–20). Sinh mẫu VI/ZH từ sản phẩm, lượng, thông số, mẫu, đóng gói. Hỏi giá, MOQ, thời gian, thuế, giao, thanh toán, hồ sơ và khác biệt. Loại giá mục tiêu và liên hệ khách. Cho sửa từng ngôn ngữ, sao chép, khôi phục cả hai, giữ nguyên báo giá. Không tự gửi ra ngoài. “Hỏi đội Việt Nam” mở đúng hội thoại K3. [Áp dụng Q5](#chot).
 - [ ] **K4.6 · P0 · Quản lý thẻ và bản nháp** (TQ 7–10, 22). Tạo mới hoặc lấy từ kho, dùng lại thẻ trống. Chuyển thẻ giữ dữ liệu và nhảy nhanh đến phần C. Khi đã thêm, đưa về đúng thẻ. Dùng Boda BD-5E có giá cũ 4,60 để kiểm tra chỉ lấy hồ sơ và tên sản phẩm, để trống giá mới. Chỉ bỏ thẻ nháp sau hộp xác nhận tên, model, số tiền. Hủy thì giữ nguyên, bỏ thẻ cuối trả về một thẻ trống. Không xóa dữ liệu kho. Lưu trên máy chủ và đăng nhập lại phải khôi phục đúng người, phiếu, thẻ, tệp và ghi chú. [Áp dụng Q7](#chot).
@@ -229,5 +229,6 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 26/12/2026 | K3.4         | Codex     | Đạt        | [12/12 ca API, 23/23 ca giao diện, 2/2 luồng Chromium, đối chiếu 3 phiên bản ở 360 px](docs/k3-4-revision-history.md)           | feat/k3-4-revision-history · tiếp theo K4.1     |
 | 26/12/2026 | K4.1         | Codex     | Đạt        | [17/17 ca API và nghiệp vụ, 23/23 ca giao diện, 2/2 luồng Chromium, 5 công cụ ở 360 px](docs/k4-1-cn-workspace.md)              | feat/k4-1-cn-workspace · tiếp theo K4.2         |
 | 26/12/2026 | K4.2         | Codex     | Đạt        | [38/38 ca API và nghiệp vụ, 25/25 ca giao diện, 2/2 luồng Chromium, kiểm tra MP4 và PDF](docs/k4-2-cn-sheet.md)                 | feat/k4-2-cn-sheet · tiếp theo K4.3             |
+| 26/12/2026 | K4.3         | Codex     | Đạt        | [39/39 ca API và nghiệp vụ, 27/27 ca giao diện, 2/2 luồng Chromium, 31 địa bàn và 6 kênh](docs/k4-3-cn-tools.md)                | feat/k4-3-cn-search · tiếp theo K4.4            |
 
 **Điều kiện tick** — Đạt tiêu chí của mã, có bằng chứng và đã xử lý điểm cần chốt liên quan. Với mã triển khai, chạy lint, typecheck và test liên quan trong Docker, cập nhật tài liệu nếu đổi API hoặc dữ liệu, ghi commit riêng kèm mã. Với mã phân tích hoặc nghiệm thu, gắn biên bản hoặc kết quả đối chiếu. Ghi riêng mốc lên production sau khi triển khai và kiểm tra thực tế.

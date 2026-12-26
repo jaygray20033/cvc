@@ -3,7 +3,6 @@ import {
   type CnMacroRegion,
   type CnQuoteSource,
   type CnSourcingChannel,
-  getProvincesForCnTeam,
   isCnQuotePrice,
   SOURCING_INCOTERMS,
   type SourcingIncotermsCode,
@@ -48,6 +47,7 @@ import { setActiveLocale } from '@/lib/i18n';
 import { useRealtimeSubscription } from '@/lib/realtime';
 import { bilingualUnit, formatSpec } from '@/lib/spec-unit';
 
+import { channelSites, searchAreas } from '../cn-area-search';
 import {
   type CnQueueStageFilter,
   cnSourcingApi,
@@ -734,6 +734,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   }, [location.key, location.search]);
 
   const [provinceRegion, setProvinceRegion] = useState<CnMacroRegion | 'ALL'>('ALL');
+  const [priorityOnly, setPriorityOnly] = useState(false);
   const [provinceSearch, setProvinceSearch] = useState('');
   const [checkedChannels, setCheckedChannels] = useState<CnSourcingChannel[]>([]);
   const [resultNotes, setResultNotes] = useState('');
@@ -782,9 +783,10 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
 
   const copyText = async (text: string) => {
     try {
-      await navigator.clipboard?.writeText(text);
+      await navigator.clipboard.writeText(text);
     } catch {
-      // Fallback ignored in test/sandbox environments without clipboard permission
+      pushToast(t('cnSourcing.copyError'), 'error');
+      return;
     }
     pushToast(t('cnSourcing.copiedToast'), 'info');
   };
@@ -1062,8 +1064,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const lockSupplier = !canEdit || uploadingKey !== null || submitResultsMutation.isPending;
 
   const filteredProvinces = useMemo(
-    () => getProvincesForCnTeam(task?.teamCode ?? null, provinceRegion, provinceSearch),
-    [provinceRegion, provinceSearch, task?.teamCode],
+    () => searchAreas(task?.teamCode ?? null, provinceRegion, provinceSearch, priorityOnly),
+    [provinceRegion, provinceSearch, task?.teamCode, priorityOnly],
   );
 
   const toggleChannel = (channel: CnSourcingChannel, checked: boolean) => {
@@ -1072,7 +1074,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         prev.map((opt) => (opt.sourceChannel === channel ? { ...opt, sourceChannel: '' } : opt)),
       );
     setCheckedChannels((prev) =>
-      checked ? [...new Set([...prev, channel])] : prev.filter((c) => c !== channel),
+      CN_SOURCING_CHANNELS.filter((key) => (key === channel ? checked : prev.includes(key))),
     );
   };
 
@@ -1600,84 +1602,13 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
             )}
             {tool === 'clusters' && (
               <div className="space-y-6">
-                {/* Recommended Clusters for this Team */}
-                <div className="space-y-3">
-                  <div>
-                    <h3 className="text-base font-bold text-ink">
-                      {t('cnSourcing.clustersSectionTitle')}
-                    </h3>
-                    <p className="text-xs text-muted">{t('cnSourcing.clustersSectionSubtitle')}</p>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-                    {toolkit.recommendedClusters.map((cl) => (
-                      <div
-                        key={cl.id}
-                        className="rounded-md border border-teal/40 bg-mint/30 p-3.5 text-xs"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="font-bold text-ink">
-                            {isZh
-                              ? `${cl.provinceZh} · ${cl.cityZh}`
-                              : `${cl.provinceVi} · ${cl.cityVi} (${cl.cityZh})`}
-                          </div>
-                          <Badge tone="teal">{t('cnSourcing.clustersPriorityBadge')}</Badge>
-                        </div>
-                        <div className="mt-1 font-semibold text-teal">
-                          {isZh ? cl.clusterZh : `${cl.clusterVi} (${cl.clusterZh})`}
-                        </div>
-                        <p className="mt-1 text-muted">{isZh ? cl.specialtyZh : cl.specialtyVi}</p>
-                        <div className="mt-2 text-[11px] text-ink">
-                          <span className="font-semibold">
-                            {t('cnSourcing.clustersMarketLabel')}
-                          </span>{' '}
-                          {cl.wholesaleMarketOrZoneZh}
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {cl.sampleKeywordsZh.map((kw) => (
-                            <button
-                              key={kw}
-                              type="button"
-                              onClick={() => void copyText(kw)}
-                              className="inline-flex items-center gap-1 rounded border border-line bg-surface px-2 py-1 text-[11px] font-medium text-ink hover:border-teal hover:text-teal"
-                            >
-                              <Icon name="copy" size={11} />
-                              <span>{kw}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {toolkit.suggestedKeywordsZh.length > 0 ? (
-                    <div className="rounded-md border border-line bg-surface-alt/50 p-3 text-xs">
-                      <span className="mr-2 font-semibold text-ink">
-                        {t('cnSourcing.clustersKeywordsLabel')}
-                      </span>
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {toolkit.suggestedKeywordsZh.map((kw) => (
-                          <Button
-                            key={kw}
-                            size="sm"
-                            variant="secondary"
-                            icon="copy"
-                            onClick={() => void copyText(kw)}
-                          >
-                            {kw}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
                 {/* Full 31-Province Directory */}
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-end justify-between gap-3">
                     <h3 className="text-sm font-bold text-ink">
                       {t('cnSourcing.provincesDirectoryTitle')}
                     </h3>
-                    <div className="grid w-full grid-cols-1 gap-2 sm:w-auto sm:grid-cols-2">
+                    <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
                       <Select
                         aria-label={t('cnSourcing.provincesDirectoryTitle')}
                         value={provinceRegion}
@@ -1704,43 +1635,159 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     </div>
                   </div>
 
-                  <div className="max-h-72 overflow-y-auto rounded border border-line">
-                    <table className="w-full min-w-[680px] border-collapse text-left text-xs">
-                      <thead className="sticky top-0 bg-surface-alt">
-                        <tr className="border-b border-line text-[11px] font-bold text-muted uppercase">
-                          <th className="px-3 py-2">{t('cnSourcing.colProvince')}</th>
-                          <th className="px-3 py-2">{t('cnSourcing.colKeyCities')}</th>
-                          <th className="px-3 py-2">{t('cnSourcing.colFocusProducts')}</th>
-                          <th className="px-3 py-2">{t('cnSourcing.colTeams')}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line">
-                        {filteredProvinces.map((prov) => (
-                          <tr key={prov.code} className="hover:bg-surface-alt/40">
-                            <td className="px-3 py-2 font-bold text-ink">
-                              {prov.nameZh} ({prov.nameVi})
-                            </td>
-                            <td className="px-3 py-2 text-ink">
-                              {isZh ? prov.keyCitiesZh : prov.keyCitiesVi}
-                            </td>
-                            <td className="px-3 py-2 text-muted">
-                              {isZh ? prov.focusProductsZh : prov.focusProductsVi}
-                            </td>
-                            <td className="px-3 py-2">
-                              <div className="flex flex-wrap gap-1">
-                                {prov.teamCodes.map((tc) => (
-                                  <Badge key={tc} tone={tc === task.teamCode ? 'teal' : 'gray'}>
-                                    {tc}
-                                  </Badge>
-                                ))}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  <div className="flex flex-wrap items-center gap-3 text-sm">
+                    <Checkbox
+                      label={t('cnSourcing.priorityOnly')}
+                      checked={priorityOnly}
+                      onChange={(e) => setPriorityOnly(e.target.checked)}
+                    />
+                    <span role="status" className="ml-auto font-semibold text-teal">
+                      {filteredProvinces.length}/31
+                    </span>
+                    {(priorityOnly || provinceSearch || provinceRegion !== 'ALL') && (
+                      <button
+                        type="button"
+                        className="py-2 text-teal underline"
+                        onClick={() => {
+                          setProvinceSearch('');
+                          setProvinceRegion('ALL');
+                          setPriorityOnly(false);
+                        }}
+                      >
+                        {t('cnSourcing.clearAreas')}
+                      </button>
+                    )}
                   </div>
+                  {!filteredProvinces.length ? (
+                    <p className="rounded-lg bg-surface-alt p-4 text-sm">
+                      {t('cnSourcing.noAreas')}
+                    </p>
+                  ) : (
+                    <ul
+                      data-testid="cn-areas"
+                      className="max-h-[48dvh] divide-y divide-line overflow-y-auto rounded-lg border border-line"
+                    >
+                      {filteredProvinces.map(({ prov, priority, cluster, keyword }) => (
+                        <li
+                          key={prov.code}
+                          className="grid gap-2 p-3 text-sm [overflow-wrap:anywhere] sm:grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)]"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2 font-bold">
+                              {prov.nameZh} · {prov.nameVi}
+                              {priority && (
+                                <Badge tone="teal">{t('cnSourcing.clustersPriorityBadge')}</Badge>
+                              )}
+                            </div>
+                            <div>{isZh ? prov.keyCitiesZh : prov.keyCitiesVi}</div>
+                            <div className="text-xs text-muted">
+                              {isZh ? prov.focusProductsZh : prov.focusProductsVi}
+                            </div>
+                            {cluster && (
+                              <div className="font-medium text-teal">
+                                {isZh ? cluster.clusterZh : cluster.clusterVi}
+                              </div>
+                            )}
+                          </div>
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap gap-1">
+                              {prov.teamCodes.map((tc) => (
+                                <Badge key={tc} tone={tc === task.teamCode ? 'teal' : 'gray'}>
+                                  {tc}
+                                </Badge>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              className="flex min-h-10 w-full select-text items-center gap-2 rounded border border-line bg-surface-alt px-2 py-1 text-left text-xs font-semibold text-teal hover:border-teal"
+                              aria-label={t('cnSourcing.copyArea') + ' · ' + keyword}
+                              onClick={() => void copyText(keyword)}
+                            >
+                              <Icon name="copy" size={14} />
+                              <span lang="zh">{keyword}</span>
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
+                {!priorityOnly && !provinceSearch.trim() && provinceRegion === 'ALL' && (
+                  <div className="space-y-3">
+                    <div>
+                      <h3 className="text-base font-bold text-ink">
+                        {t('cnSourcing.clustersSectionTitle')}
+                      </h3>
+                      <p className="text-xs text-muted">
+                        {t('cnSourcing.clustersSectionSubtitle')}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                      {toolkit.recommendedClusters.map((cl) => (
+                        <div
+                          key={cl.id}
+                          className="rounded-md border border-teal/40 bg-mint/30 p-3.5 text-xs"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="font-bold text-ink">
+                              {isZh
+                                ? `${cl.provinceZh} · ${cl.cityZh}`
+                                : `${cl.provinceVi} · ${cl.cityVi} (${cl.cityZh})`}
+                            </div>
+                            <Badge tone="teal">{t('cnSourcing.clustersPriorityBadge')}</Badge>
+                          </div>
+                          <div className="mt-1 font-semibold text-teal">
+                            {isZh ? cl.clusterZh : `${cl.clusterVi} (${cl.clusterZh})`}
+                          </div>
+                          <p className="mt-1 text-muted">
+                            {isZh ? cl.specialtyZh : cl.specialtyVi}
+                          </p>
+                          <div className="mt-2 text-[11px] text-ink">
+                            <span className="font-semibold">
+                              {t('cnSourcing.clustersMarketLabel')}
+                            </span>{' '}
+                            {cl.wholesaleMarketOrZoneZh}
+                          </div>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {cl.sampleKeywordsZh.map((kw) => (
+                              <button
+                                key={kw}
+                                type="button"
+                                onClick={() => void copyText(kw)}
+                                className="inline-flex items-center gap-1 rounded border border-line bg-surface px-2 py-1 text-[11px] font-medium text-ink hover:border-teal hover:text-teal"
+                              >
+                                <Icon name="copy" size={11} />
+                                <span>{kw}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {toolkit.suggestedKeywordsZh.length > 0 ? (
+                      <div className="rounded-md border border-line bg-surface-alt/50 p-3 text-xs">
+                        <span className="mr-2 font-semibold text-ink">
+                          {t('cnSourcing.clustersKeywordsLabel')}
+                        </span>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {toolkit.suggestedKeywordsZh.map((kw) => (
+                            <Button
+                              key={kw}
+                              size="sm"
+                              variant="secondary"
+                              icon="copy"
+                              onClick={() => void copyText(kw)}
+                            >
+                              {kw}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                )}
               </div>
             )}
             {tool === 'inquiry' && (
@@ -1778,12 +1825,30 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
             )}
             {tool === 'channels' && (
               <div className="space-y-4">
-                {' '}
                 <div>
                   <h3 className="text-base font-bold text-ink">
                     {t('cnSourcing.channelsSectionTitle')}
                   </h3>
                   <p className="text-xs text-muted">{t('cnSourcing.channelsSectionSubtitle')}</p>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-alt p-3">
+                  <strong
+                    role="status"
+                    data-testid="cn-channel-count"
+                    className="text-sm text-teal"
+                  >
+                    {t('cnSourcing.checkedCount', { count: checkedChannels.length })}
+                  </strong>
+                  {canEdit && (
+                    <Button
+                      data-testid="cn-save-channels"
+                      size="sm"
+                      loading={saveProgressMutation.isPending}
+                      onClick={() => saveProgressMutation.mutate()}
+                    >
+                      {t('cnSourcing.saveProgressAction')}
+                    </Button>
+                  )}
                 </div>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {CN_SOURCING_CHANNELS.map((ch) => (
@@ -1797,7 +1862,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       )}
                     >
                       <Checkbox
-                        disabled={!canEdit}
+                        disabled={!canEdit || saveProgressMutation.isPending}
                         checked={checkedChannels.includes(ch)}
                         onChange={(e) => toggleChannel(ch, e.target.checked)}
                         label={
@@ -1809,6 +1874,35 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           </div>
                         }
                       />
+                      {channelSites[ch] && (
+                        <a
+                          href={channelSites[ch]}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-2 inline-flex items-center gap-2 py-2 text-sm font-semibold text-teal underline"
+                        >
+                          <Icon name="link" size={14} />
+                          {t('cnSourcing.openSite')} · {channelSites[ch]?.split('/')[2]}
+                        </a>
+                      )}
+                      {ch === 'INTERNAL_DB' && (
+                        <button
+                          type="button"
+                          className="mt-2 py-2 text-sm font-semibold text-teal underline"
+                          onClick={() => openTool('warehouse')}
+                        >
+                          {t('desk.warehouse')}
+                        </button>
+                      )}
+                      {ch === 'INDUSTRIAL_CLUSTER' && (
+                        <button
+                          type="button"
+                          className="mt-2 py-2 text-sm font-semibold text-teal underline"
+                          onClick={() => openTool('clusters')}
+                        >
+                          {t('desk.clusters')}
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>

@@ -573,6 +573,31 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     await user.click(screen.getByTestId('cn-tool-clusters'));
     expect(await screen.findByText(/古镇灯饰照明产业带/)).toBeInTheDocument();
     expect(screen.getByText(/中国大陆 31 省/)).toBeInTheDocument();
+    const areas = () => within(screen.getByTestId('cn-areas'));
+    expect(areas().getAllByRole('listitem')).toHaveLength(31);
+    const directory = within(screen.getByRole('dialog'));
+    const query = directory.getByPlaceholderText(/搜索省份/);
+    fireEvent.change(query, { target: { value: 'co tran' } });
+    expect(areas().getAllByRole('listitem')).toHaveLength(1);
+    const kw = areas().getByRole('button', { name: /中山古镇/ });
+    await user.click(kw);
+    expect(await navigator.clipboard.readText()).toBe(kw.textContent);
+    const denied = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockRejectedValueOnce(new Error('denied'));
+    await user.click(kw);
+    expect(await screen.findByText(/无法自动复制/)).toBeVisible();
+    denied.mockRestore();
+    await user.selectOptions(directory.getByRole('combobox'), 'WEST_NORTHEAST');
+    expect(directory.getByText('没有匹配的地区。')).toBeVisible();
+    await user.click(directory.getByText('清除筛选'));
+    await user.click(directory.getByRole('checkbox'));
+    expect(areas().getAllByRole('listitem').length).toBeLessThan(31);
+    expect(
+      areas()
+        .getAllByRole('listitem')
+        .every((row) => row.textContent?.includes('CN01')),
+    ).toBe(true);
 
     await close();
     await user.click(screen.getByTestId('cn-tool-warehouse'));
@@ -588,6 +613,21 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     await user.click(channelCheckboxes[0]); // INTERNAL_DB
     await user.click(channelCheckboxes[1]); // 1688
     await user.click(channelCheckboxes[4]); // INDUSTRIAL_CLUSTER
+    const sites = within(screen.getByRole('dialog')).getAllByRole('link');
+    expect(sites.map((link) => link.getAttribute('href'))).toEqual([
+      'https://www.1688.com/',
+      'https://www.alibaba.com/',
+      'https://www.made-in-china.com/',
+    ]);
+    for (const link of sites) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+    expect(screen.getByTestId('cn-channel-count')).toHaveTextContent('3/6');
+    await user.click(channelCheckboxes[1]);
+    expect(screen.getByTestId('cn-channel-count')).toHaveTextContent('2/6');
+    await user.click(channelCheckboxes[1]);
+    expect(submittedPayloadCapture).toBeNull();
 
     await close();
 
