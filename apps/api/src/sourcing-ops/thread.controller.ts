@@ -1,0 +1,267 @@
+import { createHash } from 'node:crypto';
+
+import { Role } from '@cvc/shared';
+import {
+  Body,
+  ConflictException,
+  Controller,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Prisma } from '@prisma/client';
+import { z } from 'zod';
+
+import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { chatProvider, safeChatText } from '../deal-rooms/translation.provider';
+import { NotificationsService } from '../notifications/notifications.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
+import { attachment } from './rfq-access.service';
+import { assertRfqFile, cnScope } from './rfq-file-review';
+import { assertPiiFreeNotesForCn } from './sourcing-data-access';
+import { SourcingDataSeparationService } from './sourcing-data-separation.service';
+import { VnIntakeService } from './vn-intake.service';
+
+const send = z
+  .object({
+    clientKey: z.string().uuid(),
+    body: z.string().trim().min(1).max(2000),
+    attachments: z.array(z.string().min(1).max(191)).max(10),
+  })
+  .strict();
+type Db = Prisma.TransactionClient;
+
+async function allowedFiles(db: Db, requestId: string, taskId: string) {
+  const revision = await cnScope(db, requestId, taskId);
+  if (!revision) return [];
+  const files = await db.sourcingRevisionFile.findMany({
+    where: { requestId, revisionId: revision.id },
+    include: { grants: { where: { target: 'CN' }, orderBy: { sequence: 'desc' }, take: 1 } },
+  });
+  const result = [];
+  for (const row of files) {
+    if (row.grants[0]?.decision !== 'SHARED') continue;
+    try {
+      const link = await attachment(db, requestId, row.purpose);
+      if (!link.fileObject || link.fileObjectId !== row.fileId) continue;
+      assertRfqFile(link.fileObject, link.kind);
+      result.push({ id: row.purpose, kind: link.kind, fileId: row.fileId });
+    } catch (e) {
+      if (!(e instanceof ForbiddenException || e instanceof NotFoundException)) throw e;
+    }
+  }
+  return result;
+}
+
+@Controller('staff/sourcing-thread/:taskId')
+@Roles(Role.Sales)
+export class ThreadController {
+  private readonly translator;
+  constructor(
+    private db: PrismaService,
+    private staff: SourcingDataSeparationService,
+    private vn: VnIntakeService,
+    private notifications: NotificationsService,
+    config: ConfigService,
+    redis: RedisService,
+  ) {
+    this.translator = chatProvider(config, redis);
+  }
+
+  private async access(db: Db, user: AccessPayload, taskId: string) {
+    const ctx = await this.staff.resolveStaffContext(user);
+    const task = await db.cnSourcingTask.findFirst({
+      where: { id: taskId, request: { deletedAt: null } },
+      select: {
+        teamCode: true,
+        requestId: true,
+        acceptedByCnUserId: true,
+        intakeSheet: { select: { claimedByVnUserId: true } },
+        request: {
+          select: {
+            assignedToId: true,
+            status: true,
+            requestNo: true,
+            companyName: true,
+            contactPhone: true,
+            contactFullName: true,
+            contactZalo: true,
+            contactEmail: true,
+          },
+        },
+      },
+    });
+    if (!task) throw new NotFoundException();
+    const { requestId, request, teamCode, acceptedByCnUserId: cn } = task;
+    const owner = task.intakeSheet.claimedByVnUserId;
+    const side: 'VN' | 'CN' =
+      ctx.isCnSide && (!ctx.isVnSide || ctx.sourcingRole?.startsWith('CN_')) ? 'CN' : 'VN';
+    if (
+      user.role !== 'sales' ||
+      (side === 'VN'
+        ? !ctx.isVnSide ||
+          (!ctx.isVnLead && (owner !== user.sub || request.assignedToId !== user.sub))
+        : !ctx.isCnLead && (cn !== user.sub || !ctx.cnTeamCodes.some((t) => t === teamCode)))
+    )
+      throw new ForbiddenException();
+    const recipient = side === 'VN' ? cn : owner === request.assignedToId ? owner : null;
+    const scope = { requestId, threadTask: taskId, internal: true, channel: null };
+    return {
+      requestId,
+      request,
+      teamCode,
+      side,
+      scope,
+      recipient,
+      canSend: !!recipient && ['OPEN', 'QUOTED'].includes(request.status),
+    };
+  }
+  @Get()
+  async list(@CurrentUser() user: AccessPayload, @Param('taskId') taskId: string) {
+    const { scope, requestId, side, canSend } = await this.access(this.db, user, taskId);
+    const files = await allowedFiles(this.db, requestId, taskId);
+    const rows = await this.db.sourcingMessage.findMany({
+      where: scope,
+      select: {
+        id: true,
+        speaker: true,
+        threadName: true,
+        threadTeam: true,
+        body: true,
+        occurredAt: true,
+        seenAt: true,
+        files: { select: { fileId: true } },
+      },
+      orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+    });
+    return {
+      side,
+      canSend,
+      files: files.map((f) => ({ id: f.id, kind: f.kind })),
+      messages: rows.map(({ files: links, ...row }) => ({
+        ...row,
+        attachments: links.map((l) => files.find((f) => f.fileId === l.fileId)?.id ?? null),
+      })),
+    };
+  }
+
+  @Post()
+  async post(
+    @CurrentUser() user: AccessPayload,
+    @Param('taskId') taskId: string,
+    @Body(new ZodValidationPipe(send)) input: z.infer<typeof send>,
+  ) {
+    const id = createHash('sha256')
+      .update(JSON.stringify([user.sub, taskId, input.clientKey]))
+      .digest('hex')
+      .slice(0, 40);
+    const deliver = await this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM cn_sourcing_tasks WHERE id=${taskId} FOR UPDATE`;
+      const { scope, side, recipient, request, requestId, canSend, teamCode } = await this.access(
+        tx,
+        user,
+        taskId,
+      );
+      if (!canSend || !recipient) throw new ForbiddenException();
+      this.vn.assertNoExactCustomerPiiLeakedToCnFields([input.body], request);
+      assertPiiFreeNotesForCn(input.body);
+      const allowed = await allowedFiles(tx, requestId, taskId);
+      const files = allowed.filter((f) => input.attachments.includes(f.id));
+      if (files.length !== input.attachments.length) throw new ForbiddenException();
+      const existing = await tx.sourcingMessage.findFirst({
+        where: { ...scope, id },
+        include: { files: true },
+      });
+      if (existing) {
+        if (
+          existing.body !== input.body ||
+          files.length !== existing.files.length ||
+          files.some((f) => !existing.files.some((l) => l.fileId === f.fileId))
+        )
+          throw new ConflictException();
+        return;
+      }
+      const sender = await tx.user.findUniqueOrThrow({
+        where: { id: user.sub },
+        select: { profile: { select: { displayName: true } } },
+      });
+      await tx.sourcingLifecycle.upsert({
+        where: { requestId },
+        create: { requestId },
+        update: {},
+      });
+      await tx.sourcingMessage.create({
+        data: {
+          ...scope,
+          id,
+          recordedById: user.sub,
+          speaker: side,
+          threadName: sender.profile?.displayName?.slice(0, 120) || user.sub,
+          threadTeam: side === 'VN' ? 'VN' : teamCode,
+          body: input.body,
+          occurredAt: new Date(),
+        },
+      });
+      for (const f of files)
+        await tx.sourcingMessageFile.create({
+          data: { messageId: id, requestId, fileId: f.fileId },
+        });
+      return this.notifications.stage(
+        tx,
+        side === 'VN' ? 'sourcing.thread_cn' : 'sourcing.thread_vn',
+        recipient,
+        { requestId, requestNo: request.requestNo, taskId, messageId: id, teamCode },
+      );
+    });
+    await deliver?.();
+    return { id };
+  }
+  @Post(':id/seen')
+  async seen(
+    @CurrentUser() user: AccessPayload,
+    @Param('taskId') taskId: string,
+    @Param('id') id: string,
+  ) {
+    const { scope, side } = await this.access(this.db, user, taskId);
+    return this.db.sourcingMessage.updateMany({
+      where: { ...scope, id, speaker: side === 'VN' ? 'CN' : 'VN', seenAt: null },
+      data: { seenAt: new Date() },
+    });
+  }
+  @Post(':id/translate')
+  async translate(
+    @CurrentUser() user: AccessPayload,
+    @Param('taskId') taskId: string,
+    @Param('id') id: string,
+  ) {
+    const { scope, request } = await this.access(this.db, user, taskId);
+    const msg = await this.db.sourcingMessage.findFirst({
+      where: { ...scope, id },
+      select: { speaker: true, body: true },
+    });
+    if (!msg) throw new NotFoundException();
+    const text = msg.body.normalize('NFKC').replace(/[\p{Cf}\u034f]/gu, '');
+    this.vn.assertNoExactCustomerPiiLeakedToCnFields([text], request);
+    assertPiiFreeNotesForCn(text);
+    if (!safeChatText(text)) throw new ForbiddenException();
+    const cn = msg.speaker === 'CN';
+    try {
+      const translation = await this.translator.translate({
+        text,
+        sourceLang: cn ? 'zh' : 'vi',
+        targetLang: cn ? 'vi' : 'zh',
+      });
+      if (!translation.trim() || !safeChatText(translation)) throw new Error();
+      return { translation };
+    } catch {
+      throw new ServiceUnavailableException();
+    }
+  }
+}

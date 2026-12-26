@@ -150,6 +150,21 @@ describeSourcingDb('K2.4 contact files', () => {
           proof: await f.inspect(link, 122, taskId),
         })
         .expect(200);
+      const thread = '/api/v1/staff/sourcing-thread/' + taskId;
+      const payload = {
+        body: 'Mẫu đèn này',
+        clientKey: 'e017958b-caad-47bc-b143-fdc707976212',
+        attachments: [row.id],
+      };
+      await f.api
+        .post(thread)
+        .set(f.vn.auth)
+        .send({ ...payload, attachments: [pdf.id] })
+        .expect(403);
+      await f.api.post(thread).set(f.vn.auth).send(payload).expect(201);
+      const chat = (await f.api.get(thread).set(f.cn.auth).expect(200)).body;
+      expect(chat.messages[0].attachments).toEqual([row.id]);
+      expect(JSON.stringify(chat)).not.toContain(pdf.id);
       const visible = await read();
       expect(visible).toContain(image.id);
       expect(visible).not.toContain(pdf.id);

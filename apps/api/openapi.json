@@ -2263,6 +2263,2214 @@
         ]
       }
     },
+    "/deal-rooms/{roomId}/guest-invite": {
+      "post": {
+        "operationId": "GuestInviteController_issue",
+        "parameters": [
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/deal-rooms/{roomId}/guest-invite/revoke": {
+      "post": {
+        "operationId": "GuestInviteController_revoke",
+        "parameters": [
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/support": {
+      "get": {
+        "operationId": "GuestRoomController_supportState",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      },
+      "post": {
+        "operationId": "GuestRoomController_requestHelp",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/preview": {
+      "post": {
+        "operationId": "GuestRoomController_preview",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/claim": {
+      "post": {
+        "operationId": "GuestRoomController_claim",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}": {
+      "get": {
+        "operationId": "GuestRoomController_view",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/production/ready": {
+      "post": {
+        "operationId": "GuestRoomController_productionReady",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/samples/{sampleId}/upload": {
+      "post": {
+        "operationId": "GuestRoomController_uploadSample",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sampleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/samples/{sampleId}/ship": {
+      "post": {
+        "operationId": "GuestRoomController_shipSample",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sampleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/contracts/{contractId}/clauses": {
+      "post": {
+        "operationId": "GuestRoomController_addClause",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "contractId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/contracts/{contractId}/document": {
+      "get": {
+        "operationId": "GuestRoomController_document",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "contractId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/messages": {
+      "get": {
+        "operationId": "GuestRoomController_history",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      },
+      "post": {
+        "operationId": "GuestRoomController_send",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/messages/{messageId}/translate": {
+      "post": {
+        "operationId": "GuestRoomController_translate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/messages/{messageId}/read": {
+      "post": {
+        "operationId": "GuestRoomController_markRead",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/offers": {
+      "post": {
+        "operationId": "GuestRoomController_offer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/offers/{offerId}/accept": {
+      "post": {
+        "operationId": "GuestRoomController_accept",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/terms": {
+      "post": {
+        "operationId": "GuestRoomController_saveTerms",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/confirm-terms": {
+      "post": {
+        "operationId": "GuestRoomController_confirmTerms",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/files": {
+      "post": {
+        "operationId": "GuestRoomController_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/files/{fileId}/confirm": {
+      "post": {
+        "operationId": "GuestRoomController_confirm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/guest/deals/{id}/attachments/{attachmentId}": {
+      "get": {
+        "operationId": "GuestRoomController_download",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/deal-rooms/{id}/support": {
+      "get": {
+        "operationId": "DealRoomsController_supportState",
+        "summary": "Trạng thái hỗ trợ của Deal Room",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      },
+      "post": {
+        "operationId": "DealRoomsController_requestHelp",
+        "summary": "NCC gọi Sales phụ trách",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/support/{callId}/join": {
+      "post": {
+        "operationId": "DealRoomsController_joinSupport",
+        "summary": "Nhận hỗ trợ và vào chat",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "callId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/support/{callId}/leave": {
+      "post": {
+        "operationId": "DealRoomsController_leaveSupport",
+        "summary": "Kết thúc lượt hỗ trợ",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "callId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/support/{callId}/assign": {
+      "post": {
+        "operationId": "DealRoomsController_assignSupport",
+        "summary": "Bàn giao yêu cầu đang chờ cho Sales khác",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "callId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}": {
+      "get": {
+        "operationId": "DealRoomsController_detail",
+        "summary": "Chi tiết phòng thương lượng (chỉ thành viên)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/members": {
+      "get": {
+        "operationId": "DealRoomsController_members",
+        "summary": "Danh sách thành viên phòng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      },
+      "post": {
+        "operationId": "DealRoomsController_addMember",
+        "summary": "Sales mời thêm thành viên vào phòng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/messages": {
+      "get": {
+        "operationId": "DealRoomsController_listMessages",
+        "summary": "Tin nhắn phòng (phân trang cursor)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      },
+      "post": {
+        "operationId": "DealRoomsController_sendMessage",
+        "summary": "Gửi tin nhắn (văn bản + tệp đính kèm)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/read": {
+      "post": {
+        "operationId": "DealRoomsController_markRead",
+        "summary": "Đánh dấu đúng các tin đã xem (messageIds) hoặc tới một tin (messageId)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/attachments/{attachmentId}/download": {
+      "get": {
+        "operationId": "DealRoomsController_downloadAttachment",
+        "summary": "Tải tệp đính kèm (chỉ thành viên phòng)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/offers": {
+      "get": {
+        "operationId": "DealRoomsController_listOffers",
+        "summary": "Lịch sử đề nghị giá của phòng",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      },
+      "post": {
+        "operationId": "DealRoomsController_createOffer",
+        "summary": "Gửi đề nghị giá (khách hoặc nhà cung cấp)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/contracts/{contractId}/clauses": {
+      "post": {
+        "operationId": "DealRoomsController_addClause",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "contractId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/terms": {
+      "get": {
+        "operationId": "DealRoomsController_getTerms",
+        "summary": "Điều khoản nháp + trạng thái xác nhận",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      },
+      "put": {
+        "operationId": "DealRoomsController_saveTerms",
+        "summary": "Lưu điều khoản nháp (phiên bản mới khi nội dung đổi)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/deal-rooms/{id}/terms/lock": {
+      "post": {
+        "operationId": "DealRoomsController_lockTerms",
+        "summary": "Xác nhận điều khoản; đủ hai bên thì khóa snapshot bất biến",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "deal-rooms"
+        ]
+      }
+    },
+    "/messages/{id}/translations": {
+      "get": {
+        "operationId": "MessagesController_list",
+        "summary": "Danh sách các bản dịch (dịch tay / tự động) của một tin nhắn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "messages"
+        ]
+      }
+    },
+    "/messages/{id}/translations/{lang}": {
+      "put": {
+        "operationId": "MessagesController_upsertManual",
+        "summary": "Người gửi hoặc sales CVC nhập bản dịch tay cho tin nhắn (nhãn \"Bản dịch do <tên> nhập\", luôn giữ bản gốc)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "messages"
+        ]
+      }
+    },
+    "/messages/{id}/translate": {
+      "post": {
+        "operationId": "MessagesController_translate",
+        "summary": "Dịch tự động tin nhắn (chỉ hoạt động khi bật translate.provider; mặc định off trả 409)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "messages"
+        ]
+      }
+    },
+    "/offers/{id}/accept": {
+      "post": {
+        "operationId": "OffersController_accept",
+        "summary": "Chấp nhận đề nghị (chỉ bên kia, chỉ đề nghị hiện hành)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "offers"
+        ]
+      }
+    },
+    "/offers/{id}/reject": {
+      "post": {
+        "operationId": "OffersController_reject",
+        "summary": "Từ chối đề nghị (chỉ bên kia)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "offers"
+        ]
+      }
+    },
+    "/offers/{id}/counter": {
+      "post": {
+        "operationId": "OffersController_counter",
+        "summary": "Đối đề nghị bằng một mức giá mới",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "offers"
+        ]
+      }
+    },
+    "/orders/{id}/production-reports": {
+      "post": {
+        "operationId": "ProductionController_report",
+        "summary": "NCC báo tiến độ sản xuất kèm ảnh/video",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "production"
+        ]
+      },
+      "get": {
+        "operationId": "ProductionController_list",
+        "summary": "Danh sách báo cáo sản xuất của đơn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "production"
+        ]
+      }
+    },
+    "/orders/{id}/ready": {
+      "post": {
+        "operationId": "ProductionController_ready",
+        "summary": "NCC báo hoàn tất sản xuất; đơn chuyển production → qc",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "production"
+        ]
+      }
+    },
+    "/orders": {
+      "get": {
+        "operationId": "OrdersController_list",
+        "summary": "Danh sách đơn theo vai trò (khách/NCC/nhân viên)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/orders/{id}": {
+      "get": {
+        "operationId": "OrdersController_detail",
+        "summary": "Chi tiết đơn + stepper 8 giai đoạn + timeline",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/orders/{id}/transition": {
+      "post": {
+        "operationId": "OrdersController_transition",
+        "summary": "Chuyển trạng thái đơn (kiểm tra bảng D7 + vai trò + guard)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/orders/{id}/customer-info": {
+      "get": {
+        "operationId": "CustomerInfoController_get",
+        "summary": "Thông tin khách cho hợp đồng + gợi ý từ hồ sơ/KYC",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "orders"
+        ]
+      },
+      "put": {
+        "operationId": "CustomerInfoController_upsert",
+        "summary": "Lưu thông tin khách cho hợp đồng (khóa sau khi có hợp đồng)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/orders/{id}/samples": {
+      "get": {
+        "operationId": "OrderSamplesController_list",
+        "summary": "Danh sách mẫu thử của đơn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      },
+      "post": {
+        "operationId": "OrderSamplesController_request",
+        "summary": "Khách yêu cầu làm mẫu (requestSample)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}": {
+      "get": {
+        "operationId": "SamplesController_detail",
+        "summary": "Chi tiết mẫu + mốc vận chuyển nhập tay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}/upload": {
+      "post": {
+        "operationId": "SamplesController_upload",
+        "summary": "Nhà cung cấp cập nhật ảnh mẫu (uploadSample)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}/ship": {
+      "post": {
+        "operationId": "SamplesController_ship",
+        "summary": "Nhà cung cấp gửi mẫu, nhập hãng + mã vận đơn (sendSample)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}/stops": {
+      "post": {
+        "operationId": "SamplesController_stop",
+        "summary": "NCC/sales nhập mốc vận chuyển mẫu (moveSample)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}/receive": {
+      "post": {
+        "operationId": "SamplesController_receive",
+        "summary": "Khách xác nhận đã nhận mẫu (receiveSample)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}/revise": {
+      "post": {
+        "operationId": "SamplesController_revise",
+        "summary": "Khách yêu cầu sửa mẫu (reviseSample, giới hạn số vòng)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/samples/{id}/approve": {
+      "post": {
+        "operationId": "SamplesController_approve",
+        "summary": "Khách duyệt mẫu; đơn chuyển sampling → contract",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "samples"
+        ]
+      }
+    },
+    "/admin/products": {
+      "post": {
+        "operationId": "AdminProductsController_create",
+        "summary": "Tạo sản phẩm (P4.1)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "get": {
+        "operationId": "AdminProductsController_list",
+        "summary": "Danh sách sản phẩm (admin)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/products/{id}": {
+      "put": {
+        "operationId": "AdminProductsController_update",
+        "summary": "Cập nhật sản phẩm (P4.1)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminProductsController_remove",
+        "summary": "Xóa mềm sản phẩm (P4.1)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "get": {
+        "operationId": "AdminProductsController_getById",
+        "summary": "Chi tiết sản phẩm (admin)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/products/{id}/visibility": {
+      "patch": {
+        "operationId": "AdminProductsController_setVisibility",
+        "summary": "Ẩn/hiện sản phẩm (toggleProduct)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/products/{id}/images": {
+      "post": {
+        "operationId": "AdminProductsController_addImages",
+        "summary": "Thêm ảnh vào gallery (P4.1)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/products/{id}/images/{imageId}": {
+      "delete": {
+        "operationId": "AdminProductsController_removeImage",
+        "summary": "Xóa một ảnh (P4.1)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/products/{id}/specs": {
+      "put": {
+        "operationId": "AdminProductsController_replaceSpecs",
+        "summary": "Thay toàn bộ thông số key-value (P4.1)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/categories": {
+      "get": {
+        "operationId": "AdminProductsController_listCategories",
+        "summary": "Danh sách danh mục sản phẩm (admin - F51)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "post": {
+        "operationId": "AdminProductsController_createCategory",
+        "summary": "Tạo danh mục sản phẩm mới (F51)",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/categories/manage": {
+      "get": {
+        "operationId": "AdminProductsController_manageCategories",
+        "summary": "Quản lý cả ngành đã ẩn và đội phụ trách",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/categories/{id}": {
+      "put": {
+        "operationId": "AdminProductsController_updateCategory",
+        "summary": "Cập nhật danh mục sản phẩm (F51)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminProductsController_removeCategory",
+        "summary": "Xóa mềm danh mục sản phẩm (F51)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/admin/sourcing-cases/{id}/publish": {
+      "post": {
+        "operationId": "AdminProductsController_publishCase",
+        "summary": "Publish đơn hoàn tất thành hồ sơ tìm nguồn (P4.3)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/public/sitemap.xml": {
+      "get": {
+        "operationId": "PublicCatalogController_sitemap",
+        "summary": "Sitemap XML cho các trang công khai và sản phẩm đã xuất bản (F18)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-catalog"
+        ]
+      }
+    },
+    "/public/products": {
+      "get": {
+        "operationId": "PublicCatalogController_list",
+        "summary": "Danh mục công khai (P4.2, chỉ sản phẩm visible)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-catalog"
+        ]
+      }
+    },
+    "/public/products/{sku}": {
+      "get": {
+        "operationId": "PublicCatalogController_detail",
+        "summary": "Chi tiết sản phẩm công khai theo SKU (P4.2)",
+        "parameters": [
+          {
+            "name": "sku",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-catalog"
+        ]
+      }
+    },
+    "/public/categories": {
+      "get": {
+        "operationId": "PublicCatalogController_categories",
+        "summary": "Danh sách danh mục công khai (P4.2)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-catalog"
+        ]
+      }
+    },
+    "/public/sourcing-cases": {
+      "get": {
+        "operationId": "PublicCatalogController_sourcingCases",
+        "summary": "Hồ sơ tìm nguồn đã hỗ trợ (P4.3, ẩn danh khách/NCC)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-catalog"
+        ]
+      }
+    },
+    "/admin/catalog-translations/backfill": {
+      "post": {
+        "operationId": "CatalogBackfillController_backfill",
+        "summary": "Đưa một lô sản phẩm hoặc gian hàng vào hàng đợi dịch bù",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "product",
+                      "store"
+                    ]
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "maxLength": 191
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 10
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/catalog-translations": {
+      "get": {
+        "operationId": "CatalogReviewController_list",
+        "summary": "Đối chiếu bản dịch danh mục theo trạng thái, SKU, gian hàng hoặc nội dung",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/catalog-translations/{id}/review": {
+      "post": {
+        "operationId": "CatalogReviewController_review",
+        "summary": "Sửa, duyệt hoặc yêu cầu dịch lại một phiên bản",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "updatedAt"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "manual",
+                      "approve",
+                      "retry"
+                    ]
+                  },
+                  "updatedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "expectedText": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/search": {
+      "get": {
+        "operationId": "SearchController_search",
+        "summary": "Tìm kiếm công khai (FULLTEXT, bỏ dấu tiếng Việt)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "search"
+        ]
+      }
+    },
     "/sourcing-requests": {
       "post": {
         "operationId": "BuyerSourcingController_create",
@@ -2322,6 +4530,155 @@
         "parameters": [
           {
             "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "sourcing-requests"
+        ]
+      }
+    },
+    "/sourcing-requests/{id}/proposals": {
+      "get": {
+        "operationId": "BuyerSourcingController_proposals",
+        "summary": "List published sourcing options for the buyer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "sourcing-requests"
+        ]
+      }
+    },
+    "/sourcing-requests/{id}/proposals/{optionId}/files/{fileId}": {
+      "get": {
+        "operationId": "BuyerSourcingController_proposalFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "optionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "variant",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "sourcing-requests"
+        ]
+      }
+    },
+    "/sourcing-requests/{id}/attachments/{attachmentId}/files/{fileId}": {
+      "get": {
+        "operationId": "BuyerSourcingController_originalFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "variant",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "sourcing-requests"
+        ]
+      }
+    },
+    "/sourcing-requests/{id}/proposals/{proposalId}/select": {
+      "post": {
+        "operationId": "BuyerSourcingController_selectProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "proposalId",
             "required": true,
             "in": "path",
             "schema": {
@@ -2405,7 +4762,7 @@
     "/admin/sourcing-requests/staff": {
       "get": {
         "operationId": "AdminSourcingController_listStaff",
-        "summary": "Danh sách nhân sự nội bộ (sales / inspector / admin) để phân công",
+        "summary": "Danh sách nhân sự nội bộ (tiếp nhận VN) để phân công",
         "parameters": [],
         "responses": {
           "200": {
@@ -2444,7 +4801,7 @@
     "/admin/sourcing-requests/{id}/assign": {
       "post": {
         "operationId": "AdminSourcingController_assign",
-        "summary": "Phân công sales + hạn xử lý (SLA)",
+        "summary": "Trưởng nhóm VN hoặc admin phân công, giữ nguyên SLA",
         "parameters": [
           {
             "name": "id",
@@ -3375,115 +5732,6 @@
         },
         "tags": [
           "shipments"
-        ]
-      }
-    },
-    "/orders": {
-      "get": {
-        "operationId": "OrdersController_list",
-        "summary": "Danh sách đơn theo vai trò (khách/NCC/nhân viên)",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "orders"
-        ]
-      }
-    },
-    "/orders/{id}": {
-      "get": {
-        "operationId": "OrdersController_detail",
-        "summary": "Chi tiết đơn + stepper 8 giai đoạn + timeline",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "orders"
-        ]
-      }
-    },
-    "/orders/{id}/transition": {
-      "post": {
-        "operationId": "OrdersController_transition",
-        "summary": "Chuyển trạng thái đơn (kiểm tra bảng D7 + vai trò + guard)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "orders"
-        ]
-      }
-    },
-    "/orders/{id}/customer-info": {
-      "get": {
-        "operationId": "CustomerInfoController_get",
-        "summary": "Thông tin khách cho hợp đồng + gợi ý từ hồ sơ/KYC",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "orders"
-        ]
-      },
-      "put": {
-        "operationId": "CustomerInfoController_upsert",
-        "summary": "Lưu thông tin khách cho hợp đồng (khóa sau khi có hợp đồng)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "orders"
         ]
       }
     },
@@ -6689,403 +8937,6 @@
         ]
       }
     },
-    "/search": {
-      "get": {
-        "operationId": "SearchController_search",
-        "summary": "Tìm kiếm công khai (FULLTEXT, bỏ dấu tiếng Việt)",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "search"
-        ]
-      }
-    },
-    "/admin/products": {
-      "post": {
-        "operationId": "AdminProductsController_create",
-        "summary": "Tạo sản phẩm (P4.1)",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      },
-      "get": {
-        "operationId": "AdminProductsController_list",
-        "summary": "Danh sách sản phẩm (admin)",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      }
-    },
-    "/admin/products/{id}": {
-      "put": {
-        "operationId": "AdminProductsController_update",
-        "summary": "Cập nhật sản phẩm (P4.1)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      },
-      "delete": {
-        "operationId": "AdminProductsController_remove",
-        "summary": "Xóa mềm sản phẩm (P4.1)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      },
-      "get": {
-        "operationId": "AdminProductsController_getById",
-        "summary": "Chi tiết sản phẩm (admin)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      }
-    },
-    "/admin/products/{id}/visibility": {
-      "patch": {
-        "operationId": "AdminProductsController_setVisibility",
-        "summary": "Ẩn/hiện sản phẩm (toggleProduct)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      }
-    },
-    "/admin/products/{id}/images": {
-      "post": {
-        "operationId": "AdminProductsController_addImages",
-        "summary": "Thêm ảnh vào gallery (P4.1)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      }
-    },
-    "/admin/products/{id}/images/{imageId}": {
-      "delete": {
-        "operationId": "AdminProductsController_removeImage",
-        "summary": "Xóa một ảnh (P4.1)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "imageId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      }
-    },
-    "/admin/products/{id}/specs": {
-      "put": {
-        "operationId": "AdminProductsController_replaceSpecs",
-        "summary": "Thay toàn bộ thông số key-value (P4.1)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      }
-    },
-    "/admin/categories": {
-      "get": {
-        "operationId": "AdminProductsController_listCategories",
-        "summary": "Danh sách danh mục sản phẩm (admin - F51)",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      },
-      "post": {
-        "operationId": "AdminProductsController_createCategory",
-        "summary": "Tạo danh mục sản phẩm mới (F51)",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      }
-    },
-    "/admin/categories/{id}": {
-      "put": {
-        "operationId": "AdminProductsController_updateCategory",
-        "summary": "Cập nhật danh mục sản phẩm (F51)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      },
-      "delete": {
-        "operationId": "AdminProductsController_removeCategory",
-        "summary": "Xóa mềm danh mục sản phẩm (F51)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      }
-    },
-    "/admin/sourcing-cases/{id}/publish": {
-      "post": {
-        "operationId": "AdminProductsController_publishCase",
-        "summary": "Publish đơn hoàn tất thành hồ sơ tìm nguồn (P4.3)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "admin-products"
-        ]
-      }
-    },
-    "/public/sitemap.xml": {
-      "get": {
-        "operationId": "PublicCatalogController_sitemap",
-        "summary": "Sitemap XML cho các trang công khai và sản phẩm đã xuất bản (F18)",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-catalog"
-        ]
-      }
-    },
-    "/public/products": {
-      "get": {
-        "operationId": "PublicCatalogController_list",
-        "summary": "Danh mục công khai (P4.2, chỉ sản phẩm visible)",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-catalog"
-        ]
-      }
-    },
-    "/public/products/{sku}": {
-      "get": {
-        "operationId": "PublicCatalogController_detail",
-        "summary": "Chi tiết sản phẩm công khai theo SKU (P4.2)",
-        "parameters": [
-          {
-            "name": "sku",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-catalog"
-        ]
-      }
-    },
-    "/public/categories": {
-      "get": {
-        "operationId": "PublicCatalogController_categories",
-        "summary": "Danh sách danh mục công khai (P4.2)",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-catalog"
-        ]
-      }
-    },
-    "/public/sourcing-cases": {
-      "get": {
-        "operationId": "PublicCatalogController_sourcingCases",
-        "summary": "Hồ sơ tìm nguồn đã hỗ trợ (P4.3, ẩn danh khách/NCC)",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-catalog"
-        ]
-      }
-    },
     "/retail/listings": {
       "get": {
         "operationId": "RetailListingsController_list",
@@ -9277,6 +11128,268 @@
         ]
       }
     },
+    "/staff/sourcing-thread/{taskId}": {
+      "get": {
+        "operationId": "ThreadController_list",
+        "parameters": [
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      },
+      "post": {
+        "operationId": "ThreadController_post",
+        "parameters": [
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/staff/sourcing-thread/{taskId}/{id}/seen": {
+      "post": {
+        "operationId": "ThreadController_seen",
+        "parameters": [
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/staff/sourcing-thread/{taskId}/{id}/translate": {
+      "post": {
+        "operationId": "ThreadController_translate",
+        "parameters": [
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/admin/sourcing-teams/candidates": {
+      "post": {
+        "operationId": "AdminTeamsController_candidate",
+        "summary": "Kiểm tra tài khoản theo email trước khi lập hồ sơ tìm nguồn Trung Quốc",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/sourcing-teams/members": {
+      "post": {
+        "operationId": "AdminTeamsController_enroll",
+        "summary": "Tạo hồ sơ tìm nguồn Trung Quốc và phân đội cho tài khoản đang hoạt động",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/sourcing-teams/warehouse-access": {
+      "get": {
+        "operationId": "AdminTeamsController_access",
+        "summary": "Quyền dữ liệu kho của nhân sự VN và TQ",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/sourcing-teams/warehouse-access/{id}": {
+      "put": {
+        "operationId": "AdminTeamsController_updateAccess",
+        "summary": "Cấp hoặc thu hồi quyền kho của nhân viên",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/sourcing-teams": {
+      "get": {
+        "operationId": "AdminTeamsController_list",
+        "summary": "Đội tìm nguồn và nhân viên Trung Quốc",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminTeamsController_add",
+        "summary": "Tạo đội tìm nguồn",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/sourcing-teams/{code}": {
+      "patch": {
+        "operationId": "AdminTeamsController_edit",
+        "summary": "Đổi tên hoặc tạm dừng nhận phiếu",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/sourcing-teams/members/{id}": {
+      "put": {
+        "operationId": "AdminTeamsController_assign",
+        "summary": "Phân đội cho nhân viên tìm nguồn Trung Quốc",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}/translate": {
+      "post": {
+        "operationId": "VnIntakeController_translate",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
     "/staff/vn-intake": {
       "get": {
         "operationId": "VnIntakeController_getDashboardAndQueue",
@@ -9368,6 +11481,53 @@
         ]
       }
     },
+    "/staff/vn-intake/{requestId}/proposal-candidates": {
+      "get": {
+        "operationId": "VnIntakeController_candidates",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}/proposals": {
+      "post": {
+        "operationId": "VnIntakeController_publish",
+        "summary": "Gửi các phương án đã duyệt cho chủ phiếu (reviewed phải là true)",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
     "/staff/vn-intake/{requestId}/claim": {
       "post": {
         "operationId": "VnIntakeController_claimSheet",
@@ -9416,6 +11576,46 @@
         ]
       }
     },
+    "/staff/vn-intake/{requestId}/contact-logs/{logId}/files/{id}/add": {
+      "post": {
+        "operationId": "VnIntakeController_addContactFile",
+        "summary": "Đưa tệp từ phản hồi khách vào phiếu nội bộ để chờ duyệt",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "logId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
     "/staff/vn-intake/{requestId}/contact-logs": {
       "post": {
         "operationId": "VnIntakeController_addContactLog",
@@ -9443,7 +11643,7 @@
     "/staff/vn-intake/{requestId}/dispatch-cn": {
       "post": {
         "operationId": "VnIntakeController_dispatchToCn",
-        "summary": "Kiểm tra bắt buộc 4/4 checklist, xuất phiếu song ngữ Việt–Trung ẩn toàn bộ PII khách hàng và chuyển sang Đội Trung Quốc (CN01–CN09)",
+        "summary": "Kiểm tra bắt buộc 5/5 checklist, xuất phiếu song ngữ Việt–Trung ẩn toàn bộ PII khách hàng và chuyển sang Đội Trung Quốc (CN01–CN09)",
         "parameters": [
           {
             "name": "requestId",
@@ -9464,59 +11664,13 @@
         ]
       }
     },
-    "/deal-rooms/{id}": {
-      "get": {
-        "operationId": "DealRoomsController_detail",
-        "summary": "Chi tiết phòng thương lượng (chỉ thành viên)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "deal-rooms"
-        ]
-      }
-    },
-    "/deal-rooms/{id}/members": {
-      "get": {
-        "operationId": "DealRoomsController_members",
-        "summary": "Danh sách thành viên phòng",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "deal-rooms"
-        ]
-      },
+    "/staff/vn-intake/{requestId}/clarifications": {
       "post": {
-        "operationId": "DealRoomsController_addMember",
-        "summary": "Sales mời thêm thành viên vào phòng",
+        "operationId": "VnIntakeController_replyClarificationToCn",
+        "summary": "Phản hồi câu hỏi làm rõ thông số từ Đội Trung Quốc (kiểm tra tự động chống rò rỉ PII khách hàng)",
         "parameters": [
           {
-            "name": "id",
+            "name": "requestId",
             "required": true,
             "in": "path",
             "schema": {
@@ -9530,17 +11684,16 @@
           }
         },
         "tags": [
-          "deal-rooms"
+          "staff-vn-intake"
         ]
       }
     },
-    "/deal-rooms/{id}/messages": {
-      "get": {
-        "operationId": "DealRoomsController_listMessages",
-        "summary": "Tin nhắn phòng (phân trang cursor)",
+    "/staff/cn-sourcing/{taskId}/translate": {
+      "post": {
+        "operationId": "CnSourcingController_translate",
         "parameters": [
           {
-            "name": "id",
+            "name": "taskId",
             "required": true,
             "in": "path",
             "schema": {
@@ -9554,15 +11707,95 @@
           }
         },
         "tags": [
-          "deal-rooms"
+          "staff-cn-sourcing"
         ]
-      },
-      "post": {
-        "operationId": "DealRoomsController_sendMessage",
-        "summary": "Gửi tin nhắn (văn bản + tệp đính kèm)",
+      }
+    },
+    "/staff/cn-sourcing": {
+      "get": {
+        "operationId": "CnSourcingController_getDashboardAndQueue",
+        "summary": "中国寻源工作台队列与统计 (CN01–CN09) / Hàng đợi Đội Tìm nguồn Trung Quốc theo ngành",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-cn-sourcing"
+        ]
+      }
+    },
+    "/staff/cn-sourcing/suppliers": {
+      "get": {
+        "operationId": "CnSourcingController_searchWarehouseSuppliers",
+        "summary": "检索已入驻及外部供应商 / Tra cứu NCC trong kho theo id, q, province và account (linked hoặc external)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-cn-sourcing"
+        ]
+      }
+    },
+    "/staff/cn-sourcing/{taskId}": {
+      "get": {
+        "operationId": "CnSourcingController_getTaskDetail",
+        "summary": "寻源任务详情、31省产业带推荐与工厂询盘模板 / Chi tiết nhiệm vụ tìm nguồn & bộ công cụ cụm công nghiệp TQ",
         "parameters": [
           {
-            "name": "id",
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-cn-sourcing"
+        ]
+      }
+    },
+    "/staff/cn-sourcing/{taskId}/accept": {
+      "post": {
+        "operationId": "CnSourcingController_acceptTask",
+        "summary": "接单处理（独立记录接单时间）/ Nhận xử lý yêu cầu tìm nguồn (ghi acceptedAt độc lập dispatchedAt)",
+        "parameters": [
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-cn-sourcing"
+        ]
+      }
+    },
+    "/staff/cn-sourcing/{taskId}/clarifications": {
+      "post": {
+        "operationId": "CnSourcingController_askClarificationToVn",
+        "summary": "向越南团队提问澄清参数 / Gửi câu hỏi làm rõ thông số về bộ phận Việt Nam",
+        "parameters": [
+          {
+            "name": "taskId",
             "required": true,
             "in": "path",
             "schema": {
@@ -9576,17 +11809,17 @@
           }
         },
         "tags": [
-          "deal-rooms"
+          "staff-cn-sourcing"
         ]
       }
     },
-    "/deal-rooms/{id}/read": {
-      "post": {
-        "operationId": "DealRoomsController_markRead",
-        "summary": "Đánh dấu đã đọc tới một tin nhắn",
+    "/staff/cn-sourcing/{taskId}/progress": {
+      "patch": {
+        "operationId": "CnSourcingController_saveProgress",
+        "summary": "保存已核查寻源渠道（6大渠道）与备注草稿 / Lưu tiến độ 6 kênh tìm nguồn & ghi chú nháp",
         "parameters": [
           {
-            "name": "id",
+            "name": "taskId",
             "required": true,
             "in": "path",
             "schema": {
@@ -9600,15 +11833,77 @@
           }
         },
         "tags": [
-          "deal-rooms"
+          "staff-cn-sourcing"
         ]
       }
     },
-    "/deal-rooms/{id}/attachments/{attachmentId}/download": {
-      "get": {
-        "operationId": "DealRoomsController_downloadAttachment",
-        "summary": "Tải tệp đính kèm (chỉ thành viên phòng)",
+    "/staff/cn-sourcing/{taskId}/submit-results": {
+      "post": {
+        "operationId": "CnSourcingController_submitResultsToVn",
+        "summary": "每个方案须选择已核查的渠道或直接回访 / Mỗi báo giá phải có nguồn đã tra cứu hoặc liên hệ lại trực tiếp NCC ngoài hệ thống. Nguồn và ghi chú chỉ dùng nội bộ.",
         "parameters": [
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-cn-sourcing"
+        ]
+      }
+    },
+    "/staff/rfq-content/{ticket}": {
+      "get": {
+        "operationId": "RfqFilesController_content",
+        "parameters": [
+          {
+            "name": "ticket",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-rfq-files"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}/contact-logs/{logId}/files/{id}/download": {
+      "get": {
+        "operationId": "RfqFilesController_forJournal",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "logId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "id",
             "required": true,
@@ -9618,9 +11913,9 @@
             }
           },
           {
-            "name": "attachmentId",
+            "name": "variant",
             "required": true,
-            "in": "path",
+            "in": "query",
             "schema": {
               "type": "string"
             }
@@ -9632,155 +11927,22 @@
           }
         },
         "tags": [
-          "deal-rooms"
+          "staff-rfq-files"
         ]
       }
     },
-    "/deal-rooms/{id}/offers": {
+    "/staff/vn-intake/{requestId}/attachments/{id}/download": {
       "get": {
-        "operationId": "DealRoomsController_listOffers",
-        "summary": "Lịch sử đề nghị giá của phòng",
+        "operationId": "RfqFilesController_forVn",
         "parameters": [
           {
-            "name": "id",
+            "name": "requestId",
             "required": true,
             "in": "path",
             "schema": {
               "type": "string"
             }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "deal-rooms"
-        ]
-      },
-      "post": {
-        "operationId": "DealRoomsController_createOffer",
-        "summary": "Gửi đề nghị giá (khách hoặc nhà cung cấp)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "deal-rooms"
-        ]
-      }
-    },
-    "/deal-rooms/{id}/terms": {
-      "get": {
-        "operationId": "DealRoomsController_getTerms",
-        "summary": "Điều khoản nháp + trạng thái xác nhận",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "deal-rooms"
-        ]
-      },
-      "put": {
-        "operationId": "DealRoomsController_saveTerms",
-        "summary": "Lưu điều khoản nháp (phiên bản mới khi nội dung đổi)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "deal-rooms"
-        ]
-      }
-    },
-    "/deal-rooms/{id}/terms/lock": {
-      "post": {
-        "operationId": "DealRoomsController_lockTerms",
-        "summary": "Xác nhận điều khoản; đủ hai bên thì khóa snapshot bất biến",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "deal-rooms"
-        ]
-      }
-    },
-    "/messages/{id}/translations": {
-      "get": {
-        "operationId": "MessagesController_list",
-        "summary": "Danh sách các bản dịch (dịch tay / tự động) của một tin nhắn",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "messages"
-        ]
-      }
-    },
-    "/messages/{id}/translations/{lang}": {
-      "put": {
-        "operationId": "MessagesController_upsertManual",
-        "summary": "Người gửi hoặc sales CVC nhập bản dịch tay cho tin nhắn (nhãn \"Bản dịch do <tên> nhập\", luôn giữ bản gốc)",
-        "parameters": [
+          },
           {
             "name": "id",
             "required": true,
@@ -9790,9 +11952,17 @@
             }
           },
           {
-            "name": "lang",
+            "name": "variant",
             "required": true,
-            "in": "path",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "inspect",
+            "required": true,
+            "in": "query",
             "schema": {
               "type": "string"
             }
@@ -9804,111 +11974,69 @@
           }
         },
         "tags": [
-          "messages"
+          "staff-rfq-files"
         ]
       }
     },
-    "/messages/{id}/translate": {
-      "post": {
-        "operationId": "MessagesController_translate",
-        "summary": "Dịch tự động tin nhắn (chỉ hoạt động khi bật translate.provider; mặc định off trả 409)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "messages"
-        ]
-      }
-    },
-    "/offers/{id}/accept": {
-      "post": {
-        "operationId": "OffersController_accept",
-        "summary": "Chấp nhận đề nghị (chỉ bên kia, chỉ đề nghị hiện hành)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "offers"
-        ]
-      }
-    },
-    "/offers/{id}/reject": {
-      "post": {
-        "operationId": "OffersController_reject",
-        "summary": "Từ chối đề nghị (chỉ bên kia)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "offers"
-        ]
-      }
-    },
-    "/offers/{id}/counter": {
-      "post": {
-        "operationId": "OffersController_counter",
-        "summary": "Đối đề nghị bằng một mức giá mới",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "offers"
-        ]
-      }
-    },
-    "/orders/{id}/samples": {
+    "/staff/vn-intake/{requestId}/quotes/{quoteId}/files/{fileId}": {
       "get": {
-        "operationId": "OrderSamplesController_list",
-        "summary": "Danh sách mẫu thử của đơn",
+        "operationId": "RfqFilesController_quote",
         "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quoteId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "variant",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-rfq-files"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}/attachments/{id}/approve-cn": {
+      "post": {
+        "operationId": "RfqFilesController_approve",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "id",
             "required": true,
@@ -9924,253 +12052,266 @@
           }
         },
         "tags": [
-          "samples"
+          "staff-rfq-files"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}/file-reviews": {
+      "get": {
+        "operationId": "RfqFilesController_history",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-rfq-files"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}/revisions/{revisionId}/files/{fileId}/revoke": {
+      "post": {
+        "operationId": "RfqFilesController_revoke",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revisionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-rfq-files"
+        ]
+      }
+    },
+    "/staff/cn-sourcing/{taskId}/attachments/{id}/download": {
+      "get": {
+        "operationId": "RfqFilesController_forCn",
+        "parameters": [
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "variant",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-rfq-files"
+        ]
+      }
+    },
+    "/staff/sourcing-warehouse/reports/export": {
+      "get": {
+        "operationId": "SourcingWarehouseController_exportReport",
+        "summary": "Xuất Excel báo cáo tổng hợp kho NCC theo quyền",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-sourcing-warehouse"
+        ]
+      }
+    },
+    "/staff/sourcing-warehouse/reports/summary": {
+      "get": {
+        "operationId": "SourcingWarehouseController_report",
+        "summary": "Kho NCC, nhu cầu theo ngành và tiến độ đội TQ. Nhóm báo giá theo tháng, nguồn, ngành, nhân viên hoặc đội.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-sourcing-warehouse"
+        ]
+      }
+    },
+    "/staff/sourcing-warehouse": {
+      "get": {
+        "operationId": "SourcingWarehouseController_searchProducts",
+        "summary": "Tìm sản phẩm đã từng tìm nguồn trong kho dữ liệu / 数据仓历史产品检索",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-sourcing-warehouse"
+        ]
+      }
+    },
+    "/staff/sourcing-warehouse/suppliers": {
+      "get": {
+        "operationId": "SourcingWarehouseController_suppliers",
+        "summary": "Danh bạ nội bộ nhà cung cấp và nhà máy theo báo giá",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-sourcing-warehouse"
+        ]
+      }
+    },
+    "/staff/sourcing-warehouse/suppliers/{supplierId}/link-account": {
+      "post": {
+        "operationId": "SourcingWarehouseController_linkAccount",
+        "summary": "Xác nhận liên kết hồ sơ với công ty có tài khoản đã xác thực",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-sourcing-warehouse"
+        ]
+      }
+    },
+    "/staff/sourcing-warehouse/suppliers/{supplierId}/cooperation": {
+      "get": {
+        "operationId": "SourcingWarehouseController_cooperation",
+        "summary": "Lịch sử hợp tác theo phương án khách đã chọn",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-sourcing-warehouse"
+        ]
+      }
+    },
+    "/staff/sourcing-warehouse/suppliers/{supplierId}/contacts": {
+      "get": {
+        "operationId": "SourcingWarehouseController_contacts",
+        "summary": "Nhật ký liên hệ nhà cung cấp",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-sourcing-warehouse"
         ]
       },
       "post": {
-        "operationId": "OrderSamplesController_request",
-        "summary": "Khách yêu cầu làm mẫu (requestSample)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "operationId": "SourcingWarehouseController_recordContact",
+        "summary": "Ghi nhận một lần liên hệ với nhà cung cấp",
+        "parameters": [],
         "responses": {
           "201": {
             "description": ""
           }
         },
         "tags": [
-          "samples"
+          "staff-sourcing-warehouse"
         ]
       }
     },
-    "/samples/{id}": {
+    "/staff/sourcing-warehouse/suppliers/{supplierId}": {
       "get": {
-        "operationId": "SamplesController_detail",
-        "summary": "Chi tiết mẫu + mốc vận chuyển nhập tay",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "operationId": "SourcingWarehouseController_profile",
+        "summary": "Hồ sơ nội bộ và lịch sử báo giá của một nhà cung cấp",
+        "parameters": [],
         "responses": {
           "200": {
             "description": ""
           }
         },
         "tags": [
-          "samples"
+          "staff-sourcing-warehouse"
         ]
       }
     },
-    "/samples/{id}/upload": {
-      "post": {
-        "operationId": "SamplesController_upload",
-        "summary": "Nhà cung cấp cập nhật ảnh mẫu (uploadSample)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "samples"
-        ]
-      }
-    },
-    "/samples/{id}/ship": {
-      "post": {
-        "operationId": "SamplesController_ship",
-        "summary": "Nhà cung cấp gửi mẫu, nhập hãng + mã vận đơn (sendSample)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "samples"
-        ]
-      }
-    },
-    "/samples/{id}/stops": {
-      "post": {
-        "operationId": "SamplesController_stop",
-        "summary": "NCC/sales nhập mốc vận chuyển mẫu (moveSample)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "samples"
-        ]
-      }
-    },
-    "/samples/{id}/receive": {
-      "post": {
-        "operationId": "SamplesController_receive",
-        "summary": "Khách xác nhận đã nhận mẫu (receiveSample)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "samples"
-        ]
-      }
-    },
-    "/samples/{id}/revise": {
-      "post": {
-        "operationId": "SamplesController_revise",
-        "summary": "Khách yêu cầu sửa mẫu (reviseSample, giới hạn số vòng)",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "samples"
-        ]
-      }
-    },
-    "/samples/{id}/approve": {
-      "post": {
-        "operationId": "SamplesController_approve",
-        "summary": "Khách duyệt mẫu; đơn chuyển sampling → contract",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "samples"
-        ]
-      }
-    },
-    "/orders/{id}/production-reports": {
-      "post": {
-        "operationId": "ProductionController_report",
-        "summary": "NCC báo tiến độ sản xuất kèm ảnh/video",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "production"
-        ]
-      },
+    "/staff/sourcing-warehouse/suppliers/{supplierId}/documents/{kind}": {
       "get": {
-        "operationId": "ProductionController_list",
-        "summary": "Danh sách báo cáo sản xuất của đơn",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "operationId": "SourcingWarehouseController_document",
+        "summary": "Tải giấy phép hoặc danh thiếp đã kiểm tra của nhà cung cấp",
+        "parameters": [],
         "responses": {
           "200": {
             "description": ""
           }
         },
         "tags": [
-          "production"
+          "staff-sourcing-warehouse"
         ]
       }
     },
-    "/orders/{id}/ready": {
-      "post": {
-        "operationId": "ProductionController_ready",
-        "summary": "NCC báo hoàn tất sản xuất; đơn chuyển production → qc",
+    "/staff/sourcing-warehouse/{productId}": {
+      "get": {
+        "operationId": "SourcingWarehouseController_getProductDetail",
+        "summary": "Chi tiết sản phẩm: toàn bộ NCC đã báo giá + biến động giá theo thời điểm & số lượng",
         "parameters": [
           {
-            "name": "id",
+            "name": "productId",
             "required": true,
             "in": "path",
             "schema": {
@@ -10184,7 +12325,22 @@
           }
         },
         "tags": [
-          "production"
+          "staff-sourcing-warehouse"
+        ]
+      }
+    },
+    "/staff/sourcing-warehouse/re-quote": {
+      "post": {
+        "operationId": "SourcingWarehouseController_reQuote",
+        "summary": "Hỏi lại giá nhanh theo thời điểm (快速重新询价) — tái sử dụng 100% thông số TQ & ảnh mẫu",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-sourcing-warehouse"
         ]
       }
     },
@@ -10999,6 +13155,45 @@
         ]
       }
     },
+    "/admin/crm/sourcing-buyers": {
+      "get": {
+        "operationId": "CrmController_sourcingBuyers",
+        "summary": "Khách có phiếu cập nhật trong 12 tháng, chỉ phục vụ giao dịch",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "crm"
+        ]
+      }
+    },
+    "/admin/crm/sourcing-buyers/{buyerId}": {
+      "get": {
+        "operationId": "CrmController_sourcingHistory",
+        "summary": "Nhu cầu, phương án, đơn và lịch sử chăm sóc theo tài khoản khách",
+        "parameters": [
+          {
+            "name": "buyerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "crm"
+        ]
+      }
+    },
     "/admin/crm/contacts": {
       "get": {
         "operationId": "CrmController_list",
@@ -11131,6 +13326,60 @@
         },
         "tags": [
           "crm"
+        ]
+      }
+    },
+    "/support/unread-summary": {
+      "get": {
+        "operationId": "SupportController_unreadSummary",
+        "summary": "Số tin chưa đọc trên trang chủ và đích đến mới nhất theo từng kênh",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "support"
+        ]
+      }
+    },
+    "/support/conversations": {
+      "get": {
+        "operationId": "SupportController_conversations",
+        "summary": "Hội thoại Deal Room và hỗ trợ riêng của tôi, mới nhất trước",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "support"
+        ]
+      }
+    },
+    "/support/tickets/{id}/read": {
+      "post": {
+        "operationId": "SupportController_readMessages",
+        "summary": "Đánh dấu các phản hồi của CVC đã xem trong ticket của tôi",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "support"
         ]
       }
     },

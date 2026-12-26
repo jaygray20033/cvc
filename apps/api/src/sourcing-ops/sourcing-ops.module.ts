@@ -10,6 +10,7 @@ import { RfqTranslationService } from './rfq-translation.service';
 import { SourcingDataSeparationService } from './sourcing-data-separation.service';
 import { SourcingWarehouseController } from './sourcing-warehouse.controller';
 import { SourcingWarehouseService } from './sourcing-warehouse.service';
+import { ThreadController } from './thread.controller';
 import { VnIntakeController } from './vn-intake.controller';
 import { VnIntakeService } from './vn-intake.service';
 
@@ -17,6 +18,7 @@ import { VnIntakeService } from './vn-intake.service';
 @Module({
   imports: [FilesModule],
   controllers: [
+    ThreadController,
     AdminTeamsController,
     VnIntakeController,
     CnSourcingController,

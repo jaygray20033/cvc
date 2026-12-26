@@ -4,12 +4,17 @@ import type { NotificationsService } from '../notifications/notifications.servic
 import { normalizeAssignedCnTeams } from './sourcing-data-access';
 
 const vn = [
+  'sourcing.thread_vn',
   'sourcing.intake_assigned',
   'sourcing.cn_clarification_asked',
   'sourcing.cn_results_submitted',
   'sourcing.request_assigned',
 ];
-const cn = ['sourcing.cn_task_dispatched', 'sourcing.vn_clarification_replied'];
+const cn = [
+  'sourcing.thread_cn',
+  'sourcing.cn_task_dispatched',
+  'sourcing.vn_clarification_replied',
+];
 type Client = Pick<
   Prisma.TransactionClient,
   'sourcingIntakeSheet' | 'cnSourcingTask' | 'user' | 'notification'

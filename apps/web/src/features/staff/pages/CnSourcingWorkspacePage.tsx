@@ -56,6 +56,7 @@ import {
   type CnSupplierOptionSubmissionPayload,
   type CnWarehouseSupplierOption,
 } from '../cn-sourcing-api';
+import { StaffThread } from '../StaffThread';
 import { CnSupplierLookup, SupplierOrigin } from './CnSupplierLookup';
 import { QuoteSource } from './QuoteSource';
 
@@ -718,7 +719,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
 
   // UI state
   const [activeTab, setActiveTab] = useState('clusters');
-  const [clarificationText, setClarificationText] = useState('');
+
   const [provinceRegion, setProvinceRegion] = useState<CnMacroRegion | 'ALL'>('ALL');
   const [provinceSearch, setProvinceSearch] = useState('');
   const [checkedChannels, setCheckedChannels] = useState<CnSourcingChannel[]>([]);
@@ -785,18 +786,6 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         pushToast(msg, 'error');
         return;
       }
-      pushToast(err instanceof Error ? err.message : String(err), 'error');
-    },
-  });
-
-  const clarifyMutation = useMutation({
-    mutationFn: () => cnSourcingApi.askClarification(taskId, { message: clarificationText.trim() }),
-    onSuccess: () => {
-      setClarificationText('');
-      pushToast(t('cnSourcing.clarificationSentToast'), 'info');
-      void detailQuery.refetch();
-    },
-    onError: (err) => {
       pushToast(err instanceof Error ? err.message : String(err), 'error');
     },
   });
@@ -1319,33 +1308,10 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         </li>
                       ))}
                     </ul>
-                  ) : (
-                    <p className="text-muted">{t('cnSourcing.clarifyEmpty')}</p>
+                  ) : null}
+                  {(detail.viewerContext.isAcceptedByMe || detail.viewerContext.isLeadOrAdmin) && (
+                    <StaffThread key={taskId} task={taskId} />
                   )}
-
-                  <div className="space-y-2 border-t border-line pt-3">
-                    <FormField label={t('cnSourcing.clarifyInputLabel')}>
-                      {(props) => (
-                        <Textarea
-                          {...props}
-                          value={clarificationText}
-                          onChange={(e) => setClarificationText(e.target.value)}
-                          placeholder={t('cnSourcing.clarifyInputPlaceholder')}
-                        />
-                      )}
-                    </FormField>
-
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      icon="message"
-                      disabled={clarificationText.trim().length < 2}
-                      loading={clarifyMutation.isPending}
-                      onClick={() => clarifyMutation.mutate()}
-                    >
-                      {t('cnSourcing.clarifySendAction')}
-                    </Button>
-                  </div>
                 </div>
               </Card>
             </div>

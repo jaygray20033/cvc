@@ -1456,7 +1456,7 @@ export class VnIntakeService {
    * Defense-in-depth check ensuring staff did not accidentally paste the
    * customer's exact phone, Zalo, email or company name into CN-facing fields.
    */
-  private assertNoExactCustomerPiiLeakedToCnFields(
+  assertNoExactCustomerPiiLeakedToCnFields(
     fieldsToScan: Array<string | null | undefined>,
     customer: {
       companyName?: string | null;

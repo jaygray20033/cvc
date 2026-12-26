@@ -498,6 +498,8 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
             limit: 20,
           });
         }
+        if (url.includes('/staff/sourcing-thread/'))
+          return jsonResponse({ side: 'CN', canSend: true, files: [], messages: [] });
         return jsonResponse({});
       }),
     );

@@ -2441,6 +2441,22 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     },
   },
   // H5.3 — CN team asks VN intake team a technical clarification question.
+  'sourcing.thread_vn': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      emailSubject: 'CVC · Tin nhắn nội bộ VN ↔ TQ',
+      title: 'Tin nội bộ từ ' + String(data.teamCode),
+      body: 'Mở hội thoại phiếu ' + String(data.requestNo),
+    }),
+  },
+  'sourcing.thread_cn': {
+    channels: ['in_app', 'email'],
+    render: (data) => ({
+      emailSubject: 'CVC · 越南团队发来新消息',
+      title: '越南团队发来新消息',
+      body: '查看需求单 ' + String(data.requestNo),
+    }),
+  },
   'sourcing.cn_clarification_asked': {
     channels: ['in_app', 'email'],
     render: (data) => {

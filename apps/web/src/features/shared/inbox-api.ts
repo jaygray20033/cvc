@@ -180,6 +180,20 @@ export function resolveNotificationTargetPath(
     return role === Role.Admin ? '/admin/catalog?tab=stores' : '/app/supplier/storefront';
   }
 
+  if (role === Role.Sales && (event === 'sourcing.thread_vn' || event === 'sourcing.thread_cn')) {
+    const task = str('taskId'),
+      msg = str('messageId'),
+      req = str('requestId');
+    if (task && msg && req)
+      return (
+        '/app/staff/' +
+        (event === 'sourcing.thread_cn'
+          ? 'cn-sourcing/' + encodeURIComponent(task)
+          : 'vn-intake/' + encodeURIComponent(req)) +
+        '?' +
+        new URLSearchParams({ thread: task, messageId: msg }).toString()
+      );
+  }
   if (event.startsWith('sourcing.')) {
     const taskId = str('taskId');
     if (

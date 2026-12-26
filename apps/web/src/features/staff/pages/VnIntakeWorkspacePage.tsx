@@ -42,6 +42,7 @@ import { uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime } from '@/lib/format';
 import { formatSpec } from '@/lib/spec-unit';
 
+import { StaffThread, ThreadCount } from '../StaffThread';
 import {
   type BilingualHandoffSheetView,
   type SourcingContactChannelCode,
@@ -736,6 +737,11 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const [originLog, showOrigin] = useState('');
   const [journal, setJournal] = useState(false);
   const [selectedTab, setTab] = useState<(typeof intakeTabs)[number] | null>(null);
+  const threadLocation = useLocation();
+  const threadParams = new URLSearchParams(threadLocation.search);
+  useEffect(() => {
+    if (new URLSearchParams(threadLocation.search).has('thread')) setTab('discussionTab');
+  }, [threadLocation.key, threadLocation.search]);
   const fromPipeline = useLocation().state?.fromPipeline === true;
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -1217,6 +1223,8 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   }, [shouldTranslate, requestId, Boolean(draft)]);
   const tab =
     selectedTab ?? (sheet?.status === 'CN_QUOTED' && canEdit ? 'optionsTab' : 'requestTab');
+  const activeTask =
+    sheet?.cnTasks.find((task) => task.id === threadParams.get('thread')) ?? sheet?.cnTasks[0];
   const messages = (sheet?.cnTasks ?? [])
     .flatMap((task) => task.clarifications.map((msg) => ({ ...msg, teamCode: task.teamCode })))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -1494,7 +1502,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                 {t('vnIntake.' + key)}
                 {key === 'discussionTab' && (
                   <span className="ml-1 inline-block rounded-full bg-surface-alt px-2 text-xs text-teal">
-                    {messages.length}
+                    {activeTask ? <ThreadCount task={activeTask.id} /> : messages.length}
                   </span>
                 )}
               </button>
@@ -2305,6 +2313,14 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
           >
             <Card>
               <CardHeader title={t('vnIntake.discussionTab')} />
+              {activeTask && (
+                <StaffThread
+                  key={activeTask.id}
+                  task={activeTask.id}
+                  request={requestId}
+                  active={tab === 'discussionTab'}
+                />
+              )}
               {messages.length ? (
                 <ol className="space-y-3">
                   {messages.map((msg) => (
@@ -2323,8 +2339,8 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     </li>
                   ))}
                 </ol>
-              ) : (
-                <p className="text-sm text-muted">{t('vnIntake.noMessages')}</p>
+              ) : activeTask ? null : (
+                <p>{t('vnIntake.noMessages')}</p>
               )}
             </Card>
           </section>

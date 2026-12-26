@@ -51,6 +51,7 @@ export function AppLayout() {
   const refreshUnreadCounts = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['shared', 'notifications'] });
     void queryClient.invalidateQueries({ queryKey: ['buyer', 'notifications'] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-thread'] });
   }, [queryClient]);
 
   useRealtimeSubscription({

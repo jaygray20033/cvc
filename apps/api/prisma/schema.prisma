@@ -5581,6 +5581,11 @@ model SourcingRevisionCheck {
 }
 
 model SourcingMessage {
+  threadTask   String?
+  threadTeam   String? @db.VarChar(8)
+  threadName   String? @db.VarChar(120)
+  seenAt       DateTime?
+  @@index([requestId, threadTask, occurredAt], map: "sourcing_thread_time")
   requestId    String
   id           String                  @default(cuid()) @db.VarChar(40)
   lifecycle    SourcingLifecycle       @relation(fields: [requestId], references: [requestId], onDelete: Restrict)

@@ -294,6 +294,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
             : [],
         cnTasks: [
           {
+            id: 'cn-1',
             teamCode: 'CN01',
             clarifications: [
               { id: 'q1', message: 'E27?', createdAt: createdIso, authorSide: 'CN' },
@@ -549,6 +550,8 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
             limit: 20,
           });
         }
+        if (url.includes('/staff/sourcing-thread/'))
+          return jsonResponse({ side: 'VN', canSend: true, files: [], messages: [] });
         return jsonResponse({});
       }),
     );
@@ -703,7 +706,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     expect(titleInput).toHaveValue('Solar LED Floodlight 100W IP66 Aluminum');
     await user.click(editButton());
     fireEvent.change(titleInput, { target: { value: 'LED K21' } });
-    await user.click(screen.getByRole('tab', { name: /Trao đổi nội bộ.*1/ }));
+    await user.click(screen.getByRole('tab', { name: /Trao đổi nội bộ.*0/ }));
     expect(screen.getByText('E27?')).toBeVisible();
     await user.click(screen.getByRole('tab', { name: viLocale.vnIntake.optionsTab }));
     expect(screen.getByText(viLocale.vnIntake.noOptions)).toBeVisible();

@@ -375,7 +375,11 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     const demand = workspace.locator('[data-pair="demand"]');
     await demand.getByRole('button', { name: 'Sửa nhóm' }).click();
     await demand.getByRole('textbox').fill('件');
+    const refreshed = workspace.waitForResponse(
+      (response) => response.url().endsWith(path) && response.request().method() === 'GET',
+    );
     await demand.getByRole('button', { name: 'Lưu nhóm' }).click();
+    await (await refreshed).finished();
     await expect(demand.getByRole('textbox')).toBeDisabled();
     const checks = workspace.getByRole('checkbox', { name: /^[1-5]\. Đã/ });
     await expect(checks).toHaveCount(5);
@@ -409,6 +413,7 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     expect(response.ok()).toBe(true);
     const { dispatchedTask } = await response.json();
     await expect(confirmDialog).toContainText('HANDOFF-');
+    await confirmDialog.getByRole('button', { name: 'Đóng', exact: true }).last().click();
     await inspect('SENT_TO_CN');
     const task = '/staff/cn-sourcing/' + dispatchedTask.id;
     await cn.notice('sourcing.cn_task_dispatched', 'taskId', dispatchedTask.id);
@@ -428,6 +433,36 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     await open(cn.page, '/app' + task, 1);
     await expect(cn.page.getByText(/色温/).first()).toBeVisible();
     await capture(cn.page, '04-cn-task');
+    const cnChat = cn.page.getByTestId('staff-thread');
+    const vnChat = vn.page.getByTestId('staff-thread');
+    await cnChat.locator('textarea').fill('请确认灯光颜色');
+    await cnChat.locator('fieldset > button').last().click();
+    await expect(cnChat.getByText('请确认灯光颜色')).toBeVisible();
+    await vn.notice('sourcing.thread_vn', 'taskId', dispatchedTask.id);
+    const conversation = '/staff/sourcing-thread/' + dispatchedTask.id;
+    const first = (await vn.api<{ messages: { id: string }[] }>(conversation)).messages[0].id;
+    await vn.page.getByTestId('header-notifications-bell').click();
+    await vn.page
+      .getByText('Mở hội thoại phiếu ' + requestNo, { exact: true })
+      .first()
+      .click();
+    await expect(vnChat.locator('#msg-' + first)).toBeFocused({ timeout: 30000 });
+    await vnChat.locator('li button').first().click();
+    await expect(vnChat).toContainText('[vi] 请确认灯光颜色');
+    await vnChat.locator('summary').click();
+    await expect(vnChat.locator('input[type=checkbox]')).toHaveCount(2);
+    await vnChat.locator('input[type=checkbox]').first().check();
+    await vnChat.locator('textarea').fill('Ánh sáng trắng');
+    await vnChat.locator('fieldset > button').last().click();
+    await cn.notice('sourcing.thread_cn', 'taskId', dispatchedTask.id);
+    await expect(cnChat.getByText('Ánh sáng trắng')).toBeVisible({ timeout: 25000 });
+    await cnChat
+      .locator('li')
+      .last()
+      .getByRole('button', { name: /翻译|Dịch/ })
+      .click();
+    await expect(cnChat).toContainText('[zh] Ánh sáng trắng');
+    await expect(cnChat.locator('li figure img')).toHaveCount(1);
     await cn.page
       .getByText(/3\. (录入供应商|Nhập phương án)/)
       .first()
@@ -515,8 +550,9 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
     );
     const form = vn.page.locator('#rfq-options');
     await expect(form.getByRole('checkbox')).toHaveCount(3);
-    await workspace.getByRole('tab', { name: /Trao đổi nội bộ.*2/ }).click();
+    await workspace.getByRole('tab', { name: /Trao đổi nội bộ.*0/ }).click();
     await expect(workspace.getByRole('tabpanel')).toContainText('E27');
+    await expect(vnChat.locator('li')).toHaveCount(2);
     await workspace.getByRole('tab', { name: 'Phương án NCC' }).click();
     await capture(vn.page, '06-vn-return');
     const proposals = quotes.map((q) => ({
