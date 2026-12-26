@@ -19,7 +19,10 @@ export class FilesController {
   @Roles()
   @Post('presign')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Lấy URL upload có hạn (presigned PUT) + fileId' })
+  @ApiOperation({
+    summary:
+      'Lấy URL upload có hạn (presigned PUT) + fileId. Báo giá nội bộ cn_quote nhận PDF, Excel và ảnh.',
+  })
   presign(
     @CurrentUser() user: AccessPayload,
     @Body(new ZodValidationPipe(PresignFileDto.schema)) dto: PresignFileDto,

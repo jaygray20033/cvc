@@ -248,6 +248,11 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
                 incoterms: 'EXW',
                 leadTimeDays: 15,
                 deliveryPlace: 'Shanghai',
+                fulfillment: {
+                  sample: { available: true },
+                  packaging: { available: true },
+                  documents: { available: true },
+                },
                 preliminaryPayment: { mode: 'UNCONFIRMED' },
                 validUntil: '2099-12-31',
                 unitPriceCny: '11.11',
@@ -275,6 +280,11 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
                 incoterms: 'EXW',
                 leadTimeDays: 15,
                 deliveryPlace: 'Shanghai',
+                fulfillment: {
+                  sample: { available: true },
+                  packaging: { available: true },
+                  documents: { available: true },
+                },
                 preliminaryPayment: { mode: 'UNCONFIRMED' },
                 validUntil: '2099-12-31',
                 unitPriceCny: '12.02',

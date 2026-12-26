@@ -1,4 +1,5 @@
-﻿import { type CnPreliminaryPayment, isCnQuotePrice } from '@cvc/shared';
+﻿import type { CnFulfillment } from '@cvc/shared';
+import { type CnPreliminaryPayment, isCnQuotePrice } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,15 +7,17 @@ import { useTranslation } from 'react-i18next';
 import { AsyncStateView, Button, Card, CardHeader, Notice, useToast } from '@/components/ui';
 import type { PublishedSourcingOption } from '@/features/buyer/api';
 import { OptionsComparison } from '@/features/buyer/components/PublishedOptionsTable';
-import { apiRequest } from '@/lib/api-client';
+import { apiDownloadBlob, apiRequest } from '@/lib/api-client';
 import { uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime, formatMoney } from '@/lib/format';
 
 import type { VnIntakeDetailResponse } from '../vn-intake-api';
+import { CnFulfillmentSummary } from './CnFulfillmentPanel';
 import { CnTermsSummary } from './CnTerms';
 import { QuoteSource } from './QuoteSource';
 
 interface Candidate {
+  fulfillment?: CnFulfillment | null;
   deliveryPlace?: string | null;
   preliminaryPayment?: CnPreliminaryPayment | null;
   specMatchStatus?: string;
@@ -67,6 +70,24 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
   const candidates = useQuery({
     queryKey: ['staff', 'proposal-candidates', request.requestId],
     queryFn: ({ signal }) => apiRequest<Candidate[]>(base + '/proposal-candidates', { signal }),
+  });
+  const downloadQuote = useMutation({
+    mutationFn: async (path: string) => {
+      const { url, mime } = await apiRequest<{ url: string; mime: string }>(base + path);
+      const { blob } = await apiDownloadBlob(url);
+      const href = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = href;
+      const ext = mime.endsWith('.sheet')
+        ? 'xlsx'
+        : mime.endsWith('ms-excel')
+          ? 'xls'
+          : mime.split('/')[1];
+      link.download = 'quote.' + ext;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+    },
+    onError: () => pushToast(t('cnFulfillment.downloadError'), 'error'),
   });
   const [files, setFiles] = useState<Record<string, File[]>>({});
   const [selected, setSelected] = useState<string[]>([]);
@@ -204,6 +225,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                 {q.moq} · {q.incoterms}
               </label>
               <CnTermsSummary quote={q} />
+              <CnFulfillmentSummary value={q.fulfillment} />
               {q.identityReviewRequired && (
                 <Notice variant="warning">{t('cnSourcing.reviewIdentity')}</Notice>
               )}
@@ -241,6 +263,22 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                   .filter(Boolean)
                   .join(' · ')}
               </p>
+              {q.quoteAttachmentFileIds?.map((id, i) => (
+                <Button
+                  key={id}
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={downloadQuote.isPending}
+                  onClick={() =>
+                    downloadQuote.mutate(
+                      '/quotes/' + encodeURIComponent(q.id) + '/files/' + encodeURIComponent(id),
+                    )
+                  }
+                >
+                  {t('cnFulfillment.download')} {i + 1}
+                </Button>
+              ))}
               <p>{[q.warrantyTerms, q.specDiffNotes].filter(Boolean).join(' · ')}</p>
               {selected.includes(q.id) && (
                 <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 [&_label]:min-w-0 [&_input]:mt-1 [&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:bg-surface [&_input]:p-2">

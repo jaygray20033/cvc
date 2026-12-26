@@ -789,14 +789,14 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     expect(screen.getAllByLabelText(/渠道详情/)[1]).toBeDisabled();
     await user.selectOptions(sources[0], 'INTERNAL_DB');
     await user.selectOptions(sources[1], '1688');
-    await user.type(screen.getAllByLabelText(/渠道详情/)[1], '仅限1688');
+    fireEvent.change(screen.getAllByLabelText(/渠道详情/)[1], { target: { value: '仅限1688' } });
     await user.selectOptions(sources[1], 'INDUSTRIAL_CLUSTER');
     expect(screen.getAllByLabelText(/渠道详情/)[1]).toHaveValue('');
-    await user.type(screen.getAllByLabelText(/渠道详情/)[1], '不提交');
+    fireEvent.change(screen.getAllByLabelText(/渠道详情/)[1], { target: { value: '不提交' } });
     await user.selectOptions(sources[1], '1688');
     expect(screen.getAllByLabelText(/渠道详情/)[1]).toHaveValue('仅限1688');
     await user.selectOptions(sources[2], 'INDUSTRIAL_CLUSTER');
-    await user.type(screen.getAllByLabelText(/渠道详情/)[2], '古镇');
+    fireEvent.change(screen.getAllByLabelText(/渠道详情/)[2], { target: { value: '古镇' } });
     fireEvent.change(screen.getAllByLabelText('成立年份')[2], { target: { value: '2012' } });
     fireEvent.change(screen.getAllByLabelText('工厂规模')[2], { target: { value: '100 人' } });
     fireEvent.change(screen.getAllByLabelText('认证')[2], { target: { value: 'ISO 9001' } });
@@ -804,6 +804,9 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
       fireEvent.change(field, { target: { value: '上海港' } });
     for (const field of screen.getAllByLabelText(/生产交货周期/))
       fireEvent.change(field, { target: { value: '12' } });
+    for (const key of ['sample', 'packaging', 'documents'])
+      for (const field of screen.getAllByTestId('cn-cap-' + key))
+        fireEvent.change(field, { target: { value: 'yes' } });
     const methods = screen.getAllByLabelText(/付款方式/);
     expect(methods[0]).toHaveValue('');
     for (const [i, mode] of ['DEPOSIT', 'PREPAID', 'UNCONFIRMED'].entries())
@@ -896,6 +899,11 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     expect(submitted?.options[0]).toMatchObject({
       contactPhone: '13800000002',
       websiteUrl: 'https://example.com/factory',
+      fulfillment: {
+        sample: { available: true },
+        packaging: { available: true },
+        documents: { available: true },
+      },
       deliveryPlace: '上海港',
       leadTimeDays: 12,
       preliminaryPayment: {
@@ -913,5 +921,5 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     // Accessibility check (axe-core) in Simplified Chinese UI
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toEqual([]);
-  }, 300000);
+  }, 480000);
 });

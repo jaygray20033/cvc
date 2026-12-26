@@ -282,7 +282,14 @@ function buildCnSourcingHarness() {
 
   const prismaMock: Record<string, unknown> = {
     fileObject: {
-      findMany: async () => [{ id: 'product-photo', declaredMime: 'image/png', sizeBytes: 122 }],
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
+        where.id.in.map((id) => ({
+          id,
+          purpose: 'general',
+          declaredMime: 'image/png',
+          detectedMime: 'image/png',
+          sizeBytes: 122,
+        })),
       count: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.length,
     },
     cnSourcingTeam: {
@@ -852,6 +859,11 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
             city: '中山',
             contactWechat: 'wx-test',
             sourceChannel: 'INTERNAL_DB',
+            fulfillment: {
+              sample: { available: true },
+              packaging: { available: true },
+              documents: { available: true },
+            },
             deliveryPlace: 'Shanghai',
             preliminaryPayment: { mode: 'UNCONFIRMED' },
             validUntil: '2099-12-31',
@@ -891,6 +903,11 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
             companyAddress: '古镇 12',
             mainProducts: 'LED',
             sourceChannel: '1688',
+            fulfillment: {
+              sample: { available: true },
+              packaging: { available: true },
+              documents: { available: true },
+            },
             deliveryPlace: 'Shanghai',
             preliminaryPayment: { mode: 'UNCONFIRMED' },
             validUntil: '2099-12-31',
@@ -933,6 +950,11 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
             contactName: '王',
             contactWechat: 'wx-test',
             sourceChannel: 'INDUSTRIAL_CLUSTER',
+            fulfillment: {
+              sample: { available: true },
+              packaging: { available: true },
+              documents: { available: true },
+            },
             deliveryPlace: 'Shanghai',
             preliminaryPayment: { mode: 'UNCONFIRMED' },
             validUntil: '2099-12-31',

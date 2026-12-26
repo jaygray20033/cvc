@@ -13,6 +13,7 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
 import { checkCompanyFiles, companyFilesSchema } from './cn-company';
+import { checkQuoteFiles, fulfillmentDraft } from './cn-fulfillment';
 import { checkProductFiles, productSchema } from './cn-product';
 
 const id = z.string().min(1).max(64);
@@ -74,6 +75,7 @@ const card = z
       })
       .strict()
       .optional(),
+    fulfillment: fulfillmentDraft.optional(),
     warrantyTerms: z.string().max(2000),
     reviewB: id.optional(),
     reviewD: id.optional(),
@@ -135,6 +137,7 @@ export function protectedDraft(
       ((!rights.contacts || !rights.costs) &&
         (c.quoteAttachmentFileIds.length > 0 ||
           !!c.product ||
+          !!c.fulfillment ||
           !!c.deliveryPlace ||
           (!!c.preliminaryPayment && Object.values(c.preliminaryPayment).some(Boolean)))),
   );
@@ -147,6 +150,7 @@ export async function storeDraft(
   allowed?: string[],
 ) {
   const { cards } = payload.draft;
+  await checkQuoteFiles(tx, userId, cards);
   await checkCompanyFiles(tx, userId, cards);
   await checkProductFiles(tx, userId, cards);
   const ids = [...new Set(cards.flatMap((c) => (c.supplierId ? [c.supplierId] : [])))];
@@ -159,11 +163,7 @@ export async function storeDraft(
   const files = [
     ...new Set(
       cards
-        .flatMap((c) => [
-          ...c.quoteAttachmentFileIds,
-          c.businessLicenseFileId,
-          c.businessCardFileId,
-        ])
+        .flatMap((c) => [c.businessLicenseFileId, c.businessCardFileId])
         .filter((v): v is string => !!v),
     ),
   ];

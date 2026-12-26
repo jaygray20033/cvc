@@ -13,6 +13,11 @@ const offer = {
   taxIncluded: true,
   validUntil: '2099-01-01',
   incoterms: 'DAP',
+  fulfillment: {
+    sample: { available: true },
+    packaging: { available: true },
+    documents: { available: true },
+  },
   deliveryPlace: '上海',
   leadTimeDays: 15,
   preliminaryPayment: deposit,

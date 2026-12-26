@@ -1,9 +1,12 @@
 import {
   CN_COMPANY_GROUPS,
   CN_COMPANY_TYPES,
+  CN_QUOTE_MIMES,
   cnCompanyMime,
+  cnQuoteFileLimit,
   cnQuoteToday,
   normalizeCnCode,
+  normalizeFulfillment,
   validCnCode,
 } from '@cvc/shared';
 import {
@@ -65,6 +68,7 @@ import {
   type OptionDraftState,
 } from '../cn-sourcing-api';
 import { openIssues, StaffThread, useThread } from '../StaffThread';
+import { CnFulfillmentPanel, CnFulfillmentSummary } from './CnFulfillmentPanel';
 import { CnIdentity, useIdentityChecks } from './CnIdentity';
 import { CnProductPanel, evaluateProduct } from './CnProductPanel';
 import { CnSupplierLookup, SupplierOrigin } from './CnSupplierLookup';
@@ -977,6 +981,13 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                 ? t(`cnSourcing.${pricing.issues[0]}`)
                 : t('cnTerms.required')),
           );
+        const fulfillment = normalizeFulfillment(opt.fulfillment);
+        if (!fulfillment)
+          throw new Error(
+            t('cnSourcing.optionCardHeading', { index: index + 1 }) +
+              ' · ' +
+              t('cnFulfillment.required'),
+          );
         const comparison = evaluateProduct(opt, original?.specifications ?? []);
         if (!comparison.ready || !comparison.product.confirmed)
           throw new Error(
@@ -1028,6 +1039,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           incoterms: opt.incoterms,
           taxIncluded: opt.taxIncluded,
           ...terms,
+          fulfillment,
           warrantyTerms: opt.warrantyTerms.trim() || undefined,
           ...(reviewId
             ? {
@@ -1081,7 +1093,15 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     if (!file) return;
     setUploadingKey(key);
     try {
-      const uploaded = await uploadPlatformFile(file, 'general');
+      const quote = key.startsWith('qfile-');
+      if (
+        quote &&
+        (!CN_QUOTE_MIMES.includes(file.type) ||
+          !file.size ||
+          file.size > cnQuoteFileLimit(file.type))
+      )
+        throw new Error(t('cnFulfillment.invalidFile'));
+      const uploaded = await uploadPlatformFile(file, quote ? 'cn_quote' : 'general');
       onUploaded(uploaded.fileId, uploaded.name);
       pushToast(t('cnSourcing.fileUploadedToast'), 'info');
     } catch (err) {
@@ -1224,7 +1244,10 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         'source',
         !!opt.sourceChannel && quoteSources(opt, checkedChannels).includes(opt.sourceChannel),
       ],
-      ['price', !pricing.issues.length && !!evaluateTerms(opt)],
+      [
+        'price',
+        !pricing.issues.length && !!evaluateTerms(opt) && !!normalizeFulfillment(opt.fulfillment),
+      ],
       [
         'match',
         !!name &&
@@ -1585,6 +1608,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       </Badge>
                     </div>
                     <CnTermsSummary quote={sq} />
+                    <CnFulfillmentSummary value={sq.fulfillment} />
+                    <p>{sq.warrantyTerms}</p>
                     {sq.specDiffNotes ? (
                       <p className="mt-1.5 text-[11px] text-muted">{sq.specDiffNotes}</p>
                     ) : null}
@@ -3110,6 +3135,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       disabled={!canEdit}
                       change={(patch) => updateOption(idx, patch)}
                     />
+                    <CnFulfillmentPanel
+                      value={opt.fulfillment}
+                      disabled={lockSupplier}
+                      change={(fulfillment) => updateOption(idx, { fulfillment })}
+                    />
                     {/* Specification Match & Differences */}
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {reviewId && canEdit && (
@@ -3152,7 +3182,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                               type="file"
                               data-testid="cn-quote-file"
                               disabled={lockSupplier || opt.quoteAttachmentFileIds.length >= 15}
-                              accept="image/jpeg,image/png,image/webp,application/pdf"
+                              accept={CN_QUOTE_MIMES.join(',')}
                               className="min-w-0 max-w-full text-xs"
                               onChange={(e) =>
                                 void handleFileUpload(e, `qfile-${opt.uid}`, (fileId, fileName) =>
@@ -3165,7 +3195,22 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             />
                             {opt.quoteFileNames.map((name, i) => (
                               <span key={i} className="text-xs">
-                                {name}
+                                {name}{' '}
+                                <button
+                                  type="button"
+                                  disabled={lockSupplier}
+                                  className="text-red-700 underline"
+                                  onClick={() =>
+                                    updateOption(idx, {
+                                      quoteFileNames: opt.quoteFileNames.filter((_, j) => j !== i),
+                                      quoteAttachmentFileIds: opt.quoteAttachmentFileIds.filter(
+                                        (_, j) => j !== i,
+                                      ),
+                                    })
+                                  }
+                                >
+                                  {t('cnFulfillment.remove')}
+                                </button>
                               </span>
                             ))}
                             {opt.quoteAttachmentFileIds.length > 0 ? (

@@ -7,6 +7,11 @@ const offer = {
   sourceChannel: 'INTERNAL_DB',
   incoterms: 'EXW',
   leadTimeDays: 15,
+  fulfillment: {
+    sample: { available: true },
+    packaging: { available: true },
+    documents: { available: true },
+  },
   deliveryPlace: 'Shanghai',
   preliminaryPayment: { mode: 'UNCONFIRMED' },
   quantity: 100,

@@ -16,6 +16,7 @@ import {
 import { z } from 'zod';
 
 import { companyFilesSchema } from './cn-company';
+import { fulfillmentSchema } from './cn-fulfillment';
 import { optionDraft } from './cn-option-draft';
 import { offeredSchema } from './cn-product';
 
@@ -184,6 +185,7 @@ export const cnSupplierOptionSubmissionSchema = z
     incoterms: z.enum(SOURCING_INCOTERMS),
     deliveryPlace: z.string().trim().min(1).max(300),
     preliminaryPayment: preliminaryPaymentSchema,
+    fulfillment: fulfillmentSchema,
     taxIncluded: z.boolean(),
     leadTimeDays: z.number().int().min(1).max(365),
     warrantyTerms: z.string().trim().max(300).optional(),

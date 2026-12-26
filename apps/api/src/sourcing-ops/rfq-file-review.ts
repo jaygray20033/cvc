@@ -1,3 +1,4 @@
+import { CN_QUOTE_MIMES } from '@cvc/shared';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Prisma, SourcingAudience, SourcingGrantDecision } from '@prisma/client';
 
@@ -68,13 +69,17 @@ export function assertRfqFile(
       ? [...pictures, 'video/mp4']
       : kind === 'SPEC_DOCUMENT'
         ? [...pictures, ...documents]
-        : [...pictures, 'application/pdf'];
+        : kind === 'QUOTE'
+          ? CN_QUOTE_MIMES
+          : [...pictures, 'application/pdf'];
   if (
     file.ownerType !== 'user' ||
     file.isPublic ||
     file.sizeBytes <= 0 ||
     file.sizeBytes > RFQ_MAX_BYTES ||
-    (file.purpose && file.purpose !== 'general') ||
+    (file.purpose &&
+      file.purpose !== 'general' &&
+      !(kind === 'QUOTE' && file.purpose === 'cn_quote')) ||
     file.status !== 'READY' ||
     file.scanStatus !== 'CLEAN' ||
     !allowed.includes(file.detectedMime ?? file.declaredMime)
@@ -268,7 +273,7 @@ export async function bindBatchFiles(
   for (const fileId of new Set(fileIds)) {
     const file = await tx.fileObject.findFirst({ where: { id: fileId, ownerId: actorId } });
     if (!file) throw new ForbiddenException();
-    assertRfqFile(file, 'QUOTE');
+    assertRfqFile(file, target === 'VN' ? 'QUOTE' : 'BUYER');
     await decide(
       tx,
       { requestId, revisionId, fileId, target },

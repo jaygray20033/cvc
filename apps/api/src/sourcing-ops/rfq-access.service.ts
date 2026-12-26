@@ -51,6 +51,7 @@ export class RfqAccessService {
       kind = link.kind;
     } else if (s.side === 'BUYER' || s.side === 'QUOTE') {
       const buyer = s.side === 'BUYER';
+      if (buyer) kind = 'BUYER';
       if (buyer && user.role !== 'buyer') throw new ForbiddenException();
       if (!buyer) await this.vn.authorizeTechnicalReview(user, requestId);
       const revision = await this.db.sourcingRevision.findFirst({

@@ -259,6 +259,8 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
         .fill(index === 0 ? '50' : '60');
       await card.getByLabel(/交货地点或港口/).fill('上海');
       await card.getByLabel(/生产交货周期/).fill('15');
+      for (const key of ['sample', 'packaging', 'documents'])
+        await card.getByTestId('cn-cap-' + key).selectOption('yes');
       await card.getByLabel(/付款方式/).selectOption('UNCONFIRMED');
       await card.getByLabel(/报价税费/).selectOption('false');
       await card.getByLabel(/报价有效期至/).fill('2099-12-31');

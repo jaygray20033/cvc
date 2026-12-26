@@ -3593,8 +3593,9 @@ export const en: TranslationShape = {
     specDiffNotesPlaceholder:
       'e.g., Luminous flux is 19,000 lm vs 20,000 lm requested; IP66 and 5-year warranty match...',
     specDiffRequiredHint: 'Specify exact differences whenever compliance is not 100% Exact Match.',
-    uploadQuoteFilesLabel: 'Upload Real Product Photos / Original Factory Quote Sheet',
-    quoteFilesCount: '{{count}} quote/photo files attached',
+    uploadQuoteFilesLabel:
+      'Original quote for internal use only · PDF, Excel or images · Up to 15 files',
+    quoteFilesCount: '{{count}} internal quote files',
     resultNotesLabel: 'Overall sourcing summary for Vietnam team',
     resultNotesPlaceholder:
       'e.g., Vetted 3 Guzhen factories; Option 2 offers best EXW price with verified license...',
@@ -3675,6 +3676,30 @@ export const en: TranslationShape = {
     remove: 'Remove file',
     limit: 'Up to 10 files per group and 15 MB per file. Check the file format.',
     required: 'Complete the required company profile fields.',
+  },
+  cnFulfillment: {
+    title: 'Samples, packaging and documents',
+    yes: 'Can meet',
+    no: 'Cannot meet',
+    sample: 'Supply samples',
+    packaging: 'Packaging',
+    documents: 'Supply documents',
+    sampleDetails: 'Sample quantity and description',
+    packagingDetails: 'Packaging requirement',
+    documentsDetails: 'Document types',
+    reason: 'Reason for the exception',
+    alternative: 'Proposed alternative',
+    exception: 'Enter a reason and an alternative for this item.',
+    fee: 'Sample fee (CNY, optional)',
+    invalidFee: 'Enter a nonnegative fee with up to four decimal places.',
+    logo: 'Logo printing',
+    oem: 'OEM',
+    required:
+      'Check samples, packaging, documents and sample fee. Explain each exception and propose an alternative.',
+    invalidFile: 'Choose a PDF up to 10 MB, Excel up to 15 MB or JPEG, PNG or WebP up to 5 MB.',
+    remove: 'Remove file',
+    download: 'Download internal quote',
+    downloadError: 'Could not download the quote. Try again.',
   },
   cnTerms: {
     title: 'Delivery and preliminary payment terms',

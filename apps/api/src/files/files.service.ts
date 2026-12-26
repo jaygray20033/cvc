@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { CN_EXCEL_MIMES, cnQuoteFileLimit } from '@cvc/shared';
 import {
   BadRequestException,
   ForbiddenException,
@@ -78,6 +79,7 @@ export class FilesService {
 
   // POST /files/presign
   async presign(user: AccessPayload, input: PresignFileInput) {
+    if (input.purpose === 'cn_quote') await this.requireQuoteRights(user);
     const limitMb = await this.maxSizeMbFor(input.purpose, input.mime);
     const limit = limitMb * 1024 * 1024;
     if (input.sizeBytes > limit) {
@@ -162,8 +164,14 @@ export class FilesService {
       });
     }
 
-    // Real MIME check (magic bytes of the first 512 bytes).
-    const head = await this.s3.getObjectBytes(file.bucket, file.s3Key, 512);
+    // Workbook metadata can occur at the end of the size-checked file.
+    const workbook =
+      file.purpose === 'cn_quote' && CN_EXCEL_MIMES.some((m) => m === file.declaredMime);
+    const head = await this.s3.getObjectBytes(
+      file.bucket,
+      file.s3Key,
+      workbook ? headInfo.contentLength : 512,
+    );
     const detected = detectMime(head);
     if (detected === 'unknown' || detected !== file.declaredMime) {
       await this.s3.deleteObject(file.bucket, file.s3Key);
@@ -478,8 +486,12 @@ export class FilesService {
     return this.presignReadable(user, file, variant);
   }
 
-  // READY + virus-scan gate shared by every presign route, then the audit row.
+  private async requireQuoteRights(user: AccessPayload) {
+    const rights = await warehouseRights(this.prisma, user);
+    if (!rights.contacts || !rights.costs) throw new ForbiddenException();
+  }
   private async checkWarehouseFile(user: AccessPayload, file: FileObject) {
+    if (file.purpose === 'cn_quote') return this.requireQuoteRights(user);
     if (file.purpose !== 'general') return;
     const rights = await warehouseRights(this.prisma, user);
     if (
@@ -768,6 +780,14 @@ export class FilesService {
   }
 
   private async maxSizeMbFor(purpose: string | null | undefined, mime: string): Promise<number> {
+    if (purpose === 'cn_quote') {
+      const cap = cnQuoteFileLimit(mime) / 1024 / 1024;
+      if (CN_EXCEL_MIMES.some((m) => m === mime)) return cap;
+      return Math.min(
+        cap,
+        await this.settings.get<number>(isImageMime(mime) ? 'files.maxImageMb' : 'files.maxPdfMb'),
+      );
+    }
     if (mime.startsWith('video/')) {
       return 25;
     }

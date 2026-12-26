@@ -28,6 +28,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { checkCompanyFiles } from './cn-company';
+import { checkQuoteFiles } from './cn-fulfillment';
 import { draftConflicts, identityConflict, identityMatches } from './cn-identity';
 import { protectedDraft } from './cn-option-draft';
 import { savedDraft, storeDraft } from './cn-option-draft';
@@ -711,6 +712,7 @@ export class CnSourcingService {
           incoterms: q.incoterms,
           deliveryPlace: q.deliveryPlace,
           preliminaryPayment: q.preliminaryPayment,
+          fulfillment: q.fulfillment,
           taxIncluded: q.taxIncluded,
           leadTimeDays: q.leadTimeDays,
           warrantyTerms: q.warrantyTerms,
@@ -1178,9 +1180,7 @@ export class CnSourcingService {
             code: 'CN_SUBMISSION_CONFLICT',
             message: 'Phiếu đã được gửi hoặc thay đổi người phụ trách.',
           });
-        const quoteAttachmentFileIds = [
-          ...new Set(input.options.flatMap((opt) => opt.quoteAttachmentFileIds)),
-        ];
+        await checkQuoteFiles(tx, actor.sub, input.options);
 
         await checkCompanyFiles(tx, actor.sub, input.options);
         await checkProductFiles(tx, actor.sub, input.options);
@@ -1215,7 +1215,6 @@ export class CnSourcingService {
 
         const evidence = [
           ...new Set([
-            ...quoteAttachmentFileIds,
             ...input.options
               .flatMap((o) => [o.businessLicenseFileId, o.businessCardFileId])
               .filter((id): id is string => !!id),
@@ -1263,28 +1262,12 @@ export class CnSourcingService {
               nameVi: productNameVi,
               nameZh: productNameZh,
               canonicalSpecs: (taskMeta.intakeSheet.normalizedSpecs ?? []) as Prisma.InputJsonValue,
-              imageFileIds:
-                quoteAttachmentFileIds.length > 0
-                  ? (quoteAttachmentFileIds as unknown as Prisma.InputJsonValue)
-                  : undefined,
+
               defaultUnit,
               searchKeywords: [productNameVi, productNameZh].filter(Boolean).join(' '),
             },
             select: { id: true, imageFileIds: true },
           });
-        } else {
-          // Never overwrite history, but enrich the canonical sample images when empty.
-          const existingImages = Array.isArray(productSpec.imageFileIds)
-            ? (productSpec.imageFileIds as unknown[])
-            : [];
-          if (existingImages.length === 0 && quoteAttachmentFileIds.length > 0) {
-            await tx.warehouseProductSpec.update({
-              where: { id: productSpec.id },
-              data: {
-                imageFileIds: quoteAttachmentFileIds as unknown as Prisma.InputJsonValue,
-              },
-            });
-          }
         }
 
         // 2. Upsert/deduplicate WarehouseSupplier & append WarehouseQuoteHistory for each option (1..N)
@@ -1503,6 +1486,7 @@ export class CnSourcingService {
               leadTimeDays: opt.leadTimeDays,
               deliveryPlace: opt.deliveryPlace,
               preliminaryPayment: opt.preliminaryPayment,
+              fulfillment: opt.fulfillment,
               warrantyTerms: opt.warrantyTerms ?? null,
               specMatchStatus: opt.specMatchStatus,
               specDiffNotes: opt.specDiffNotes ?? null,

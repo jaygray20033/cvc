@@ -12,6 +12,7 @@ export type UploadFilePurpose =
   | 'banner_image'
   | 'store_image'
   | 'store_doc'
+  | 'cn_quote'
   | 'general';
 
 export interface UploadedFileResult {

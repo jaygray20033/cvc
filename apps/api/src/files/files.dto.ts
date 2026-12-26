@@ -1,3 +1,4 @@
+import { CN_EXCEL_MIMES, CN_QUOTE_MIMES, cnQuoteFileLimit } from '@cvc/shared';
 import { z } from 'zod';
 
 // Purposes gate which file types are allowed (extend as modules land).
@@ -14,6 +15,7 @@ export const FILE_PURPOSES = [
   'store_image',
   'store_doc',
   'general',
+  'cn_quote',
 ] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
@@ -23,6 +25,7 @@ export const FILE_MIME_TYPES = [
   'image/webp',
   'application/pdf',
   'application/xml',
+  ...CN_EXCEL_MIMES,
   'video/mp4',
   'video/webm',
 ] as const;
@@ -34,6 +37,8 @@ export const SIZE_LIMITS: Record<string, number> = {
   'image/png': 5 * 1024 * 1024,
   'image/webp': 5 * 1024 * 1024,
   'application/pdf': 10 * 1024 * 1024,
+  [CN_EXCEL_MIMES[0]]: 15 * 1024 * 1024,
+  [CN_EXCEL_MIMES[1]]: 15 * 1024 * 1024,
   'application/xml': 5 * 1024 * 1024,
   'video/mp4': 25 * 1024 * 1024,
   'video/webm': 25 * 1024 * 1024,
@@ -54,6 +59,13 @@ export const presignFileSchema = z
       .positive()
       .max(50 * 1024 * 1024),
   })
+  .refine(
+    ({ purpose, mime, sizeBytes }) =>
+      purpose === 'cn_quote'
+        ? CN_QUOTE_MIMES.includes(mime) && sizeBytes <= cnQuoteFileLimit(mime)
+        : !CN_EXCEL_MIMES.some((excel) => excel === mime),
+    { path: ['mime'], message: 'Định dạng hoặc dung lượng tệp báo giá không hợp lệ.' },
+  )
   .refine((input) => input.mime !== 'application/xml' || input.purpose === 'invoice_doc', {
     message: 'Định dạng XML chỉ được phép tải lên cho chứng từ hóa đơn điện tử (invoice_doc).',
     path: ['mime'],

@@ -1176,7 +1176,7 @@
     "/files/presign": {
       "post": {
         "operationId": "FilesController_presign",
-        "summary": "Lấy URL upload có hạn (presigned PUT) + fileId",
+        "summary": "Lấy URL upload có hạn (presigned PUT) + fileId. Báo giá nội bộ cn_quote nhận PDF, Excel và ảnh.",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -11888,7 +11888,7 @@
     "/staff/cn-sourcing/{taskId}/submit-results": {
       "post": {
         "operationId": "CnSourcingController_submitResultsToVn",
-        "summary": "提交企业资料、实际参数、产品图片、询价渠道、阶梯报价及交货和付款条件 / Gửi hồ sơ, sản phẩm đã xác nhận, ảnh, nguồn và báo giá CNY còn hạn, đủ MOQ, khớp bậc số lượng, kèm điều kiện giao và thanh toán sơ bộ. Nguồn và ghi chú chỉ dùng nội bộ.",
+        "summary": "提交企业资料、实际参数、产品图片、询价渠道、阶梯报价及交货和付款条件 / Gửi hồ sơ, sản phẩm đã xác nhận, ảnh, nguồn và báo giá CNY còn hạn, đủ MOQ, khớp bậc số lượng, kèm điều kiện giao, thanh toán sơ bộ, mẫu, đóng gói và chứng từ. Nguồn và ghi chú chỉ dùng nội bộ.",
         "parameters": [
           {
             "name": "taskId",

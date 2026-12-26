@@ -734,6 +734,11 @@ async function runJourney(withRequests: boolean) {
       unit: 'pcs',
       taxIncluded: false,
       deliveryPlace: 'Shanghai',
+      fulfillment: {
+        sample: { available: true },
+        packaging: { available: true },
+        documents: { available: true },
+      },
       preliminaryPayment: { mode: 'UNCONFIRMED' },
       validUntil: '2099-12-31',
       moq: [100, 500, 1000][i],
