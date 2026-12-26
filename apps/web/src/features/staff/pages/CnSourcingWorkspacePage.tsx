@@ -58,6 +58,7 @@ import {
 } from '../cn-sourcing-api';
 import { openIssues, StaffThread, useThread } from '../StaffThread';
 import { CnSupplierLookup, SupplierOrigin } from './CnSupplierLookup';
+import { CnWarehouse } from './CnWarehouse';
 import { QuoteSource } from './QuoteSource';
 
 interface OptionDraftState {
@@ -733,6 +734,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     if (new URLSearchParams(location.search).has('messageId')) setTool('ask');
   }, [location.key, location.search]);
 
+  const [directory, setDirectory] = useState({ q: '', account: '', page: 1, selected: '' });
   const [provinceRegion, setProvinceRegion] = useState<CnMacroRegion | 'ALL'>('ALL');
   const [priorityOnly, setPriorityOnly] = useState(false);
   const [provinceSearch, setProvinceSearch] = useState('');
@@ -1910,67 +1912,74 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
             )}
             {tool === 'warehouse' && (
               <div className="space-y-2.5">
-                <h3 className="text-sm font-bold text-ink">
-                  {t('cnSourcing.internalMatchesTitle')}
-                </h3>
-                {toolkit.internalWarehouseMatches.length > 0 ? (
-                  <div className="space-y-2.5 text-xs">
-                    {toolkit.internalWarehouseMatches.map((m) => (
-                      <div
-                        key={m.productId}
-                        className="rounded-md border border-line bg-surface-alt/40 p-3"
-                      >
-                        <div className="font-bold text-ink">
-                          {m.nameZh ?? m.nameVi} ({m.nameVi})
-                        </div>
-                        <div className="mt-2 divide-y divide-line rounded border border-line bg-surface">
-                          {m.quotes.map((q) => (
-                            <div
-                              key={q.id}
-                              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
-                            >
-                              <div>
-                                <div className="font-semibold text-ink">
-                                  {q.supplier.legalNameZh}
-                                </div>
-                                <SupplierOrigin supplier={q.supplier} />
-                                <div className="mt-2 text-xs">{t('cnSourcing.quoteOrigin')}</div>
-                                <QuoteSource channel={q.sourceChannel} />
-                                <div className="text-[11px] text-muted">
-                                  {[q.supplier.province, q.supplier.industrialCluster]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-3">
-                                <span className="font-mono font-bold text-teal">
-                                  {q.unitPriceCny ? '¥' + q.unitPriceCny + ' / ' + q.unit : '—'}
-                                </span>
-                                {canEdit ? (
-                                  <Button
-                                    size="sm"
-                                    variant="soft"
-                                    disabled={
-                                      lockSupplier ||
-                                      (isReQuote &&
-                                        optionsDraft.some(
-                                          (o) => o.existingSupplier?.id === q.supplier.id,
-                                        ))
-                                    }
-                                    onClick={() => applyWarehouseSupplierToDraft(q.supplier)}
-                                  >
-                                    {t('cnSourcing.useWarehouseSupplierAction')}
-                                  </Button>
-                                ) : null}
-                              </div>
+                <CnWarehouse state={directory} change={setDirectory} />
+                {!directory.selected && !directory.q && !directory.account && (
+                  <>
+                    <h3 className="text-sm font-bold text-ink">
+                      {t('cnSourcing.internalMatchesTitle')}
+                    </h3>
+                    {toolkit.internalWarehouseMatches.length > 0 ? (
+                      <div className="space-y-2.5 text-xs">
+                        {toolkit.internalWarehouseMatches.map((m) => (
+                          <div
+                            key={m.productId}
+                            className="rounded-md border border-line bg-surface-alt/40 p-3"
+                          >
+                            <div className="font-bold text-ink">
+                              {m.nameZh ?? m.nameVi} ({m.nameVi})
                             </div>
-                          ))}
-                        </div>
+                            <div className="mt-2 divide-y divide-line rounded border border-line bg-surface">
+                              {m.quotes.map((q) => (
+                                <div
+                                  key={q.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                                >
+                                  <div>
+                                    <div className="font-semibold text-ink">
+                                      {q.supplier.legalNameZh}
+                                    </div>
+                                    <SupplierOrigin supplier={q.supplier} />
+                                    <div className="mt-2 text-xs">
+                                      {t('cnSourcing.quoteOrigin')}
+                                    </div>
+                                    <QuoteSource channel={q.sourceChannel} />
+                                    <div className="text-[11px] text-muted">
+                                      {[q.supplier.province, q.supplier.industrialCluster]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-3">
+                                    <span className="font-mono font-bold text-teal">
+                                      {q.unitPriceCny ? '¥' + q.unitPriceCny + ' / ' + q.unit : '—'}
+                                    </span>
+                                    {canEdit ? (
+                                      <Button
+                                        size="sm"
+                                        variant="soft"
+                                        disabled={
+                                          lockSupplier ||
+                                          (isReQuote &&
+                                            optionsDraft.some(
+                                              (o) => o.existingSupplier?.id === q.supplier.id,
+                                            ))
+                                        }
+                                        onClick={() => applyWarehouseSupplierToDraft(q.supplier)}
+                                      >
+                                        {t('cnSourcing.useWarehouseSupplierAction')}
+                                      </Button>
+                                    ) : null}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted">{t('cnSourcing.internalMatchesEmpty')}</p>
+                    ) : (
+                      <p className="text-xs text-muted">{t('cnSourcing.internalMatchesEmpty')}</p>
+                    )}
+                  </>
                 )}
               </div>
             )}

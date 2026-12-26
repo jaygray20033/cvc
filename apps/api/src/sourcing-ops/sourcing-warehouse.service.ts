@@ -31,6 +31,7 @@ import type {
   SupplierDirectoryInput,
 } from './sourcing-warehouse.dto';
 import { recordBatch, staleWrite } from './sourcing-write';
+import { supplierKeywords, supplierLibrary, supplierMediaAllowed } from './supplier-library';
 import { lockActiveTeam } from './team-registry';
 import { warehouseRights } from './warehouse-access';
 import { warehouseWorkbook } from './warehouse-excel';
@@ -316,12 +317,7 @@ export class SourcingWarehouseService {
     if (q.review === 'true') where.identityReviewRequired = true;
     if (q.account === 'linked') where.supplier = { accounts: { some: {} } };
     if (q.account === 'external') where.NOT = { supplier: { is: { accounts: { some: {} } } } };
-    if (q.q)
-      where.OR = [
-        { legalNameZh: { contains: q.q } },
-        { displayNameVi: { contains: q.q } },
-        { unifiedSocialCreditCode: q.q },
-      ];
+    if (q.q) where.OR = await supplierKeywords(this.prisma, q.q);
     if (q.location)
       where.AND = [
         {
@@ -456,6 +452,10 @@ export class SourcingWarehouseService {
         take: limit,
         select: {
           orderNo: true,
+          samples: {
+            orderBy: { requestedAt: 'desc' },
+            select: { sampleNo: true, status: true, requestedAt: true },
+          },
           createdAt: true,
           status: true,
           dealRoom: {
@@ -487,7 +487,8 @@ export class SourcingWarehouseService {
       cancelled,
       active: total - completed - cancelled,
       total,
-      items: orders.map(({ orderNo, createdAt, status, dealRoom }) => ({
+      items: orders.map(({ orderNo, createdAt, status, dealRoom, samples }) => ({
+        samples,
         orderNo,
         createdAt,
         status,
@@ -525,6 +526,12 @@ export class SourcingWarehouseService {
         staff: author.profile?.displayName || authorId,
       })),
     };
+  }
+
+  async media(actor: AccessPayload, id: string, fileId: string) {
+    await this.requireSupplier(actor, id);
+    if (!(await supplierMediaAllowed(this.prisma, id, fileId))) throw new NotFoundException();
+    return fileId;
   }
 
   async supplierDocument(actor: AccessPayload, id: string, kind: 'license' | 'card') {
@@ -603,6 +610,7 @@ export class SourcingWarehouseService {
       select: {
         ...fields.warehouseSupplier.select,
         supplier: accountCounts,
+        internalNotes: true,
         establishedYear: true,
         factoryScale: true,
         certificationsSummary: true,
@@ -623,7 +631,10 @@ export class SourcingWarehouseService {
             validUntil: true,
             sourceChannel: true,
             leadTimeDays: true,
-            warehouseProduct: { select: { id: true, nameVi: true, nameZh: true } },
+            quoteAttachmentFileIds: true,
+            warehouseProduct: {
+              select: { id: true, nameVi: true, nameZh: true, canonicalSpecs: true },
+            },
           },
         },
       },
@@ -651,6 +662,8 @@ export class SourcingWarehouseService {
     const candidate = canLink ? await linkCandidate(this.prisma, id) : null;
     return assertNoCustomerPiiInCnPayload({
       ...mapSupplier(row),
+      assessment: row.internalNotes,
+      library: await supplierLibrary(this.prisma, id, page, limit),
       account: linked ? 'linked' : 'external',
       canLink,
       candidate: candidate
@@ -664,11 +677,15 @@ export class SourcingWarehouseService {
       page,
       limit,
       quoteCount: row._count.quoteHistories,
-      quotes: row.quoteHistories.map((q) => ({
-        ...q,
-        unitPriceCny: q.unitPriceCny.toString(),
-        validUntil: q.validUntil?.toISOString().slice(0, 10) ?? null,
-      })),
+      quotes: row.quoteHistories.map(
+        ({ warehouseProduct: { canonicalSpecs, ...product }, quoteAttachmentFileIds, ...q }) => ({
+          ...q,
+          warehouseProduct: { ...product, specs: parseNormalizedSpecs(canonicalSpecs) },
+          quoteAttachmentFileIds: parseStringArray(quoteAttachmentFileIds),
+          unitPriceCny: q.unitPriceCny.toString(),
+          validUntil: q.validUntil?.toISOString().slice(0, 10) ?? null,
+        }),
+      ),
     });
   }
 

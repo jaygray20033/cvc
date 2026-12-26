@@ -12,6 +12,7 @@ type History = {
   completed: number;
   cancelled: number;
   items: Array<{
+    samples?: { sampleNo: string; requestedAt: string; status: string }[];
     orderNo: string;
     createdAt: string;
     status: OrderStatusCode;
@@ -68,6 +69,13 @@ export function SupplierCooperation({ id }: { id: string }) {
                       o.product?.nameVi ||
                       '—'}
                   </p>
+                  {o.samples?.map((sample) => (
+                    <p key={sample.sampleNo}>
+                      {t('cnLibrary.sample')} · {sample.sampleNo} ·{' '}
+                      {new Date(sample.requestedAt).toLocaleDateString(i18n.language)} ·{' '}
+                      {t('cnLibrary.' + sample.status)}
+                    </p>
+                  ))}
                   {o.guestJoinedAt && (
                     <p className="text-xs text-muted">
                       {t('supplierDirectory.guestJoined')} ·{' '}

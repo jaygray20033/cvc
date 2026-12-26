@@ -410,6 +410,8 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
         if (url.includes('/api/v1/notifications')) {
           return jsonResponse({ items: [], unreadCount: 0, total: 0 });
         }
+        if (url.includes('/api/v1/staff/sourcing-warehouse/suppliers'))
+          return jsonResponse({ items: [], total: 0 });
         if (url.includes('/api/v1/staff/cn-sourcing/suppliers')) {
           return jsonResponse({
             items: [

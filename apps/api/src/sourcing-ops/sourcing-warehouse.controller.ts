@@ -25,6 +25,7 @@ import {
   historyPage,
   type LinkSupplierInput,
   linkSupplierSchema,
+  mediaParams,
   type SourcingWarehouseRequoteInput,
   sourcingWarehouseRequoteSchema,
   type SourcingWarehouseSearchInput,
@@ -163,6 +164,18 @@ export class SourcingWarehouseController {
     @Query(new ZodValidationPipe(historyPage)) query: { page: number; limit: number },
   ) {
     return this.warehouse.supplierProfile(user, params.supplierId, query);
+  }
+
+  @RequireWarehouse('contacts', 'costs')
+  @Get('suppliers/:supplierId/media/:fileId')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Xem tệp gốc thuộc gian hàng, sản phẩm đã duyệt hoặc báo giá của NCC' })
+  async media(
+    @CurrentUser() user: AccessPayload,
+    @Param(new ZodValidationPipe(mediaParams)) params: { supplierId: string; fileId: string },
+  ) {
+    const id = await this.warehouse.media(user, params.supplierId, params.fileId);
+    return this.files.presignAuthorized(user, id);
   }
 
   @RequireWarehouse('contacts')

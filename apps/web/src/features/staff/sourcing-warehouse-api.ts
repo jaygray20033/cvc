@@ -192,8 +192,25 @@ type DirectoryRow = Pick<
     warehouseProduct: { id: string; nameVi: string; nameZh: string | null };
   };
 };
-type SupplierProfile = Omit<SourcingWarehouseSupplier, 'latestQuote' | 'quotes'> & {
+export type SupplierProfile = Omit<SourcingWarehouseSupplier, 'latestQuote' | 'quotes'> & {
   rights: WarehouseRights;
+  assessment: string | null;
+  library: null | {
+    certificates: string | null;
+    videoUrl: string | null;
+    media: { type: string; videoUrl: string | null; fileId: string | null }[];
+    total: number;
+    products: {
+      sku: string;
+      name: string;
+      spec: string | null;
+      certificationInfo: string | null;
+      videoUrl: string | null;
+      specs: { key: string; value: string }[];
+      images: string[];
+      supplierSku: string | null;
+    }[];
+  };
   canLink: boolean;
   candidate: { name: string; companyId: string; creditCode: string } | null;
   account: 'linked' | 'external';
@@ -216,7 +233,15 @@ type SupplierProfile = Omit<SourcingWarehouseSupplier, 'latestQuote' | 'quotes'>
       | 'sourceChannel'
       | 'leadTimeDays'
       | 'validUntil'
-    > & { warehouseProduct: { id: string; nameVi: string; nameZh: string | null } }
+    > & {
+      quoteAttachmentFileIds: string[];
+      warehouseProduct: {
+        id: string;
+        nameVi: string;
+        nameZh: string | null;
+        specs: SourcingWarehouseProductDetailResponse['product']['specifications'];
+      };
+    }
   >;
 };
 export const sourcingWarehouseApi = {

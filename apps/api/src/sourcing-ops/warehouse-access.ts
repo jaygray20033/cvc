@@ -54,6 +54,8 @@ export function maskWarehouse(value: unknown, rights: Rights): unknown {
       if (
         (!rights.contacts && contacts.has(k)) ||
         (!rights.costs && costs.has(k)) ||
+        k === 'assessment' ||
+        k === 'library' ||
         k === 'sourceNote'
       )
         return [k, null];

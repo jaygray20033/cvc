@@ -510,7 +510,13 @@ async function runJourney(withRequests: boolean) {
       await mobile.getByTestId('cn-tool-' + tool).click();
       const panel = cn.page.getByRole('dialog');
       await expect(panel).toBeVisible();
-      if (tool === 'clusters' || tool === 'channels') {
+      if (tool === 'warehouse') {
+        const directory = panel.getByTestId('cn-directory');
+        await directory.getByRole('searchbox').fill(qa.tag);
+        await directory.getByRole('combobox').selectOption('external');
+        await expect(directory.getByRole('searchbox')).toHaveValue(qa.tag);
+      }
+      if (tool === 'clusters' || tool === 'channels' || tool === 'warehouse') {
         expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
           1,
         );
@@ -751,6 +757,24 @@ async function runJourney(withRequests: boolean) {
       options,
     });
     await inspect('CN_QUOTED');
+    await cn.page.reload();
+    if (withRequests) await mobile.locator('button[aria-expanded]').click();
+    await cn.page.getByTestId('cn-tool-warehouse').filter({ visible: true }).first().click();
+    const directory = cn.page.getByTestId('cn-directory');
+    await directory.getByRole('searchbox').fill(qa.tag);
+    await directory.getByRole('button', { name: options[0].legalNameZh, exact: true }).click();
+    await expect(directory.getByRole('heading').first()).toContainText(options[0].legalNameZh);
+    const tabs = directory.locator('button[aria-pressed]');
+    await expect(tabs).toHaveCount(4);
+    for (const index of [1, 2, 3, 0]) {
+      await tabs.nth(index).click();
+      await expect(tabs.nth(index)).toHaveAttribute('aria-pressed', 'true');
+      expect(await directory.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+        1,
+      );
+    }
+    await directory.getByRole('button').first().click();
+    await expect(directory.getByRole('searchbox')).toHaveValue(qa.tag);
     await cn.api(
       task + '/submit-results',
       {

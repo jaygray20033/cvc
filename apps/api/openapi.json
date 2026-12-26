@@ -12338,6 +12338,21 @@
         ]
       }
     },
+    "/staff/sourcing-warehouse/suppliers/{supplierId}/media/{fileId}": {
+      "get": {
+        "operationId": "SourcingWarehouseController_media",
+        "summary": "Xem tệp gốc thuộc gian hàng, sản phẩm đã duyệt hoặc báo giá của NCC",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-sourcing-warehouse"
+        ]
+      }
+    },
     "/staff/sourcing-warehouse/suppliers/{supplierId}/documents/{kind}": {
       "get": {
         "operationId": "SourcingWarehouseController_document",
