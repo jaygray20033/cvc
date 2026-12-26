@@ -40,7 +40,9 @@ async function capture(page: Page, name: string, area = page.locator('main').fir
   });
 }
 
-test('K0.1 current RFQ, files, notifications and one-shot publication', async () => {
+test('K0.1 current RFQ, files, notifications and one-shot publication', () => runJourney(false));
+test('K3.2 multiple internal requests and common block', () => runJourney(true));
+async function runJourney(withRequests: boolean) {
   test.setTimeout(300000);
   expect(process.env.S3_PRESIGN_ENDPOINT).toBe(media);
   expect(process.env.CATALOG_TRANSLATE_PROVIDER).toBe('off');
@@ -505,6 +507,49 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
           }
         : { specMatchStatus: 'MINOR_DIFF', specDiffNotes: i === 1 ? '4000 K' : '24 months' }),
     }));
+    if (withRequests) {
+      await cn.page.setViewportSize({ width: 360, height: 800 });
+      await vn.page.setViewportSize({ width: 360, height: 800 });
+      const groups = ['specs', 'product', 'files', 'notes'];
+      for (const [index, group] of groups.entries()) {
+        await cnChat.locator('select').selectOption(group);
+        await cnChat.locator('textarea').fill('请补充 ' + group);
+        await cnChat.locator('fieldset > button').last().click();
+        await expect(
+          cnChat.getByRole('button', { name: 'REQ-0' + (index + 1), exact: true }),
+        ).toBeVisible();
+      }
+      await expect(vnChat.getByText('Còn 4 yêu cầu')).toBeVisible({ timeout: 25000 });
+      for (const [index, group] of groups.entries()) {
+        const code = 'REQ-0' + (index + 1);
+        await vnChat
+          .locator('li')
+          .filter({ hasText: code })
+          .getByRole('button', { name: 'Mở nhóm chỉnh sửa' })
+          .click();
+        const panel = workspace.locator(
+          '[data-pair="' + (group === 'notes' ? 'files' : group) + '"]',
+        );
+        await expect(panel).toContainText(code);
+        if (group === 'specs' || group === 'product')
+          await expect(panel.locator('input:enabled').first()).toBeFocused();
+        if (group === 'notes') await expect(panel.locator('textarea')).toBeFocused();
+        if (group === 'files') await expect(panel).toBeFocused();
+        await panel.getByRole('button', { name: 'Hủy', exact: true }).click();
+        await workspace.getByRole('tab', { name: /Trao đổi nội bộ/ }).click();
+      }
+      await cn.api(
+        task + '/submit-results',
+        {
+          expectedVersion: (await cn.api<{ task: { version: string } }>(task)).task.version,
+          sourcingChannelsUsed: sources,
+          options,
+        },
+        409,
+      );
+      await inspect('CN_ACCEPTED');
+      return;
+    }
     await cn.api(task + '/submit-results', {
       expectedVersion: (await cn.api<{ task: { version: string } }>(task)).task.version,
       sourcingChannelsUsed: sources,
@@ -627,4 +672,4 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', async ()
       await browser.close();
     }
   }
-});
+}

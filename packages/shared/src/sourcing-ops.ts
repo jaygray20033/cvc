@@ -307,3 +307,10 @@ export const FORBIDDEN_SUPPLIER_INTERNAL_KEYS_FOR_BUYER = [
   'internalNotes',
   'warehouseSupplier',
 ] as const;
+
+export const SUPPLEMENT_GROUPS = ['product', 'specs', 'files', 'notes'] as const;
+export type SupplementGroup = (typeof SUPPLEMENT_GROUPS)[number];
+export function hasSupplementDetail(body: string) {
+  const content = body.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '');
+  return [...content].length >= 2 && /\p{L}/u.test(content);
+}

@@ -64,3 +64,70 @@ it('keeps text and approved attachment on lost response and retries with the sam
   view.unmount();
   client.clear();
 });
+it('distinguishes CN requests from normal messages and clears the group after sending', async () => {
+  const api = vi.mocked(apiRequest);
+  api.mockReset();
+  const data = { side: 'CN', messages: [], canSend: true, canRequest: true, files: [] };
+  api.mockResolvedValue(data);
+  const client = new QueryClient();
+  const view = render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <StaffThread task="t2" />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  const select = await screen.findByRole('combobox');
+  expect(select).toHaveValue('');
+  expect(screen.getAllByRole('option')).toHaveLength(5);
+  fireEvent.change(select, { target: { value: 'specs' } });
+  const input = screen.getByRole('textbox');
+  fireEvent.change(input, { target: { value: '?!' } });
+  const submit = view.container.querySelector('fieldset > button')!;
+  expect(submit).toBeDisabled();
+  fireEvent.change(input, { target: { value: '请确认灯座' } });
+  api.mockResolvedValueOnce({ id: 'm2' });
+  fireEvent.click(submit);
+  await waitFor(() => expect(select).toHaveValue(''));
+  expect(api).toHaveBeenCalledWith(
+    '/api/v1/staff/sourcing-thread/t2',
+    expect.objectContaining({
+      body: expect.objectContaining({ group: 'specs', body: '请确认灯座' }),
+    }),
+  );
+  view.unmount();
+  client.clear();
+});
+it('keeps incomplete requests distinct from unread messages and opens the requested group', async () => {
+  const api = vi.mocked(apiRequest);
+  api.mockReset();
+  const messages = ['files', 'notes', 'product', 'specs'].map((group, i) => ({
+    id: 'm' + i,
+    speaker: 'CN',
+    threadName: 'Li',
+    threadTeam: 'CN01',
+    occurredAt: '2026-12-26T03:30:00Z',
+    body: '请补充' + group,
+    attachments: [],
+    seenAt: '2026-12-26T03:33:00Z',
+    issue: { group, code: 'REQ-0' + (i + 1), replied: i >= 2, corrected: i === 3 },
+  }));
+  api.mockResolvedValue({ side: 'VN', messages, files: [], canSend: true, canRequest: false });
+  const client = new QueryClient(),
+    edit = vi.fn();
+  const view = render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <StaffThread task="t3" request="r3" onEdit={edit} />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  await screen.findByText('Còn 3 yêu cầu');
+  expect(screen.queryByRole('combobox')).toBeNull();
+  const buttons = screen.getAllByRole('button', { name: 'Mở nhóm chỉnh sửa' });
+  expect(buttons).toHaveLength(3);
+  fireEvent.click(buttons[1]);
+  expect(edit).toHaveBeenCalledWith(messages[1].issue, messages[1].body);
+  view.unmount();
+  client.clear();
+});

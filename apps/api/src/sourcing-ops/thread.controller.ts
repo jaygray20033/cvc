@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { Role } from '@cvc/shared';
+import { hasSupplementDetail, Role, SUPPLEMENT_GROUPS } from '@cvc/shared';
 import {
   Body,
   ConflictException,
@@ -31,11 +31,16 @@ import { VnIntakeService } from './vn-intake.service';
 
 const send = z
   .object({
+    group: z.enum(SUPPLEMENT_GROUPS).optional(),
     clientKey: z.string().uuid(),
     body: z.string().trim().min(1).max(2000),
     attachments: z.array(z.string().min(1).max(191)).max(10),
   })
-  .strict();
+  .strict()
+  .refine((input) => !input.group || hasSupplementDetail(input.body), {
+    path: ['body'],
+    message: 'Cần mô tả cụ thể nội dung bổ sung.',
+  });
 type Db = Prisma.TransactionClient;
 
 async function allowedFiles(db: Db, requestId: string, taskId: string) {
@@ -80,6 +85,7 @@ export class ThreadController {
     const task = await db.cnSourcingTask.findFirst({
       where: { id: taskId, request: { deletedAt: null } },
       select: {
+        completedAt: true,
         teamCode: true,
         requestId: true,
         acceptedByCnUserId: true,
@@ -120,12 +126,17 @@ export class ThreadController {
       side,
       scope,
       recipient,
+      canRequest: side === 'CN' && !!cn && !task.completedAt,
       canSend: !!recipient && ['OPEN', 'QUOTED'].includes(request.status),
     };
   }
   @Get()
   async list(@CurrentUser() user: AccessPayload, @Param('taskId') taskId: string) {
-    const { scope, requestId, side, canSend } = await this.access(this.db, user, taskId);
+    const { scope, requestId, side, canSend, canRequest } = await this.access(
+      this.db,
+      user,
+      taskId,
+    );
     const files = await allowedFiles(this.db, requestId, taskId);
     const rows = await this.db.sourcingMessage.findMany({
       where: scope,
@@ -137,6 +148,7 @@ export class ThreadController {
         body: true,
         occurredAt: true,
         seenAt: true,
+        question: { select: { id: true, field: true, replyId: true, correctedInId: true } },
         files: { select: { fileId: true } },
       },
       orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
@@ -144,8 +156,17 @@ export class ThreadController {
     return {
       side,
       canSend,
+      canRequest: canSend && canRequest,
       files: files.map((f) => ({ id: f.id, kind: f.kind })),
-      messages: rows.map(({ files: links, ...row }) => ({
+      messages: rows.map(({ files: links, question, ...row }) => ({
+        issue: question
+          ? {
+              code: question.id,
+              group: question.field,
+              replied: !!question.replyId,
+              corrected: !!question.correctedInId,
+            }
+          : null,
         ...row,
         attachments: links.map((l) => files.find((f) => f.fileId === l.fileId)?.id ?? null),
       })),
@@ -164,11 +185,8 @@ export class ThreadController {
       .slice(0, 40);
     const deliver = await this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM cn_sourcing_tasks WHERE id=${taskId} FOR UPDATE`;
-      const { scope, side, recipient, request, requestId, canSend, teamCode } = await this.access(
-        tx,
-        user,
-        taskId,
-      );
+      const { scope, side, recipient, request, requestId, canSend, canRequest, teamCode } =
+        await this.access(tx, user, taskId);
       if (!canSend || !recipient) throw new ForbiddenException();
       this.vn.assertNoExactCustomerPiiLeakedToCnFields([input.body], request);
       assertPiiFreeNotesForCn(input.body);
@@ -177,10 +195,11 @@ export class ThreadController {
       if (files.length !== input.attachments.length) throw new ForbiddenException();
       const existing = await tx.sourcingMessage.findFirst({
         where: { ...scope, id },
-        include: { files: true },
+        include: { files: true, question: { select: { field: true } } },
       });
       if (existing) {
         if (
+          existing.question?.field !== input.group ||
           existing.body !== input.body ||
           files.length !== existing.files.length ||
           files.some((f) => !existing.files.some((l) => l.fileId === f.fileId))
@@ -188,6 +207,7 @@ export class ThreadController {
           throw new ConflictException();
         return;
       }
+      if (input.group && !canRequest) throw new ForbiddenException();
       const sender = await tx.user.findUniqueOrThrow({
         where: { id: user.sub },
         select: { profile: { select: { displayName: true } } },
@@ -209,6 +229,22 @@ export class ThreadController {
           occurredAt: new Date(),
         },
       });
+      if (input.group) {
+        // Per-request numbering under the same lock as batch publication.
+        await tx.$queryRaw`SELECT requestId FROM sourcing_lifecycles WHERE requestId=${requestId} FOR UPDATE`;
+        const last = await tx.$queryRaw<
+          { id: string }[]
+        >`SELECT id FROM sourcing_issues WHERE requestId=${requestId} AND id REGEXP '^REQ-[0-9]+$' ORDER BY LENGTH(id) DESC,id DESC LIMIT 1 FOR UPDATE`;
+        const number = last.length ? Number(last[0].id.slice(4)) + 1 : 1;
+        await tx.sourcingIssue.create({
+          data: {
+            requestId,
+            id: 'REQ-' + String(number).padStart(2, '0'),
+            field: input.group,
+            questionId: id,
+          },
+        });
+      }
       for (const f of files)
         await tx.sourcingMessageFile.create({
           data: { messageId: id, requestId, fileId: f.fileId },

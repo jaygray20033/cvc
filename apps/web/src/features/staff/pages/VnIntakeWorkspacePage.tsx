@@ -822,6 +822,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
 
   const [expectedVersion, setVersion] = useState('');
   type Group = 'product' | 'demand' | 'specs' | 'files';
+  const [editingRequest, setEditingRequest] = useState<{ code: string; body: string } | null>(null);
   const [draft, setDraft] = useState<{ group: Group; undo: () => void; initial: string } | null>(
     null,
   );
@@ -924,7 +925,8 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
         return { internalNotesForCn: p.internalNotesForCn };
     }
   };
-  const startGroup = (group: Group) =>
+  const startGroup = (group: Group, issue: { code: string; body: string } | null = null) => {
+    setEditingRequest(issue);
     setDraft({
       group,
       initial: JSON.stringify(groupPayload(group)),
@@ -941,6 +943,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
         setDraft(null);
       },
     });
+  };
   const groupSave = useMutation({
     mutationFn: async (group: Group) =>
       vnIntakeApi.updateSheet(requestId, {
@@ -1278,6 +1281,11 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
             : hasClientPiiInNotes;
     return (
       <div className="flex flex-wrap justify-end gap-2">
+        {draft?.group === group && editingRequest && (
+          <p className="w-full rounded-md bg-teal/10 p-2 text-sm [overflow-wrap:anywhere]">
+            <strong>{editingRequest.code}</strong> · {editingRequest.body}
+          </p>
+        )}
         {draft?.group === group ? (
           <>
             <Button size="sm" variant="secondary" disabled={busy} onClick={draft.undo}>
@@ -1744,6 +1752,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                       <Button
                         size="sm"
                         variant="ghost"
+                        data-add-spec
                         onClick={() =>
                           setNormSpecs((prev) => [
                             ...prev,
@@ -1855,7 +1864,11 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                 </div>
               </section>
             </div>
-            <div data-pair="files" className="grid min-w-0 gap-2 lg:grid-cols-2 lg:gap-4">
+            <div
+              tabIndex={-1}
+              data-pair="files"
+              className="grid min-w-0 gap-2 lg:grid-cols-2 lg:gap-4"
+            >
               <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface-alt/40 p-4 text-sm">
                 <div className="text-xs">
                   <div>
@@ -2319,6 +2332,31 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   task={activeTask.id}
                   request={requestId}
                   active={tab === 'discussionTab'}
+                  editBlocked={busy || !!draft}
+                  onEdit={
+                    canEdit
+                      ? ({ group, code }, body) => {
+                          const pair = group === 'notes' ? 'files' : group;
+                          setTab('requestTab');
+                          startGroup(pair, { code, body });
+                          requestAnimationFrame(() => {
+                            const panel = document.querySelector<HTMLElement>(
+                              '[data-pair="' + pair + '"]',
+                            );
+                            const target =
+                              group === 'notes'
+                                ? panel?.querySelector('textarea')
+                                : group === 'files'
+                                  ? panel
+                                  : (panel?.querySelector<HTMLElement>(
+                                      'input:not(:disabled),select:not(:disabled)',
+                                    ) ?? panel?.querySelector<HTMLElement>('[data-add-spec]'));
+                            (target ?? panel)?.focus({ preventScroll: true });
+                            (target ?? panel)?.scrollIntoView?.({ block: 'center' });
+                          });
+                        }
+                      : undefined
+                  }
                 />
               )}
               {messages.length ? (

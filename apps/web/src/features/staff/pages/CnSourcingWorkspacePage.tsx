@@ -56,7 +56,7 @@ import {
   type CnSupplierOptionSubmissionPayload,
   type CnWarehouseSupplierOption,
 } from '../cn-sourcing-api';
-import { StaffThread } from '../StaffThread';
+import { openIssues, StaffThread, useThread } from '../StaffThread';
 import { CnSupplierLookup, SupplierOrigin } from './CnSupplierLookup';
 import { QuoteSource } from './QuoteSource';
 
@@ -1018,6 +1018,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       : original;
   const toolkit = detail?.toolkit;
   const canEdit = detail?.viewerContext.canEdit ?? false;
+  const thread = useThread(
+    detail?.viewerContext.isAcceptedByMe || detail?.viewerContext.isLeadOrAdmin
+      ? taskId
+      : undefined,
+  );
+  const unresolved = openIssues(thread.data).length;
   const isReQuote = !!task?.reQuoteSuppliers?.length;
   const lockSupplier = !canEdit || uploadingKey !== null || submitResultsMutation.isPending;
 
@@ -2469,11 +2475,13 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           <Button
                             variant="primary"
                             icon="check"
-                            disabled={uploadingKey !== null}
+                            disabled={uploadingKey !== null || unresolved > 0}
                             loading={submitResultsMutation.isPending}
                             onClick={() => submitResultsMutation.mutate()}
                           >
-                            {t('cnSourcing.submitResultsAction')}
+                            {unresolved
+                              ? t('thread.open', { count: unresolved })
+                              : t('cnSourcing.submitResultsAction')}
                           </Button>
                         </div>
                       ) : null}

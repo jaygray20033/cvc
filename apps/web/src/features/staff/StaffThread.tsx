@@ -1,3 +1,4 @@
+import { hasSupplementDetail, SUPPLEMENT_GROUPS, type SupplementGroup } from '@cvc/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +7,10 @@ import { useLocation } from 'react-router-dom';
 import { FilePreview } from '@/features/shared/FilePreview';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
 
+type Issue = { code: string; group: SupplementGroup; replied: boolean; corrected: boolean };
+type EditRequest = { onEdit?: (issue: Issue, body: string) => void; editBlocked?: boolean };
 type Message = {
+  issue?: Issue | null;
   id: string;
   speaker: string;
   threadName: string;
@@ -17,6 +21,7 @@ type Message = {
   attachments: (string | null)[];
 };
 type Thread = {
+  canRequest?: boolean;
   side: string;
   canSend: boolean;
   messages: Message[];
@@ -36,9 +41,18 @@ export function useThread(task: string | undefined) {
   });
 }
 const unread = (data: Thread) => data.messages.filter((m) => !m.seenAt && m.speaker !== data.side);
+export const openIssues = (data?: Thread) =>
+  data?.messages.filter((m) => m.issue && (!m.issue.corrected || !m.issue.replied)) ?? [];
 export function ThreadCount({ task }: { task: string }) {
   const { data, error } = useThread(task);
-  return <>{data && !error ? unread(data).length : 0}</>;
+  const { t } = useTranslation();
+  const count = error ? 0 : openIssues(data).length;
+  return (
+    <>
+      {data && !error ? unread(data).length : 0}
+      {count > 0 && <span className="ml-2 text-warning">{t('thread.open', { count })}</span>}
+    </>
+  );
 }
 function Line({
   m,
@@ -47,7 +61,9 @@ function Line({
   download,
   files,
   refresh,
-}: {
+  onEdit,
+  editBlocked,
+}: EditRequest & {
   m: Message;
   url: string;
   own: boolean;
@@ -91,6 +107,24 @@ function Line({
         </strong>
         <time>{new Date(m.occurredAt).toLocaleString(i18n.language)}</time>
       </div>
+      {m.issue && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface p-2">
+          <strong className="text-teal">
+            {m.issue.code} · {t('thread.' + m.issue.group)}
+          </strong>
+          <span>{t(m.issue.corrected && m.issue.replied ? 'thread.done' : 'thread.pending')}</span>
+          {onEdit && (!m.issue.corrected || !m.issue.replied) && (
+            <button
+              type="button"
+              className="rounded-md border border-teal px-3 py-2 text-teal disabled:opacity-60"
+              disabled={editBlocked}
+              onClick={() => m.issue && onEdit(m.issue, m.body)}
+            >
+              {t(editBlocked ? 'thread.busy' : 'thread.edit')}
+            </button>
+          )}
+        </div>
+      )}
       <p className="my-2 whitespace-pre-wrap">{m.body}</p>
       {m.attachments.map((id, i) =>
         id ? (
@@ -125,7 +159,9 @@ export function StaffThread({
   task,
   request,
   active = true,
-}: {
+  onEdit,
+  editBlocked,
+}: EditRequest & {
   task: string;
   request?: string;
   active?: boolean;
@@ -134,6 +170,7 @@ export function StaffThread({
   const location = useLocation();
   const { data, error, refetch } = useThread(task);
   const [showFiles, setShowFiles] = useState(false);
+  const [group, changeGroup] = useState<SupplementGroup | ''>('');
   const [body, setBody] = useState('');
   const [attachments, select] = useState<string[]>([]);
   const key = useRef('');
@@ -143,10 +180,16 @@ export function StaffThread({
       key.current ||= crypto.randomUUID();
       return apiRequest<{ id: string }>(url, {
         method: 'POST',
-        body: { body: body.trim(), attachments, clientKey: key.current },
+        body: {
+          body: body.trim(),
+          attachments,
+          clientKey: key.current,
+          ...(group ? { group } : {}),
+        },
       });
     },
     onSuccess: async (result) => {
+      changeGroup('');
       setBody('');
       select([]);
       key.current = '';
@@ -199,6 +242,21 @@ export function StaffThread({
       >
         {t('thread.title')} ({pending.length})
       </button>
+      {openIssues(data).length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line p-2">
+          <strong>{t('thread.open', { count: openIssues(data).length })}</strong>
+          {openIssues(data).map((m) => (
+            <button
+              type="button"
+              key={m.id}
+              className="rounded-md bg-teal/10 px-2 py-1.5 font-semibold text-teal"
+              onClick={() => document.getElementById('msg-' + m.id)?.focus()}
+            >
+              {m.issue?.code}
+            </button>
+          ))}
+        </div>
+      )}
       {data.messages.length ? (
         <ol className="max-h-96 space-y-3 overflow-y-auto p-1">
           {data.messages.map((m) => (
@@ -210,6 +268,8 @@ export function StaffThread({
               url={url}
               download={download}
               refresh={refetch}
+              onEdit={onEdit}
+              editBlocked={editBlocked}
             />
           ))}
         </ol>
@@ -218,6 +278,27 @@ export function StaffThread({
       )}
       {data.canSend ? (
         <fieldset disabled={send.isPending} className="min-w-0 space-y-2">
+          {data.canRequest && (
+            <label className="block font-semibold">
+              {t('thread.kind')}
+              <select
+                className="mt-1 w-full rounded-lg border border-line bg-surface p-2 font-normal"
+                value={group}
+                onChange={(e) => {
+                  key.current = '';
+                  changeGroup(SUPPLEMENT_GROUPS.find((g) => g === e.target.value) ?? '');
+                }}
+              >
+                <option value="">{t('thread.normal')}</option>
+                {SUPPLEMENT_GROUPS.map((g) => (
+                  <option key={g} value={g}>
+                    {t('thread.request')} · {t('thread.' + g)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {group && <p className="text-xs text-muted">{t('thread.detail')}</p>}
           <textarea
             aria-label={t('thread.title')}
             maxLength={2000}
@@ -274,10 +355,14 @@ export function StaffThread({
           <button
             type="button"
             className="rounded-lg bg-teal px-4 py-2 text-white disabled:opacity-50"
-            disabled={!body.trim() || send.isPending}
+            disabled={
+              !body.trim() ||
+              send.isPending ||
+              (!!group && (!data.canRequest || !hasSupplementDetail(body)))
+            }
             onClick={() => send.mutate()}
           >
-            {t(send.error ? 'thread.retry' : 'thread.send')}
+            {t(send.error ? 'thread.retry' : group ? 'thread.request' : 'thread.send')}
           </button>
         </fieldset>
       ) : (
