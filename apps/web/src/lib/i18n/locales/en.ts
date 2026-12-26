@@ -3346,7 +3346,24 @@ export const en: TranslationShape = {
     handoffNoCustomerPiiConfirm:
       '0 Customer PII fields present (Phone / Zalo / Email / Company = Stripped)',
   },
+  cnComparison: {
+    internal: 'Internal only · China and Vietnam teams',
+    baseline: 'Compare against',
+    unitDelta: 'Unit price difference',
+    totalDelta: 'Total difference',
+    hint: 'Unit prices require matching units. Totals also require equal quantities. Check taxes and delivery locations.',
+    channels: 'Channels searched',
+    files: 'Attachments',
+    print: 'Print internal copy',
+    back: 'Back to editing',
+    none: 'No data yet',
+    different: 'Differs from request',
+    total: 'Goods total',
+    original: 'Original quote',
+    edit: 'Select a cell to edit that field.',
+  },
   desk: {
+    compare: 'Compare offers',
     ready: 'Ready for handoff',
     sheet: 'Buyer request',
     target: 'Target unit price (reference)',
@@ -3362,7 +3379,7 @@ export const en: TranslationShape = {
     source: 'Source',
     price: 'Price and quantity',
     match: 'Specification check',
-    preview: 'Preview',
+    preview: 'Handoff preview',
   },
   cnSourcing: {
     pageEyebrow: 'CHINA SOURCING CENTER · SPECIALIZED INDUSTRY TEAMS',

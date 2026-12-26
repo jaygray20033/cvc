@@ -116,6 +116,7 @@ export function CnVerificationPanel({
           <label key={key}>
             {t('cnReview.' + key)}
             <textarea
+              data-entry={'review-' + key}
               className="block w-full rounded-md border border-line p-2"
               maxLength={2000}
               value={review[key] ?? ''}

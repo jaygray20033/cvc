@@ -14,14 +14,14 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | [K2](#k2) | Sales Việt Nam tiếp nhận và chuyển phiếu    |           6/6 |
 | [K3](#k3) | Trao đổi VN ↔ TQ và bổ sung phiếu           |           4/4 |
 | [K4](#k4) | Không gian làm việc và công cụ tìm nguồn TQ |           6/6 |
-| [K5](#k5) | Từng phương án TQ và bàn giao về Việt Nam   |          8/11 |
+| [K5](#k5) | Từng phương án TQ và bàn giao về Việt Nam   |          9/11 |
 | [K6](#k6) | Sales VN kiểm tra và duyệt từng NCC         |           0/5 |
 | [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           0/6 |
 | [K8](#k8) | Phía khách, thông báo và tương thích        |           0/4 |
 | [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           0/4 |
-| **Tổng**  | **10 nhóm**                                 |     **32/54** |
+| **Tổng**  | **10 nhóm**                                 |     **33/54** |
 
-**Đã hoàn thành K5.8. Tiếp theo là K5.9.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
+**Đã hoàn thành K5.9. Tiếp theo là K5.10.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
 
 - **P0** — Phải có để luồng chính chạy đúng, bảo vệ dữ liệu và tránh gửi nhầm.
 - **P1** — Hoàn thiện công cụ, giao diện và vận hành. Vẫn thuộc phạm vi nghiệm thu.
@@ -133,7 +133,7 @@ Chủ dự án xác nhận 8/8 ngày 24/12/2026. Xem [bảng quyền, ngoại l�
 - [x] **K5.6 · P0 · C — Mẫu, đóng gói và chứng từ** (TQ 16). Trả lời riêng từng mục đáp ứng hoặc không. Nếu không đáp ứng thì yêu cầu lý do và giải pháp thay thế. Thử 2 bóng mẫu, yêu cầu 100 cái/thùng nhưng chỉ đáp ứng 50 cái/thùng × 200 thùng. Phí mẫu không âm. Hỗ trợ logo, OEM, bảo hành và tệp báo giá gốc PDF, Excel, ảnh chỉ dùng nội bộ. [Áp dụng Q6](#chot). [Biên bản kiểm thử](docs/k5-6-cn-fulfillment.md).
 - [x] **K5.7 · P0 · D — Sáu xác nhận thủ công** (TQ 17). Gồm đã liên hệ, pháp lý, giá và MOQ, thông số, năng lực cung ứng, điều kiện sơ bộ. Sửa liên hệ, mã, giá hoặc bậc giá bỏ dấu tương ứng. Đổi lượng kiểm tra lại giá và năng lực. Đổi thông số kiểm tra lại B và D. Sửa ngày sản xuất, giao, thanh toán, mẫu hoặc đóng gói bỏ dấu điều kiện. Giữ mục không liên quan và NCC khác. Tách ưu điểm, hạn chế, lưu ý, nhận xét từng NCC khỏi ghi chú bàn giao chung. [Biên bản kiểm thử](docs/k5-7-cn-verification.md).
 - [x] **K5.8 · P0 · Tính tiến độ và điều hướng lỗi** (TQ 18). Mỗi phần A, B, C, D chỉ cộng 25% khi toàn phần hợp lệ. D đạt 3/6 vẫn cộng 0%. Tính lại ngay khi sửa ở giao diện và kiểm tra lại phía máy chủ. Bấm mục thiếu mở đúng thẻ, đúng trường. Một NCC 50% không chặn NCC khác đã đạt 100%. [Áp dụng Q8](#chot). [Biên bản kiểm thử](docs/k5-8-cn-progress.md).
-- [ ] **K5.9 · P1 · So sánh và xem trước nội bộ** (TQ 21–22). So sánh song song giá đơn vị, tổng, chênh lệch, thông số khác, MOQ, giao, số ngày, ưu nhược điểm. Bấm trở lại đúng phần sửa. Không tự chọn giá rẻ nhất. Bản xem trước và bản in nội bộ có các phương án, kênh đã tìm, tệp và ghi chú bàn giao. Trở lại sửa không mất dữ liệu và không lộ cho NCC hoặc khách.
+- [x] **K5.9 · P1 · So sánh và xem trước nội bộ** (TQ 21–22). So sánh song song giá đơn vị, tổng, chênh lệch, thông số khác, MOQ, giao, số ngày, ưu nhược điểm. Bấm trở lại đúng phần sửa. Không tự chọn giá rẻ nhất. Bản xem trước và bản in nội bộ có các phương án, kênh đã tìm, tệp và ghi chú bàn giao. Trở lại sửa không mất dữ liệu và không lộ cho NCC hoặc khách. [Biên bản kiểm thử](docs/k5-9-cn-comparison.md).
 - [ ] **K5.10 · P0 · Gửi từng đợt về VN và tích lũy kho** (TQ 23–24). Cho chọn riêng phương án đủ điều kiện, hiển thị bản xác nhận đúng tập chọn. Gửi 3/5 thì hai thẻ thiếu tiếp tục nhập được, có nhãn phân biệt đã gửi. VN chỉ nhận đúng phương án của từng đợt. Lưu đúng một lần hồ sơ, sản phẩm và lịch sử giá theo thời điểm, truy được nguồn và người tìm. Không ghi đè lần trước, không tự đăng ký tài khoản cho NCC ngoài hệ thống. [Áp dụng Q7, Q8](#chot).
 - [ ] **K5.11 · P0 · TQ sửa sau bàn giao** (TQ 26, VN 26–28, 34–35). Mở đúng NCC và trường VN yêu cầu, trả lời gắn với yêu cầu, sửa dữ liệu, xác minh lại mục D liên quan, xem chênh lệch rồi xác nhận phiên bản mới. Nếu TQ chủ động cập nhật, ghi lý do và cũng qua kiểm tra. Thử bảo hành 12 → 30 tháng. Giữ giá và bản cũ để so, báo đúng Sales, không tự cập nhật bản khách. [Áp dụng Q7, Q8](#chot).
 
@@ -241,5 +241,6 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 27/12/2026 | K5.6 | Codex | Đạt | [86/86 ca API và nghiệp vụ, 17/17 ca giao diện, MySQL riêng](docs/k5-6-cn-fulfillment.md) | feat/k5-6-cn-fulfillment · tiếp theo K5.7 |
 | 27/12/2026 | K5.7 | Codex | Đạt | [95/95 ca API và nghiệp vụ, 39/39 ca giao diện, MySQL riêng](docs/k5-7-cn-verification.md) | feat/k5-7-cn-verification · tiếp theo K5.8 |
 | 27/12/2026 | K5.8 | Codex | Đạt | [96/96 ca API và nghiệp vụ, 48/48 ca giao diện, MySQL riêng](docs/k5-8-cn-progress.md) | feat/k5-8-cn-progress · tiếp theo K5.9 |
+| 27/12/2026 | K5.9 | Codex | Đạt | [96/96 ca API và nghiệp vụ, 51/51 ca giao diện, Chromium 360 px và PDF A4, MySQL riêng](docs/k5-9-cn-comparison.md) | feat/k5-9-cn-comparison · tiếp theo K5.10 |
 
 **Điều kiện tick** — Đạt tiêu chí của mã, có bằng chứng và đã xử lý điểm cần chốt liên quan. Với mã triển khai, chạy lint, typecheck và test liên quan trong Docker, cập nhật tài liệu nếu đổi API hoặc dữ liệu, ghi commit riêng kèm mã. Với mã phân tích hoặc nghiệm thu, gắn biên bản hoặc kết quả đối chiếu. Ghi riêng mốc lên production sau khi triển khai và kiểm tra thực tế.

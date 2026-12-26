@@ -25,3 +25,21 @@ export function evaluatePricing(
       : null;
   return { ...checkCnPricing(input), input, total };
 }
+
+type Pricing = ReturnType<typeof evaluatePricing>;
+export function cnDifferences(current: Pricing, base: Pricing) {
+  const comparable =
+    !!current.input.unit &&
+    current.input.unit === base.input.unit &&
+    isCnQuotePrice(current.input.unitPriceCny) &&
+    isCnQuotePrice(base.input.unitPriceCny);
+  return {
+    unit: comparable
+      ? new QuoteDecimal(current.input.unitPriceCny).minus(base.input.unitPriceCny).toFixed()
+      : null,
+    total:
+      comparable && current.input.quantity === base.input.quantity && current.total && base.total
+        ? new QuoteDecimal(current.total).minus(base.total).toFixed()
+        : null,
+  };
+}

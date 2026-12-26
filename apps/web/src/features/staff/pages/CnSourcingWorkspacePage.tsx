@@ -71,6 +71,7 @@ import {
 } from '../cn-sourcing-api';
 import { openIssues, StaffThread, useThread } from '../StaffThread';
 import { CnFulfillmentPanel, CnFulfillmentSummary } from './CnFulfillmentPanel';
+import { CnHandoff } from './CnHandoff';
 import { CnIdentity, useIdentityChecks } from './CnIdentity';
 import { CnProductPanel, evaluateProduct } from './CnProductPanel';
 import { CnProgressLinks } from './CnProgress';
@@ -1311,7 +1312,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     setRemoving('');
     selectCard(kept[Math.min(removeEntry.index, kept.length - 1)].uid);
   };
-  const comparison = (preview = false) => (
+  const progressList = (
     <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
       {entries.map(({ opt, index, name, price, progress, percent }) => (
         <section key={opt.uid} className="rounded-lg border border-line bg-surface p-3">
@@ -1326,26 +1327,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           <p className="mt-1 font-mono text-sm">
             <span data-testid="cn-price">{price}</span> · {opt.quantityRaw || '—'} {opt.unit}
           </p>
-          {preview && (
-            <div className="mt-2 space-y-1 text-sm">
-              <p>
-                {opt.sourceChannel || '—'} · MOQ {opt.moqRaw || '—'} · {opt.incoterms}
-              </p>
-              <p>
-                {opt.product?.confirmed
-                  ? t('cnSourcing.specMatch' + opt.specMatchStatus)
-                  : t('cnProduct.missing')}{' '}
-                {opt.specDiffNotes}
-              </p>
-              <p>{opt.warrantyTerms}</p>
-              <CnReviewSummary review={opt.manualReview} />
-            </div>
-          )}
+
           <CnProgressLinks
             progress={progress}
             rows={original?.specifications ?? []}
             blocked={unresolved > 0}
-            jump={(field) => (preview ? selectCard(opt.uid, field) : jump(opt.uid, field))}
+            jump={(field) => jump(opt.uid, field)}
           />
         </section>
       ))}
@@ -1631,7 +1618,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
             open={!!tool}
             title={tool ? t('desk.' + tool) : ''}
             onClose={closeTool}
-            maxWidthClass="max-w-4xl"
+            maxWidthClass={tool === 'compare' ? 'max-w-6xl' : 'max-w-4xl'}
           >
             {tool === 'sheet' && (
               <>
@@ -2261,14 +2248,20 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                 )}
               </div>
             )}
-            {tool === 'preview' && (
-              <>
-                <p className="mb-3 font-semibold">
-                  {task.requestNo} · {req.productNameVi}
-                </p>
-                {comparison(true)}
-                <p className="mt-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{resultNotes}</p>
-              </>
+            {(tool === 'preview' || tool === 'compare') && canEdit && !task.draftLocked && (
+              <CnHandoff
+                preview={tool === 'preview'}
+                entries={entries}
+                rows={original?.specifications ?? []}
+                channels={checkedChannels}
+                notes={resultNotes}
+                request={[task.requestNo, req.productNameZh || req.productNameVi]
+                  .filter(Boolean)
+                  .join(' · ')}
+                blocked={unresolved > 0}
+                edit={selectCard}
+                close={closeTool}
+              />
             )}
           </Modal>
           <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[9rem_minmax(0,1fr)_14rem] 2xl:grid-cols-[10.5rem_minmax(0,1fr)_16rem]">
@@ -3252,7 +3245,17 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               className="min-w-0 space-y-2 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto"
             >
               <h3 className="font-bold">{t('desk.progress')}</h3>
-              {comparison()}
+              {canEdit && !task.draftLocked && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  data-testid="cn-compare"
+                  onClick={() => openTool('compare')}
+                >
+                  {t('desk.compare')}
+                </Button>
+              )}
+              {progressList}
             </aside>
             <footer className="space-y-3 rounded-xl border border-line bg-surface p-3 shadow-card xl:col-span-full">
               {canEdit ? (
@@ -3271,6 +3274,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                   </Button>
                   <Button
                     variant="secondary"
+                    disabled={!!task.draftLocked}
                     onClick={() => openTool('preview')}
                     data-testid="cn-preview"
                   >

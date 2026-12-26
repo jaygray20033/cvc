@@ -1,0 +1,36 @@
+@media print {
+  /* Flatten the modal and scroll containers, keeping only the internal report. */
+  body:has(.cn-handoff-paper),
+  body:has(.cn-handoff-paper) *:has(.cn-handoff-paper) {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+    position: static !important;
+    background: white !important;
+    transform: none !important;
+  }
+  body:has(.cn-handoff-paper) *:has(.cn-handoff-paper) {
+    display: contents !important;
+  }
+  body:has(.cn-handoff-paper)
+    *:not(:has(.cn-handoff-paper), .cn-handoff-paper, .cn-handoff-paper *) {
+    display: none !important;
+  }
+  .cn-handoff-paper {
+    color: black;
+    font-size: 10pt;
+  }
+  .cn-handoff-paper article + article {
+    break-before: page;
+  }
+  .cn-handoff-paper h3 {
+    break-after: avoid;
+  }
+  .cn-handoff-paper button {
+    display: none;
+  }
+  .cn-handoff-paper [data-missing] {
+    display: inline;
+    border: none;
+  }
+}

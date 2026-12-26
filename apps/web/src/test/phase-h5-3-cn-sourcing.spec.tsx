@@ -548,6 +548,8 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
 
     // 2. Click "接单处理" -> navigates to task workspace and records acceptedAt
     const acceptBtn = screen.getByRole('button', { name: '接单处理' });
+    expect(screen.queryByTestId('cn-compare')).toBeNull();
+    expect(screen.queryByTestId('cn-preview')).toBeNull();
     await user.click(acceptBtn);
 
     // Start in the supplier editor, with no required tool sequence.
@@ -575,6 +577,12 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     expect(submittedPayloadCapture).toBeNull();
     await close();
     expect(price).toHaveValue('5.25');
+    await user.click(screen.getByTestId('cn-compare'));
+    const comparisonTable = within(screen.getByRole('dialog')).getByRole('table');
+    fireEvent.click(within(comparisonTable).getAllByRole('button', { name: /5\.25 CNY/ })[0]);
+    await waitFor(() => expect(price).toHaveFocus());
+    expect(price).toHaveValue('5.25');
+    expect(submittedPayloadCapture).toBeNull();
     const inquiry = () => user.click(screen.getByTestId('cn-tool-inquiry'));
     await inquiry();
     const zh = () => screen.getByLabelText('中文') as HTMLTextAreaElement;
