@@ -510,6 +510,24 @@ async function runJourney(withRequests: boolean) {
       await mobile.getByTestId('cn-tool-' + tool).click();
       const panel = cn.page.getByRole('dialog');
       await expect(panel).toBeVisible();
+      if (tool === 'inquiry') {
+        const zh = panel.locator('textarea[lang="zh"]');
+        const vi = panel.locator('textarea[lang="vi"]');
+        const initial = [await zh.inputValue(), await vi.inputValue()];
+        for (const message of initial) {
+          expect(message).toContain('MOQ');
+          expect(message).not.toContain('4.5 CNY');
+        }
+        await zh.fill('请确认型号');
+        await expect(vi).toHaveValue(initial[1]);
+        await vi.fill('Xác nhận mẫu');
+        await panel.getByTestId('reset-inquiry').click();
+        await expect(zh).toHaveValue(initial[0]);
+        await expect(vi).toHaveValue(initial[1]);
+        expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+          1,
+        );
+      }
       if (tool === 'warehouse') {
         const directory = panel.getByTestId('cn-directory');
         await directory.getByRole('searchbox').fill(qa.tag);

@@ -3458,9 +3458,14 @@ export const en: TranslationShape = {
     copyKeywordAction: 'Copy keyword',
     inquiryTemplateTitle: 'Standard Factory Inquiry Script (WeChat / 1688)',
     inquiryTemplateSubtitle:
-      'Pre-filled with product name, quantity, and specs; zero customer PII.',
-    copyInquiryZhAction: 'Copy Chinese Script (WeChat/1688)',
-    copyInquiryViAction: 'Copy Vietnamese Translation',
+      'Prepared from the handoff without customer contact details or target prices.',
+    inquiryHint:
+      'Edit each version independently. Check before copying. No automatic translation or sending.',
+    inquiryReset: 'Restore both templates',
+    inquiryBlocked: 'Remove contact details, links or private prices before copying.',
+    copyInquiryZhAction: 'Copy Chinese',
+    copyInquiryViAction: 'Copy Vietnamese',
+    inquiryLang: { zh: '中文', vi: 'Tiếng Việt' },
     provincesDirectoryTitle: 'Mainland China 31 Provinces / Municipalities Industrial Directory',
     provincesRegionAll: 'All 31 Divisions',
     provincesRegionEastCentral: 'East & Central (15)',

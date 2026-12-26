@@ -3448,10 +3448,14 @@ export const vi = {
     clustersKeywordsLabel: 'Từ khóa tiếng Trung gợi ý (1 chạm để copy):',
     copyKeywordAction: 'Copy từ khóa',
     inquiryTemplateTitle: 'Mẫu tin nhắn hỏi báo giá & hồ sơ pháp lý nhà máy (WeChat / 1688)',
-    inquiryTemplateSubtitle:
-      'Đã điền sẵn tên hàng, số lượng và thông số của phiếu, không chứa thông tin cá nhân khách.',
-    copyInquiryZhAction: 'Copy mẫu tiếng Trung (WeChat/1688)',
-    copyInquiryViAction: 'Copy bản dịch tiếng Việt',
+    inquiryTemplateSubtitle: 'Mẫu lấy từ phiếu đã chuyển, ẩn liên hệ khách và giá mục tiêu.',
+    inquiryHint:
+      'Hai bản chỉnh riêng, không tự dịch hoặc tự gửi. Hãy kiểm tra nội dung trước khi sao chép.',
+    inquiryReset: 'Khôi phục cả hai mẫu',
+    inquiryBlocked: 'Hãy bỏ thông tin liên hệ, liên kết hoặc giá riêng trước khi sao chép.',
+    copyInquiryZhAction: 'Sao chép bản Trung',
+    copyInquiryViAction: 'Sao chép bản Việt',
+    inquiryLang: { zh: '中文', vi: 'Tiếng Việt' },
     provincesDirectoryTitle: 'Danh bạ tra cứu 31 Tỉnh / Thành phố / Khu tự trị Trung Quốc đại lục',
     provincesRegionAll: 'Tất cả 31 tỉnh/thành',
     provincesRegionEastCentral: 'Miền Đông & Miền Trung (15 tỉnh)',

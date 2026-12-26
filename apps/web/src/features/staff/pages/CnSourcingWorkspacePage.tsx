@@ -9,6 +9,7 @@ import {
   SPEC_MATCH_STATUSES,
   type SpecMatchStatusCode,
   type TieredCnyPrice,
+  unsafeFactoryInquiry,
 } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
@@ -734,6 +735,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     if (new URLSearchParams(location.search).has('messageId')) setTool('ask');
   }, [location.key, location.search]);
 
+  const [inquiry, setInquiry] = useState<{ source: string; zh: string; vi: string } | null>(null);
   const [directory, setDirectory] = useState({ q: '', account: '', page: 1, selected: '' });
   const [provinceRegion, setProvinceRegion] = useState<CnMacroRegion | 'ALL'>('ALL');
   const [priorityOnly, setPriorityOnly] = useState(false);
@@ -1793,37 +1795,66 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               </div>
             )}
             {tool === 'inquiry' && (
-              <div className="space-y-2 rounded-md border border-line bg-surface-alt/40 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-bold text-ink">
-                      {t('cnSourcing.inquiryTemplateTitle')}
-                    </h3>
-                    <p className="text-xs text-muted">{t('cnSourcing.inquiryTemplateSubtitle')}</p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon="copy"
-                      onClick={() => void copyText(toolkit.inquiryTemplate.zh)}
-                    >
-                      {t('cnSourcing.copyInquiryZhAction')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      icon="copy"
-                      onClick={() => void copyText(toolkit.inquiryTemplate.vi)}
-                    >
-                      {t('cnSourcing.copyInquiryViAction')}
-                    </Button>
-                  </div>
-                </div>
-                <pre className="overflow-x-auto rounded border border-line bg-surface p-3 font-sans text-xs leading-relaxed whitespace-pre-wrap text-ink">
-                  {toolkit.inquiryTemplate.zh}
-                </pre>
-              </div>
+              <section className="min-w-0 space-y-4" data-testid="cn-inquiry">
+                <p className="rounded-md bg-mint p-3 text-sm text-teal">
+                  {t('cnSourcing.inquiryTemplateSubtitle')}
+                </p>
+                {(['zh', 'vi'] as const).map((lang) => {
+                  const source = JSON.stringify(toolkit.inquiryTemplate);
+                  const draft =
+                    inquiry?.source === source ? inquiry : { source, ...toolkit.inquiryTemplate };
+                  const text = draft[lang];
+                  const blocked = unsafeFactoryInquiry(text);
+                  return (
+                    <div key={lang} className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-sm font-bold" htmlFor={'factory-' + lang}>
+                          {t('cnSourcing.inquiryLang.' + lang)}
+                        </label>
+                        <Button
+                          type="button"
+                          data-testid={'copy-inquiry-' + lang}
+                          size="sm"
+                          variant="secondary"
+                          icon="copy"
+                          disabled={blocked || !text.trim()}
+                          onClick={() => void copyText(text)}
+                        >
+                          {t(
+                            lang === 'zh'
+                              ? 'cnSourcing.copyInquiryZhAction'
+                              : 'cnSourcing.copyInquiryViAction',
+                          )}
+                        </Button>
+                      </div>
+                      <Textarea
+                        id={'factory-' + lang}
+                        lang={lang}
+                        value={text}
+                        rows={lang === 'zh' ? 11 : 14}
+                        className="w-full resize-y leading-relaxed"
+                        aria-invalid={blocked}
+                        onChange={(e) => setInquiry({ ...draft, [lang]: e.target.value })}
+                      />
+                      {blocked && (
+                        <p role="alert" className="text-sm text-danger">
+                          {t('cnSourcing.inquiryBlocked')}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+                <p className="text-xs text-muted">{t('cnSourcing.inquiryHint')}</p>
+                <Button
+                  type="button"
+                  data-testid="reset-inquiry"
+                  size="sm"
+                  variant="soft"
+                  onClick={() => setInquiry(null)}
+                >
+                  {t('cnSourcing.inquiryReset')}
+                </Button>
+              </section>
             )}
             {tool === 'channels' && (
               <div className="space-y-4">

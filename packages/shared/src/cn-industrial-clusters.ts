@@ -769,10 +769,17 @@ export function buildSuggestedChineseKeywords(input: {
   return [...new Set(candidates)];
 }
 
-/**
- * Generates the standardized WeChat / 1688 supplier inquiry message (PDF Page 14).
- * Guaranteed 0 customer PII — uses only normalized technical product & spec data.
- */
+// Check free text as well as the structured handoff. Never interpolate the target or customer profile.
+export function unsafeFactoryInquiry(value: string): boolean {
+  const text = value
+    .normalize('NFKC')
+    .replace(/[\u200b-\u200d\ufeff]/gu, '')
+    .toLowerCase();
+  return /@|https?:\/\/|www\.|zalo|wechat|weixin|微信|电话|联系方式|sđt|số điện thoại|liên hệ|(?:\+?\d[\d ().-]{7,}\d)|giá\s*(?:mục tiêu|mong muốn|dự kiến|tối đa|vốn|gốc)|ngân sách|target\s*(?:unit\s*)?price|budget|目标价|预期价|预算|限价|底价|成本价|(?:[$¥￥₫]|cny|usd|vnd|rmb|人民币)\s*\d|\d\s*(?:[$¥￥₫]|cny|usd|vnd|rmb|元|đồng|đ\b)/iu.test(
+    text,
+  );
+}
+
 export function buildFactoryInquiryTemplate(input: {
   productNameZh?: string | null;
   productNameVi?: string | null;
@@ -781,55 +788,61 @@ export function buildFactoryInquiryTemplate(input: {
   specs?: readonly NormalizedBilingualSpec[];
   technicalNotes?: string | null;
 }): { zh: string; vi: string } {
-  const prodZh = input.productNameZh?.trim() || input.productNameVi?.trim() || '定制采购产品';
-  const prodVi =
-    input.productNameVi?.trim() || input.productNameZh?.trim() || 'Sản phẩm theo yêu cầu';
-  const qtyZh = input.quantity
-    ? `${input.quantity} ${input.unit ?? '件'}`
-    : '待按起订量(MOQ)阶梯报价';
-  const qtyVi = input.quantity
-    ? `${input.quantity.toLocaleString()} ${input.unit ?? 'đơn vị'}`
-    : 'Theo bậc MOQ của nhà máy';
-
-  const specsZh =
-    input.specs && input.specs.length > 0
-      ? input.specs
-          .map(
-            (s) =>
-              `${s.labelZh || s.labelVi}：${s.valueZh || s.valueVi}${s.unit ? ` ${s.unit}` : ''}`,
-          )
-          .join('；')
-      : '详见附件图纸/样品图片';
-
-  const specsVi =
-    input.specs && input.specs.length > 0
-      ? input.specs.map((s) => `${s.labelVi}: ${s.valueVi}${s.unit ? ` ${s.unit}` : ''}`).join('; ')
-      : 'Theo tài liệu/ảnh mẫu đính kèm';
-
-  const notesZh = input.technicalNotes?.trim()
-    ? `\n补充要求：${input.technicalNotes.trim()}。`
-    : '';
-  const notesVi = input.technicalNotes?.trim()
-    ? `\nYêu cầu kỹ thuật bổ sung: ${input.technicalNotes.trim()}.`
-    : '';
-
+  const safe = (v?: string | null) => (v?.trim() && !unsafeFactoryInquiry(v) ? v.trim() : '');
+  const zhName = safe(input.productNameZh),
+    viName = safe(input.productNameVi);
+  const unit = safe(input.unit);
+  const zhUnit =
+    (
+      { cái: '个', chiếc: '件', bộ: '套', hộp: '盒', đôi: '双', pcs: '件' } as Record<
+        string,
+        string
+      >
+    )[unit.toLowerCase()] ||
+    unit ||
+    '件';
+  const specs = (input.specs ?? []).filter(
+    (s) =>
+      ![s.key, s.labelVi, s.labelZh, s.valueVi, s.valueZh, s.unit].some(
+        (v) => v && unsafeFactoryInquiry(v),
+      ),
+  );
+  const line = (label: string, value: string, unit?: string, separator = ': ') =>
+    label +
+    separator +
+    value +
+    (unit && !value.toLowerCase().endsWith(unit.toLowerCase()) ? ' ' + unit : '');
+  const [viNotes, zhNotes] = (input.technicalNotes ?? '').split(/\r?\n中文 · /u).map((block) =>
+    block
+      .split(/[\r\n;；]+/u)
+      .map(safe)
+      .filter(Boolean)
+      .join('\n'),
+  );
   const zh = [
-    '您好，我们是 CVC 中越商贸促进及供需对接服务机构。目前有越南客户采购需求如下：',
-    `• 产品名称：${prodZh}`,
-    `• 采购数量：${qtyZh}`,
-    `• 规格参数：${specsZh}${notesZh}`,
-    '请问贵公司是否可以提供符合上述要求的产品？如可以，请提供产品实拍图/型号、详细参数、对应数量单价（CNY）、报价条件（EXW/FOB）、是否含税、生产交期和质保政策；如有参数差异请注明。',
-    '同时烦请提供贵公司全称及资质资料（营业执照、名片或公司网站），我们将整理供越南客户比选对接。谢谢！',
+    '您好！我们是 CVC 中越商贸对接团队，请协助报价。',
+    '产品名称：' + (zhName || viName || '定制采购产品'),
+    '采购数量：' +
+      (input.quantity ? input.quantity + ' ' + zhUnit : '数量待定，请按起订量（MOQ）阶梯报价'),
+    ...specs.map((s) => line(s.labelZh || s.labelVi, s.valueZh || s.valueVi, s.unit, '：')),
+    ...(zhNotes || viNotes ? ['补充要求：' + (zhNotes || viNotes)] : []),
+    '请确认能否提供样品、按要求包装及印刷标志，并分列样品、包装和印刷费用。',
+    '请提供产品实拍图、型号、规格书、人民币单价（CNY）、起订量（MOQ）、是否含税、生产周期、交货条件（EXW/FOB）及地点、付款方式、质保和报价有效期。若有规格差异，请逐项注明。',
+    '请一并提供贵公司全称和公司简介或营业执照，谢谢！',
   ].join('\n');
-
   const vi = [
-    'Xin chào, chúng tôi là CVC — đơn vị xúc tiến thương mại và kết nối cung cầu Việt Nam – Trung Quốc. Hiện có nhu cầu đặt hàng như sau:',
-    `• Sản phẩm: ${prodVi}`,
-    `• Số lượng: ${qtyVi}`,
-    `• Thông số: ${specsVi}${notesVi}`,
-    'Quý công ty vui lòng gửi ảnh thực tế/model, bảng thông số, đơn giá CNY theo số lượng, điều kiện EXW/FOB, thuế (含税/不含税), thời gian sản xuất, chế độ bảo hành (nêu rõ nếu có điểm khác biệt thông số) kèm giấy phép kinh doanh (营业执照) & danh thiếp để CVC tổng hợp đối chiếu. Xin cảm ơn!',
+    'Xin chào, chúng tôi là đội kết nối thương mại Việt – Trung của CVC. Mong quý công ty báo giá cho nhu cầu sau.',
+    'Sản phẩm: ' + (viName || zhName || 'Sản phẩm theo yêu cầu'),
+    'Số lượng: ' +
+      (input.quantity
+        ? input.quantity.toLocaleString('vi-VN') + ' ' + (unit || 'đơn vị')
+        : 'Chưa xác định, xin báo giá theo bậc MOQ'),
+    ...specs.map((s) => line(s.labelVi, s.valueVi, s.unit)),
+    ...(viNotes || zhNotes ? ['Yêu cầu bổ sung: ' + (viNotes || zhNotes)] : []),
+    'Vui lòng xác nhận khả năng gửi mẫu, đóng gói theo yêu cầu và in logo. Xin báo riêng phí từng khoản.',
+    'Vui lòng gửi ảnh thực tế, model, tài liệu kỹ thuật, đơn giá CNY, số lượng tối thiểu (MOQ), giá đã gồm thuế hay chưa, thời gian sản xuất, điều kiện (EXW/FOB) và địa điểm giao hàng, cách thanh toán, bảo hành và hiệu lực báo giá. Nếu thông số khác yêu cầu, xin nêu rõ từng điểm.',
+    'Xin gửi kèm tên đầy đủ của công ty và hồ sơ giới thiệu hoặc giấy phép kinh doanh. Cảm ơn quý công ty!',
   ].join('\n');
-
   return { zh, vi };
 }
 

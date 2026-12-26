@@ -472,10 +472,15 @@ export class CnSourcingService {
       topClusterCityZh: recommendedClusters[0]?.cityZh ?? null,
     });
 
+    const quantityUndetermined =
+      !reQuote &&
+      (typeof handoff?.quantityUndetermined === 'boolean'
+        ? handoff.quantityUndetermined
+        : task.intakeSheet.request.quantityUndetermined);
     const inquiryTemplate = buildFactoryInquiryTemplate({
       productNameZh: task.intakeSheet.normalizedProductNameZh,
       productNameVi: task.intakeSheet.normalizedProductNameVi,
-      quantity,
+      quantity: quantityUndetermined ? null : quantity,
       unit,
       specs,
       technicalNotes: task.intakeSheet.internalNotesForCn,
@@ -601,11 +606,7 @@ export class CnSourcingService {
           productNameVi: task.intakeSheet.normalizedProductNameVi,
           category: task.intakeSheet.confirmedCategory,
           quantity,
-          quantityUndetermined:
-            !reQuote &&
-            (typeof handoff?.quantityUndetermined === 'boolean'
-              ? handoff.quantityUndetermined
-              : task.intakeSheet.request.quantityUndetermined),
+          quantityUndetermined,
           unit,
           specifications: specs,
           technicalNotesForCn: task.intakeSheet.internalNotesForCn,
