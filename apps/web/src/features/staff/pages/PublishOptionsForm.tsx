@@ -14,6 +14,8 @@ import type { VnIntakeDetailResponse } from '../vn-intake-api';
 import { QuoteSource } from './QuoteSource';
 
 interface Candidate {
+  specMatchStatus?: string;
+  actualDetails?: string | null;
   id: string;
   quantity: number;
   unit: string;
@@ -212,6 +214,12 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                   .filter(Boolean)
                   .join(' · ')}
               </p>
+              {q.specMatchStatus === 'NEEDS_REVIEW' && (
+                <div className="rounded border border-amber-400 p-2 [overflow-wrap:anywhere]">
+                  <strong>{t('cnSourcing.specMatchNEEDS_REVIEW')}</strong>
+                  <p className="whitespace-pre-wrap">{q.actualDetails}</p>
+                </div>
+              )}
               <QuoteSource channel={q.sourceChannel} note={q.sourceNote} />
               {q.validUntil && (
                 <p>

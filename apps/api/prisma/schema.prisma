@@ -5104,6 +5104,7 @@ enum SpecMatchStatus {
   EXACT_MATCH
   MINOR_DIFF
   ALTERNATIVE
+  NEEDS_REVIEW
 }
 
 enum SourcingProposalStatus {
@@ -5381,6 +5382,7 @@ model WarehouseProductSpec {
 
 model WarehouseQuoteHistory {
   discoverySnapshot Json?
+  offeredProduct    Json?
   supplierModel String? @db.VarChar(191)
   companyFiles Json?
   flowRevisions SourcingRevision[]

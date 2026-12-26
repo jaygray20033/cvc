@@ -241,7 +241,12 @@ export type SourcingIncotermsCode = (typeof SOURCING_INCOTERMS)[number];
 export const WAREHOUSE_VERIFICATION_STATUSES = ['VERIFIED', 'PENDING', 'FLAGGED'] as const;
 export type WarehouseVerificationStatusCode = (typeof WAREHOUSE_VERIFICATION_STATUSES)[number];
 
-export const SPEC_MATCH_STATUSES = ['EXACT_MATCH', 'MINOR_DIFF', 'ALTERNATIVE'] as const;
+export const SPEC_MATCH_STATUSES = [
+  'EXACT_MATCH',
+  'MINOR_DIFF',
+  'ALTERNATIVE',
+  'NEEDS_REVIEW',
+] as const;
 export type SpecMatchStatusCode = (typeof SPEC_MATCH_STATUSES)[number];
 
 export const SOURCING_PROPOSAL_STATUSES = ['DRAFT', 'PUBLISHED', 'SELECTED', 'SUPERSEDED'] as const;
@@ -295,6 +300,7 @@ export const FORBIDDEN_SUPPLIER_INTERNAL_KEYS_FOR_BUYER = [
   'source1688Url',
   'sourceChannel',
   'discoverySnapshot',
+  'offeredProduct',
   'sourceNote',
   'sourcingChannelsUsed',
   'quotedByUserId',
@@ -328,3 +334,54 @@ export const cnCompanyMime = (group: CnCompanyGroup) => [
 export const normalizeCnCode = (value: string) =>
   value.normalize('NFKC').trim().replace(/\s/g, '').toUpperCase();
 export const validCnCode = (value: string) => /^[A-Z0-9]{18}$/.test(normalizeCnCode(value));
+
+export const CN_PRODUCT_GROUPS = ['photo', 'catalog', 'video'] as const;
+export type CnProductGroup = (typeof CN_PRODUCT_GROUPS)[number];
+export const cnProductMime = (group: CnProductGroup) =>
+  group === 'photo'
+    ? ['image/png', 'image/jpeg', 'image/webp']
+    : group === 'video'
+      ? ['video/mp4', 'video/webm']
+      : ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+export function cnProductLimit(mime: string) {
+  return (mime.startsWith('video/') ? 15 : mime === 'application/pdf' ? 10 : 5) * 1024 * 1024;
+}
+export interface CnProduct {
+  details?: string;
+  brand: string;
+  values: string[];
+  alternative: string;
+  link: string;
+  confirmed: boolean;
+  files: { id: string; name: string; group: CnProductGroup }[];
+}
+export const emptyCnProduct = (): CnProduct => ({
+  brand: '',
+  values: [],
+  alternative: '',
+  link: '',
+  confirmed: false,
+  files: [],
+});
+export function knownCnValue(raw: string) {
+  const v = raw.normalize('NFKC').trim();
+  return (
+    !!v &&
+    !/^(?:chưa cung cấp|chưa có thông tin|không có thông tin|chờ xác nhận|chưa rõ|chưa biết|chưa xác nhận|không rõ|không biết|chưa có|chưa xác định|未提供|暂无|尚未提供|待定|待确认|未知|不详|不确定|不清楚|未确认|未确定|not provided|pending|unknown|unsure|tbd|n\/?a|[?—–.\s-]+)$/iu.test(
+      v,
+    )
+  );
+}
+export function validCnProductLink(raw: string) {
+  if (!raw.trim()) return true;
+  return /^https?:\/\/[^/@\s\\?#]+(?:[/?#][^\s\\]*)?$/iu.test(raw.trim());
+}
+export function cnProductComparison(rows: NormalizedBilingualSpec[], values: string[]) {
+  const states = rows.map((row, i) => {
+    const actual = (values[i] ?? '').trim();
+    if (!knownCnValue(actual) || !knownCnValue(row.valueVi)) return 'missing';
+    return [row.valueVi, row.valueZh].some((v) => v?.trim() === actual) ? 'same' : 'different';
+  });
+  const complete = rows.length === values.length && !states.includes('missing');
+  return { states, complete, exact: complete && rows.length > 0 && !states.includes('different') };
+}

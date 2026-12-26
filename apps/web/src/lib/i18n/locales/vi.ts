@@ -3561,6 +3561,7 @@ export const vi = {
     tierPriceCnyPlaceholder: 'Đơn giá CNY (¥)',
     removeTierAria: 'Xóa bậc giá',
     specMatchLabel: 'Đánh giá mức độ khớp thông số kỹ thuật',
+    specMatchNEEDS_REVIEW: 'Cần đối chiếu',
     specMatchEXACT_MATCH: 'Đúng 100% thông số yêu cầu',
     specMatchMINOR_DIFF: 'Khác biệt nhỏ một vài thông số (ghi rõ bên dưới)',
     specMatchALTERNATIVE: 'Phương án thông số thay thế tương đương (ghi rõ bên dưới)',
@@ -3585,6 +3586,35 @@ export const vi = {
     validationSpecDiffRequired:
       'Phương án có thông số khác biệt bắt buộc phải ghi rõ chi tiết điểm khác biệt.',
     submittedQuotesHistoryTitle: 'Các phương án NCC đã bàn giao về Việt Nam ({{count}})',
+  },
+  cnProduct: {
+    drawing:
+      'Cần tên sản phẩm, thông số thực tế, ảnh và xác nhận của NCC. Phiếu sẽ được đánh dấu Cần đối chiếu.',
+    title: 'Sản phẩm thực tế',
+    brand: 'Thương hiệu',
+    missing: 'Chưa đủ thông số',
+    same: 'Khớp',
+    different: 'Có khác biệt',
+    copy: 'Sao chép yêu cầu',
+    warning: 'Ghi đè thông số thực tế và xóa giải thích, phương án thay thế, xác nhận cũ?',
+    overwrite: 'Ghi đè',
+    cancel: 'Hủy',
+    requested: 'Yêu cầu của khách',
+    actual: 'Thực tế NCC báo',
+    empty:
+      'Phiếu không có dòng thông số. Ghi rõ thông số thực tế NCC xác nhận theo bản vẽ hoặc mẫu',
+    reason: 'Mô tả khác biệt, kể cả tốt hơn',
+    alternative: 'Phương án thay thế',
+    photo: 'Ảnh sản phẩm *',
+    catalog: 'Catalogue / kỹ thuật',
+    video: 'Video',
+    fileError: 'Kiểm tra loại tệp và dung lượng. Ảnh tối đa 5 MB, PDF 10 MB, video 15 MB.',
+    remove: 'Bỏ tệp',
+    link: 'Liên kết sản phẩm hoặc video',
+    invalid: 'Cần URL HTTP hoặc HTTPS hợp lệ.',
+    confirm: 'Tôi đã xác nhận thông số thực tế với nhà cung cấp.',
+    required:
+      'Hãy nhập tên sản phẩm, đủ thông số và ít nhất một ảnh. Giải thích mọi khác biệt, nêu phương án thay thế và xác nhận với NCC.',
   },
   cnIdentity: {
     format: 'Đúng định dạng mã không đồng nghĩa đã xác minh pháp nhân.',

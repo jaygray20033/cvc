@@ -82,8 +82,10 @@ describeSourcingDb('I5.1 admin → VN → CN → supplier warehouse', () => {
       const names = [f.supplierName + '甲', f.supplierName + '乙'];
       f.supplierNames.push(...names);
       const channels = ['INTERNAL_DB', '1688', 'ALIBABA'];
+      const product = { ...f.product, files: [await f.photo(member.id)] };
       const options = channels.map((sourceChannel, i) => ({
         ...f.company(i),
+        product,
         sourceChannel,
         sourceNote: 'i51-private-' + f.key,
         quantity: 200,

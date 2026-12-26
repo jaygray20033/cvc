@@ -28,6 +28,7 @@ describeSourcingDb('H7 warehouse quotes and public data', () => {
               {
                 sourceChannel: 'DIRECT_RECONTACT',
                 existingWarehouseSupplierId: target,
+                product: { ...f.product, values: [path === other.taskPath ? '75W' : '200W'] },
                 quantity,
                 unit: '个',
                 unitPriceCny,

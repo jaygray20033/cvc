@@ -14,6 +14,7 @@ import { z } from 'zod';
 
 import { companyFilesSchema } from './cn-company';
 import { optionDraft } from './cn-option-draft';
+import { offeredSchema } from './cn-product';
 
 export const CN_QUEUE_STAGE_FILTERS = [
   'ALL',
@@ -103,6 +104,7 @@ export const companyRequired = z
 export const cnSupplierOptionSubmissionSchema = z
   .object({
     model: z.string().trim().max(191).optional(),
+    product: offeredSchema.optional(),
     linkedOption: z.number().int().min(0).max(8).optional(),
     existingWarehouseSupplierId: z.string().trim().max(64).optional(),
     legalNameZh: z.string().trim().max(191).optional(),
@@ -174,6 +176,7 @@ export const cnSupplierOptionSubmissionSchema = z
   .refine(
     (opt) =>
       opt.specMatchStatus === 'EXACT_MATCH' ||
+      opt.specMatchStatus === 'NEEDS_REVIEW' ||
       Boolean(opt.specDiffNotes && opt.specDiffNotes.trim().length >= 2),
     {
       message: 'specDiffNotes is required when specMatchStatus is not EXACT_MATCH.',

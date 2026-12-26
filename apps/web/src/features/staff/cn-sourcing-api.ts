@@ -1,3 +1,4 @@
+import type { CnProduct } from '@cvc/shared';
 import type { CN_COMPANY_TYPES, CnCompanyFile } from '@cvc/shared';
 import type {
   CnIndustrialClusterEntry,
@@ -78,6 +79,7 @@ export interface CnSourcingQueueResponse {
 }
 
 export interface OptionDraftState {
+  product?: CnProduct;
   linkedUid?: string;
   legalNameEn: string;
   companyType: (typeof CN_COMPANY_TYPES)[number] | '';
@@ -239,6 +241,7 @@ export interface CnSourcingTaskDetailResponse {
       createdAt: string;
     }>;
     submittedQuotes: Array<{
+      offeredProduct?: (CnProduct & { title: string }) | null;
       model?: string | null;
       discoverySnapshot?: {
         firstSourceChannel: string | null;
@@ -294,6 +297,7 @@ export interface CnSourcingTaskDetailResponse {
 }
 
 export interface CnSupplierOptionSubmissionPayload {
+  product: CnProduct & { title: string };
   model?: string;
   linkedOption?: number;
   legalNameEn?: string;

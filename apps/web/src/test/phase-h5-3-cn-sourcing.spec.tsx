@@ -27,6 +27,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getRoleNavItems } from '@/components/layout/role-nav';
 import { resolveNotificationTargetPath } from '@/features/shared/inbox-api';
 
+vi.mock('@/lib/files-upload', () => ({
+  uploadPlatformFile: async (file: File) => ({ name: file.name, fileId: 'photo-' + file.name }),
+}));
 vi.mock('socket.io-client', () => ({
   io: vi.fn(() => ({
     connected: true,
@@ -806,6 +809,32 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     await user.click(submitBtn);
     expect(submittedPayloadCapture).toBeNull();
     fireEvent.change(tier, { target: { value: '79.0001' } });
+    for (const [i, card] of screen.getAllByTestId(/^cn-supplier-option-card-/).entries()) {
+      const get = (k: string) => within(card).getByTestId(k);
+      fireEvent.change(get('cn-productName'), { target: { value: 'BD LED ' + i } });
+      fireEvent.change(get('cn-brand'), { target: { value: 'BD' } });
+      fireEvent.click(get('product-copy'));
+      expect(get('actual-0')).toHaveValue('');
+      fireEvent.click(get('product-overwrite'));
+      expect(get('actual-0')).toHaveValue('200W');
+      expect(get('product-confirm')).toBeDisabled();
+      await user.upload(
+        get('product-photo'),
+        new File(['lamp'], 'BD' + i + '.png', { type: 'image/png' }),
+      );
+      await waitFor(() => expect(get('product-confirm')).toBeEnabled());
+      fireEvent.click(get('product-confirm'));
+      if (i === 2) {
+        fireEvent.change(get('actual-1'), { target: { value: '未知' } });
+        expect(get('product-confirm')).not.toBeChecked();
+        expect(get('product-confirm')).toBeDisabled();
+        fireEvent.change(get('actual-1'), { target: { value: 'IP68' } });
+        fireEvent.change(get('product-reason'), { target: { value: '防水增强' } });
+        expect(get('product-confirm')).toBeDisabled();
+        fireEvent.change(get('product-alternative'), { target: { value: 'BD-IP68' } });
+        fireEvent.click(get('product-confirm'));
+      }
+    }
     await user.click(submitBtn);
 
     await waitFor(() => expect(submittedPayloadCapture).not.toBeNull());
@@ -814,6 +843,10 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
       options: Array<Record<string, unknown>>;
     } | null;
     expect(submitted?.options).toHaveLength(3);
+    expect(submitted?.options[2]).toMatchObject({
+      specMatchStatus: 'MINOR_DIFF',
+      product: { brand: 'BD', values: ['200W', 'IP68'], confirmed: true, alternative: 'BD-IP68' },
+    });
     expect(submitted?.options.map((o) => o.sourceChannel)).toEqual([
       'INTERNAL_DB',
       '1688',

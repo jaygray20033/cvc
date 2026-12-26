@@ -218,6 +218,14 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     const supplierNames = ['储能测试 A ' + key, '储能测试 B ' + key];
     for (const [index, name] of supplierNames.entries()) {
       const card = china.getByTestId('cn-supplier-option-card-' + (index + 1));
+      await card.getByTestId('cn-productName').fill(name);
+      await card.getByTestId('product-copy').click();
+      await card.getByTestId('product-overwrite').click();
+      await card.getByTestId('product-photo').setInputFiles({
+        name: 'lamp.png',
+        mimeType: 'image/png',
+        buffer: await china.screenshot({ clip: { x: 0, y: 0, width: 20, height: 20 } }),
+      });
       await card.getByTestId('company-type').selectOption('MANUFACTURER');
       for (const [k, value] of Object.entries({
         code: ('QA' + index + key.replace(/[^a-z0-9]/gi, '').slice(-15)).padEnd(18, 'A'),
@@ -249,6 +257,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
         .getByLabel(/最小起订量/)
         .nth(index)
         .fill(index === 0 ? '50' : '60');
+      await card.getByTestId('product-confirm').check();
     }
     const submittedQuotes = china.waitForResponse(
       (response) =>

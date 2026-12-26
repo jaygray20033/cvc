@@ -3572,6 +3572,7 @@ export const en: TranslationShape = {
     tierPriceCnyPlaceholder: 'CNY (¥)',
     removeTierAria: 'Remove quantity tier',
     specMatchLabel: 'Specification compliance status',
+    specMatchNEEDS_REVIEW: 'Needs review',
     specMatchEXACT_MATCH: '100% Exact Match',
     specMatchMINOR_DIFF: 'Minor Specification Differences (specify below)',
     specMatchALTERNATIVE: 'Alternative Specification Proposal (specify below)',
@@ -3595,6 +3596,36 @@ export const en: TranslationShape = {
     validationSpecDiffRequired:
       'Options with non-exact specification match must explain the differences.',
     submittedQuotesHistoryTitle: 'Supplier Options Delivered to Vietnam ({{count}})',
+  },
+  cnProduct: {
+    drawing:
+      'Enter the product name and actual specifications, add a photo and confirm with the supplier. The offer will need review.',
+    title: 'Actual product',
+    brand: 'Brand',
+    missing: 'Incomplete',
+    same: 'Match',
+    different: 'Different',
+    copy: 'Copy requirements',
+    warning:
+      'Overwrite actual specifications and clear the explanation, alternative and previous confirmation?',
+    overwrite: 'Overwrite',
+    cancel: 'Cancel',
+    requested: 'Requested',
+    actual: 'Offered',
+    empty:
+      'No specification rows. Enter actual specifications confirmed by the supplier from the drawing or sample',
+    reason: 'Explain all differences, including improvements',
+    alternative: 'Proposed alternative',
+    photo: 'Product photo *',
+    catalog: 'Catalogue / technical files',
+    video: 'Video',
+    fileError: 'Check file type and size. Images up to 5 MB, PDF 10 MB, video 15 MB.',
+    remove: 'Remove',
+    link: 'Product or video link',
+    invalid: 'Enter a valid HTTP or HTTPS URL.',
+    confirm: 'I confirmed the actual specifications with the supplier.',
+    required:
+      'Enter the product name and full specifications, upload a photo, explain differences, propose an alternative and confirm with the supplier.',
   },
   cnIdentity: {
     format: 'Valid format does not verify a company.',

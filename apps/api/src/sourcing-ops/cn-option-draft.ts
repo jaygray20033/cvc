@@ -11,6 +11,7 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
 import { checkCompanyFiles, companyFilesSchema } from './cn-company';
+import { checkProductFiles, productSchema } from './cn-product';
 
 const id = z.string().min(1).max(64);
 const short = z.string().max(191);
@@ -23,6 +24,7 @@ const card = z
     linkedUid: uid.optional(),
     mode: z.enum(['NEW', 'EXISTING']),
     supplierId: id.optional(),
+    product: productSchema.optional(),
     productName: z.string().max(500),
     model: short,
     legalNameZh: short,
@@ -116,7 +118,7 @@ export function protectedDraft(
           c.businessLicenseFileId ||
           c.businessCardFileId)) ||
       (!rights.costs && (c.companyFiles.length || c.unitPriceCny || c.tieredPrices.length)) ||
-      ((!rights.contacts || !rights.costs) && c.quoteAttachmentFileIds.length > 0),
+      ((!rights.contacts || !rights.costs) && (c.quoteAttachmentFileIds.length > 0 || !!c.product)),
   );
 }
 export async function storeDraft(
@@ -128,6 +130,7 @@ export async function storeDraft(
 ) {
   const { cards } = payload.draft;
   await checkCompanyFiles(tx, userId, cards);
+  await checkProductFiles(tx, userId, cards);
   const ids = [...new Set(cards.flatMap((c) => (c.supplierId ? [c.supplierId] : [])))];
   if (
     (allowed && cards.some((c) => !c.supplierId || !allowed.includes(c.supplierId))) ||

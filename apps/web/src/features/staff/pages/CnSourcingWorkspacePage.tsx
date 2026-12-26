@@ -13,8 +13,6 @@ import {
   isCnQuotePrice,
   SOURCING_INCOTERMS,
   type SourcingIncotermsCode,
-  SPEC_MATCH_STATUSES,
-  type SpecMatchStatusCode,
   unsafeFactoryInquiry,
 } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -66,6 +64,7 @@ import {
 } from '../cn-sourcing-api';
 import { openIssues, StaffThread, useThread } from '../StaffThread';
 import { CnIdentity, useIdentityChecks } from './CnIdentity';
+import { CnProductPanel, evaluateProduct } from './CnProductPanel';
 import { CnSupplierLookup, SupplierOrigin } from './CnSupplierLookup';
 import { CnWarehouse } from './CnWarehouse';
 import { QuoteSource } from './QuoteSource';
@@ -92,6 +91,7 @@ function createEmptyOptionDraft(
     uid: `opt-${Date.now()}-${indexSeed}`,
     mode: 'NEW',
     productName: '',
+    product: undefined,
     model: '',
     quoteFileNames: [],
     legalNameEn: '',
@@ -796,6 +796,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         setOptionsDraft(
           cards.map(({ supplierContactName, supplierContactPhone, ...card }) => ({
             ...card,
+            product:
+              card.product &&
+              data.task.reviewRevisionId &&
+              card.reviewB !== data.task.reviewRevisionId
+                ? { ...card.product, confirmed: false }
+                : card.product,
             unifiedSocialCreditCode: normalizeCnCode(
               card.existingSupplier?.unifiedSocialCreditCode || card.unifiedSocialCreditCode,
             ),
@@ -854,7 +860,16 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const needsReview =
     !!reviewId && optionsDraft.some((opt) => opt.reviewB !== reviewId || opt.reviewD !== reviewId);
   useEffect(() => {
-    if (reviewId && detailQuery.data?.task.version) setVersion(detailQuery.data.task.version);
+    if (reviewId && detailQuery.data?.task.version) {
+      setVersion(detailQuery.data.task.version);
+      setOptionsDraft((prev) =>
+        prev.map((card) =>
+          card.product && card.reviewB !== reviewId
+            ? { ...card, product: { ...card.product, confirmed: false } }
+            : card,
+        ),
+      );
+    }
   }, [reviewId]);
   const taskSyncKey = detailQuery.data
     ? `${detailQuery.data.task.id}:${detailQuery.data.task.acceptedAt ?? ''}:${detailQuery.data.task.completedAt ?? ''}`
@@ -969,9 +984,13 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               ' · ' +
               t('cnSourcing.invalidQuoteDetails'),
           );
-        if (opt.specMatchStatus !== 'EXACT_MATCH' && opt.specDiffNotes.trim().length < 2) {
-          throw new Error(t('cnSourcing.validationSpecDiffRequired'));
-        }
+        const comparison = evaluateProduct(opt, original?.specifications ?? []);
+        if (!comparison.ready || !comparison.product.confirmed)
+          throw new Error(
+            t('cnSourcing.optionCardHeading', { index: index + 1 }) +
+              ' · ' +
+              t(original?.specifications.length ? 'cnProduct.required' : 'cnProduct.drawing'),
+          );
         if (identities[index].blocked)
           throw new Error(
             t('cnSourcing.optionCardHeading', { index: index + 1 }) + ' · ' + t('cnIdentity.check'),
@@ -1034,8 +1053,18 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                 },
               }
             : {}),
-          specMatchStatus: opt.specMatchStatus,
-          specDiffNotes: opt.specDiffNotes.trim() || undefined,
+          product: { ...comparison.product, title: opt.productName.trim() },
+          specMatchStatus: !original?.specifications.length
+            ? 'NEEDS_REVIEW'
+            : comparison.exact
+              ? 'EXACT_MATCH'
+              : opt.specMatchStatus === 'ALTERNATIVE'
+                ? 'ALTERNATIVE'
+                : 'MINOR_DIFF',
+          specDiffNotes:
+            !original?.specifications.length || comparison.exact
+              ? undefined
+              : opt.specDiffNotes.trim(),
           quoteAttachmentFileIds: opt.quoteAttachmentFileIds,
         });
       }
@@ -1183,6 +1212,14 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                 ? {}
                 : { reviewB: undefined, reviewD: undefined }),
               ...patch,
+              ...(!('product' in patch) &&
+              o.product &&
+              ('existingSupplier' in patch ||
+                'legalNameZh' in patch ||
+                'unifiedSocialCreditCode' in patch ||
+                'linkedUid' in patch)
+                ? { product: { ...o.product, confirmed: false } }
+                : {}),
             }
           : o,
       ),
@@ -1211,7 +1248,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         'match',
         !!name &&
           price !== '—' &&
-          (opt.specMatchStatus === 'EXACT_MATCH' || opt.specDiffNotes.trim().length >= 2) &&
+          evaluateProduct(opt, original?.specifications ?? []).ready &&
+          !!opt.product?.confirmed &&
           (!reviewId || (opt.reviewB === reviewId && opt.reviewD === reviewId)),
       ],
     ] as const;
@@ -1294,7 +1332,10 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                 {opt.sourceChannel || '—'} · MOQ {opt.moqRaw || '—'} · {opt.incoterms}
               </p>
               <p>
-                {t('cnSourcing.specMatch' + opt.specMatchStatus)} {opt.specDiffNotes}
+                {opt.product?.confirmed
+                  ? t('cnSourcing.specMatch' + opt.specMatchStatus)
+                  : t('cnProduct.missing')}{' '}
+                {opt.specDiffNotes}
               </p>
               <p>{opt.warrantyTerms}</p>
             </div>
@@ -1516,6 +1557,13 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     </div>
                     <SupplierOrigin supplier={sq.supplier} />
                     <div className="mt-2 text-xs">{t('cnSourcing.quoteOrigin')}</div>
+                    {sq.offeredProduct && (
+                      <p>
+                        {sq.offeredProduct.details} {sq.offeredProduct.title} ·{' '}
+                        {sq.offeredProduct.brand} · {sq.offeredProduct.values.join(' / ')}{' '}
+                        {sq.offeredProduct.alternative}
+                      </p>
+                    )}
                     {sq.model && <strong>{sq.model}</strong>}
                     <QuoteSource channel={sq.sourceChannel} note={sq.sourceNote} />
                     {sq.discoverySnapshot && (
@@ -2385,22 +2433,6 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       </div>
                     </div>
 
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {(['productName', 'model'] as const).map((k) => (
-                        <FormField key={k} label={t('cnCards.' + k)}>
-                          {(props) => (
-                            <Input
-                              {...props}
-                              data-testid={'cn-' + k}
-                              disabled={!canEdit}
-                              value={opt[k]}
-                              maxLength={k === 'model' ? 191 : 500}
-                              onChange={(e) => updateOption(idx, { [k]: e.target.value })}
-                            />
-                          )}
-                        </FormField>
-                      ))}
-                    </div>
                     <h3 className="font-semibold">A · {t('cnCompany.title')}</h3>
                     <CnIdentity
                       check={identities[idx]}
@@ -2822,6 +2854,13 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       </div>
                     </div>
 
+                    <CnProductPanel
+                      card={opt}
+                      rows={original?.specifications ?? []}
+                      disabled={lockSupplier}
+                      change={(patch) => updateOption(idx, patch)}
+                      upload={handleFileUpload}
+                    />
                     {/* CNY Pricing, Incoterms, Tax, Lead Time & Warranty */}
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
                       <FormField label={t('cnSourcing.unitPriceCnyLabel')} required>
@@ -3073,25 +3112,6 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           </label>
                         </fieldset>
                       )}
-                      <FormField label={t('cnSourcing.specMatchLabel')}>
-                        {(props) => (
-                          <Select
-                            {...props}
-                            disabled={!canEdit}
-                            data-entry="match"
-                            value={opt.specMatchStatus}
-                            onChange={(e) =>
-                              updateOption(idx, {
-                                specMatchStatus: e.target.value as SpecMatchStatusCode,
-                              })
-                            }
-                            options={SPEC_MATCH_STATUSES.map((st) => ({
-                              value: st,
-                              label: t(`cnSourcing.specMatch${st}`),
-                            }))}
-                          />
-                        )}
-                      </FormField>
 
                       <FormField label={t('cnSourcing.uploadQuoteFilesLabel')}>
                         {(props) => (
@@ -3127,25 +3147,6 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           </div>
                         )}
                       </FormField>
-
-                      {opt.specMatchStatus !== 'EXACT_MATCH' ? (
-                        <FormField
-                          label={t('cnSourcing.specDiffNotesLabel')}
-                          hint={t('cnSourcing.specDiffRequiredHint')}
-                          required
-                          fullWidth
-                        >
-                          {(props) => (
-                            <Textarea
-                              {...props}
-                              disabled={!canEdit}
-                              value={opt.specDiffNotes}
-                              onChange={(e) => updateOption(idx, { specDiffNotes: e.target.value })}
-                              placeholder={t('cnSourcing.specDiffNotesPlaceholder')}
-                            />
-                          )}
-                        </FormField>
-                      ) : null}
                     </div>
                   </div>
                 ))}

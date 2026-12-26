@@ -145,10 +145,10 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
             path + '/claim',
             {},
           );
-          const claimed = await sales.api<{ createdAt: string; slaDueAt: string }>(
+          const timing = await sales.api<{ createdAt: string; slaDueAt: string }>(
             '/admin/sourcing-requests/' + id,
           );
-          expect(Date.parse(claimed.slaDueAt) - Date.parse(claimed.createdAt)).toBe(48 * 3_600_000);
+          expect(Date.parse(timing.slaDueAt) - Date.parse(timing.createdAt)).toBe(48 * 3_600_000);
           await sales.api(
             path,
             {
@@ -201,17 +201,52 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
             .first()
             .click();
           expect((await accepted).status()).toBe(200);
+          const image = await cn.page.screenshot({ clip: { x: 0, y: 0, width: 20, height: 20 } });
+          const file = await cn.api<{ fileId: string; uploadUrl: string }>('/files/presign', {
+            purpose: 'general',
+            mime: 'image/png',
+            sizeBytes: image.length,
+          });
+          expect(new URL(file.uploadUrl).hostname).toBe('127.0.0.1');
+          expect(
+            (
+              await cn.page.request.put(file.uploadUrl, {
+                headers: { 'Content-Type': 'image/png' },
+                data: image,
+                maxRedirects: 0,
+              })
+            ).ok(),
+          ).toBe(true);
+          await cn.api('/files/' + file.fileId + '/confirm', {});
+          await expect
+            .poll(
+              async () =>
+                (await cn.api<{ scanStatus: string }>('/files/' + file.fileId)).scanStatus,
+              { timeout: 20000 },
+            )
+            .toBe('CLEAN');
+          const product = {
+            title: '灯具',
+            values: ['200W'],
+            confirmed: true,
+            brand: '',
+            alternative: '',
+            link: '',
+            files: [{ id: file.fileId, name: 'lamp.png', group: 'photo' }],
+          };
           await cn.api(task + '/submit-results', {
             expectedVersion: (await cn.api<{ task: { version: string } }>(task)).task.version,
             sourcingChannelsUsed: ['INTERNAL_DB', '1688'],
             options: [
               {
+                product,
                 sourceChannel: 'INTERNAL_DB',
                 existingWarehouseSupplierId: qa.factoryId,
                 unitPriceCny: '11.11',
                 quantity: 200,
               },
               {
+                product,
                 sourceChannel: '1688',
                 companyType: 'MANUFACTURER',
                 companyAddress: '古镇12',

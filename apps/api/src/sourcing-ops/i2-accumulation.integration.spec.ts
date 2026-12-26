@@ -54,6 +54,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         ...profile,
         sourceChannel: '1688',
         unifiedSocialCreditCode: f.company().unifiedSocialCreditCode.toLowerCase(),
+        product: f.product,
         unitPriceCny: '12.0001',
         quantity: 200,
         unit: '个',
@@ -121,6 +122,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         legalVerificationConfirmed: true,
         contactPhone: '13900000000',
         displayNameVi: 'Xưởng mới ' + f.key,
+        product: f.product,
         unitPriceCny: '10.0002',
         quantity: 800,
         unit: '个',
@@ -164,6 +166,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         ...f.company(),
         legalNameZh: f.supplierName,
         quantity: 200,
+        product: f.product,
         unitPriceCny: '17.9801',
         leadTimeDays: 8,
         moq: 20,
@@ -203,6 +206,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         existingWarehouseSupplierId: original.id,
         sourceChannel: 'DIRECT_RECONTACT',
         quantity: 300,
+        product: f.product,
         unitPriceCny: '16.0001',
       };
       await send(next.taskPath, [
@@ -219,6 +223,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
           existingWarehouseSupplierId: original.id,
           sourceChannel: 'ALIBABA',
           unifiedSocialCreditCode: code.toLowerCase(),
+          product: f.product,
           unitPriceCny: '15.0001',
         },
       ]).expect(200);
@@ -264,6 +269,7 @@ describeSourcingDb('I2.2 atomic accumulation', () => {
         legalNameZh: f.supplierName,
         sourceChannel: '1688',
         quantity: 200,
+        product: f.product,
         unitPriceCny: '22.0123',
       };
       const submit = (options: object[]) =>

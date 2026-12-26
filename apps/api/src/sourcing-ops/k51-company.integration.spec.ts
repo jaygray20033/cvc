@@ -10,6 +10,7 @@ describeSourcingDb('K5.1 company details', () => {
         legalNameZh: f.supplierName,
         legalNameEn: 'Lamp Factory',
         sourceChannel: '1688',
+        product: f.product,
         unitPriceCny: '5.25',
         quantity: 200,
       };

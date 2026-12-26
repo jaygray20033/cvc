@@ -132,7 +132,7 @@ export class CnSourcingController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      '提交企业资料、附件和本次询价渠道 / Gửi hồ sơ doanh nghiệp, tệp theo nhóm và nguồn của từng phương án. Nguồn và ghi chú chỉ dùng nội bộ.',
+      '提交企业资料、实际参数、产品图片和询价渠道 / Gửi hồ sơ, sản phẩm thực tế đã xác nhận, ảnh và nguồn của từng phương án. Nguồn và ghi chú chỉ dùng nội bộ.',
   })
   submitResultsToVn(
     @CurrentUser() user: AccessPayload,

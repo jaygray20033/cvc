@@ -40,6 +40,7 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
               {
                 sourceChannel,
                 quantity: 250,
+                product: f.product,
                 unitPriceCny: '15',
                 sourceNote: 'private-contact',
                 ...(existing
@@ -142,6 +143,7 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
           ...f.company(index),
           legalNameZh,
           quantity: 200,
+          product: f.product,
           unitPriceCny: '12.05',
           sourceChannel,
           sourceNote: 'private-discovery-' + sourceChannel,
@@ -214,6 +216,7 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
         ...f.company(),
         legalNameZh: f.supplierName,
         quantity: 200,
+        product: f.product,
         unitPriceCny: '22.00',
       };
       const submit = (options: object[], sourcingChannelsUsed: readonly string[] = ['1688']) =>

@@ -506,6 +506,27 @@ async function runJourney(withRequests: boolean) {
     await expect(firstCard.getByText(photo.name)).toBeVisible({ timeout: 30000 });
     await firstCard.getByTestId('cn-model').fill('BD-5E');
     await firstCard.getByTestId('cn-productName').fill('Boda LED');
+    await firstCard.getByTestId('cn-brand').fill('Boda');
+    await firstCard.getByTestId('product-copy').click();
+    await firstCard.getByTestId('product-overwrite').click();
+    const uploaded = cn.page.waitForResponse(
+      (res) => res.url().endsWith('/confirm') && res.request().method() === 'POST',
+    );
+    await firstCard
+      .getByTestId('product-photo')
+      .setInputFiles({ ...photo, name: 'K53-product.png' });
+    const imageId = new URL((await uploaded).url()).pathname.split('/').at(-2)!;
+    await expect
+      .poll(async () => (await cn.api<{ scanStatus: string }>('/files/' + imageId)).scanStatus, {
+        timeout: 20000,
+      })
+      .toBe('CLEAN');
+    await firstCard.getByTestId('product-confirm').check();
+    await firstCard.getByTestId('actual-1').fill('4000');
+    await expect(firstCard.getByTestId('product-confirm')).not.toBeChecked();
+    await firstCard.getByTestId('product-reason').fill('4000 K');
+    await firstCard.getByTestId('product-alternative').fill('BD-4000');
+    await firstCard.getByTestId('product-confirm').check();
     await cn.page.getByTestId('cn-result-notes').fill('K46 private memo');
     await firstCard.getByTestId('cn-quote-file').setInputFiles({
       name: 'K46-led.png',
@@ -622,6 +643,9 @@ async function runJourney(withRequests: boolean) {
     await expect(restored.getByText(photo.name)).toBeVisible();
     await expect(restored.getByText('K46-led.png')).toBeVisible();
     await expect(restored.getByTestId('cn-productName')).toHaveValue('Boda LED');
+    await expect(restored.getByTestId('actual-1')).toHaveValue('4000');
+    await expect(restored.getByTestId('product-confirm')).toBeChecked();
+    await expect(restored).toContainText('K53-product.png');
     await expect(resumed.page.getByTestId('cn-result-notes')).toHaveValue('K46 private memo');
     await resumed.page.getByTestId('cn-jump-price').click();
     await expect(restored.locator('[data-entry="price"]')).toBeFocused();
@@ -683,6 +707,15 @@ async function runJourney(withRequests: boolean) {
     expect(JSON.stringify(answered.task.requirement)).not.toContain('E27');
     const sources = ['1688', 'ALIBABA', 'OTHER_B2B'];
     const options = sources.map((sourceChannel, i) => ({
+      product: {
+        title: 'LED ' + i,
+        brand: 'Boda',
+        values: i === 0 ? ['10', '3500'] : i === 1 ? ['10', '4000'] : ['12', '3500'],
+        confirmed: true,
+        alternative: i ? 'BD-' + i : '',
+        files: [{ id: imageId, name: 'K53-product.png', group: 'photo' }],
+        link: '',
+      },
       sourceChannel,
       companyType: 'MANUFACTURER',
       companyAddress: '古镇12',
@@ -710,7 +743,7 @@ async function runJourney(withRequests: boolean) {
               { minQty: 10000, unitPriceCny: '4.5' },
             ],
           }
-        : { specMatchStatus: 'MINOR_DIFF', specDiffNotes: i === 1 ? '4000 K' : '24 months' }),
+        : { specMatchStatus: 'MINOR_DIFF', specDiffNotes: i === 1 ? '4000 K' : '12 W, 24 months' }),
     }));
     if (withRequests) {
       await cn.page.setViewportSize({ width: 360, height: 800 });

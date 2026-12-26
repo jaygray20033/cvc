@@ -1267,6 +1267,15 @@ export class VnIntakeService {
         incoterms: q.incoterms,
         leadTimeDays: q.leadTimeDays,
         warrantyTerms: proposalText(q.warrantyTerms, secrets),
+        specMatchStatus: q.specMatchStatus,
+        actualDetails:
+          q.specMatchStatus === 'NEEDS_REVIEW' &&
+          q.offeredProduct &&
+          typeof q.offeredProduct === 'object' &&
+          !Array.isArray(q.offeredProduct) &&
+          typeof q.offeredProduct.details === 'string'
+            ? q.offeredProduct.details
+            : null,
         specDiffNotes: q.specDiffNotes,
         sourceChannel: q.sourceChannel,
         validUntil: q.validUntil,

@@ -282,6 +282,7 @@ function buildCnSourcingHarness() {
 
   const prismaMock: Record<string, unknown> = {
     fileObject: {
+      findMany: async () => [{ id: 'product-photo', declaredMime: 'image/png', sizeBytes: 122 }],
       count: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.length,
     },
     cnSourcingTeam: {
@@ -447,7 +448,7 @@ function buildCnSourcingHarness() {
             normalizedProductNameVi: found.productNameVi,
             normalizedProductNameZh: found.productNameZh,
             confirmedCategoryId: 'cat-lighting',
-            normalizedSpecs: [],
+            normalizedSpecs: [{ key: 'power', labelVi: 'Công suất', valueVi: '200W' }],
             normalizedUnit: '套',
             request: {
               requestNo: found.requestNo,
@@ -859,6 +860,15 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
             taxIncluded: true,
             leadTimeDays: 14,
             warrantyTerms: '质保5年',
+            product: {
+              title: '灯具',
+              brand: '',
+              values: ['200W'],
+              confirmed: true,
+              link: '',
+              alternative: '200W LED',
+              files: [{ group: 'photo', id: 'product-photo', name: 'lamp.png' }],
+            },
             specMatchStatus: 'EXACT_MATCH',
             quoteAttachmentFileIds: ['file-quote-a'],
           },
@@ -890,6 +900,15 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
             taxIncluded: false,
             leadTimeDays: 16,
             warrantyTerms: '质保5年，免费配防水接头',
+            product: {
+              title: '灯具',
+              brand: '',
+              values: ['200W'],
+              confirmed: true,
+              link: '',
+              alternative: '200W LED',
+              files: [{ group: 'photo', id: 'product-photo', name: 'lamp.png' }],
+            },
             specMatchStatus: 'EXACT_MATCH',
             quoteAttachmentFileIds: ['file-photo-b1', 'file-quote-b2'],
           },
@@ -916,6 +935,15 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
             taxIncluded: true,
             leadTimeDays: 18,
             warrantyTerms: '质保5年',
+            product: {
+              title: '灯具',
+              brand: '',
+              values: ['190W'],
+              confirmed: true,
+              link: '',
+              alternative: '200W LED',
+              files: [{ group: 'photo', id: 'product-photo', name: 'lamp.png' }],
+            },
             specMatchStatus: 'MINOR_DIFF',
             specDiffNotes: '光通量实测为 19000lm（需求 20000lm），压铸铝外壳 IP66 与 5年质保一致。',
             quoteAttachmentFileIds: ['file-quote-c1'],

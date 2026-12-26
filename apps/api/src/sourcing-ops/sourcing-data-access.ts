@@ -214,6 +214,7 @@ export const CN_SOURCING_TASK_SELECT = Prisma.validator<Prisma.CnSourcingTaskSel
       sourceChannel: true,
       validUntil: true,
       discoverySnapshot: true,
+      offeredProduct: true,
       supplierModel: true,
       sourceNote: true,
       warehouseSupplier: {

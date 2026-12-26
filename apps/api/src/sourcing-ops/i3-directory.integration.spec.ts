@@ -28,6 +28,7 @@ describeSourcingDb('I3.1 supplier directory', () => {
               options: [
                 {
                   ...f.company(),
+                  product: f.product,
                   legalNameZh: f.supplierName,
                   sourceChannel: '1688',
                   quantity: 200,
@@ -47,6 +48,7 @@ describeSourcingDb('I3.1 supplier directory', () => {
             options: [
               {
                 ...f.company(),
+                product: f.product,
                 legalNameZh: f.supplierName,
                 existingWarehouseSupplierId: (
                   await f.prisma.warehouseSupplier.findUnique({

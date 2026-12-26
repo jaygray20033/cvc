@@ -143,6 +143,7 @@ describeSourcingDb('K3.4', () => {
       const opt = {
         sourceChannel: '1688',
         ...f.company(),
+        product: { ...f.product, values: rows.map((r) => r.valueVi) },
         legalNameZh: f.supplierName,
         contactPhone: '13801057719',
         contactWechat: 'wx-' + f.key,

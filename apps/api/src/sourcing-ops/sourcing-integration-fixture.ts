@@ -119,6 +119,31 @@ export async function createSourcingFixture(
   const buyer = await user('buyer');
   const vn = await user('sales', 'VN_INTAKE');
   const cn = await user('sales', 'CN_SOURCING');
+  async function photo(ownerId = cn.id) {
+    const row = await prisma.fileObject.create({
+      data: {
+        ownerType: 'user',
+        ownerId,
+        purpose: 'general',
+        bucket: 'cvc-private',
+        s3Key: 'k53/' + randomUUID(),
+        declaredMime: 'image/png',
+        status: 'READY',
+        scanStatus: 'CLEAN',
+        sizeBytes: 125,
+      },
+    });
+    return { id: row.id, name: 'lamp.png', group: 'photo' };
+  }
+  const product = {
+    title: '测试灯',
+    brand: '',
+    values: ['200W'],
+    alternative: '',
+    confirmed: true,
+    files: [await photo()],
+    link: '',
+  };
   const category = await prisma.category.create({
     data: { name: productName, slug: 'h7-' + key, cnTeamCode: 'CN01' },
   });
@@ -201,6 +226,7 @@ export async function createSourcingFixture(
         options: [
           {
             ...company(),
+            product,
             sourceChannel: '1688',
             ...(existingWarehouseSupplierId
               ? { existingWarehouseSupplierId }
@@ -284,6 +310,8 @@ export async function createSourcingFixture(
 
   return {
     app,
+    product,
+    photo,
     api,
     prisma,
     buyer,

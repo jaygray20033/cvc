@@ -1,3 +1,4 @@
+import { cnProductComparison, knownCnValue } from '@cvc/shared';
 import {
   buildFactoryInquiryTemplate,
   buildSuggestedChineseKeywords,
@@ -30,6 +31,7 @@ import { checkCompanyFiles } from './cn-company';
 import { draftConflicts, identityConflict, identityMatches } from './cn-identity';
 import { protectedDraft } from './cn-option-draft';
 import { savedDraft, storeDraft } from './cn-option-draft';
+import { checkProductFiles } from './cn-product';
 import type {
   CnAskClarificationInput,
   CnSaveProgressInput,
@@ -719,6 +721,7 @@ export class CnSourcingService {
           validUntil: q.validUntil?.toISOString().slice(0, 10) ?? null,
           model: q.supplierModel,
           discoverySnapshot: q.discoverySnapshot,
+          offeredProduct: q.offeredProduct,
           sourceNote: q.sourceNote,
           supplier: cnSupplierView(q.warehouseSupplier),
         })),
@@ -1178,6 +1181,36 @@ export class CnSourcingService {
         ];
 
         await checkCompanyFiles(tx, actor.sub, input.options);
+        await checkProductFiles(tx, actor.sub, input.options);
+        const requested = parseNormalizedSpecs(taskMeta.intakeSheet.normalizedSpecs);
+        for (const option of input.options) {
+          const offer = option.product;
+          if (
+            !offer ||
+            !offer.confirmed ||
+            !knownCnValue(offer.title) ||
+            !offer.files.some((f) => f.group === 'photo')
+          )
+            throw new UnprocessableEntityException(
+              'Thiếu tên, ảnh sản phẩm hoặc xác nhận NCC. / 缺少产品名称、实拍图或供应商确认。',
+            );
+          const check = cnProductComparison(requested, offer.values);
+          if (
+            !check.complete ||
+            (requested.length === 0) !== (option.specMatchStatus === 'NEEDS_REVIEW') ||
+            (requested.length === 0 && !knownCnValue(offer.details ?? '')) ||
+            check.exact !== (option.specMatchStatus === 'EXACT_MATCH') ||
+            (requested.length > 0 &&
+              !check.exact &&
+              [option.specDiffNotes ?? '', offer.alternative].some(
+                (v) => v.trim().length < 2 || !knownCnValue(v),
+              ))
+          )
+            throw new UnprocessableEntityException(
+              'Kiểm tra thông số, giải thích và phương án thay thế. / 请核对参数、差异说明及替代方案。',
+            );
+        }
+
         const evidence = [
           ...new Set([
             ...quoteAttachmentFileIds,
@@ -1439,6 +1472,7 @@ export class CnSourcingService {
           resolved.push({ id: supplierId, name, code, model, first, account });
           const saved = await tx.warehouseQuoteHistory.create({
             data: {
+              offeredProduct: { ...opt.product!, requested: requested.map((r) => ({ ...r })) },
               supplierModel: opt.model || null,
               discoverySnapshot: {
                 firstSourceChannel: first,
