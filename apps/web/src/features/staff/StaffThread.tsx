@@ -7,6 +7,8 @@ import { useLocation } from 'react-router-dom';
 import { FilePreview } from '@/features/shared/FilePreview';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
 
+import { HandoffHistory } from './HandoffHistory';
+
 type Issue = { code: string; group: SupplementGroup; replied: boolean; corrected: boolean };
 type EditRequest = {
   version?: string;
@@ -387,6 +389,14 @@ export function StaffThread({
     '/attachments/';
   return (
     <div className="space-y-3 text-sm" data-testid="staff-thread">
+      {data.baseRevision && (
+        <HandoffHistory
+          url={url}
+          download={download}
+          revision={data.baseRevision}
+          files={data.files.map((f) => f.id)}
+        />
+      )}
       <button
         type="button"
         disabled={!pending.length}

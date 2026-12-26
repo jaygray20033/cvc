@@ -26,6 +26,12 @@ describeSourcingDb('K3.3', () => {
             options: [
               {
                 sourceChannel: '1688',
+                revisionReview: {
+                  revisionId: (await f.api.get(thread).set(f.cn.auth).expect(200)).body
+                    .baseRevision,
+                  product: true,
+                  verification: true,
+                },
                 legalNameZh: f.supplierName,
                 contactPhone: '13801057719',
                 contactWechat: 'wx-' + f.key,

@@ -44,8 +44,29 @@ export const appliedRevision = {
   where: { kind: 'VN_DISPATCH', approvedAt: { not: null } },
   orderBy: { version: 'desc' },
   take: 1,
-  select: { fields: true },
+  select: { id: true, fields: true },
 } as const;
+
+export function reviewRevisionId(revision?: { id: string; fields: Prisma.JsonValue }) {
+  return revision && object(revision.fields).issueCode ? revision.id : undefined;
+}
+
+// Explicit allowlist. The raw snapshot also contains internal fields and storage identifiers.
+export function publicHandoff(fields: Prisma.JsonValue, allowed: Set<string>) {
+  const value = object(fields);
+  const parsed = snapshot.safeParse(value.handoff);
+  if (!parsed.success) staleWrite();
+  const h = parsed.data;
+  return {
+    code: typeof value.issueCode === 'string' ? value.issueCode : null,
+    product: [h.productNameVi, h.productNameZh],
+    category: [h.category?.nameVi, h.category?.nameZh],
+    quantity: [h.quantity, h.unit],
+    notes: h.technicalNotesForCn,
+    specifications: h.specifications,
+    attachments: h.attachments.map((f) => (allowed.has(f.id) ? f.id : null)),
+  };
+}
 
 // Project just the approved technical fields, never VN's working copy.
 export function appliedFields(fields: Prisma.JsonValue | undefined) {

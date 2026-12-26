@@ -11166,6 +11166,26 @@
         }
       }
     },
+    "/staff/sourcing-thread/{taskId}/history": {
+      "get": {
+        "operationId": "ThreadController_history",
+        "parameters": [
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/staff/sourcing-thread/{taskId}/{id}/correction": {
       "post": {
         "operationId": "ThreadController_correct",

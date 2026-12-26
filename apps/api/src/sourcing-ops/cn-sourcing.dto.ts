@@ -109,6 +109,14 @@ export const cnSupplierOptionSubmissionSchema = z
     taxIncluded: z.boolean().default(false),
     leadTimeDays: z.number().int().min(1).max(365).optional(),
     warrantyTerms: z.string().trim().max(300).optional(),
+    revisionReview: z
+      .object({
+        revisionId: z.string().min(1).max(40),
+        product: z.literal(true),
+        verification: z.literal(true),
+      })
+      .strict()
+      .optional(),
     specMatchStatus: z.enum(SPEC_MATCH_STATUSES).default('EXACT_MATCH'),
     specDiffNotes: z.string().trim().max(2000).optional(),
     quoteAttachmentFileIds: z

@@ -23,7 +23,7 @@ import { chatProvider, safeChatText } from '../deal-rooms/translation.provider';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
-import { correction, sendCorrection } from './issue-correction';
+import { correction, publicHandoff, sendCorrection } from './issue-correction';
 import { attachment } from './rfq-access.service';
 import { assertRfqFile, cnScope } from './rfq-file-review';
 import { assertPiiFreeNotesForCn } from './sourcing-data-access';
@@ -291,6 +291,23 @@ export class ThreadController {
     });
     await deliver?.();
     return { id };
+  }
+  @Get('history')
+  async history(@CurrentUser() user: AccessPayload, @Param('taskId') taskId: string) {
+    const { requestId } = await this.access(this.db, user, taskId);
+    const revisions = await this.db.sourcingRevision.findMany({
+      where: { requestId, taskId, kind: 'VN_DISPATCH', approvedAt: { not: null } },
+      orderBy: { version: 'desc' },
+      select: { id: true, version: true, approvedAt: true, fields: true },
+    });
+    const files = await allowedFiles(this.db, requestId, taskId);
+    const allowed = new Set(files.map((f) => f.id));
+    return {
+      revisions: revisions.map(({ fields, ...revision }) => ({
+        ...revision,
+        ...publicHandoff(fields, allowed),
+      })),
+    };
   }
   @Post(':id/correction')
   async correct(

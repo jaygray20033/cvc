@@ -534,7 +534,12 @@ async function runJourney(withRequests: boolean) {
         if (group === 'specs' || group === 'product')
           await expect(panel.locator('input:enabled').first()).toBeFocused();
         if (group === 'notes') await expect(panel.locator('textarea')).toBeFocused();
-        if (group === 'files') await expect(panel).toBeFocused();
+        if (group === 'files') {
+          await expect(panel).toBeFocused();
+          await expect(
+            panel.getByTestId('handoff-upload').locator('input[type="file"]'),
+          ).toBeVisible();
+        }
         await panel.getByRole('button', { name: 'Hủy', exact: true }).click();
         await workspace.getByRole('tab', { name: /Trao đổi nội bộ/ }).click();
       }
@@ -580,6 +585,47 @@ async function runJourney(withRequests: boolean) {
         timeout: 25000,
       });
       await expect(line('REQ-01')).toContainText('1/2');
+      const option = cn.page.getByTestId('cn-supplier-option-card-1');
+      const reviewB = option.getByRole('checkbox', { name: /^B ·/ });
+      const reviewD = option.getByRole('checkbox', { name: /^D ·/ });
+      await expect(reviewB).toBeVisible({ timeout: 25000 });
+      await expect(reviewD).toBeDisabled();
+      await reviewB.check();
+      await reviewD.check();
+      const history = vnChat.getByTestId('handoff-history');
+      await history.getByRole('button').click();
+      await expect(history.locator('details')).toHaveCount(2);
+      await expect(history).not.toContainText('E27');
+      await line('REQ-01').getByRole('button', { name: 'Mở nhóm chỉnh sửa' }).click();
+      const editor = workspace.locator('[data-pair="specs"]');
+      for (const [name, value, unit] of [
+        ['Đui', 'E27', ''],
+        ['Kích thước', '60 × 110', 'mm'],
+      ]) {
+        await editor.locator('[data-add-spec]').click();
+        await editor.getByPlaceholder('Tên thông số (VI)').last().fill(name);
+        await editor.getByPlaceholder('Giá trị (VI)').last().fill(value);
+        if (unit) await editor.getByPlaceholder('Đơn vị thông số').last().fill(unit);
+      }
+      await editor.getByRole('button', { name: 'Lưu nhóm' }).click();
+      await expect(editor.locator('[data-add-spec]')).toHaveCount(0);
+      const before = await cn.api<{ task: { requirement: unknown } }>(task);
+      expect(JSON.stringify(before.task.requirement)).not.toContain('E27');
+      await workspace.getByRole('tab', { name: /Trao đổi nội bộ/ }).click();
+      await line('REQ-01').getByRole('button', { name: 'Gửi bản đã lưu' }).click();
+      await expect(line('REQ-01')).toContainText('2/2');
+      await expect(reviewB).not.toBeChecked({ timeout: 25000 });
+      await expect(reviewD).toBeDisabled();
+      const cnHistory = cnChat.getByTestId('handoff-history');
+      await history.getByRole('button').click();
+      await cnHistory.getByRole('button').click();
+      for (const view of [history, cnHistory]) {
+        await expect(view.locator('details')).toHaveCount(3, { timeout: 25000 });
+        const current = view.locator('details').first();
+        await expect(current).toContainText('3500 K');
+        await expect(current.locator('strong')).toContainText(['E27', '60 × 110 mm']);
+        await expect(view.locator('details').last()).not.toContainText('E27');
+      }
       return;
     }
     await cn.api(task + '/submit-results', {

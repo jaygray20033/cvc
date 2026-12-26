@@ -93,6 +93,8 @@ interface OptionDraftState {
   taxIncluded: boolean;
   leadTimeDaysRaw: string;
   warrantyTerms: string;
+  reviewB?: string;
+  reviewD?: string;
   specMatchStatus: SpecMatchStatusCode;
   specDiffNotes: string;
   tieredPrices: TieredCnyPrice[];
@@ -751,6 +753,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     }
   };
 
+  const reviewId = detailQuery.data?.task.reviewRevisionId;
+  const needsReview =
+    !!reviewId && optionsDraft.some((opt) => opt.reviewB !== reviewId || opt.reviewD !== reviewId);
+  useEffect(() => {
+    if (reviewId && detailQuery.data?.task.version) setVersion(detailQuery.data.task.version);
+  }, [reviewId]);
   const taskSyncKey = detailQuery.data
     ? `${detailQuery.data.task.id}:${detailQuery.data.task.acceptedAt ?? ''}:${detailQuery.data.task.completedAt ?? ''}`
     : '';
@@ -815,6 +823,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       ) {
         throw new Error(t('cnSourcing.validationChannelRequired'));
       }
+      if (needsReview) throw new Error(t('thread.review'));
       const payloads: CnSupplierOptionSubmissionPayload[] = [];
       for (const [index, opt] of optionsDraft.entries()) {
         const hasExisting = opt.mode === 'EXISTING' && opt.existingSupplier;
@@ -887,6 +896,15 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           taxIncluded: opt.taxIncluded,
           leadTimeDays: opt.leadTimeDaysRaw.trim() ? Number(opt.leadTimeDaysRaw) : undefined,
           warrantyTerms: opt.warrantyTerms.trim() || undefined,
+          ...(reviewId
+            ? {
+                revisionReview: {
+                  revisionId: reviewId,
+                  product: true as const,
+                  verification: true as const,
+                },
+              }
+            : {}),
           specMatchStatus: opt.specMatchStatus,
           specDiffNotes: opt.specDiffNotes.trim() || undefined,
           quoteAttachmentFileIds: opt.quoteAttachmentFileIds,
@@ -1048,7 +1066,19 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   };
 
   const updateOption = (idx: number, patch: Partial<OptionDraftState>) => {
-    setOptionsDraft((prev) => prev.map((o, i) => (i === idx ? { ...o, ...patch } : o)));
+    setOptionsDraft((prev) =>
+      prev.map((o, i) =>
+        i === idx
+          ? {
+              ...o,
+              ...('reviewB' in patch || 'reviewD' in patch
+                ? {}
+                : { reviewB: undefined, reviewD: undefined }),
+              ...patch,
+            }
+          : o,
+      ),
+    );
   };
 
   return (
@@ -2381,6 +2411,37 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
 
                           {/* Specification Match & Differences */}
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            {reviewId && canEdit && (
+                              <fieldset className="col-span-full space-y-2 rounded-lg border border-line bg-surface-alt p-3">
+                                <legend className="font-semibold">{t('thread.review')}</legend>
+                                <label className="block">
+                                  <input
+                                    type="checkbox"
+                                    checked={opt.reviewB === reviewId}
+                                    onChange={(e) =>
+                                      updateOption(idx, {
+                                        reviewB: e.target.checked ? reviewId : undefined,
+                                        reviewD: undefined,
+                                      })
+                                    }
+                                  />{' '}
+                                  {t('thread.reviewB')}
+                                </label>
+                                <label className="block">
+                                  <input
+                                    type="checkbox"
+                                    disabled={opt.reviewB !== reviewId}
+                                    checked={opt.reviewD === reviewId}
+                                    onChange={(e) =>
+                                      updateOption(idx, {
+                                        reviewD: e.target.checked ? reviewId : undefined,
+                                      })
+                                    }
+                                  />{' '}
+                                  {t('thread.reviewD')}
+                                </label>
+                              </fieldset>
+                            )}
                             <FormField label={t('cnSourcing.specMatchLabel')}>
                               {(props) => (
                                 <Select
@@ -2480,13 +2541,15 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                           <Button
                             variant="primary"
                             icon="check"
-                            disabled={uploadingKey !== null || unresolved > 0}
+                            disabled={uploadingKey !== null || unresolved > 0 || needsReview}
                             loading={submitResultsMutation.isPending}
                             onClick={() => submitResultsMutation.mutate()}
                           >
                             {unresolved
                               ? t('thread.open', { count: unresolved })
-                              : t('cnSourcing.submitResultsAction')}
+                              : needsReview
+                                ? t('thread.review')
+                                : t('cnSourcing.submitResultsAction')}
                           </Button>
                         </div>
                       ) : null}

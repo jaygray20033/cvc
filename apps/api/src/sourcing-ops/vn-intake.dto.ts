@@ -129,6 +129,7 @@ export const addCustomerContactLogSchema = z.object({
   replyAt: z.string().datetime().optional(),
   channel: z.enum(SOURCING_CONTACT_CHANNELS),
   summary: z.string().trim().min(2).max(2000),
+  addToSheet: z.boolean().optional(),
   customerReply: z.boolean().optional(),
   fileIds: z
     .array(z.string().cuid())

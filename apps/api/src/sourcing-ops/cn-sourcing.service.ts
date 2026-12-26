@@ -32,7 +32,7 @@ import type {
   CnSubmitResultsInput,
   CnWarehouseSupplierSearchInput,
 } from './cn-sourcing.dto';
-import { appliedFields, appliedRevision } from './issue-correction';
+import { appliedFields, appliedRevision, reviewRevisionId } from './issue-correction';
 import { reviewedFiles } from './rfq-file-review';
 import {
   assertNoCustomerPiiInCnPayload,
@@ -551,6 +551,7 @@ export class CnSourcingService {
       },
       task: {
         version: task.updatedAt,
+        reviewRevisionId: reviewRevisionId(task.flowRevisions?.[0]),
         id: task.id,
         intakeSheetId: task.intakeSheetId,
         requestId: task.requestId,
@@ -1013,6 +1014,12 @@ export class CnSourcingService {
       throw new UnprocessableEntityException({
         code: 'REQUOTE_SUPPLIER_MISMATCH',
         message: 'Chỉ gửi báo giá của NCC được chọn để hỏi lại. / 请仅提交指定供应商的报价。',
+      });
+    const required = reviewRevisionId(taskMeta.flowRevisions?.[0]);
+    if (input.options.some((opt) => opt.revisionReview?.revisionId !== required))
+      throw new ConflictException({
+        code: 'CN_REVIEW_REQUIRED',
+        message: 'Cần rà lại B và D theo bản mới nhất. 请按最新版本复核 B 和 D。',
       });
     Object.assign(taskMeta.intakeSheet, appliedFields(taskMeta.flowRevisions?.[0]?.fields));
     const productNameVi =

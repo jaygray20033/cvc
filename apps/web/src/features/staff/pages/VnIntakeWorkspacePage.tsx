@@ -822,7 +822,11 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
 
   const [expectedVersion, setVersion] = useState('');
   type Group = 'product' | 'demand' | 'specs' | 'files';
-  const [editingRequest, setEditingRequest] = useState<{ code: string; body: string } | null>(null);
+  const [editingRequest, setEditingRequest] = useState<{
+    code: string;
+    body: string;
+    group: string;
+  } | null>(null);
   const [draft, setDraft] = useState<{ group: Group; undo: () => void; initial: string } | null>(
     null,
   );
@@ -939,7 +943,10 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
         return { internalNotesForCn: p.internalNotesForCn };
     }
   };
-  const startGroup = (group: Group, issue: { code: string; body: string } | null = null) => {
+  const startGroup = (
+    group: Group,
+    issue: { code: string; body: string; group: string } | null = null,
+  ) => {
     setEditingRequest(issue);
     setDraft({
       group,
@@ -1078,6 +1085,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
       markWaitingCustomerInfo?: boolean;
       resumeInReview?: boolean;
       customerReply?: boolean;
+      addToSheet?: boolean;
     }) => {
       const fileIds: string[] = [];
       for (const file of journalFiles) {
@@ -1088,6 +1096,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
       return vnIntakeApi.addContactLog(requestId, {
         ...(fileIds.length ? { fileIds } : {}),
         customerReply: opts.customerReply,
+        addToSheet: opts.addToSheet,
         expectedVersion,
         replyAt:
           (opts.customerReply || opts.resumeInReview) && replyTime
@@ -1281,6 +1290,114 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
     translation.isPending ||
     contactLogMutation.isPending ||
     promote.isPending;
+  const fileEditor = !!(
+    canEdit &&
+    sheet?.dispatchedToCnAt &&
+    draft?.group === 'files' &&
+    editingRequest?.group !== 'notes'
+  );
+  const contactFields = sheet ? (
+    <>
+      <FormField label={t('vnIntake.contactChannelLabel')}>
+        {(props) => (
+          <Select
+            {...props}
+            value={contactChannel}
+            disabled={contactLogMutation.isPending}
+            onChange={(e) => {
+              setConfirmedContact(false);
+              setContactChannel(e.target.value as SourcingContactChannelCode);
+            }}
+            options={allowedChannels.map((ch) => ({
+              value: ch,
+              label: t('vnIntake.channel' + ch),
+            }))}
+          />
+        )}
+      </FormField>
+
+      {sheet.status === 'IN_REVIEW' && (
+        <p className="text-sm text-muted">
+          {t(
+            manual
+              ? 'vnIntake.manualHint'
+              : contactChannel === 'EMAIL'
+                ? 'vnIntake.emailHint'
+                : 'vnIntake.webHint',
+          )}
+        </p>
+      )}
+      <FormField
+        label={t(
+          sheet.status === 'IN_REVIEW' ? 'vnIntake.questionLabel' : 'vnIntake.contactSummaryLabel',
+        )}
+      >
+        {(props) => (
+          <Textarea
+            {...props}
+            value={contactSummary}
+            disabled={contactLogMutation.isPending}
+            maxLength={2000}
+            onChange={(e) => {
+              setConfirmedContact(false);
+              setContactSummary(e.target.value);
+            }}
+            placeholder={t('vnIntake.contactSummaryPlaceholder')}
+          />
+        )}
+      </FormField>
+
+      <label className="block text-xs text-muted">
+        {t('vnIntake.logFiles')}
+        <input
+          type="file"
+          multiple
+          id="vn-replacement-upload"
+          key={fileKey}
+          accept="image/png,image/jpeg,image/webp,video/mp4,application/pdf"
+          className="mt-2 block w-full min-w-0 text-xs"
+          disabled={busy}
+          onChange={(e) => {
+            const chosen = Array.from(e.target.files ?? []);
+            if (
+              chosen.length > 10 ||
+              chosen.some(
+                (f) =>
+                  !f.size ||
+                  f.size > 15 * 1024 * 1024 ||
+                  ![
+                    'image/png',
+                    'image/jpeg',
+                    'image/webp',
+                    'video/mp4',
+                    'application/pdf',
+                  ].includes(f.type),
+              )
+            ) {
+              e.target.value = '';
+              setJournalFiles([]);
+              pushToast(t('vnIntake.logFiles'), 'error');
+              return;
+            }
+            setJournalFiles(chosen);
+          }}
+        />
+      </label>
+      {journalFiles.length > 0 && (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            setJournalFiles([]);
+            resetPicker((k) => k + 1);
+          }}
+        >
+          {t('vnIntake.clearFiles')}
+        </Button>
+      )}
+    </>
+  ) : null;
   const actions = (group: Group) => {
     if (!canEdit) return null;
     const invalid =
@@ -1307,7 +1424,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
             </Button>
             <Button
               size="sm"
-              disabled={busy || invalid}
+              disabled={busy || invalid || (fileEditor && !!journalFiles.length)}
               loading={groupSave.isPending}
               onClick={() => groupSave.mutate(group)}
             >
@@ -1771,7 +1888,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                           setNormSpecs((prev) => [
                             ...prev,
                             {
-                              key: `spec_${Date.now()}`,
+                              key: crypto.randomUUID(),
                               labelVi: '',
                               labelZh: '',
                               valueVi: '',
@@ -1955,6 +2072,35 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               </section>
               <section className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 shadow-card">
                 {actions('files')}
+                {fileEditor && (
+                  <div
+                    data-testid="handoff-upload"
+                    className="space-y-2 rounded-lg border border-line p-3"
+                  >
+                    <h4 className="font-bold">{t('thread.addFiles')}</h4>
+                    {allowedChannels.length ? (
+                      <>
+                        {contactFields}
+                        <Button
+                          disabled={
+                            busy ||
+                            !validContact ||
+                            !journalFiles.length ||
+                            draft?.initial !== JSON.stringify(groupPayload('files'))
+                          }
+                          onClick={() =>
+                            contactLogMutation.mutate({ customerReply: true, addToSheet: true })
+                          }
+                        >
+                          {t('thread.recordFiles')}
+                        </Button>
+                        <p className="text-xs text-muted">{t('thread.fileHelp')}</p>
+                      </>
+                    ) : (
+                      <Notice variant="warning">{t('vnIntake.noContactChannel')}</Notice>
+                    )}
+                  </div>
+                )}
                 {supplements.length > 0 && (
                   <div className="space-y-3">
                     <h4 className="font-semibold">{t('vnIntake.supplements')}</h4>
@@ -2075,108 +2221,9 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   {canEdit && !allowedChannels.length && (
                     <Notice variant="warning">{t('vnIntake.noContactChannel')}</Notice>
                   )}
-                  {canEdit && allowedChannels.length > 0 ? (
+                  {canEdit && !fileEditor && allowedChannels.length > 0 ? (
                     <div className="mb-4 space-y-3 rounded-md border border-line bg-surface-alt/30 p-3.5">
-                      <FormField label={t('vnIntake.contactChannelLabel')}>
-                        {(props) => (
-                          <Select
-                            {...props}
-                            value={contactChannel}
-                            disabled={contactLogMutation.isPending}
-                            onChange={(e) => {
-                              setConfirmedContact(false);
-                              setContactChannel(e.target.value as SourcingContactChannelCode);
-                            }}
-                            options={allowedChannels.map((ch) => ({
-                              value: ch,
-                              label: t('vnIntake.channel' + ch),
-                            }))}
-                          />
-                        )}
-                      </FormField>
-
-                      {sheet.status === 'IN_REVIEW' && (
-                        <p className="text-sm text-muted">
-                          {t(
-                            manual
-                              ? 'vnIntake.manualHint'
-                              : contactChannel === 'EMAIL'
-                                ? 'vnIntake.emailHint'
-                                : 'vnIntake.webHint',
-                          )}
-                        </p>
-                      )}
-                      <FormField
-                        label={t(
-                          sheet.status === 'IN_REVIEW'
-                            ? 'vnIntake.questionLabel'
-                            : 'vnIntake.contactSummaryLabel',
-                        )}
-                      >
-                        {(props) => (
-                          <Textarea
-                            {...props}
-                            value={contactSummary}
-                            disabled={contactLogMutation.isPending}
-                            maxLength={2000}
-                            onChange={(e) => {
-                              setConfirmedContact(false);
-                              setContactSummary(e.target.value);
-                            }}
-                            placeholder={t('vnIntake.contactSummaryPlaceholder')}
-                          />
-                        )}
-                      </FormField>
-
-                      <label className="block text-xs text-muted">
-                        {t('vnIntake.logFiles')}
-                        <input
-                          type="file"
-                          multiple
-                          id="vn-replacement-upload"
-                          key={fileKey}
-                          accept="image/png,image/jpeg,image/webp,video/mp4,application/pdf"
-                          className="mt-2 block w-full min-w-0 text-xs"
-                          disabled={busy}
-                          onChange={(e) => {
-                            const chosen = Array.from(e.target.files ?? []);
-                            if (
-                              chosen.length > 10 ||
-                              chosen.some(
-                                (f) =>
-                                  !f.size ||
-                                  f.size > 15 * 1024 * 1024 ||
-                                  ![
-                                    'image/png',
-                                    'image/jpeg',
-                                    'image/webp',
-                                    'video/mp4',
-                                    'application/pdf',
-                                  ].includes(f.type),
-                              )
-                            ) {
-                              e.target.value = '';
-                              setJournalFiles([]);
-                              pushToast(t('vnIntake.logFiles'), 'error');
-                              return;
-                            }
-                            setJournalFiles(chosen);
-                          }}
-                        />
-                      </label>
-                      {journalFiles.length > 0 && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={busy}
-                          onClick={() => {
-                            setJournalFiles([]);
-                            resetPicker((k) => k + 1);
-                          }}
-                        >
-                          {t('vnIntake.clearFiles')}
-                        </Button>
-                      )}
+                      {contactFields}
                       {manual && sheet.status === 'IN_REVIEW' && !sheet.sla.completedAt && (
                         <Checkbox
                           label={t('vnIntake.confirmOutside')}
@@ -2353,7 +2400,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                       ? ({ group, code }, body) => {
                           const pair = group === 'notes' ? 'files' : group;
                           setTab('requestTab');
-                          startGroup(pair, { code, body });
+                          startGroup(pair, { code, body, group });
                           requestAnimationFrame(() => {
                             const panel = document.querySelector<HTMLElement>(
                               '[data-pair="' + pair + '"]',

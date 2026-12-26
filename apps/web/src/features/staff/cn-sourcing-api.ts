@@ -107,6 +107,7 @@ export interface CnSourcingTaskDetailResponse {
   };
   task: {
     version?: string;
+    reviewRevisionId?: string;
     id: string;
     intakeSheetId: string;
     requestId: string;
@@ -239,6 +240,7 @@ export interface CnSupplierOptionSubmissionPayload {
   taxIncluded: boolean;
   leadTimeDays?: number;
   warrantyTerms?: string;
+  revisionReview?: { revisionId: string; product: true; verification: true };
   specMatchStatus: SpecMatchStatusCode;
   specDiffNotes?: string;
   quoteAttachmentFileIds: string[];

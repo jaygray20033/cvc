@@ -368,6 +368,7 @@ export const vnIntakeApi = {
       expectedVersion: string;
       replyAt?: string;
       manualContactConfirmed?: boolean;
+      addToSheet?: boolean;
       customerReply?: boolean;
       fileIds?: string[];
       markWaitingCustomerInfo?: boolean;

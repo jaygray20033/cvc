@@ -148,3 +148,63 @@ it('keeps incomplete requests distinct from unread messages and opens the reques
   view.unmount();
   client.clear();
 });
+
+it('K3.4 shows current and previous values without marking unchanged rows', async () => {
+  const api = vi.mocked(apiRequest);
+  api.mockReset();
+  api.mockResolvedValueOnce({
+    side: 'CN',
+    messages: [],
+    canSend: true,
+    files: [],
+    baseRevision: 'v2',
+  });
+  const client = new QueryClient();
+  const view = render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <StaffThread task="history-test" />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  const button = await screen.findByRole('button', { name: /Lịch sử bàn giao/ });
+  const common = {
+    approvedAt: '2026-12-26T10:00:00Z',
+    category: ['Đèn'],
+    product: ['LED'],
+    quantity: [100, 'pcs'],
+    notes: null,
+    attachments: [],
+  };
+  const kelvin = { key: 'color', labelVi: 'Màu', valueVi: '3500', unit: 'K' };
+  const size = { key: 'size', labelVi: 'Cỡ', valueVi: '60 × 110', unit: 'mm' };
+  api.mockResolvedValueOnce({
+    revisions: [
+      {
+        ...common,
+        id: 'v2',
+        version: 2,
+        code: 'REQ-01',
+        specifications: [kelvin, size, { key: 'base', labelVi: 'Đui', valueVi: 'E27' }],
+      },
+      {
+        ...common,
+        id: 'v1',
+        version: 1,
+        specifications: [kelvin, { ...size, valueVi: '50 × 90' }],
+      },
+    ],
+  });
+  fireEvent.click(button);
+  await screen.findByText(/Đang áp dụng · v2/);
+  const current = view.container.querySelector('details[open]')!;
+  expect(current).toHaveTextContent('3500 K');
+  expect(current.querySelector('del')).toHaveTextContent('50 × 90 mm');
+  expect([...current.querySelectorAll('strong')].map((n) => n.textContent)).toEqual([
+    'Cỡ · 60 × 110 mm',
+    'Đui · E27',
+  ]);
+  expect(view.container.querySelector('details:not([open])')).not.toHaveTextContent('E27');
+  view.unmount();
+  client.clear();
+});

@@ -1827,6 +1827,14 @@ export class VnIntakeService {
     if (customer && input.markWaitingCustomerInfo)
       throw new UnprocessableEntityException('Không thể hỏi và ghi nhận trả lời cùng lúc.');
     const fileIds = input.fileIds ?? [];
+    if (
+      input.addToSheet &&
+      (!fileIds.length ||
+        !input.customerReply ||
+        !sheet.dispatchedToCnAt ||
+        !['OPEN', 'QUOTED'].includes(sheet.request.status))
+    )
+      staleWrite();
     if (fileIds.length) await this.authorizeTechnicalReview(actor, requestId);
     if ((input.markWaitingCustomerInfo && input.resumeInReview) || (input.replyAt && !customer))
       throw new UnprocessableEntityException('Thao tác liên hệ không hợp lệ.');
@@ -1909,7 +1917,14 @@ export class VnIntakeService {
             replyAt,
             slaAction,
             ...(fileIds.length
-              ? { files: { create: fileIds.map((fileObjectId) => ({ fileObjectId })) } }
+              ? {
+                  files: {
+                    create: fileIds.map((fileObjectId) => ({
+                      fileObjectId,
+                      ...(input.addToSheet ? { addedAt: now, addedBy: actor.sub } : {}),
+                    })),
+                  },
+                }
               : {}),
             sheetVersion: version,
             summary,
@@ -1923,6 +1938,16 @@ export class VnIntakeService {
           },
           data: {
             status: nextStatus,
+            ...(input.addToSheet
+              ? {
+                  checklistState: {
+                    ...normalizeIntakeChecklist(sheet.checklistState),
+                    hasSufficientSpecsOrSample: false,
+                    hasReviewedFiles: false,
+                    hasProtectedCustomerData: false,
+                  },
+                }
+              : {}),
             updatedAt: version,
             slaDueAt: slaUpdate.slaDueAt,
             slaPausedAt: slaUpdate.slaPausedAt,

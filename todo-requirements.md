@@ -12,16 +12,16 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | [K0](#k0) | Đối chiếu và chốt phạm vi                   |           3/3 |
 | [K1](#k1) | Dữ liệu, quyền và phiên bản                 |           5/5 |
 | [K2](#k2) | Sales Việt Nam tiếp nhận và chuyển phiếu    |           6/6 |
-| [K3](#k3) | Trao đổi VN ↔ TQ và bổ sung phiếu           |           3/4 |
+| [K3](#k3) | Trao đổi VN ↔ TQ và bổ sung phiếu           |           4/4 |
 | [K4](#k4) | Không gian làm việc và công cụ tìm nguồn TQ |           0/6 |
 | [K5](#k5) | Từng phương án TQ và bàn giao về Việt Nam   |          0/11 |
 | [K6](#k6) | Sales VN kiểm tra và duyệt từng NCC         |           0/5 |
 | [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           0/6 |
 | [K8](#k8) | Phía khách, thông báo và tương thích        |           0/4 |
 | [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           0/4 |
-| **Tổng**  | **10 nhóm**                                 |     **17/54** |
+| **Tổng**  | **10 nhóm**                                 |     **18/54** |
 
-**Đã hoàn thành K3.3. Tiếp theo là K3.4.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
+**Đã hoàn thành K3.4. Tiếp theo là K4.1.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
 
 - **P0** — Phải có để luồng chính chạy đúng, bảo vệ dữ liệu và tránh gửi nhầm.
 - **P1** — Hoàn thiện công cụ, giao diện và vận hành. Vẫn thuộc phạm vi nghiệm thu.
@@ -108,7 +108,7 @@ Chủ dự án xác nhận 8/8 ngày 24/12/2026. Xem [bảng quyền, ngoại l�
 - [x] **K3.1 · P0 · Hội thoại nội bộ theo mã phiếu** (VN 13–18, TQ 19–20, 25). Hiện bên gửi, nhân viên, đội, thời điểm, bản gốc và phần dịch theo Q5. Chỉ đính tệp đúng quyền. Chuông và bộ đếm mở đúng phiếu, đúng tin. Giữ nội dung khi lỗi, thử lại không trùng. Không có thao tác đóng vai bên kia. Tách hoàn toàn khỏi chat với khách và Deal Room. [Áp dụng Q5, Q6, Q8](#chot). [Hội thoại và kiểm thử](docs/k3-1-internal-messages.md).
 - [x] **K3.2 · P0 · Phân biệt tin thường và yêu cầu** (VN 13–14, TQ 19). Tin thường không sinh việc. Yêu cầu có mã riêng, nội dung cụ thể và nhóm cần sửa gồm sản phẩm, thông số, tệp hoặc ghi chú. Mở đúng phần chỉnh sửa VN từ yêu cầu. Theo dõi độc lập nhiều yêu cầu cùng phiếu, có số việc còn thiếu. [Áp dụng Q8](#chot). [Mã yêu cầu và kiểm thử](docs/k3-2-supplement-requests.md).
 - [x] **K3.3 · P0 · Hai điều kiện hoàn thành** (VN 15–17). Mỗi yêu cầu chạy 0/2 → 1/2 → 2/2 theo bất kỳ thứ tự nào. Một bước là trả lời có nội dung ngay dưới yêu cầu gốc. Bước kia là gửi bản mới có thay đổi đúng nhóm. Với yêu cầu tệp phải có tệp mới được duyệt và chuyển. Tin chung, tệp chỉ trong chat, lưu nháp, gửi lại y nguyên hoặc sửa nhầm nhóm đều không được tính. Không đóng nhầm yêu cầu khác. [Áp dụng Q4, Q8](#chot). [Quy trình và kiểm thử](docs/k3-3-request-completion.md).
-- [ ] **K3.4 · P0 · Chuyển bản bổ sung và đối chiếu** (VN 14–18, TQ 25). Thêm dòng tên, giá trị, đơn vị và tệp từ trình sửa. Đánh dấu thay đổi cũ → mới, xem được bản đang áp dụng và lịch sử hai bên. Thử bổ sung đui E27 và kích thước 60 × 110 mm, giữ 3500 K. Chỉ trả lời chat thì phiếu TQ vẫn thiếu E27. Sau khi gửi lại, rà B và D của các phương án bị tác động, giữ bản đã bàn giao trước đó. [Áp dụng Q6, Q8](#chot).
+- [x] **K3.4 · P0 · Chuyển bản bổ sung và đối chiếu** (VN 14–18, TQ 25). Thêm dòng tên, giá trị, đơn vị và tệp từ trình sửa. Đánh dấu thay đổi cũ → mới, xem được bản đang áp dụng và lịch sử hai bên. Thử bổ sung đui E27 và kích thước 60 × 110 mm, giữ 3500 K. Chỉ trả lời chat thì phiếu TQ vẫn thiếu E27. Sau khi gửi lại, rà B và D của các phương án bị tác động, giữ bản đã bàn giao trước đó. [Áp dụng Q6, Q8](#chot). [Bàn giao và kiểm thử](docs/k3-4-revision-history.md).
 
 <a id="k4"></a>
 
@@ -226,5 +226,6 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 26/12/2026 | K3.1         | Codex     | Đạt        | [8/8 ca API, 20/20 ca giao diện, Chromium từ chuông đến tin nhắn và báo giá](docs/k3-1-internal-messages.md)                    | feat/k3-1-internal-messages · tiếp theo K3.2    |
 | 26/12/2026 | K3.2         | Codex     | Đạt        | [9/9 ca API, 22/22 ca giao diện, 2/2 luồng Chromium, mở 4 nhóm ở 360 px](docs/k3-2-supplement-requests.md)                      | feat/k3-2-supplement-requests · tiếp theo K3.3  |
 | 26/12/2026 | K3.3         | Codex     | Đạt        | [11/11 ca API, 22/22 ca giao diện, 2/2 luồng Chromium, hai bước theo từng mã](docs/k3-3-request-completion.md)                  | feat/k3-3-request-completion · tiếp theo K3.4   |
+| 26/12/2026 | K3.4         | Codex     | Đạt        | [12/12 ca API, 23/23 ca giao diện, 2/2 luồng Chromium, đối chiếu 3 phiên bản ở 360 px](docs/k3-4-revision-history.md)           | feat/k3-4-revision-history · tiếp theo K4.1     |
 
 **Điều kiện tick** — Đạt tiêu chí của mã, có bằng chứng và đã xử lý điểm cần chốt liên quan. Với mã triển khai, chạy lint, typecheck và test liên quan trong Docker, cập nhật tài liệu nếu đổi API hoặc dữ liệu, ghi commit riêng kèm mã. Với mã phân tích hoặc nghiệm thu, gắn biên bản hoặc kết quả đối chiếu. Ghi riêng mốc lên production sau khi triển khai và kiểm tra thực tế.
