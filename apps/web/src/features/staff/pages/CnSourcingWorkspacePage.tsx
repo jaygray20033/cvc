@@ -8,7 +8,6 @@ import {
   type SourcingIncotermsCode,
   SPEC_MATCH_STATUSES,
   type SpecMatchStatusCode,
-  type TieredCnyPrice,
   unsafeFactoryInquiry,
 } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -56,52 +55,12 @@ import {
   type CnSourcingTaskDetailResponse,
   type CnSupplierOptionSubmissionPayload,
   type CnWarehouseSupplierOption,
+  type OptionDraftState,
 } from '../cn-sourcing-api';
 import { openIssues, StaffThread, useThread } from '../StaffThread';
 import { CnSupplierLookup, SupplierOrigin } from './CnSupplierLookup';
 import { CnWarehouse } from './CnWarehouse';
 import { QuoteSource } from './QuoteSource';
-
-interface OptionDraftState {
-  uid: string;
-  mode: 'NEW' | 'EXISTING';
-  existingSupplier?: CnWarehouseSupplierOption;
-  legalNameZh: string;
-  unifiedSocialCreditCode: string;
-  province: string;
-  city: string;
-  industrialCluster: string;
-  establishedYear: string;
-  factoryScale: string;
-  certificationsSummary: string;
-  sourceChannel: CnQuoteSource | '';
-  sourceNotes: Partial<Record<CnQuoteSource, string>>;
-  validUntil: string;
-  source1688Url: string;
-  websiteUrl: string;
-  contactName: string;
-  contactPhone: string;
-  contactWechat: string;
-  businessLicenseFileId: string | null;
-  businessLicenseName: string;
-  businessCardFileId: string | null;
-  businessCardName: string;
-  legalVerificationConfirmed: boolean;
-  unitPriceCny: string;
-  quantityRaw: string;
-  unit: string;
-  moqRaw: string;
-  incoterms: SourcingIncotermsCode;
-  taxIncluded: boolean;
-  leadTimeDaysRaw: string;
-  warrantyTerms: string;
-  reviewB?: string;
-  reviewD?: string;
-  specMatchStatus: SpecMatchStatusCode;
-  specDiffNotes: string;
-  tieredPrices: TieredCnyPrice[];
-  quoteAttachmentFileIds: string[];
-}
 
 function quoteSources(option: OptionDraftState, checked: CnSourcingChannel[]): CnQuoteSource[] {
   const supplier = option.mode === 'EXISTING' ? option.existingSupplier : undefined;
@@ -124,6 +83,9 @@ function createEmptyOptionDraft(
   return {
     uid: `opt-${Date.now()}-${indexSeed}`,
     mode: 'NEW',
+    productName: '',
+    model: '',
+    quoteFileNames: [],
     legalNameZh: '',
     unifiedSocialCreditCode: '',
     province: '',
@@ -236,9 +198,12 @@ function CnSlaBadge({ sla, nowMs }: { sla: CnSourcingSlaView; nowMs: number }) {
 }
 
 export default function CnSourcingWorkspacePage() {
+  const { me, activeRole } = useAuth();
   const { taskId } = useParams<{ taskId?: string }>();
   if (taskId) {
-    return <CnSourcingTaskDetailWorkspace key={taskId} taskId={taskId} />;
+    return (
+      <CnSourcingTaskDetailWorkspace key={[me?.id, activeRole, taskId].join(':')} taskId={taskId} />
+    );
   }
   return <CnSourcingQueueDashboard />;
 }
@@ -707,8 +672,10 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     return () => window.clearInterval(timer);
   }, []);
 
+  const { me, activeRole } = useAuth();
   const detailQuery = useQuery({
-    queryKey: ['staff', 'cn-sourcing', 'detail', taskId],
+    gcTime: 0,
+    queryKey: ['staff', 'cn-sourcing', 'detail', taskId, me?.id, activeRole],
     queryFn: ({ signal }) => cnSourcingApi.getTaskDetail(taskId, signal),
   });
 
@@ -725,6 +692,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   const location = useLocation();
   const [tool, setTool] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [removing, setRemoving] = useState('');
+  const cancelRemoval = useCallback(() => setRemoving(''), []);
   const [focused, setFocused] = useState('');
   const closeTool = useCallback(() => setTool(null), []);
   const openTool = (name: string) => {
@@ -753,7 +722,21 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     setResultNotes(data.task.cnResultNotes ?? '');
     if (optionsDraft.length === 0) {
       const { requirement, reQuoteSuppliers } = data.task;
-      if (reQuoteSuppliers?.length) {
+      if (data.task.draft) {
+        const { cards, active } = data.task.draft;
+        setOptionsDraft(
+          cards.map(({ supplierContactName, supplierContactPhone, ...card }) => ({
+            ...card,
+            contactName: supplierContactName ?? '',
+            contactPhone: supplierContactPhone ?? '',
+            contactWechat: card.contactWechat ?? '',
+            source1688Url: card.source1688Url ?? '',
+            websiteUrl: card.websiteUrl ?? '',
+            unitPriceCny: card.unitPriceCny ?? '',
+          })),
+        );
+        setFocused(active);
+      } else if (reQuoteSuppliers?.length) {
         setOptionsDraft(
           reQuoteSuppliers.map((supplier, index) => ({
             ...createEmptyOptionDraft(requirement.quantity, requirement.unit, index + 1),
@@ -819,6 +802,15 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     mutationFn: () =>
       cnSourcingApi.saveProgress(taskId, {
         expectedVersion,
+        draft: {
+          active: optionsDraft.find((o) => o.uid === focused)?.uid ?? optionsDraft[0].uid,
+          cards: optionsDraft.map(({ existingSupplier, contactName, contactPhone, ...card }) => ({
+            ...card,
+            supplierId: existingSupplier?.id,
+            supplierContactName: contactName,
+            supplierContactPhone: contactPhone,
+          })),
+        },
         sourcingChannelsUsed: checkedChannels,
         cnResultNotes: resultNotes.trim() || null,
       }),
@@ -983,33 +975,6 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     legalVerificationConfirmed: supplier?.legalVerificationStatus === 'VERIFIED',
   });
 
-  const applyWarehouseSupplierToDraft = (sup: CnWarehouseSupplierOption) => {
-    // Reusing a supplier record says nothing about the source of this particular quote.
-    setOptionsDraft((prev) => {
-      const firstEmptyIdx = prev.findIndex((o) => !o.existingSupplier && !o.legalNameZh.trim());
-      if (firstEmptyIdx >= 0) {
-        return prev.map((o, idx) =>
-          idx === firstEmptyIdx ? resetSupplier(o, 'EXISTING', sup) : o,
-        );
-      }
-      const next = createEmptyOptionDraft(
-        detailQuery.data?.task.requirement.quantity ?? 100,
-        detailQuery.data?.task.requirement.unit ?? 'pcs',
-        prev.length + 1,
-      );
-      return [
-        ...prev,
-        {
-          ...next,
-          mode: 'EXISTING',
-          existingSupplier: sup,
-          legalVerificationConfirmed: sup.legalVerificationStatus === 'VERIFIED',
-        },
-      ];
-    });
-    closeTool();
-  };
-
   const detail = detailQuery.data;
   const task = detail?.task;
   const original = task?.requirement;
@@ -1065,7 +1030,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   }, [applied, reloadTask]);
   const unresolved = openIssues(thread.data).length;
   const isReQuote = !!task?.reQuoteSuppliers?.length;
-  const lockSupplier = !canEdit || uploadingKey !== null || submitResultsMutation.isPending;
+  const lockSupplier =
+    !canEdit ||
+    saveProgressMutation.isPending ||
+    uploadingKey !== null ||
+    submitResultsMutation.isPending;
 
   const filteredProvinces = useMemo(
     () => searchAreas(task?.teamCode ?? null, provinceRegion, provinceSearch, priorityOnly),
@@ -1135,6 +1104,52 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     const target = control || card;
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: 'center' });
+  };
+  const selectCard = (uid: string, field?: string) => {
+    closeTool();
+    setFocused(uid);
+    requestAnimationFrame(() => jump(uid, field));
+  };
+  const fresh = () =>
+    createEmptyOptionDraft(req?.quantity ?? null, req?.unit ?? 'pcs', optionsDraft.length + 1);
+  const blank = () =>
+    optionsDraft.find((o) => {
+      const initial = fresh();
+      return (Object.keys(o) as (keyof OptionDraftState)[]).every(
+        (key) => key === 'uid' || JSON.stringify(o[key]) === JSON.stringify(initial[key]),
+      );
+    });
+  const existingIndex = (id: string, productName = '') =>
+    optionsDraft.findIndex(
+      (o) => o.existingSupplier?.id === id && (!productName || o.productName === productName),
+    );
+  const applyWarehouseSupplierToDraft = (
+    supplier?: CnWarehouseSupplierOption,
+    productName = '',
+  ) => {
+    const hit = supplier ? optionsDraft[existingIndex(supplier.id, productName)] : undefined;
+    if (hit) return selectCard(hit.uid);
+    if (isReQuote || lockSupplier) return;
+    const empty = blank();
+    if (!empty && optionsDraft.length >= 10) {
+      pushToast(t('cnCards.limit'), 'error');
+      return;
+    }
+    const next = empty ?? fresh();
+    const card = supplier ? { ...resetSupplier(next, 'EXISTING', supplier), productName } : next;
+    setOptionsDraft((prev) =>
+      empty ? prev.map((o) => (o.uid === empty.uid ? card : o)) : [...prev, card],
+    );
+    selectCard(next.uid);
+  };
+  const removeEntry = entries.find((e) => e.opt.uid === removing);
+  const confirmRemoval = () => {
+    if (!removeEntry || lockSupplier) return;
+    const kept = optionsDraft.filter((o) => o.uid !== removing);
+    if (!kept.length) kept.push(fresh());
+    setOptionsDraft(kept);
+    setRemoving('');
+    selectCard(kept[Math.min(removeEntry.index, kept.length - 1)].uid);
   };
   const comparison = (preview = false) => (
     <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
@@ -1346,6 +1361,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               </button>
             </div>
           </section>
+          {task.draftLocked && (
+            <p role="alert" className="rounded-lg border border-line p-3">
+              {t('cnLibrary.restricted')}
+            </p>
+          )}
           {/* Submitted Quotes History (if already submitted) */}
           {task.submittedQuotes.length > 0 ? (
             <Card>
@@ -1405,6 +1425,30 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               </div>
             </Card>
           ) : null}
+          <Modal open={!!removeEntry} title={t('cnCards.confirm')} onClose={cancelRemoval}>
+            {removeEntry && (
+              <div className="space-y-3 [overflow-wrap:anywhere]">
+                <p>
+                  {removeEntry.name || '—'} · {removeEntry.opt.productName || '—'} ·{' '}
+                  {removeEntry.opt.model || '—'} · {removeEntry.price}
+                </p>
+                <p>{t('cnCards.explain')}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" onClick={cancelRemoval}>
+                    {t('common.cancel')}
+                  </Button>
+                  <Button
+                    data-testid="cn-confirm-remove"
+                    variant="danger"
+                    disabled={lockSupplier}
+                    onClick={confirmRemoval}
+                  >
+                    {t('common.confirm')}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Modal>
           <Modal
             open={!!tool}
             title={tool ? t('desk.' + tool) : ''}
@@ -1877,6 +1921,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       data-testid="cn-save-channels"
                       size="sm"
                       loading={saveProgressMutation.isPending}
+                      disabled={
+                        uploadingKey !== null ||
+                        submitResultsMutation.isPending ||
+                        !optionsDraft.length
+                      }
                       onClick={() => saveProgressMutation.mutate()}
                     >
                       {t('cnSourcing.saveProgressAction')}
@@ -1943,7 +1992,16 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
             )}
             {tool === 'warehouse' && (
               <div className="space-y-2.5">
-                <CnWarehouse state={directory} change={setDirectory} />
+                <CnWarehouse
+                  state={directory}
+                  change={setDirectory}
+                  pick={
+                    canEdit && !isReQuote && !lockSupplier
+                      ? applyWarehouseSupplierToDraft
+                      : undefined
+                  }
+                  find={existingIndex}
+                />
                 {!directory.selected && !directory.q && !directory.account && (
                   <>
                     <h3 className="text-sm font-bold text-ink">
@@ -1995,9 +2053,20 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                               (o) => o.existingSupplier?.id === q.supplier.id,
                                             ))
                                         }
-                                        onClick={() => applyWarehouseSupplierToDraft(q.supplier)}
+                                        onClick={() =>
+                                          applyWarehouseSupplierToDraft(
+                                            q.supplier,
+                                            m.nameZh || m.nameVi,
+                                          )
+                                        }
                                       >
-                                        {t('cnSourcing.useWarehouseSupplierAction')}
+                                        {existingIndex(q.supplier.id, m.nameZh || m.nameVi) >= 0
+                                          ? t('cnCards.view', {
+                                              n:
+                                                existingIndex(q.supplier.id, m.nameZh || m.nameVi) +
+                                                1,
+                                            })
+                                          : t('cnSourcing.useWarehouseSupplierAction')}
                                       </Button>
                                     ) : null}
                                   </div>
@@ -2095,18 +2164,36 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     <Button
                       size="sm"
                       variant="soft"
-                      onClick={() =>
-                        setOptionsDraft((prev) => [
-                          ...prev,
-                          createEmptyOptionDraft(req.quantity, req.unit, prev.length + 1),
-                        ])
-                      }
+                      disabled={lockSupplier}
+                      onClick={() => applyWarehouseSupplierToDraft()}
                     >
                       {t('cnSourcing.addSupplierOptionAction')}
                     </Button>
                   ) : null}
                 </div>
 
+                <nav className="flex flex-wrap gap-2" aria-label={t('cnCards.cards')}>
+                  {entries.map(({ opt, index }) => (
+                    <Button
+                      key={opt.uid}
+                      size="sm"
+                      variant={active?.opt.uid === opt.uid ? 'soft' : 'secondary'}
+                      aria-pressed={active?.opt.uid === opt.uid}
+                      onClick={() => jump(opt.uid)}
+                    >
+                      {t('cnSourcing.optionCardHeading', { index: index + 1 })}
+                    </Button>
+                  ))}
+                  {active && (
+                    <Button
+                      size="sm"
+                      data-testid="cn-jump-price"
+                      onClick={() => jump(active.opt.uid, 'price')}
+                    >
+                      {t('cnCards.jump')}
+                    </Button>
+                  )}
+                </nav>
                 {optionsDraft.map((opt, idx) => (
                   <div
                     key={opt.uid}
@@ -2146,14 +2233,13 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             </Button>
                           </>
                         )}
-                        {canEdit && optionsDraft.length > 1 ? (
+                        {canEdit && (!isReQuote || optionsDraft.length > 1) ? (
                           <Button
                             disabled={lockSupplier}
                             size="sm"
                             variant="danger"
-                            onClick={() =>
-                              setOptionsDraft((prev) => prev.filter((_, i) => i !== idx))
-                            }
+                            data-testid="cn-remove"
+                            onClick={() => setRemoving(opt.uid)}
                           >
                             {t('cnSourcing.removeOptionAction')}
                           </Button>
@@ -2161,6 +2247,22 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       </div>
                     </div>
 
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {(['productName', 'model'] as const).map((k) => (
+                        <FormField key={k} label={t('cnCards.' + k)}>
+                          {(props) => (
+                            <Input
+                              {...props}
+                              data-testid={'cn-' + k}
+                              disabled={!canEdit}
+                              value={opt[k]}
+                              maxLength={k === 'model' ? 191 : 500}
+                              onChange={(e) => updateOption(idx, { [k]: e.target.value })}
+                            />
+                          )}
+                        </FormField>
+                      ))}
+                    </div>
                     {isReQuote && opt.existingSupplier ? (
                       <div className="space-y-1 text-sm [overflow-wrap:anywhere]">
                         <strong>{opt.existingSupplier.legalNameZh}</strong>
@@ -2770,17 +2872,24 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                             <input
                               {...props}
                               type="file"
-                              disabled={lockSupplier}
-                              accept="image/*,application/pdf"
-                              className="text-xs"
+                              data-testid="cn-quote-file"
+                              disabled={lockSupplier || opt.quoteAttachmentFileIds.length >= 15}
+                              accept="image/jpeg,image/png,image/webp,application/pdf"
+                              className="min-w-0 max-w-full text-xs"
                               onChange={(e) =>
-                                void handleFileUpload(e, `qfile-${opt.uid}`, (fileId) =>
+                                void handleFileUpload(e, `qfile-${opt.uid}`, (fileId, fileName) =>
                                   updateOption(idx, {
                                     quoteAttachmentFileIds: [...opt.quoteAttachmentFileIds, fileId],
+                                    quoteFileNames: [...opt.quoteFileNames, fileName],
                                   }),
                                 )
                               }
                             />
+                            {opt.quoteFileNames.map((name, i) => (
+                              <span key={i} className="text-xs">
+                                {name}
+                              </span>
+                            ))}
                             {opt.quoteAttachmentFileIds.length > 0 ? (
                               <Badge tone="teal">
                                 {t('cnSourcing.quoteFilesCount', {
@@ -2820,6 +2929,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       {...props}
                       disabled={!canEdit}
                       value={resultNotes}
+                      data-testid="cn-result-notes"
                       onChange={(e) => setResultNotes(e.target.value)}
                       placeholder={t('cnSourcing.resultNotesPlaceholder')}
                     />
@@ -2840,6 +2950,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                   <Button
                     variant="secondary"
                     loading={saveProgressMutation.isPending}
+                    disabled={
+                      uploadingKey !== null ||
+                      submitResultsMutation.isPending ||
+                      !optionsDraft.length
+                    }
                     onClick={() => saveProgressMutation.mutate()}
                   >
                     {t('cnSourcing.saveProgressAction')}
@@ -2854,7 +2969,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                   <Button
                     variant="primary"
                     icon="check"
-                    disabled={uploadingKey !== null || unresolved > 0 || needsReview}
+                    disabled={
+                      saveProgressMutation.isPending ||
+                      uploadingKey !== null ||
+                      unresolved > 0 ||
+                      needsReview
+                    }
                     loading={submitResultsMutation.isPending}
                     onClick={() => submitResultsMutation.mutate()}
                   >

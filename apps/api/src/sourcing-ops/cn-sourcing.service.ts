@@ -25,6 +25,8 @@ import { ErrorCode } from '../common/errors/error-codes';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { protectedDraft } from './cn-option-draft';
+import { savedDraft, storeDraft } from './cn-option-draft';
 import type {
   CnAskClarificationInput,
   CnSaveProgressInput,
@@ -49,6 +51,7 @@ import {
 import { mayDeliver } from './sourcing-notice';
 import { reQuoteContextSchema } from './sourcing-warehouse.dto';
 import { editVersion, mapWriteConflict, recordBatch, staleWrite } from './sourcing-write';
+import { warehouseRights } from './warehouse-access';
 
 const supplierSelect = {
   id: true,
@@ -398,7 +401,11 @@ export class CnSourcingService {
         request: { deletedAt: null },
         ...(!isLeadOrAdmin ? { teamCode: { in: ctx.cnTeamCodes } } : {}),
       },
-      select: { ...CN_SOURCING_TASK_SELECT, flowRevisions: appliedRevision },
+      select: {
+        ...CN_SOURCING_TASK_SELECT,
+        flowRevisions: appliedRevision,
+        optionDrafts: { where: { userId: actor.sub }, select: { payload: true } },
+      },
     });
 
     if (!task) {
@@ -419,6 +426,30 @@ export class CnSourcingService {
     assertNoCustomerPiiInCnPayload(task);
 
     const reQuote = reQuoteFor(task);
+    const saved =
+      !task.completedAt && (isLeadOrAdmin || task.acceptedByCnUserId === actor.sub)
+        ? task.optionDrafts?.[0]
+        : undefined;
+    const stored = saved ? savedDraft.parse(saved.payload) : null;
+    const draftLocked =
+      !!stored && protectedDraft(stored.draft, await warehouseRights(this.prisma, actor));
+    const snapshot = draftLocked ? null : stored;
+    const ids = snapshot?.draft.cards.flatMap((c) => (c.supplierId ? [c.supplierId] : [])) ?? [];
+    const suppliers = ids.length
+      ? await this.prisma.warehouseSupplier.findMany({
+          where: { id: { in: ids } },
+          select: supplierSelect,
+        })
+      : [];
+    const draft = snapshot
+      ? {
+          active: snapshot.draft.active,
+          cards: snapshot.draft.cards.map(({ supplierId, ...card }) => {
+            const supplier = suppliers.find((s) => s.id === supplierId);
+            return { ...card, existingSupplier: supplier ? warehouseContact(supplier) : undefined };
+          }),
+        }
+      : null;
     const quantity = reQuote?.quantity ?? task.intakeSheet.normalizedQuantity;
     const unit =
       reQuote?.unit ?? task.intakeSheet.normalizedUnit ?? task.intakeSheet.request.quantityUnit;
@@ -561,7 +592,10 @@ export class CnSourcingService {
         isLeadOrAdmin,
         isAcceptedByMe: task.acceptedByCnUserId === actor.sub,
         canAccept: !task.acceptedByCnUserId && !task.completedAt,
-        canEdit: !task.completedAt && (isLeadOrAdmin || task.acceptedByCnUserId === actor.sub),
+        canEdit:
+          !draftLocked &&
+          !task.completedAt &&
+          (isLeadOrAdmin || task.acceptedByCnUserId === actor.sub),
       },
       task: {
         version: task.updatedAt,
@@ -583,8 +617,11 @@ export class CnSourcingService {
         acceptedByCnUserId: task.acceptedByCnUserId,
         acceptedAt: task.acceptedAt,
         completedAt: task.completedAt,
-        sourcingChannelsUsed: normalizeCnSourcingChannels(task.sourcingChannelsUsed),
-        cnResultNotes: task.cnResultNotes,
+        draft,
+        draftLocked,
+        sourcingChannelsUsed:
+          snapshot?.channels ?? normalizeCnSourcingChannels(task.sourcingChannelsUsed),
+        cnResultNotes: snapshot ? snapshot.notes : task.cnResultNotes,
         sla: {
           slaDueAt: sla.slaDueAt,
           isPaused: sla.isPaused,
@@ -886,6 +923,8 @@ export class CnSourcingService {
       select: {
         id: true,
         teamCode: true,
+        taskKind: true,
+        reQuoteContext: true,
         acceptedByCnUserId: true,
         completedAt: true,
         updatedAt: true,
@@ -904,30 +943,64 @@ export class CnSourcingService {
       });
     }
 
-    const changed = await this.prisma.cnSourcingTask
-      .updateMany({
-        where: {
-          id: taskId,
-          updatedAt: meta.updatedAt,
-          completedAt: null,
-          acceptedByCnUserId: meta.acceptedByCnUserId,
-          teamCode: meta.teamCode,
-          request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] } },
-        },
-        data: {
-          updatedAt: editVersion(meta.updatedAt, input.expectedVersion),
-          ...(input.sourcingChannelsUsed !== undefined
-            ? {
-                sourcingChannelsUsed: normalizeCnSourcingChannels(
-                  input.sourcingChannelsUsed,
-                ) as unknown as Prisma.InputJsonValue,
-              }
-            : {}),
-          ...(input.cnResultNotes !== undefined ? { cnResultNotes: input.cnResultNotes } : {}),
-        },
-      })
-      .catch(mapWriteConflict);
-    if (!changed.count) staleWrite();
+    const update = (tx: Prisma.TransactionClient) =>
+      tx.cnSourcingTask
+        .updateMany({
+          where: {
+            id: taskId,
+            updatedAt: meta.updatedAt,
+            completedAt: null,
+            acceptedByCnUserId: meta.acceptedByCnUserId,
+            teamCode: meta.teamCode,
+            request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] } },
+          },
+          data: {
+            updatedAt: editVersion(meta.updatedAt, input.expectedVersion),
+            ...(input.sourcingChannelsUsed !== undefined
+              ? {
+                  sourcingChannelsUsed: normalizeCnSourcingChannels(
+                    input.sourcingChannelsUsed,
+                  ) as unknown as Prisma.InputJsonValue,
+                }
+              : {}),
+            ...(!input.draft && input.cnResultNotes !== undefined
+              ? { cnResultNotes: input.cnResultNotes }
+              : {}),
+          },
+        })
+        .catch(mapWriteConflict);
+    const draft = input.draft;
+    if (draft) {
+      const rights = await warehouseRights(this.prisma, actor);
+      await this.prisma
+        .$transaction(async (tx) => {
+          if (!(await update(tx)).count) staleWrite();
+          if (!rights.contacts || !rights.costs) {
+            const previous = await tx.cnOptionDraft.findUnique({
+              where: { taskId_userId: { taskId, userId: actor.sub } },
+            });
+            if (
+              protectedDraft(draft, rights) ||
+              (previous && protectedDraft(savedDraft.parse(previous.payload).draft, rights))
+            )
+              throw new ForbiddenException(
+                'Không đủ quyền lưu thông tin kho. / 没有权限保存资料。',
+              );
+          }
+          await storeDraft(
+            tx,
+            taskId,
+            actor.sub,
+            {
+              draft,
+              channels: normalizeCnSourcingChannels(input.sourcingChannelsUsed),
+              notes: input.cnResultNotes ?? null,
+            },
+            reQuoteFor(meta)?.supplierIds,
+          );
+        })
+        .catch(mapWriteConflict);
+    } else if (!(await update(this.prisma)).count) staleWrite();
 
     return this.getTaskDetail(actor, taskId, now);
   }

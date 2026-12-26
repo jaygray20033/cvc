@@ -3584,7 +3584,7 @@ export const en: TranslationShape = {
     resultNotesLabel: 'Overall sourcing summary for Vietnam team',
     resultNotesPlaceholder:
       'e.g., Vetted 3 Guzhen factories; Option 2 offers best EXW price with verified license...',
-    saveProgressAction: 'Save channels and notes',
+    saveProgressAction: 'Save draft',
     submitResultsAction: 'Submit Results to Vietnam / 提交寻源结果',
     validationChannelRequired:
       'Check the channels searched or select Direct follow-up for an external supplier.',
@@ -3595,6 +3595,18 @@ export const en: TranslationShape = {
     validationSpecDiffRequired:
       'Options with non-exact specification match must explain the differences.',
     submittedQuotesHistoryTitle: 'Supplier Options Delivered to Vietnam ({{count}})',
+  },
+  cnCards: {
+    cards: 'Supplier options',
+    jump: 'Go to C · Price',
+    productName: 'Product name',
+    model: 'Model',
+    pick: 'Add to options',
+    view: 'View option {{n}}',
+    confirm: 'Remove draft option?',
+    explain:
+      'Only this draft card will be removed. Supplier records and past quotes remain intact. Save the draft to persist the change.',
+    limit: 'Up to 10 options per request.',
   },
   cnLibrary: {
     search: 'Supplier, city, code or model',

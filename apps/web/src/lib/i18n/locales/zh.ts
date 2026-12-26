@@ -3390,7 +3390,7 @@ export const zh: TranslationShape = {
     resultNotesLabel: '汇总寻源建议与内部交接说明（供越南团队审阅）',
     resultNotesPlaceholder:
       '例如：共核验 3 家古镇源头灯厂，方案 2 综合单价最优且已核验 18 位信用代码与营业执照...',
-    saveProgressAction: '保存渠道和备注',
+    saveProgressAction: '保存草稿',
     submitResultsAction: '提交寻源结果回越南',
     validationChannelRequired: '请勾选查找过的渠道，或对未入驻供应商选择直接回访。',
     invalidQuoteDetails:
@@ -3399,6 +3399,17 @@ export const zh: TranslationShape = {
       '请为每个方案选择已有供应商或填写营业执照公司全称及有效人民币单价。',
     validationSpecDiffRequired: '存在参数差异的方案必须填写差异说明。',
     submittedQuotesHistoryTitle: '本任务已回传越南的供应商方案 ({{count}})',
+  },
+  cnCards: {
+    cards: '供应商方案',
+    jump: '跳至 C · 价格',
+    productName: '产品名称',
+    model: '型号',
+    pick: '添加到报价方案',
+    view: '查看方案 {{n}}',
+    confirm: '移除草稿方案？',
+    explain: '仅移除此草稿，保留供应商档案与历史报价。点击保存草稿后生效。',
+    limit: '每单最多 10 个方案。',
   },
   cnLibrary: {
     search: '供应商名称、城市、编码或型号',

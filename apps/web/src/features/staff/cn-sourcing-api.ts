@@ -76,6 +76,57 @@ export interface CnSourcingQueueResponse {
   limit: number;
 }
 
+export interface OptionDraftState {
+  uid: string;
+  productName: string;
+  model: string;
+  quoteFileNames: string[];
+  mode: 'NEW' | 'EXISTING';
+  existingSupplier?: CnWarehouseSupplierOption;
+  legalNameZh: string;
+  unifiedSocialCreditCode: string;
+  province: string;
+  city: string;
+  industrialCluster: string;
+  establishedYear: string;
+  factoryScale: string;
+  certificationsSummary: string;
+  sourceChannel: CnQuoteSource | '';
+  sourceNotes: Partial<Record<CnQuoteSource, string>>;
+  validUntil: string;
+  source1688Url: string;
+  websiteUrl: string;
+  contactName: string;
+  contactPhone: string;
+  contactWechat: string;
+  businessLicenseFileId: string | null;
+  businessLicenseName: string;
+  businessCardFileId: string | null;
+  businessCardName: string;
+  legalVerificationConfirmed: boolean;
+  unitPriceCny: string;
+  quantityRaw: string;
+  unit: string;
+  moqRaw: string;
+  incoterms: SourcingIncotermsCode;
+  taxIncluded: boolean;
+  leadTimeDaysRaw: string;
+  warrantyTerms: string;
+  reviewB?: string;
+  reviewD?: string;
+  specMatchStatus: SpecMatchStatusCode;
+  specDiffNotes: string;
+  tieredPrices: TieredCnyPrice[];
+  quoteAttachmentFileIds: string[];
+}
+type DraftCard = Omit<OptionDraftState, 'contactName' | 'contactPhone'> & {
+  supplierContactName: string;
+  supplierContactPhone: string;
+};
+export type CnDraftInput = {
+  active: string;
+  cards: (Omit<DraftCard, 'existingSupplier'> & { supplierId?: string })[];
+};
 export interface CnWarehouseSupplierOption {
   account: 'linked' | 'external';
   canUseInternal: boolean;
@@ -123,6 +174,8 @@ export interface CnSourcingTaskDetailResponse {
     completedAt: string | null;
     sourcingChannelsUsed: CnSourcingChannel[];
     cnResultNotes: string | null;
+    draftLocked?: boolean;
+    draft?: { active: string; cards: DraftCard[] } | null;
     sla: CnSourcingSlaView;
     requirement: {
       targetUnitPrice?: string | null;
@@ -322,6 +375,7 @@ export const cnSourcingApi = {
       expectedVersion: string;
       sourcingChannelsUsed?: CnSourcingChannel[];
       cnResultNotes?: string | null;
+      draft?: CnDraftInput;
     },
   ) =>
     apiRequest<CnSourcingTaskDetailResponse>(

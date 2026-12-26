@@ -80,3 +80,51 @@ it.each([true, false])('search, back and warehouse permissions %s', async (allow
   expect(screen.getByRole('combobox')).toHaveValue('linked');
   expect(screen.getByText(/2 \/ 2/)).toBeVisible();
 });
+
+it('K4.6 picks Boda profile and product name only from history and returns to an existing card', async () => {
+  await i18n.changeLanguage('vi');
+  const supplier = { id: 'boda', legalNameZh: 'Boda', account: 'external' };
+  const pick = vi.fn();
+  const client = new QueryClient();
+  request.mockImplementation(async (path: string) =>
+    path.includes('/boda?')
+      ? {
+          ...supplier,
+          rights: { contacts: true, costs: true },
+          limit: 10,
+          quoteCount: 1,
+          quotes: [
+            {
+              id: 'q1',
+              quotedAt: '2026-01-01',
+              unitPriceCny: '4.60',
+              unit: 'pcs',
+              quantity: 10000,
+              moq: 100,
+              quoteAttachmentFileIds: [],
+              warehouseProduct: { nameZh: 'LED', specs: [{ labelZh: '型号', valueZh: 'BD-5E' }] },
+            },
+          ],
+        }
+      : { items: [supplier], total: 1 },
+  );
+  const view = (index: number) => (
+    <QueryClientProvider client={client}>
+      <CnWarehouse
+        state={{ selected: 'boda', q: 'BD-5E', account: 'external', page: 1 }}
+        change={vi.fn()}
+        pick={pick}
+        find={() => index}
+      />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(-1));
+  await screen.findByText(/Boda ·/);
+  fireEvent.click(screen.getByText('Sản phẩm & video'));
+  expect(screen.getByText(/BD-5E/)).toBeVisible();
+  expect(screen.getByText(/4,6 CNY/)).toBeVisible();
+  fireEvent.click(screen.getByTestId('cn-pick'));
+  expect(pick).toHaveBeenCalledWith(supplier, 'LED');
+  rerender(view(1));
+  expect(screen.getByTestId('cn-pick')).toHaveTextContent('Xem phương án 2');
+});

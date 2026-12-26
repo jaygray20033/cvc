@@ -3574,7 +3574,7 @@ export const vi = {
     resultNotesLabel: 'Nhận xét tổng hợp bàn giao về Việt Nam',
     resultNotesPlaceholder:
       'Ví dụ: Đã thẩm định 3 xưởng gốc tại Cổ Trấn, Phương án 2 có giá EXW tốt nhất và đủ giấy phép kinh doanh...',
-    saveProgressAction: 'Lưu kênh và ghi chú',
+    saveProgressAction: 'Lưu nháp',
     submitResultsAction: 'Gửi kết quả về Việt Nam / 提交寻源结果',
     validationChannelRequired:
       'Tích kênh đã tìm hoặc chọn Liên hệ lại trực tiếp cho NCC ngoài hệ thống.',
@@ -3585,6 +3585,18 @@ export const vi = {
     validationSpecDiffRequired:
       'Phương án có thông số khác biệt bắt buộc phải ghi rõ chi tiết điểm khác biệt.',
     submittedQuotesHistoryTitle: 'Các phương án NCC đã bàn giao về Việt Nam ({{count}})',
+  },
+  cnCards: {
+    cards: 'Phương án NCC',
+    jump: 'Đến phần C · Giá',
+    productName: 'Tên sản phẩm',
+    model: 'Model',
+    pick: 'Thêm vào phương án',
+    view: 'Xem phương án {{n}}',
+    confirm: 'Bỏ phương án nháp?',
+    explain:
+      'Thao tác này chỉ bỏ thẻ đang chọn. Hồ sơ và giá trong kho vẫn được giữ. Bấm Lưu nháp để cập nhật trên máy chủ.',
+    limit: 'Tối đa 10 phương án mỗi phiếu.',
   },
   cnLibrary: {
     search: 'Tên NCC, thành phố, mã hoặc model',

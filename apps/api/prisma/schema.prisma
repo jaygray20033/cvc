@@ -45,6 +45,7 @@ enum TokenType {
 }
 
 model User {
+  cnOptionDrafts CnOptionDraft[]
   revisionAuthors  SourcingRevision[]      @relation("RevisionAuthor")
   revisionChecks   SourcingRevisionCheck[] @relation("RevisionChecker")
   recordedMessages SourcingMessage[]       @relation("MessageRecorder")
@@ -5213,7 +5214,21 @@ model SourcingCustomerContactLog {
   @@map("sourcing_customer_contact_logs")
 }
 
+model CnOptionDraft {
+  taskId String
+  userId String
+  task CnSourcingTask @relation(fields:[taskId],references:[id],onDelete:Cascade)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  payload Json
+  updatedAt DateTime @updatedAt
+
+  @@id([taskId,userId])
+  @@index([userId])
+  @@map("cn_option_drafts")
+}
+
 model CnSourcingTask {
+  optionDrafts CnOptionDraft[]
   flowRevisions SourcingRevision[]
   flowOptions   SourcingFlowOption[]
 

@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 
 import { chromium, expect, type Page, test } from '@playwright/test';
 
@@ -7,7 +7,8 @@ import { createJourney } from '../apps/api/test/j71-fixture';
 // Characterization of 0a67283 only. Do not make the old limitations release criteria.
 test.skip(process.env.RUN_K01 !== '1', 'Opt-in baseline on the private j22 stack');
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
-const site = 'http://127.0.0.1:5173';
+// Use the QA web origin allowed by the private bucket for browser uploads.
+const site = 'http://127.0.0.1:5212';
 const media = 'http://127.0.0.1:9212';
 const root = 'http://api:3000/api/v1';
 
@@ -44,6 +45,7 @@ test('K0.1 current RFQ, files, notifications and one-shot publication', () => ru
 test('K3.2 multiple internal requests and common block', () => runJourney(true));
 async function runJourney(withRequests: boolean) {
   test.setTimeout(300000);
+  expect(process.env.APP_URL).toBe(site);
   expect(process.env.S3_PRESIGN_ENDPOINT).toBe(media);
   expect(process.env.CATALOG_TRANSLATE_PROVIDER).toBe('off');
   const browser = await chromium.connect('ws://web:39271');
@@ -484,6 +486,20 @@ async function runJourney(withRequests: boolean) {
     await expect(cnComparison.getByText('0%', { exact: true })).toBeVisible();
     await expect(cn.page.locator('[data-testid^="cn-supplier-option-card-"]')).toHaveCount(1);
     await price.fill('5.25');
+    await firstCard.getByTestId('cn-model').fill('BD-5E');
+    await firstCard.getByTestId('cn-productName').fill('Boda LED');
+    await cn.page.getByTestId('cn-result-notes').fill('K46 private memo');
+    await firstCard.getByTestId('cn-quote-file').setInputFiles({
+      name: 'K46-led.png',
+      mimeType: 'image/png',
+      buffer: await readFile(test.info().outputPath('fixture-teal.png')),
+    });
+    await expect(firstCard.getByText('K46-led.png')).toBeVisible({ timeout: 30000 });
+    await firstCard.getByTestId('cn-remove').click();
+    await expect(cn.page.getByRole('dialog')).toContainText('BD-5E');
+    await expect(cn.page.getByRole('dialog')).toContainText('5.25');
+    await cn.page.keyboard.press('Escape');
+    await expect(price).toHaveValue('5.25');
     const accepted = cn.page.getByTestId('cn-accepted');
     const time = await accepted.getAttribute('data-time');
     expect(time).toBeTruthy();
@@ -575,6 +591,24 @@ async function runJourney(withRequests: boolean) {
     }
     await expect(price).toHaveValue('5.25');
     await cn.page.setViewportSize({ width: 1440, height: 960 });
+    const resumed = await session(qa.cn, 'cn');
+    await resumed.page.goto(site + '/app' + task, {
+      waitUntil: 'domcontentloaded',
+      timeout: 90000,
+    });
+    const restored = resumed.page.getByTestId('cn-supplier-option-card-1');
+    await expect(restored.getByTestId('cn-model')).toHaveValue('BD-5E', { timeout: 45000 });
+    await expect(restored.getByText('K46-led.png')).toBeVisible();
+    await expect(restored.getByTestId('cn-productName')).toHaveValue('Boda LED');
+    await expect(resumed.page.getByTestId('cn-result-notes')).toHaveValue('K46 private memo');
+    await resumed.page.getByTestId('cn-jump-price').click();
+    await expect(restored.locator('[data-entry="price"]')).toBeFocused();
+    await expect(restored.locator('[data-entry="price"]')).toHaveValue('5.25');
+    await restored.getByTestId('cn-remove').click();
+    await resumed.page.getByTestId('cn-confirm-remove').click();
+    await expect(restored.locator('[data-entry="price"]')).toHaveValue('');
+    await expect(resumed.page.getByTestId('cn-supplier-option-card-2')).toHaveCount(0);
+    await resumed.page.close();
     await cn.page.getByTestId('cn-tool-ask').click();
     const cnChat = cn.page.getByTestId('staff-thread');
     const vnChat = vn.page.getByTestId('staff-thread');

@@ -8,6 +8,7 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { FilePreview } from '@/features/shared/FilePreview';
 import { formatMoney } from '@/lib/format';
 
+import { cnSourcingApi, type CnWarehouseSupplierOption } from '../cn-sourcing-api';
 import { sourcingWarehouseApi as api, type SupplierProfile } from '../sourcing-warehouse-api';
 import { SupplierCooperation } from './SupplierCooperation';
 
@@ -30,10 +31,16 @@ function Pager({ page, count, set }: { page: number; count: number; set: (page: 
   ) : null;
 }
 
+type Picking = {
+  pick?: (supplier: CnWarehouseSupplierOption, name?: string) => void;
+  find?: (id: string, name?: string) => number;
+};
 export function CnWarehouse({
   state,
   change,
-}: {
+  pick,
+  find,
+}: Picking & {
   state: Directory;
   change: (next: Directory) => void;
 }) {
@@ -58,7 +65,13 @@ export function CnWarehouse({
       className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]"
     >
       {selected ? (
-        <Profile key={selected} id={selected} back={() => change({ ...state, selected: '' })} />
+        <Profile
+          pick={pick}
+          find={find}
+          key={selected}
+          id={selected}
+          back={() => change({ ...state, selected: '' })}
+        />
       ) : (
         <>
           <div className="grid gap-2 sm:grid-cols-[2fr_1fr]">
@@ -176,7 +189,7 @@ function Overview({ s }: { s: SupplierProfile }) {
   );
 }
 
-function Profile({ id, back }: { id: string; back: () => void }) {
+function Profile({ id, back, pick, find }: Picking & { id: string; back: () => void }) {
   const { me, activeRole } = useAuth();
   const { t, i18n } = useTranslation();
   const [tab, setTab] = useState<(typeof tabs)[number]>('overview');
@@ -187,6 +200,29 @@ function Profile({ id, back }: { id: string; back: () => void }) {
     retry: false,
     queryFn: ({ signal }) => api.supplier(id, page, signal),
   });
+  const lookup = useQuery({
+    queryKey: ['cn-draft-supplier', me?.id, activeRole, id],
+    queryFn: ({ signal }) => cnSourcingApi.searchSuppliers({ id }, signal),
+    enabled: !!pick,
+    gcTime: 0,
+    retry: false,
+  });
+  const supplier = lookup.data?.items.find((row) => row.id === id);
+  const add = (name = '') => {
+    if (!pick) return null;
+    const hit = find?.(id, name) ?? -1;
+    return (
+      <Button
+        type="button"
+        size="sm"
+        data-testid="cn-pick"
+        disabled={!supplier}
+        onClick={() => supplier && pick(supplier, name)}
+      >
+        {hit < 0 ? t('cnCards.pick') : t('cnCards.view', { n: hit + 1 })}
+      </Button>
+    );
+  };
   const s = query.data;
   const lib = s?.library;
   const base = '/api/v1/staff/sourcing-warehouse/suppliers/' + encodeURIComponent(id);
@@ -231,7 +267,21 @@ function Profile({ id, back }: { id: string; back: () => void }) {
               {s.legalNameZh} · {t('supplierDirectory.' + s.account)}
             </h3>
             {(!s.rights.contacts || !s.rights.costs) && <p>{t('cnLibrary.restricted')}</p>}
-            {tab === 'overview' && <Overview s={s} />}
+            {pick && lookup.isError && (
+              <AsyncStateView
+                isLoading={false}
+                error={lookup.error}
+                onRetry={() => void lookup.refetch()}
+              >
+                {null}
+              </AsyncStateView>
+            )}
+            {tab === 'overview' && (
+              <>
+                <Overview s={s} />
+                {add()}
+              </>
+            )}
             {tab === 'files' && (
               <div className={box}>
                 <p>
@@ -274,6 +324,7 @@ function Profile({ id, back }: { id: string; back: () => void }) {
                     <strong>
                       {p.name} · {p.supplierSku || p.sku}
                     </strong>
+                    {add(p.name)}
                     <p>{p.spec}</p>
                     {p.specs.map((spec, i) => (
                       <p key={i}>
@@ -295,6 +346,7 @@ function Profile({ id, back }: { id: string; back: () => void }) {
                 {s.quotes.map(({ warehouseProduct: p, ...q }) => (
                   <article key={q.id} className={box}>
                     <strong>{p.nameZh || p.nameVi}</strong>
+                    {products && add(p.nameZh || p.nameVi)}
                     <p>
                       {new Date(q.quotedAt).toLocaleDateString(i18n.language)} · {q.quantity}{' '}
                       {q.unit} · MOQ {q.moq}

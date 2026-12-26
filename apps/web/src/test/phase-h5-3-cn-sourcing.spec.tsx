@@ -368,13 +368,13 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
           {
             productId: 'wh-product-1',
             nameVi: 'LED',
-            nameZh: '投光灯',
+            nameZh: 'Boda LED',
             defaultUnit: '套',
             quotes: [
               {
                 id: 'wh-quote-1',
                 sourceChannel: 'ALIBABA',
-                unitPriceCny: '85.00',
+                unitPriceCny: '4.60',
                 unit: '套',
                 supplier: {
                   id: 'wh-sup-existing-1',
@@ -627,6 +627,17 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     await user.click(screen.getByTestId('cn-tool-warehouse'));
     // J5.1: copying an existing supplier must not claim a search or choose the quote source.
     await user.click(screen.getByRole('button', { name: '选用此供应商填入方案' }));
+    // The price-only card is not empty. Picking the same warehouse product twice reopens card 2.
+    expect(price).toHaveValue('5.25');
+    const picked = screen.getByTestId('cn-supplier-option-card-2');
+    expect(within(picked).getByTestId('cn-productName')).toHaveValue('Boda LED');
+    expect(within(picked).getByTestId('cn-model')).toHaveValue('');
+    expect(within(picked).getByPlaceholderText('82.50')).toHaveValue('');
+    await user.click(screen.getByTestId('cn-tool-warehouse'));
+    await user.click(screen.getByRole('button', { name: '查看方案 2' }));
+    expect(screen.queryByTestId('cn-supplier-option-card-3')).toBeNull();
+    await user.click(within(firstCard).getByTestId('cn-remove'));
+    await user.click(screen.getByTestId('cn-confirm-remove'));
     expect(screen.getByLabelText(/选择数据仓已有供应商/)).toHaveValue('wh-sup-existing-1');
     expect(screen.getByLabelText(/该供应商发现渠道/)).toHaveValue('');
     await user.click(screen.getByTestId('cn-tool-channels'));
@@ -658,6 +669,10 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     // Add 2 more supplier cards -> total 3 supplier option cards
     const addOptionBtn = screen.getByRole('button', { name: /\+ 添加另一套供应商报价方案/ });
     await user.click(addOptionBtn);
+    await user.click(addOptionBtn);
+    expect(screen.queryByTestId('cn-supplier-option-card-3')).toBeNull();
+    const second = screen.getByTestId('cn-supplier-option-card-2');
+    fireEvent.change(within(second).getByTestId('cn-model'), { target: { value: 'BD-5E' } });
     await user.click(addOptionBtn);
 
     expect(screen.getByTestId('cn-supplier-option-card-1')).toBeInTheDocument();

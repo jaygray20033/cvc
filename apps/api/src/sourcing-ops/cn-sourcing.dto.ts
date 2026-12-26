@@ -9,6 +9,8 @@ import {
 } from '@cvc/shared';
 import { z } from 'zod';
 
+import { optionDraft } from './cn-option-draft';
+
 export const CN_QUEUE_STAGE_FILTERS = [
   'ALL',
   'DUE_SOON',
@@ -52,6 +54,7 @@ export type CnAskClarificationInput = z.infer<typeof cnAskClarificationSchema>;
 const checkedChannels = z.array(z.enum(CN_SOURCING_CHANNELS)).max(CN_SOURCING_CHANNELS.length);
 
 export const cnSaveProgressSchema = z.object({
+  draft: optionDraft.optional(),
   expectedVersion: z.string().datetime().optional(),
   sourcingChannelsUsed: checkedChannels.transform(normalizeCnSourcingChannels).optional(),
   cnResultNotes: z.string().trim().max(4000).nullable().optional(),
