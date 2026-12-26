@@ -150,6 +150,10 @@ async function runJourney(withRequests: boolean) {
         quantity: 10000,
         targetUnitPrice: 4.5,
         targetCurrency: 'CNY',
+        referenceLinks: [
+          'https://example.org/led',
+          'https://example.org/?contact=' + encodeURIComponent(qa.buyer.email),
+        ],
         contactEmail: qa.buyer.email,
         structuredSpecs: specs,
         mediaFileIds,
@@ -451,6 +455,19 @@ async function runJourney(withRequests: boolean) {
     await cn.api(task + '/attachments/' + files[1].id + '/download', undefined, 403);
     await open(cn.page, '/app' + task, 1);
     await expect(cn.page.getByText(/色温/).first()).toBeVisible();
+    const sheetDialog = cn.page.locator('[role="dialog"]');
+    const reference = sheetDialog.getByRole('link', { name: 'https://example.org/led' });
+    await expect(reference).toHaveAttribute('target', '_blank');
+    await expect(reference).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(sheetDialog.locator('a[href^="https://example.org/"]')).toHaveCount(1);
+    await sheetDialog.locator('figure img').first().click();
+    const expanded = cn.page.locator('dialog[open]');
+    await expanded.getByRole('button', { name: '放大', exact: true }).click();
+    await expect(expanded.locator('img')).toHaveJSProperty('complete', true);
+    await expect(expanded.locator('img')).toHaveAttribute('style', /width: 200%/);
+    await cn.page.keyboard.press('Escape');
+    await expect(expanded).toHaveCount(0);
+    await expect(sheetDialog).toBeVisible();
     const closeTool = async () => {
       await cn.page.keyboard.press('Escape');
       await expect(cn.page.getByRole('dialog')).toHaveCount(0);
@@ -462,7 +479,22 @@ async function runJourney(withRequests: boolean) {
     await expect(price).toHaveValue('');
     await expect(cn.page.getByTestId('cn-summary')).toContainText(/4[.,]50? CNY/);
     await capture(cn.page, '04-cn-task');
+    const cnComparison = cn.page.getByTestId('cn-comparison');
+    await expect(cnComparison.getByTestId('cn-price')).toHaveText('—');
+    await expect(cnComparison.getByText('0%', { exact: true })).toBeVisible();
+    await expect(cn.page.locator('[data-testid^="cn-supplier-option-card-"]')).toHaveCount(1);
     await price.fill('5.25');
+    const accepted = cn.page.getByTestId('cn-accepted');
+    const time = await accepted.getAttribute('data-time');
+    expect(time).toBeTruthy();
+    for (const lang of ['vi', 'zh']) {
+      await cn.page.getByTestId('cn-one-tap-locale-toggle').click();
+      await expect(cn.page.locator('html')).toHaveAttribute('lang', lang);
+      await expect(accepted).toHaveAttribute('data-time', time!);
+      await expect(price).toBeEditable();
+      await expect(price).toHaveValue('5.25');
+      await cn.api(task + '/attachments/' + files[1].id + '/download', undefined, 403);
+    }
     await cn.page.getByTestId('cn-preview').click();
     await expect(cn.page.getByRole('dialog')).toContainText(/5[.,]25/);
     await closeTool();

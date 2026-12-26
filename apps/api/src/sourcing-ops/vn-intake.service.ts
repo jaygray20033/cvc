@@ -597,6 +597,8 @@ export class VnIntakeService {
       quantityUndetermined: boolean;
       normalizedUnit: string | null;
       internalNotesForCn: string | null;
+      targetUnitPrice: string | null;
+      targetCurrency: string;
       referenceLinks: string[];
       technicalAttachments: Array<{
         id: string;
@@ -640,6 +642,8 @@ export class VnIntakeService {
       unit: sheet.normalizedUnit,
       specifications: sheet.normalizedSpecs,
       technicalNotesForCn: sheet.internalNotesForCn,
+      targetUnitPrice: sheet.targetUnitPrice,
+      targetCurrency: sheet.targetCurrency,
       referenceLinks: sheet.referenceLinks,
       attachments: sheet.technicalAttachments,
       slaDueAt: sheet.slaDueAt,
@@ -853,6 +857,9 @@ export class VnIntakeService {
       quantityUndetermined: sheet.request.quantityUndetermined,
       normalizedUnit: sheet.normalizedUnit ?? sheet.request.quantityUnit,
       internalNotesForCn: sheet.internalNotesForCn,
+      targetUnitPrice:
+        (sheet.request.targetUnitPrice ?? sheet.request.targetPrice)?.toString() ?? null,
+      targetCurrency: sheet.request.targetCurrency,
       referenceLinks: cnReferenceLinks(referenceLinks, sheet.request),
       technicalAttachments: [
         ...attachments
@@ -2013,6 +2020,9 @@ export class VnIntakeService {
         request: {
           select: {
             quantityUndetermined: true,
+            targetUnitPrice: true,
+            targetPrice: true,
+            targetCurrency: true,
             referenceLinks: true,
             id: true,
             requestNo: true,
@@ -2205,6 +2215,9 @@ export class VnIntakeService {
             quantityUndetermined: sheet.request.quantityUndetermined,
             normalizedUnit: sent.normalizedUnit,
             internalNotesForCn: sent.internalNotesForCn,
+            targetUnitPrice:
+              (sheet.request.targetUnitPrice ?? sheet.request.targetPrice)?.toString() ?? null,
+            targetCurrency: sheet.request.targetCurrency,
             referenceLinks: cnReferenceLinks(sheet.request.referenceLinks, sheet.request),
             technicalAttachments,
             slaDueAt: sent.slaDueAt,

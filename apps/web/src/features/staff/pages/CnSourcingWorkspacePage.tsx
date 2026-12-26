@@ -14,7 +14,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLocation,useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { Icon } from '@/components/icons/Icon';
 import {
@@ -1143,7 +1143,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           </div>
           <strong>{name || '—'}</strong>
           <p className="mt-1 font-mono text-sm">
-            {price} · {opt.quantityRaw || '—'} {opt.unit}
+            <span data-testid="cn-price">{price}</span> · {opt.quantityRaw || '—'} {opt.unit}
           </p>
           {preview && (
             <div className="mt-2 space-y-1 text-sm">
@@ -1180,6 +1180,16 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       {unresolved > 0 && <p className="text-warning">{t('thread.open', { count: unresolved })}</p>}
     </div>
   );
+  const safeLinks =
+    req?.referenceLinks.filter((link) => {
+      if (!/^https?:\/\//i.test(link) || /[\\\s]/.test(link)) return false;
+      try {
+        const parsed = new URL(link);
+        return !parsed.username && !parsed.password && !/\p{Cc}/u.test(decodeURIComponent(link));
+      } catch {
+        return false;
+      }
+    }) ?? [];
   const targetPrice =
     req?.targetUnitPrice && req.targetCurrency
       ? formatMoney(req.targetUnitPrice, req.targetCurrency, i18n.language)
@@ -1219,7 +1229,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     time: formatDateTime(task.dispatchedAt, i18n.language),
                   })}
                 </span>
-                <span className="font-semibold text-ink">
+                <span
+                  className="font-semibold text-ink"
+                  data-testid="cn-accepted"
+                  data-time={task.acceptedAt}
+                >
                   {task.acceptedAt
                     ? t('cnSourcing.acceptedAtLabel', {
                         time: formatDateTime(task.acceptedAt, i18n.language),
@@ -1496,6 +1510,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                               {detail.viewerContext.isLeadOrAdmin ||
                               detail.viewerContext.isAcceptedByMe ? (
                                 <FilePreview
+                                  expandMedia
                                   label={att.kind}
                                   endpoint={
                                     '/api/v1/staff/cn-sourcing/' +
@@ -1514,17 +1529,17 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       </div>
                     ) : null}
 
-                    {req.referenceLinks.length > 0 ? (
+                    {safeLinks.length > 0 ? (
                       <div>
                         <h4 className="mb-1 font-bold text-ink">{t('cnSourcing.reqRefLinks')}</h4>
                         <ul className="space-y-1">
-                          {req.referenceLinks.map((url, idx) => (
+                          {safeLinks.map((url, idx) => (
                             <li key={idx}>
                               <a
                                 href={url}
                                 target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 break-all text-teal underline"
+                                rel="noopener noreferrer"
+                                className="inline-flex max-w-full items-center gap-1 break-all text-teal underline"
                               >
                                 <Icon name="link" size={12} />
                                 <span>{url}</span>
@@ -2678,7 +2693,10 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                 </FormField>
               </div>
             </div>
-            <aside className="min-w-0 space-y-2 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
+            <aside
+              data-testid="cn-comparison"
+              className="min-w-0 space-y-2 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto"
+            >
               <h3 className="font-bold">{t('desk.progress')}</h3>
               {comparison()}
             </aside>

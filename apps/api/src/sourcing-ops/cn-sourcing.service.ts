@@ -445,12 +445,21 @@ export class CnSourcingService {
             ? ('SPEC_DOCUMENT' as const)
             : ('MEDIA' as const),
         sortIndex: 0,
-        fileObject: { ...row.fileObject, id: row.fileObjectId, s3Key: row.id },
+        fileObject: { ...row.fileObject, id: row.fileObjectId },
       })),
     ];
     const fields = task.flowRevisions?.[0]?.fields;
-    const handoff =
+    const raw =
       fields && typeof fields === 'object' && !Array.isArray(fields) ? fields.handoff : null;
+    const handoff = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+    const currency = handoff?.targetCurrency;
+    // Older handoffs predate the price snapshot. An explicit null must remain empty.
+    const target =
+      handoff && 'targetUnitPrice' in handoff
+        ? handoff.targetUnitPrice
+        : (
+            task.intakeSheet.request.targetUnitPrice ?? task.intakeSheet.request.targetPrice
+          )?.toString();
     const internal = new Set<string>();
     const reviewed = await reviewedFiles(this.prisma, allFiles, task.requestId, taskId, internal);
     const specs = parseNormalizedSpecs(task.intakeSheet.normalizedSpecs);
@@ -580,26 +589,28 @@ export class CnSourcingService {
           isBreached: sla.isBreached || task.intakeSheet.slaBreached,
         },
         requirement: {
-          targetUnitPrice: reQuote
-            ? null
-            : ((
-                task.intakeSheet.request.targetUnitPrice ?? task.intakeSheet.request.targetPrice
-              )?.toString() ?? null),
-          targetCurrency: task.intakeSheet.request.targetCurrency,
+          targetUnitPrice:
+            !reQuote && typeof target === 'string' && /^\d+(?:\.\d+)?$/.test(target)
+              ? target
+              : null,
+          targetCurrency:
+            currency === 'VND' || currency === 'CNY' || currency === 'USD'
+              ? currency
+              : task.intakeSheet.request.targetCurrency,
           productNameZh: task.intakeSheet.normalizedProductNameZh,
           productNameVi: task.intakeSheet.normalizedProductNameVi,
           category: task.intakeSheet.confirmedCategory,
           quantity,
-          quantityUndetermined: !reQuote && task.intakeSheet.request.quantityUndetermined,
+          quantityUndetermined:
+            !reQuote &&
+            (typeof handoff?.quantityUndetermined === 'boolean'
+              ? handoff.quantityUndetermined
+              : task.intakeSheet.request.quantityUndetermined),
           unit,
           specifications: specs,
           technicalNotesForCn: task.intakeSheet.internalNotesForCn,
           specFilesProvided: task.intakeSheet.request.specFilesProvided,
-          referenceLinks: cnReferenceLinks(
-            handoff && typeof handoff === 'object' && !Array.isArray(handoff)
-              ? handoff.referenceLinks
-              : task.intakeSheet.request.referenceLinks,
-          ),
+          referenceLinks: cnReferenceLinks(handoff?.referenceLinks),
           awaitingReview: allFiles.length - reviewed.size - internal.size,
           attachments: allFiles
             .filter((att) => reviewed.has(att.id))
@@ -615,7 +626,7 @@ export class CnSourcingService {
               id: att.id,
               fileObjectId: att.fileObjectId,
               kind: att.kind,
-              fileName: att.fileObject.s3Key.split('/').pop() ?? att.fileObjectId,
+              fileName: att.kind + '-' + att.id,
               declaredMime: att.fileObject.declaredMime,
               sizeBytes: att.fileObject.sizeBytes,
             })),

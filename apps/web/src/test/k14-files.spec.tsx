@@ -150,3 +150,72 @@ it('waits for video playback and withdraws confirmation on a decoding error', as
     vi.unstubAllGlobals();
   }
 });
+
+it.each(['application/pdf', 'video/mp4'])(
+  'opens approved %s as a CN reader with a fresh ticket',
+  async (mime) => {
+    const url = '/api/v1/staff/rfq-content/approved';
+    const endpoint = '/api/v1/staff/cn-sourcing/task/attachments/file/download';
+    vi.mocked(apiRequest).mockClear().mockResolvedValue({ url, mime, expiresIn: 300 });
+    vi.mocked(apiDownloadBlob).mockResolvedValue({
+      blob: new TestBlob([mime === 'application/pdf' ? '%PDF-1.7' : 'movie']),
+      filename: 'test',
+    });
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = () => 'blob:approved';
+        static revokeObjectURL = vi.fn();
+      },
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const proto = HTMLDialogElement.prototype;
+    const before = Object.getOwnPropertyDescriptors(proto);
+    Object.defineProperties(proto, {
+      showModal: {
+        configurable: true,
+        value() {
+          this.open = true;
+        },
+      },
+      close: {
+        configurable: true,
+        value() {
+          this.open = false;
+        },
+      },
+    });
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FilePreview expandMedia label="file" endpoint={endpoint} />
+      </QueryClientProvider>,
+    );
+    try {
+      fireEvent.click(await screen.findByText('Mở tệp gốc'));
+      if (mime === 'application/pdf') {
+        await waitFor(() => expect(click).toHaveBeenCalledOnce());
+        expect(click.mock.contexts[0]).toMatchObject({
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          href: 'blob:approved',
+        });
+      } else {
+        const movie = (await screen.findByRole('dialog')).querySelector('video')!;
+        expect(movie.controls).toBe(true);
+        expect(movie).toHaveAttribute('src', 'blob:approved');
+        fireEvent.playing(movie);
+      }
+      expect(apiRequest).toHaveBeenCalledTimes(2);
+      expect(apiRequest).toHaveBeenLastCalledWith(endpoint);
+      expect(screen.queryByRole('checkbox')).toBeNull();
+    } finally {
+      view.unmount();
+      click.mockRestore();
+      for (const key of ['showModal', 'close'] as const) {
+        if (before[key]) Object.defineProperty(proto, key, before[key]);
+        else Reflect.deleteProperty(proto, key);
+      }
+      vi.unstubAllGlobals();
+    }
+  },
+);

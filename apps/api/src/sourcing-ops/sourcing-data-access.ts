@@ -144,7 +144,6 @@ export const CN_SOURCING_INTAKE_SELECT = Prisma.validator<Prisma.SourcingIntakeS
       targetPrice: true,
       targetCurrency: true,
       specFilesProvided: true,
-      referenceLinks: true,
       createdAt: true,
       attachments: {
         where: { kind: { in: ['SPEC_DOCUMENT', 'MEDIA'] } },
@@ -154,7 +153,7 @@ export const CN_SOURCING_INTAKE_SELECT = Prisma.validator<Prisma.SourcingIntakeS
           fileObjectId: true,
           kind: true,
           sortIndex: true,
-          fileObject: { select: { id: true, s3Key: true, declaredMime: true, sizeBytes: true } },
+          fileObject: { select: { id: true, declaredMime: true, sizeBytes: true } },
         },
       },
     },
@@ -286,11 +285,13 @@ export function cnReferenceLinks(
   return raw.filter((value): value is string => {
     if (typeof value !== 'string') return false;
     try {
+      if (!/^https?:\/\//i.test(value) || /[\\\s]/.test(value)) return false;
       const url = new URL(value);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return false;
       const decoded = decodeURIComponent(value.replace(/\+/g, ' ')).toLowerCase();
       return (
         !/%[a-f0-9]{2}/i.test(decoded) &&
+        !/\p{Cc}/u.test(decoded) &&
         !privateValues.some((v) => decoded.includes(v)) &&
         ![EMAIL_RE, PHONE_RE, ZALO_HANDLE_RE, WECHAT_HANDLE_RE].some((pattern) =>
           pattern.test(decoded),

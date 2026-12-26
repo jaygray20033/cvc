@@ -312,7 +312,12 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
           specifications: specs,
           technicalNotesForCn: '5-year warranty, neutral export carton',
           specFilesProvided: false,
-          referenceLinks: [],
+          referenceLinks: [
+            'https://example.org/lamp',
+            'javascript:alert(1)',
+            'https://user@example.org/',
+            '//example.org/test',
+          ],
           attachments: [],
         },
         clarifications: [],
@@ -544,12 +549,21 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     const firstCard = await screen.findByTestId('cn-supplier-option-card-1');
     const price = within(firstCard).getByPlaceholderText('82.50');
     expect(price).toHaveValue('');
+    const progress = screen.getByTestId('cn-comparison');
+    expect(within(progress).getByText('0%')).toBeVisible();
+    expect(within(progress).getByTestId('cn-price')).toHaveTextContent('—');
+    expect(screen.queryByTestId('cn-supplier-option-card-2')).toBeNull();
     expect(screen.getByTestId('cn-summary')).toHaveTextContent(/4\.5[0]? CNY/);
     fireEvent.change(price, { target: { value: '5.25' } });
     const close = async () =>
       user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭' }));
     await user.click(screen.getByTestId('cn-sheet'));
     expect(screen.getByRole('dialog')).toHaveTextContent('IP66');
+    const links = within(screen.getByRole('dialog')).getAllByRole('link');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', 'https://example.org/lamp');
+    expect(links[0]).toHaveAttribute('target', '_blank');
+    expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer');
     await close();
     await user.click(screen.getByTestId('cn-preview'));
     expect(screen.getByRole('dialog')).toHaveTextContent(/5\.25/);

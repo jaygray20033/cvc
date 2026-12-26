@@ -10,9 +10,11 @@ export function FilePreview({
   label,
   endpoint,
   review,
+  expandMedia = false,
 }: {
   label: string;
   endpoint: string;
+  expandMedia?: boolean;
   review?: {
     onDecision?: (version: { previous: string; current: string }) => void;
     fileId: string;
@@ -133,14 +135,14 @@ export function FilePreview({
       if (!current.url.startsWith('/api/v1/staff/rfq-content/')) throw new Error();
       const { blob } = await apiDownloadBlob(current.url);
       if (
-        review &&
+        (review || expandMedia) &&
         current.mime === 'application/pdf' &&
         !(await blob.slice(0, 1024).text()).includes('%PDF-')
       )
         throw new Error();
       const url = URL.createObjectURL(blob);
       const receipt = current.url.split('/').pop()!;
-      if (review && /^(image|video)\//.test(current.mime)) {
+      if ((review || expandMedia) && /^(image|video)\//.test(current.mime)) {
         setZoom(1);
         setLarge({ url, proof: receipt, video: current.mime.startsWith('video/') });
         return;
@@ -223,6 +225,9 @@ export function FilePreview({
       {large && (
         <dialog
           ref={dialog}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') event.stopPropagation();
+          }}
           aria-label={label}
           onClose={() => setLarge(undefined)}
           className="m-auto max-h-[95dvh] w-[95vw] max-w-5xl rounded-xl bg-surface p-3 text-ink backdrop:bg-black/70"

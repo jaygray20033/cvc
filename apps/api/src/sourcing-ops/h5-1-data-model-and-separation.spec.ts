@@ -316,8 +316,10 @@ describe('H5.1 — VN <-> CN Sourcing Data Model, 48h SLA, Checklist & Strict Da
         'requestNo',
         'quantityUndetermined',
         'quantityUnit',
+        'targetUnitPrice',
+        'targetPrice',
+        'targetCurrency',
         'specFilesProvided',
-        'referenceLinks',
         'createdAt',
         'attachments',
       ]);
