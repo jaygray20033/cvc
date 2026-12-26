@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { checkCompanyFiles, companyFilesSchema } from './cn-company';
 import { checkQuoteFiles, fulfillmentDraft } from './cn-fulfillment';
 import { checkProductFiles, productSchema } from './cn-product';
+import { manualReviewDraft } from './cn-verification';
 
 const id = z.string().min(1).max(64);
 const short = z.string().max(191);
@@ -76,6 +77,7 @@ const card = z
       .strict()
       .optional(),
     fulfillment: fulfillmentDraft.optional(),
+    manualReview: manualReviewDraft.optional(),
     warrantyTerms: z.string().max(2000),
     reviewB: id.optional(),
     reviewD: id.optional(),
@@ -138,6 +140,7 @@ export function protectedDraft(
         (c.quoteAttachmentFileIds.length > 0 ||
           !!c.product ||
           !!c.fulfillment ||
+          !!c.manualReview ||
           !!c.deliveryPlace ||
           (!!c.preliminaryPayment && Object.values(c.preliminaryPayment).some(Boolean)))),
   );

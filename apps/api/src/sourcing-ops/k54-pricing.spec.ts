@@ -7,6 +7,7 @@ const offer = {
   sourceChannel: 'INTERNAL_DB',
   incoterms: 'EXW',
   leadTimeDays: 15,
+  manualReview: { checked: ['contact', 'legal', 'price', 'specs', 'capacity', 'terms'] },
   fulfillment: {
     sample: { available: true },
     packaging: { available: true },

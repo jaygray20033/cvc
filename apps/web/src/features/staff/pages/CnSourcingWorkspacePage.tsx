@@ -19,6 +19,7 @@ import {
   type SourcingIncotermsCode,
   unsafeFactoryInquiry,
 } from '@cvc/shared';
+import { completeCnReview } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -73,6 +74,7 @@ import { CnIdentity, useIdentityChecks } from './CnIdentity';
 import { CnProductPanel, evaluateProduct } from './CnProductPanel';
 import { CnSupplierLookup, SupplierOrigin } from './CnSupplierLookup';
 import { CnTerms, CnTermsSummary, evaluateTerms } from './CnTerms';
+import { CnReviewSummary, CnVerificationPanel, editCnOption } from './CnVerification';
 import { CnWarehouse } from './CnWarehouse';
 import { QuoteSource } from './QuoteSource';
 
@@ -801,6 +803,15 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
         setOptionsDraft(
           cards.map(({ supplierContactName, supplierContactPhone, ...card }) => ({
             ...card,
+            manualReview:
+              data.task.reviewRevisionId &&
+              card.reviewB !== data.task.reviewRevisionId &&
+              card.manualReview
+                ? {
+                    ...card.manualReview,
+                    checked: card.manualReview.checked.filter((k) => k !== 'specs'),
+                  }
+                : card.manualReview,
             product:
               card.product &&
               data.task.reviewRevisionId &&
@@ -870,7 +881,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       setOptionsDraft((prev) =>
         prev.map((card) =>
           card.product && card.reviewB !== reviewId
-            ? { ...card, product: { ...card.product, confirmed: false } }
+            ? editCnOption(card, { product: { ...card.product, confirmed: false } })
             : card,
         ),
       );
@@ -1005,7 +1016,14 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               ' · ' +
               t('cnCompany.required'),
           );
+        if (!completeCnReview(opt.manualReview))
+          throw new Error(
+            t('cnSourcing.optionCardHeading', { index: index + 1 }) +
+              ' · ' +
+              t('cnReview.required'),
+          );
         payloads.push({
+          manualReview: opt.manualReview,
           companyType: opt.companyType,
           companyAddress: opt.companyAddress.trim(),
           mainProducts: opt.mainProducts.trim(),
@@ -1207,29 +1225,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     );
   };
 
-  const updateOption = (idx: number, patch: Partial<OptionDraftState>) => {
-    setOptionsDraft((prev) =>
-      prev.map((o, i) =>
-        i === idx
-          ? {
-              ...o,
-              ...('reviewB' in patch || 'reviewD' in patch
-                ? {}
-                : { reviewB: undefined, reviewD: undefined }),
-              ...patch,
-              ...(!('product' in patch) &&
-              o.product &&
-              ('existingSupplier' in patch ||
-                'legalNameZh' in patch ||
-                'unifiedSocialCreditCode' in patch ||
-                'linkedUid' in patch)
-                ? { product: { ...o.product, confirmed: false } }
-                : {}),
-            }
-          : o,
-      ),
-    );
-  };
+  const updateOption = (idx: number, patch: Partial<OptionDraftState>) =>
+    setOptionsDraft((prev) => prev.map((o, i) => (i === idx ? editCnOption(o, patch) : o)));
 
   const tools = ['clusters', 'channels', 'warehouse', 'inquiry', 'ask'];
   const entries = optionsDraft.map((opt, index) => {
@@ -1250,15 +1247,25 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       ],
       [
         'match',
-        !!name &&
-          price !== '—' &&
-          evaluateProduct(opt, original?.specifications ?? []).ready &&
+        evaluateProduct(opt, original?.specifications ?? []).ready &&
           !!opt.product?.confirmed &&
-          (!reviewId || (opt.reviewB === reviewId && opt.reviewD === reviewId)),
+          (!reviewId || opt.reviewB === reviewId),
+      ],
+      [
+        'verification',
+        completeCnReview(opt.manualReview) && (!reviewId || opt.reviewD === reviewId),
       ],
     ] as const;
     const absent = checks.filter(([, ok]) => !ok).map(([key]) => key);
-    return { opt, pricing, index, name, price, absent, percent: 100 - 25 * absent.length };
+    return {
+      opt,
+      pricing,
+      index,
+      name,
+      price,
+      absent,
+      percent: 100 - 25 * new Set(absent.map((k) => (k === 'source' ? 'supplier' : k))).size,
+    };
   });
   const active = entries.find((r) => r.opt.uid === focused) ?? entries[0];
   const jump = (uid: string, field?: string) => {
@@ -1342,6 +1349,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                 {opt.specDiffNotes}
               </p>
               <p>{opt.warrantyTerms}</p>
+              <CnReviewSummary review={opt.manualReview} />
             </div>
           )}
           {!!absent.length && (
@@ -1349,7 +1357,9 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               <span className="w-full text-muted">{t('desk.missing')}</span>
               {absent.map((field) =>
                 preview ? (
-                  <span key={field}>{t('desk.' + field)}</span>
+                  <span key={field}>
+                    {field === 'verification' ? t('cnReview.title') : t('desk.' + field)}
+                  </span>
                 ) : (
                   <button
                     type="button"
@@ -1357,7 +1367,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     onClick={() => jump(opt.uid, field)}
                     className="rounded-md border border-line px-2 py-1.5 text-teal hover:bg-teal/10"
                   >
-                    {t('desk.' + field)}
+                    {field === 'verification' ? t('cnReview.title') : t('desk.' + field)}
                   </button>
                 ),
               )}
@@ -1609,6 +1619,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     </div>
                     <CnTermsSummary quote={sq} />
                     <CnFulfillmentSummary value={sq.fulfillment} />
+                    <CnReviewSummary review={sq.manualReview} />
                     <p>{sq.warrantyTerms}</p>
                     {sq.specDiffNotes ? (
                       <p className="mt-1.5 text-[11px] text-muted">{sq.specDiffNotes}</p>
@@ -3224,6 +3235,12 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         )}
                       </FormField>
                     </div>
+                    <CnVerificationPanel
+                      review={opt.manualReview}
+                      disabled={lockSupplier}
+                      specsReady={!!opt.product?.confirmed}
+                      onChange={(manualReview) => updateOption(idx, { manualReview })}
+                    />
                   </div>
                 ))}
 

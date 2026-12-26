@@ -1,4 +1,5 @@
-﻿import type { CnFulfillment } from '@cvc/shared';
+﻿import type { CnManualReview } from '@cvc/shared';
+import type { CnFulfillment } from '@cvc/shared';
 import { type CnPreliminaryPayment, isCnQuotePrice } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
@@ -14,9 +15,11 @@ import { formatDateTime, formatMoney } from '@/lib/format';
 import type { VnIntakeDetailResponse } from '../vn-intake-api';
 import { CnFulfillmentSummary } from './CnFulfillmentPanel';
 import { CnTermsSummary } from './CnTerms';
+import { CnReviewSummary } from './CnVerification';
 import { QuoteSource } from './QuoteSource';
 
 interface Candidate {
+  manualReview?: CnManualReview | null;
   fulfillment?: CnFulfillment | null;
   deliveryPlace?: string | null;
   preliminaryPayment?: CnPreliminaryPayment | null;
@@ -226,6 +229,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
               </label>
               <CnTermsSummary quote={q} />
               <CnFulfillmentSummary value={q.fulfillment} />
+              <CnReviewSummary review={q.manualReview} />
               {q.identityReviewRequired && (
                 <Notice variant="warning">{t('cnSourcing.reviewIdentity')}</Notice>
               )}

@@ -218,6 +218,7 @@ export const CN_SOURCING_TASK_SELECT = Prisma.validator<Prisma.CnSourcingTaskSel
       deliveryPlace: true,
       preliminaryPayment: true,
       fulfillment: true,
+      manualReview: true,
       supplierModel: true,
       sourceNote: true,
       warehouseSupplier: {

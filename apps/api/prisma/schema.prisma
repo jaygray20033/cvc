@@ -5414,6 +5414,7 @@ model WarehouseQuoteHistory {
   deliveryPlace          String?              @db.VarChar(300)
   preliminaryPayment     Json?
   fulfillment            Json?
+  manualReview           Json?
   warrantyTerms          String?              @db.VarChar(300)
   specMatchStatus        SpecMatchStatus      @default(EXACT_MATCH)
   specDiffNotes          String?              @db.Text

@@ -864,7 +864,20 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
         fireEvent.change(get('product-alternative'), { target: { value: 'BD-IP68' } });
         fireEvent.click(get('product-confirm'));
       }
+      for (const key of ['contact', 'legal', 'price', 'specs', 'capacity', 'terms'])
+        fireEvent.click(get('cn-check-' + key));
     }
+    const prices = screen.getAllByTestId('cn-check-price');
+    expect(within(progress).getAllByText('100%')).toHaveLength(3);
+    fireEvent.change(priceInputs[1], { target: { value: '79.51' } });
+    expect(prices[0]).toBeChecked();
+    expect(prices[1]).not.toBeChecked();
+    expect(prices[2]).toBeChecked();
+    expect(within(progress).getAllByText('100%')).toHaveLength(2);
+    expect(within(progress).getByText('75%')).toBeVisible();
+    fireEvent.change(priceInputs[1], { target: { value: '79.50' } });
+    fireEvent.click(prices[1]);
+    expect(within(progress).getAllByText('100%')).toHaveLength(3);
     await user.click(submitBtn);
 
     await waitFor(() => expect(submittedPayloadCapture).not.toBeNull());
@@ -874,6 +887,7 @@ describe('Phase H5.3 — China 9-Industry Sourcing Portal (/app/staff/cn-sourcin
     } | null;
     expect(submitted?.options).toHaveLength(3);
     expect(submitted?.options[2]).toMatchObject({
+      manualReview: { checked: ['contact', 'legal', 'price', 'specs', 'capacity', 'terms'] },
       specMatchStatus: 'MINOR_DIFF',
       product: { brand: 'BD', values: ['200W', 'IP68'], confirmed: true, alternative: 'BD-IP68' },
     });

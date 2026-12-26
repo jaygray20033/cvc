@@ -248,6 +248,9 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
                 incoterms: 'EXW',
                 leadTimeDays: 15,
                 deliveryPlace: 'Shanghai',
+                manualReview: {
+                  checked: ['contact', 'legal', 'price', 'specs', 'capacity', 'terms'],
+                },
                 fulfillment: {
                   sample: { available: true },
                   packaging: { available: true },
@@ -280,6 +283,9 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
                 incoterms: 'EXW',
                 leadTimeDays: 15,
                 deliveryPlace: 'Shanghai',
+                manualReview: {
+                  checked: ['contact', 'legal', 'price', 'specs', 'capacity', 'terms'],
+                },
                 fulfillment: {
                   sample: { available: true },
                   packaging: { available: true },

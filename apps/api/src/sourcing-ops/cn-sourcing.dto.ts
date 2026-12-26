@@ -19,6 +19,7 @@ import { companyFilesSchema } from './cn-company';
 import { fulfillmentSchema } from './cn-fulfillment';
 import { optionDraft } from './cn-option-draft';
 import { offeredSchema } from './cn-product';
+import { submittedReview } from './cn-verification';
 
 export const CN_QUEUE_STAGE_FILTERS = [
   'ALL',
@@ -186,6 +187,7 @@ export const cnSupplierOptionSubmissionSchema = z
     deliveryPlace: z.string().trim().min(1).max(300),
     preliminaryPayment: preliminaryPaymentSchema,
     fulfillment: fulfillmentSchema,
+    manualReview: submittedReview,
     taxIncluded: z.boolean(),
     leadTimeDays: z.number().int().min(1).max(365),
     warrantyTerms: z.string().trim().max(300).optional(),
@@ -250,7 +252,8 @@ export const cnSubmitResultsSchema = z
     // from the same factory and subsequent RFQs must retain their own prices.
     const seen = new Set<string>();
     options.forEach((opt, index) => {
-      const key = JSON.stringify(opt);
+      // Internal notes and the order of confirmations do not distinguish two offers.
+      const key = JSON.stringify({ ...opt, manualReview: undefined });
       if (seen.has(key))
         ctx.addIssue({
           code: 'custom',

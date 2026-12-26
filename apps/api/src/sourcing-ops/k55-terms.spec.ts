@@ -13,6 +13,7 @@ const offer = {
   taxIncluded: true,
   validUntil: '2099-01-01',
   incoterms: 'DAP',
+  manualReview: { checked: ['contact', 'legal', 'price', 'specs', 'capacity', 'terms'] },
   fulfillment: {
     sample: { available: true },
     packaging: { available: true },

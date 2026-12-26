@@ -734,6 +734,7 @@ async function runJourney(withRequests: boolean) {
       unit: 'pcs',
       taxIncluded: false,
       deliveryPlace: 'Shanghai',
+      manualReview: { checked: ['contact', 'legal', 'price', 'specs', 'capacity', 'terms'] },
       fulfillment: {
         sample: { available: true },
         packaging: { available: true },

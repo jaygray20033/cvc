@@ -859,6 +859,7 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
             city: '中山',
             contactWechat: 'wx-test',
             sourceChannel: 'INTERNAL_DB',
+            manualReview: { checked: ['contact', 'legal', 'price', 'specs', 'capacity', 'terms'] },
             fulfillment: {
               sample: { available: true },
               packaging: { available: true },
@@ -903,6 +904,7 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
             companyAddress: '古镇 12',
             mainProducts: 'LED',
             sourceChannel: '1688',
+            manualReview: { checked: ['contact', 'legal', 'price', 'specs', 'capacity', 'terms'] },
             fulfillment: {
               sample: { available: true },
               packaging: { available: true },
@@ -950,6 +952,7 @@ describe('H5.3 — China 9-Industry Sourcing Portal, 31-Province Directory, Clar
             contactName: '王',
             contactWechat: 'wx-test',
             sourceChannel: 'INDUSTRIAL_CLUSTER',
+            manualReview: { checked: ['contact', 'legal', 'price', 'specs', 'capacity', 'terms'] },
             fulfillment: {
               sample: { available: true },
               packaging: { available: true },

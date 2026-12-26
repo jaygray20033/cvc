@@ -265,6 +265,8 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
       await card.getByLabel(/报价税费/).selectOption('false');
       await card.getByLabel(/报价有效期至/).fill('2099-12-31');
       await card.getByTestId('product-confirm').check();
+      for (const key of ['contact', 'legal', 'price', 'specs', 'capacity', 'terms'])
+        await card.getByTestId('cn-check-' + key).check();
     }
     const submittedQuotes = china.waitForResponse(
       (response) =>

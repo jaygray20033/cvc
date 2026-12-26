@@ -1268,6 +1268,7 @@ export class VnIntakeService {
         deliveryPlace: q.deliveryPlace,
         preliminaryPayment: q.preliminaryPayment,
         fulfillment: q.fulfillment,
+        manualReview: q.manualReview,
         leadTimeDays: q.leadTimeDays,
         warrantyTerms: proposalText(q.warrantyTerms, secrets),
         specMatchStatus: q.specMatchStatus,

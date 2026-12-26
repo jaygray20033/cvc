@@ -59,6 +59,7 @@ describeSourcingDb('K4.6 CN private option drafts', () => {
         incoterms: 'EXW',
         taxIncluded: false,
         leadTimeDaysRaw: '15',
+        manualReview: { checked: ['contact', 'price'], strengths: 'Giao nhanh', comment: 'NCC 1' },
         fulfillment: { packaging: { available: false, reason: 'Thùng nhỏ' } },
         deliveryPlace: '广州',
         preliminaryPayment: { mode: 'DEPOSIT', depositPercent: '35' },
@@ -72,6 +73,7 @@ describeSourcingDb('K4.6 CN private option drafts', () => {
       const other = {
         ...card,
         uid: 'opt-2',
+        manualReview: { checked: [], comment: 'NCC 2' },
         model: 'BD-6',
         unitPriceCny: '5.25',
         quoteAttachmentFileIds: [],
@@ -105,6 +107,11 @@ describeSourcingDb('K4.6 CN private option drafts', () => {
             uid: 'opt-1',
             existingSupplier: { id: supplier.id },
             productName: 'LED',
+            manualReview: {
+              checked: ['contact', 'price'],
+              strengths: 'Giao nhanh',
+              comment: 'NCC 1',
+            },
             fulfillment: { packaging: { available: false, reason: 'Thùng nhỏ' } },
             deliveryPlace: '广州',
             preliminaryPayment: { mode: 'DEPOSIT', depositPercent: '35' },
@@ -112,7 +119,12 @@ describeSourcingDb('K4.6 CN private option drafts', () => {
             quoteAttachmentFileIds: [file.id],
             quoteFileNames: ['factory.jpg'],
           },
-          { uid: 'opt-2', model: 'BD-6', unitPriceCny: '5.25' },
+          {
+            uid: 'opt-2',
+            model: 'BD-6',
+            unitPriceCny: '5.25',
+            manualReview: { checked: [], comment: 'NCC 2' },
+          },
         ],
       });
       expect(restored.cnResultNotes).toBe('private memo');
