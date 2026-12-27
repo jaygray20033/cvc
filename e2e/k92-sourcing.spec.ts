@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import { chromium, expect, type Locator, type Page,test } from '@playwright/test';
+import { chromium, expect, type Locator, type Page, test } from '@playwright/test';
 
 import { createJourney } from '../apps/api/test/j71-fixture';
 import { makeUniquePngBuffer } from './helpers';
+import { acceptance, capturePair, checkWebBuild, guardChina } from './phase-k/acceptance';
 import { approve, client, endpoint, localK92 } from './phase-k/journey';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
@@ -42,11 +43,13 @@ async function visit(page: Page, path: string) {
 }
 test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async () => {
   test.setTimeout(360000);
+  await checkWebBuild();
   const qa = await createJourney(true);
   const browser = await chromium.connect(endpoint);
   try {
     const login = async (user: typeof qa.buyer) => {
       const context = await browser.newContext({
+        ...(acceptance ? { serviceWorkers: 'block' as const } : {}),
         locale: 'vi-VN',
         viewport: { width: 1440, height: 960 },
       });
@@ -76,6 +79,7 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
       b = await login(await qa.user('sales', 'VN_INTAKE')),
       lead = await login(qa.lead),
       cn = await login(qa.cn);
+    const verifyChina = await guardChina(cn.page, site);
     const sample = await browser.newPage();
     await sample.setContent('<h1>LED 10W / 3500 K</h1><p>QA E27</p>');
     const pdf = await sample.pdf({ format: 'A5' });
@@ -163,6 +167,11 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
       201,
     );
     const path = '/staff/vn-intake/' + id;
+    if (acceptance) {
+      await visit(buyer.page, '/buyer/rfqs/' + id);
+      await expect(buyer.page.locator('main').first()).toContainText(title);
+      await capturePair(buyer.page, '01-buyer');
+    }
     const race = await Promise.all(
       [a, b].map((x) =>
         x.page.request.post('http://api:3000/api/v1' + path + '/claim', {
@@ -219,6 +228,7 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
       vn.page.getByText('Vui lòng bổ sung ảnh và thông số', { exact: false }).first(),
       'AT02-wait',
     );
+    await capturePair(vn.page, '02-vn-waiting');
     expect(
       (await log('Mới xác nhận công suất', { resumeInReview: true })).intakeSheet.sla.isPaused,
     ).toBe(false);
@@ -253,6 +263,11 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
     await patch({ checklistState: { ...full, hasProtectedCustomerData: false } });
     await vn.api(path + '/dispatch-cn', { expectedVersion: await version() }, 422);
     await patch({ checklistState: full });
+    if (acceptance) {
+      await vn.page.reload();
+      const file = vn.page.getByText('Đã cho phép đội TQ xem').first();
+      await capturePair(vn.page, '03-vn-review', file);
+    }
     const sent = await vn.api<{ dispatchedTask: { id: string; teamCode: string } }>(
       path + '/dispatch-cn',
       { expectedVersion: await version() },
@@ -269,6 +284,8 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
     await visit(cn.page, task);
     await shot(cn.page.getByTestId('cn-summary'), 'AT03-shared');
 
+    await capturePair(cn.page, '04-cn-task');
+    await capturePair(cn.page, '05-cn-entry', cn.page.getByTestId('cn-supplier-option-card-1'));
     const threadRead = () =>
       vn.api<{
         baseRevision: string;
@@ -356,6 +373,7 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
     await expect(cn.page).toHaveURL(new RegExp(task + '\\?thread=' + taskId + '&messageId='));
     await expect(cn.page.getByTestId('staff-thread')).toContainText('E27');
     await shot(cn.page.getByTestId('staff-thread'), 'TQ19-thread');
+    await capturePair(cn.page, '14-cn-thread', cn.page.getByTestId('staff-thread'));
     for (const key of [...links.slice(0, 2), attachment])
       await inspect(cn, task + '/attachments/' + key);
     await expect(
@@ -376,6 +394,14 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
     for (const tool of ['sheet', 'clusters', 'channels', 'warehouse', 'inquiry', 'ask']) {
       await cn.page.getByTestId(tool === 'sheet' ? 'cn-sheet' : 'cn-tool-' + tool).click();
       await expect(dialog).toBeVisible();
+      if (tool === 'sheet' && acceptance) {
+        const photoPreview = dialog.locator('figure img').first();
+        await photoPreview.scrollIntoViewIfNeeded();
+        await expect
+          .poll(() => photoPreview.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+          .toBeGreaterThan(0);
+        await capturePair(cn.page, '10-cn-files', photoPreview);
+      }
       if (tool === 'channels') {
         const checks = dialog.getByRole('checkbox');
         for (let i = 0; i < 3; i++) await checks.nth(i).check();
@@ -537,6 +563,7 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
       'PATCH',
     );
     const back = await login(qa.cn);
+    const verifyReturn = await guardChina(back.page, site);
     await visit(back.page, task);
     expect(
       (await back.api<{ task: { draft: { cards: unknown[] } } }>(task)).task.draft.cards,
@@ -606,6 +633,7 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
     const compare = back.page.getByRole('dialog');
     for (const value of ['45,000', '41,800', '47,200']) await expect(compare).toContainText(value);
     await shot(compare, 'AT08-compare');
+    await capturePair(back.page, '12-cn-compare', compare);
     await back.page.keyboard.press('Escape');
     await back.page.getByTestId('cn-preview').click();
     await expect(compare).toContainText('BD-5E');
@@ -691,6 +719,7 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
     await salesView();
     const banner = vn.page.locator('#rfq-options fieldset').first();
     await shot(banner.locator('div').first(), 'AT09-return');
+    await capturePair(vn.page, '06-vn-return', banner);
     const buyerPath = '/sourcing-requests/' + id + '/proposals',
       rfq = '/buyer/rfqs/' + id;
     type Published = {
@@ -749,6 +778,11 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
     );
     await publish([0, 1, 2]);
     expect(await visible()).toHaveLength(3);
+    if (acceptance) {
+      await vn.page.reload();
+      await salesView();
+      await capturePair(vn.page, '13-vn-partial');
+    }
     const time = (await detail()).intakeSheet;
     expect(time.proposalsPublishedAt).toBeTruthy();
     await publish([3]);
@@ -767,6 +801,14 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
     await visit(buyer.page, rfq);
     const matrix = buyer.page.getByRole('table').filter({ hasText: '199.000.000' }).first();
     await shot(matrix, 'AT10-published');
+    await capturePair(
+      buyer.page,
+      '08-buyer-proposals',
+      buyer.page
+        .getByText(/199.000.000/)
+        .filter({ visible: true })
+        .first(),
+    );
     await vn.page.reload();
     await salesView();
     await expect(vn.page.getByRole('button', { name: /Mở Deal Room/ })).toHaveCount(0);
@@ -817,6 +859,11 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
     await preview.click();
     await expect(vn.page.getByRole('button', { name: 'Xác nhận gửi khách' })).toBeVisible();
     expect(await visible()).toEqual(before);
+    await capturePair(
+      vn.page,
+      '07-vn-preview',
+      vn.page.getByRole('table').filter({ hasText: 'Khách đã nhận' }).first(),
+    );
     await vn.page.getByRole('button', { name: 'Xác nhận gửi khách' }).click();
     await expect.poll(async () => (await visible())[0].displayUnitPriceVnd).toBe('25074');
     await sendUpdate(priceChange, 409);
@@ -826,6 +873,14 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
     await shot(
       buyer.page.getByRole('table').filter({ hasText: '250.740.000' }).first(),
       'AT11-price',
+    );
+    await capturePair(
+      buyer.page,
+      '11-buyer-update',
+      buyer.page
+        .getByText(/250.740.000/)
+        .filter({ visible: true })
+        .first(),
     );
     const added = [
       { id: await upload(cn), name: 'new.png', group: 'photo' },
@@ -957,6 +1012,9 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
       cn.page.getByText(/没有权限|无权|权限不足|无访问权限|没有访问|权限/).first(),
       'AT14-denied',
     );
+    await capturePair(cn.page, '09-cn-denied');
+    verifyChina();
+    verifyReturn();
     await visit(buyer.page, '/buyer/notifications');
     const notice = buyer.page
       .locator('main li button')
