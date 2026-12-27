@@ -163,9 +163,13 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
         .set(f.vn.auth)
         .send({ reviewed: true, options })
         .expect(200);
-      expect(proposed.body[0].mediaFileIds).toEqual([catalogue]);
+      expect(proposed.body.options[0].mediaFileIds).toEqual([catalogue]);
       expect(proposed.text).not.toContain(internal);
-      await publish({ reviewed: true, options }).expect(201);
+      await publish({
+        reviewed: true,
+        options,
+        previewVersion: proposed.body.previewVersion,
+      }).expect(201);
       const first = await readSla();
       expect(first.completedAt).toBeTruthy();
       await publish({ reviewed: true, options }).expect(409);

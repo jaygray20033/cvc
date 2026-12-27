@@ -3222,6 +3222,8 @@ export const zh: TranslationShape = {
     rangeError: '换算后的越南盾单价超出范围。',
   },
   salesPreview: {
+    append: '追加发送 {{count}} 个方案',
+    all: '全部方案',
     tracking: '内部跟踪',
     excluded: '已审批，未选择',
     ready: '待发送',

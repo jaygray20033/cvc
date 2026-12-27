@@ -3410,6 +3410,8 @@ export const en: TranslationShape = {
     rangeError: 'Converted unit price is out of range.',
   },
   salesPreview: {
+    append: 'Send {{count}} additional offers',
+    all: 'All offers',
     tracking: 'Internal tracking',
     excluded: 'Approved, not selected',
     ready: 'Ready to send',

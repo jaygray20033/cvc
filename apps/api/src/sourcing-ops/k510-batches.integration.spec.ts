@@ -215,7 +215,10 @@ describeSourcingDb('K5.10 CN batches', () => {
             .set(f.vn.auth)
             .send(more)
             .expect(200);
-          expect(preview.body).toMatchObject([visible[0], { optionCode: '05', status: 'DRAFT' }]);
+          expect(preview.body.options).toMatchObject([
+            visible[0],
+            { optionCode: '05', status: 'DRAFT' },
+          ]);
           expect((await buyer()).body).toEqual(visible);
         }
         expect(final.intakeStatus).toBe(published ? 'PROPOSALS_PUBLISHED' : 'CN_QUOTED');

@@ -105,6 +105,7 @@ export function SentOptions({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [single, setSingle] = useState<string>();
   const query = useQuery({
     queryKey: ['staff', 'sent-options', base, userId],
     queryFn: ({ signal }) => apiRequest<PublishedSourcingOption[]>(base + '/proposals', { signal }),
@@ -114,7 +115,15 @@ export function SentOptions({
   });
   return (
     <div className="min-w-0 space-y-3">
-      <Button type="button" variant="secondary" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={() => {
+          setSingle(undefined);
+          setOpen(!open);
+        }}
+        aria-expanded={open}
+      >
         {t(open ? 'salesPreview.close' : 'salesPreview.reopen')}
       </Button>
       {open && (
@@ -124,7 +133,43 @@ export function SentOptions({
           onRetry={() => void query.refetch()}
         >
           {query.data && !query.isFetching && !query.error && (
-            <SalesPreview sent options={query.data} quotes={quotes} quantity={quantity} />
+            <>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-pressed={!single}
+                  onClick={() => setSingle(undefined)}
+                >
+                  {t('salesPreview.all')}
+                </Button>
+                {query.data.map((o) => (
+                  <Button
+                    type="button"
+                    key={o.id}
+                    variant="secondary"
+                    aria-pressed={single === o.id}
+                    onClick={() => setSingle(o.id)}
+                  >
+                    {o.optionLabel}
+                  </Button>
+                ))}
+              </div>
+              <SalesPreview
+                sent
+                options={single ? query.data.filter((o) => o.id === single) : query.data}
+                quotes={
+                  single
+                    ? quotes.filter(
+                        (q, i) =>
+                          (q.position ?? i) + 1 ===
+                          Number(query.data?.find((o) => o.id === single)?.optionCode),
+                      )
+                    : quotes
+                }
+                quantity={quantity}
+              />
+            </>
           )}
         </AsyncStateView>
       )}

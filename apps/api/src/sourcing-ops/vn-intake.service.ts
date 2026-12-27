@@ -31,7 +31,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { currentQuote, revisionInfo, revisionSelect } from './cn-revision';
-import { approvalReader, checkApproval, saveApproval } from './proposal-approval';
+import { approvalReader, checkApproval, proposalVersion, saveApproval } from './proposal-approval';
 import { assertContactFile, contactFile, dispatchFiles, reviewedFiles } from './rfq-file-review';
 import { checkTechnicalFields, RfqTranslationService } from './rfq-translation.service';
 import {
@@ -1529,19 +1529,21 @@ export class VnIntakeService {
           estimatedRate: rate.toString(),
         },
       };
-      result.push({ publicFields, quote, option, rate, unit });
+      result.push({ approvalToken: context.view.token, publicFields, quote, option, rate, unit });
     }
     return result.sort((a, b) => a.publicFields.sortOrder - b.publicFields.sortOrder);
   }
   async previewOptions(actor: AccessPayload, requestId: string, input: PublishOptionsInput) {
-    const drafts = await this.prisma.$transaction(async (tx) => {
+    const { drafts, previewVersion } = await this.prisma.$transaction(async (tx) => {
       await this.authorizeTechnicalReview(actor, requestId, tx);
       const sheet = await tx.sourcingIntakeSheet.findUniqueOrThrow({
         where: { requestId },
         select: {
           status: true,
+          updatedAt: true,
           request: {
             select: {
+              dealRoom: { select: { id: true } },
               quantity: true,
               quantityUndetermined: true,
               structuredSpecs: true,
@@ -1551,6 +1553,7 @@ export class VnIntakeService {
         },
       });
       if (
+        sheet.request.dealRoom ||
         !['CN_QUOTED', 'PROPOSALS_PUBLISHED'].includes(sheet.status) ||
         !['OPEN', 'QUOTED'].includes(sheet.request.status)
       )
@@ -1563,17 +1566,23 @@ export class VnIntakeService {
         quantityUndetermined ? null : quantity,
         structuredSpecs,
       );
-      return assertNoSupplierSecretsInBuyerPayload(
-        prepared.map(({ publicFields }) => ({
-          ...publicFields,
-          id: publicFields.optionCode,
-          status: 'DRAFT',
-        })),
-      );
+      return {
+        previewVersion: proposalVersion(actor.sub, requestId, sheet.updatedAt, prepared),
+        drafts: assertNoSupplierSecretsInBuyerPayload(
+          prepared.map(({ publicFields }) => ({
+            ...publicFields,
+            id: publicFields.optionCode,
+            status: 'DRAFT',
+          })),
+        ),
+      };
     });
     const sent = await this.sentOptions(actor, requestId);
     if (sent.some((row) => drafts.some((d) => d.optionCode === row.optionCode))) staleWrite();
-    return [...sent, ...drafts].sort((a, b) => a.sortOrder - b.sortOrder);
+    return {
+      previewVersion,
+      options: [...sent, ...drafts].sort((a, b) => a.sortOrder - b.sortOrder),
+    };
   }
   async sentOptions(actor: AccessPayload, requestId: string) {
     await this.authorizeTechnicalReview(actor, requestId);
@@ -1597,6 +1606,7 @@ export class VnIntakeService {
               select: {
                 status: true,
                 buyerId: true,
+                assignedToId: true,
                 requestNo: true,
                 title: true,
                 quantity: true,
@@ -1610,10 +1620,15 @@ export class VnIntakeService {
         const demand = sheet.request.quantityUndetermined ? null : (sheet.request.quantity ?? null);
         const publishedAt = new Date();
         const firstAt = sheet.proposalsPublishedAt ?? publishedAt;
-        const transition = sourcingIntakeTransition(sheet.status, 'PROPOSALS_PUBLISHED', {
-          role: this.actorTransitionRole(ctx),
-        });
-        if (!transition.ok) throw new ConflictException(transition.message);
+        if (!ctx.isVnLead && sheet.request.assignedToId !== actor.sub)
+          throw new ForbiddenException();
+        const append = sheet.status === 'PROPOSALS_PUBLISHED';
+        if (!append) {
+          const transition = sourcingIntakeTransition(sheet.status, 'PROPOSALS_PUBLISHED', {
+            role: this.actorTransitionRole(ctx),
+          });
+          if (!transition.ok) throw new ConflictException(transition.message);
+        }
         const updated = await tx.sourcingIntakeSheet.updateMany({
           where: {
             requestId,
@@ -1623,7 +1638,8 @@ export class VnIntakeService {
             request: { deletedAt: null, status: { in: ['OPEN', 'QUOTED'] }, dealRoom: null },
           },
           data: {
-            status: 'PROPOSALS_PUBLISHED',
+            updatedAt: editVersion(sheet.updatedAt),
+            ...(!append && { status: 'PROPOSALS_PUBLISHED' as const }),
             proposalsPublishedAt: firstAt,
             slaBreached: sheet.slaBreached || firstAt > sheet.slaDueAt,
           },
@@ -1640,6 +1656,10 @@ export class VnIntakeService {
           demand,
           sheet.request.structuredSpecs,
         );
+        if (
+          input.previewVersion !== proposalVersion(actor.sub, requestId, sheet.updatedAt, prepared)
+        )
+          staleWrite();
         for (const { publicFields, quote, option, rate, unit } of prepared) {
           const {
             mediaFileIds,
@@ -1662,6 +1682,7 @@ export class VnIntakeService {
             taskId: quote.cnTaskId,
             quoteId: quote.id,
             proposalId: proposal.id,
+            boardPosition: publicFields.sortOrder,
             fileIds: mediaFileIds,
             priceCny: price,
             exchangeRateVnd: rate,

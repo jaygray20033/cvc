@@ -125,8 +125,12 @@ describeSourcingDb('K6.2 reviewed terms', () => {
       await send({}).expect(403);
       expect(await f.prisma.sourcingOptionProposal.count({ where: { requestId: id } })).toBe(0);
       await f.prisma.warehouseAccess.update({ where: { userId: f.vn.id }, data: { costs: true } });
-      await f.approve(id, { options: [item] });
-      await send({}).expect(201);
+      const confirmed = await f.approve(id, { options: [item] });
+      await f.api
+        .post(f.vnPath(id) + '/proposals')
+        .set(f.vn.auth)
+        .send({ ...confirmed, reviewed: true })
+        .expect(201);
       const [row] = (
         await f.api
           .get('/api/v1/sourcing-requests/' + id + '/proposals')

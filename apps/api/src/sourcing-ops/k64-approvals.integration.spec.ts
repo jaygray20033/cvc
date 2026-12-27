@@ -161,7 +161,17 @@ describeSourcingDb('K6.4 supplier approvals', () => {
       await mark(b, 2);
       await publish().expect(409);
       await approve(await current(b)).expect(201);
-      await publish().expect(201);
+      const data = { reviewed: true, options: [option(b.id)] };
+      const preview = await f.api
+        .post(path + '/proposal-preview')
+        .set(f.vn.auth)
+        .send(data)
+        .expect(200);
+      await f.api
+        .post(path + '/proposals')
+        .set(f.vn.auth)
+        .send({ ...data, previewVersion: preview.body.previewVersion })
+        .expect(201);
     } finally {
       await f.close();
     }

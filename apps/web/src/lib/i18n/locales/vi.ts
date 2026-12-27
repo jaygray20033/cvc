@@ -3401,6 +3401,8 @@ export const vi = {
     rangeError: 'Đơn giá VND phải từ 0,01 và dưới 10 triệu tỷ.',
   },
   salesPreview: {
+    append: 'Gửi thêm {{count}} phương án',
+    all: 'Tất cả phương án',
     tracking: 'Theo dõi nội bộ',
     excluded: 'Đã duyệt, chưa chọn',
     ready: 'Sẵn sàng gửi',

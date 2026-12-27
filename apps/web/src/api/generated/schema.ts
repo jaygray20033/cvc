@@ -8149,7 +8149,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Xem trước các phương án đã duyệt theo vị trí bàn giao */
+        /** Xem trước bảng phương án và lấy previewVersion để xác nhận gửi */
         post: operations["VnIntakeController_preview"];
         delete?: never;
         options?: never;
@@ -8167,7 +8167,7 @@ export interface paths {
         /** Xem lại bảng khách đang được phép xem */
         get: operations["VnIntakeController_sent"];
         put?: never;
-        /** Gửi phương án đã duyệt cho chủ phiếu (reviewed và terms.confirmed phải là true) */
+        /** Gửi thêm phương án đã duyệt cho chủ phiếu theo previewVersion */
         post: operations["VnIntakeController_publish"];
         delete?: never;
         options?: never;

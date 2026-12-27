@@ -128,28 +128,40 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
   const [review, setReview] = useState<{
     drafts: Draft[];
     preview: PublishedSourcingOption[];
+    previewVersion: string;
   } | null>(null);
 
   const previewRequest = useMutation({
     mutationFn: async (drafts: Draft[]) =>
-      apiRequest<PublishedSourcingOption[]>(base + '/proposal-preview', {
-        method: 'POST',
-        body: { reviewed: true, options: drafts },
-      }),
-    onSuccess: (preview, drafts) => setReview({ preview, drafts }),
+      apiRequest<{ options: PublishedSourcingOption[]; previewVersion: string }>(
+        base + '/proposal-preview',
+        {
+          method: 'POST',
+          body: { reviewed: true, options: drafts },
+        },
+      ),
+    onSuccess: ({ options, previewVersion }, drafts) =>
+      setReview({ preview: options, previewVersion, drafts }),
     onError: () => void candidates.refetch(),
   });
   const reminder = request.preferredReplyChannels
     .filter((c) => c === 'ZALO' || c === 'PHONE')
     .join(', ');
   const publish = useMutation({
-    mutationFn: async (drafts: Draft[]) => {
+    mutationFn: async ({ drafts, previewVersion }: NonNullable<typeof review>) => {
       return apiRequest(base + '/proposals', {
         method: 'POST',
-        body: { options: drafts, reviewed: true },
+        body: { options: drafts, reviewed: true, previewVersion },
       });
     },
-    onError: (err, drafts) => {
+    onError: (err, { drafts }) => {
+      if (err instanceof ApiClientError && err.code === 'SOURCING_VERSION_CONFLICT') {
+        setReview(null);
+        void candidates.refetch();
+        void client.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+        pushToast(err.message, 'error');
+        return;
+      }
       if (!(err instanceof ApiClientError) || err.code !== 'PROPOSAL_PRIVATE_DATA') return;
       const details = err.details;
       if (
@@ -168,12 +180,18 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
       open(id);
       editors.current.get(id)?.rejectPrivate(details.field);
     },
-    onSuccess: () => {
+    onSuccess: async () => {
       pushToast(
         t('buyer.rfq.optionsSent') +
           (reminder ? ' · ' + t('buyer.rfq.contactReminder', { channels: reminder }) : ''),
       );
-      void client.invalidateQueries({ queryKey: ['staff', 'vn-intake'] });
+      setReview(null);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['staff', 'vn-intake'] }),
+        client.invalidateQueries({ queryKey: ['staff', 'proposal-candidates', request.requestId] }),
+        client.invalidateQueries({ queryKey: ['staff', 'sent-options', base] }),
+        client.invalidateQueries({ queryKey: ['publication-files', base] }),
+      ]);
     },
   });
   const specs = request.structuredSpecs.filter(
@@ -181,7 +199,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
   );
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || readOnly || review || publish.isPending || publish.isSuccess) return;
+    if (saving || readOnly || review || publish.isPending) return;
 
     if (!selected.length || approvals.busy) return;
     const options = selected.map((q) => q.approval!.approved!);
@@ -212,7 +230,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
         <form
           onSubmit={submit}
           className="space-y-3"
-          hidden={!!review || publish.isSuccess || !candidates.data?.length}
+          hidden={!!review || publish.isPending || !candidates.data?.length}
         >
           {!!candidates.data?.length && <OfferCounts items={candidates.data} />}
           {candidates.data?.map((q, index) => (
@@ -256,7 +274,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                     onChange={(e) => approvals.select(q.id, e.target.checked)}
                   />
                 )}{' '}
-                {approvals.approved(q) && (
+                {!q.sentToBuyer && approvals.approved(q) && (
                   <strong className="text-teal">{t('approval.ready')} · </strong>
                 )}
                 {q.comparison?.preview.name} · {q.quantity} {q.unit} · MOQ {q.moq} · {q.incoterms}
@@ -414,7 +432,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
             </Button>
           )}
         </form>
-        {review && !publish.isSuccess && (
+        {review && (
           <section className="space-y-4">
             <Notice variant="info" title={t('buyer.rfq.reviewOptions')}>
               {t('buyer.rfq.reviewReminder')}
@@ -437,16 +455,16 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
               >
                 {t('common.edit')}
               </Button>
-              {!hasPublication && (
-                <Button
-                  type="button"
-                  loading={publish.isPending}
-                  disabled={publish.isPending}
-                  onClick={() => publish.mutate(review.drafts)}
-                >
-                  {t('buyer.rfq.publishOptions')}
-                </Button>
-              )}
+              <Button
+                type="button"
+                loading={publish.isPending}
+                disabled={publish.isPending}
+                onClick={() => publish.mutate(review)}
+              >
+                {review.preview.some((o) => o.status === 'PUBLISHED')
+                  ? t('salesPreview.append', { count: review.drafts.length })
+                  : t('buyer.rfq.publishOptions')}
+              </Button>
             </div>
           </section>
         )}

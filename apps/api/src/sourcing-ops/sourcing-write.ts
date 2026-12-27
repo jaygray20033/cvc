@@ -31,6 +31,7 @@ type Item = {
   taskId?: string | null;
   quoteId?: string;
   proposalId?: string;
+  boardPosition?: number;
   fields: unknown;
   priceCny?: Prisma.Decimal;
   exchangeRateVnd?: Prisma.Decimal;
@@ -78,8 +79,19 @@ export async function recordBatch(
       confirmedAt: time,
     },
   });
+  // Each buyer board keeps the exact revisions already visible, without republishing them.
+  if (buyer && flow.boardVersion > 1) {
+    const prior = await tx.sourcingBatchMember.findMany({
+      where: { requestId, batch: { target: 'BUYER', boardVersion: flow.boardVersion - 1 } },
+      select: { position: true, revisionId: true },
+    });
+    if (!prior.length || prior.length + items.length > 10) staleWrite();
+    await tx.sourcingBatchMember.createMany({
+      data: prior.map((row) => ({ ...row, requestId, batchId: batch.id })),
+    });
+  }
   for (const [position, item] of items.entries()) {
-    const { taskId, quoteId, proposalId, fields, fileIds, ...money } = item;
+    const { taskId, quoteId, proposalId, boardPosition, fields, fileIds, ...money } = item;
     const source =
       buyer && quoteId
         ? await tx.sourcingRevision.findFirst({
@@ -138,7 +150,12 @@ export async function recordBatch(
       source?.id,
     );
     await tx.sourcingBatchMember.create({
-      data: { requestId, batchId: batch.id, revisionId: revision.id, position },
+      data: {
+        requestId,
+        batchId: batch.id,
+        revisionId: revision.id,
+        position: boardPosition ?? position,
+      },
     });
   }
 }

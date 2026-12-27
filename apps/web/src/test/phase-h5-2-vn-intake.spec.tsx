@@ -141,7 +141,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     expect(select).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['linked', 'missing', 'quoted', 'sla', 'journal', 'normal'])(
+  it.each(['linked', 'missing', 'quoted', 'append', 'sla', 'journal', 'normal'])(
     'J1.2 intake route %s',
     checkIntakeRoute,
     40000,
@@ -158,7 +158,31 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     const logged = vi.fn();
     let currentChecklist = { ...EMPTY_INTAKE_CHECKLIST };
     let currentTargetTeam: string | null = null;
-    let currentStatus = scenario === 'quoted' ? 'CN_QUOTED' : 'IN_REVIEW';
+    if (scenario === 'append')
+      for (const quoteId of ['a', 'b'])
+        approvals.set(quoteId, {
+          quoteId,
+          priceCny: '16',
+          exchangeRate: '3500',
+          notes: '',
+          specs: [],
+          mediaFileIds: [],
+          terms: {
+            moq: 100,
+            leadTimeDays: 10,
+            confirmed: true,
+            incoterms: 'FOB',
+            paymentTerms: 'Trả trước',
+            warrantyTerms: '30 tháng',
+            deliveryConditions: 'Giao tại cảng',
+          },
+        });
+    let currentStatus =
+      scenario === 'append'
+        ? 'PROPOSALS_PUBLISHED'
+        : scenario === 'quoted'
+          ? 'CN_QUOTED'
+          : 'IN_REVIEW';
 
     const buildDetailPayload = () => ({
       viewerContext: {
@@ -174,7 +198,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         requestNo: 'CVC-RFQ-2026-0101',
         workflow: 'STANDARD',
         rfqStatus:
-          scenario === 'quoted'
+          scenario === 'quoted' || scenario === 'append'
             ? 'QUOTED'
             : ['normal', 'sla', 'journal'].includes(scenario)
               ? 'OPEN'
@@ -482,6 +506,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
           return jsonResponse(
             ['a', 'b'].map((id) => ({
               id,
+              sentToBuyer: scenario === 'append' && id === 'a',
               approval: {
                 approved: approvals.get(id) ?? null,
                 blocked: null,
@@ -540,17 +565,32 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
           const { options } = JSON.parse(String(init?.body)) as {
             options: import('@/features/staff/pages/PublishOptionsForm').Draft[];
           };
-          return jsonResponse(
-            options.map((o) => ({
-              id: o.quoteId,
-              optionCode: o.quoteId === 'a' ? '01' : '02',
-              optionLabel: o.quoteId,
-              ...o.terms,
-              displayUnitPriceVnd: '56000',
-              displayUnitPriceCny: o.priceCny,
-              anonymizedSupplierSummary: { province: '广东' },
-            })),
-          );
+          return jsonResponse({
+            previewVersion: 'test-preview',
+            options: [
+              ...(scenario === 'append'
+                ? [
+                    {
+                      id: 'old',
+                      optionCode: '01',
+                      optionLabel: 'Đợt trước',
+                      status: 'PUBLISHED',
+                      displayUnitPriceVnd: '52000',
+                      anonymizedSupplierSummary: {},
+                    },
+                  ]
+                : []),
+              ...options.map((o) => ({
+                id: o.quoteId,
+                optionCode: o.quoteId === 'a' ? '01' : '02',
+                optionLabel: o.quoteId,
+                ...o.terms,
+                displayUnitPriceVnd: '56000',
+                displayUnitPriceCny: o.priceCny,
+                anonymizedSupplierSummary: { province: '广东' },
+              })),
+            ],
+          });
         }
         if (url.endsWith('/proposals') && method === 'POST') {
           published(JSON.parse(String(init?.body)));
@@ -680,6 +720,22 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         );
         return;
       }
+      if (scenario === 'append') {
+        const review = await screen.findByRole('button', {
+          name: viLocale.buyer.rfq.reviewOptions,
+        });
+        await user.click(review);
+        expect(await screen.findByRole('table')).toHaveTextContent('Đợt trước');
+        await user.click(screen.getByRole('button', { name: 'Gửi thêm 1 phương án' }));
+        await waitFor(() =>
+          expect(published).toHaveBeenCalledWith({
+            reviewed: true,
+            previewVersion: 'test-preview',
+            options: [expect.objectContaining({ quoteId: 'b' })],
+          }),
+        );
+        return;
+      }
       if (scenario === 'quoted') {
         await waitFor(() => expect(document.getElementById('rfq-options')).toBeInTheDocument());
         const pane = within(document.getElementById('rfq-options')!);
@@ -759,6 +815,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
           expect(published).toHaveBeenCalledWith(
             expect.objectContaining({
               reviewed: true,
+              previewVersion: 'test-preview',
               options: ['a', 'b'].map((quoteId) =>
                 expect.objectContaining({
                   quoteId,

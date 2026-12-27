@@ -68,7 +68,7 @@ describeSourcingDb('K7.1 staff view', () => {
       await f.approve(id, body);
       await preview({ ...body, options: [{ ...option(0), priceCny: '18' }] }).expect(409);
       const result = await preview().expect(200);
-      expect(result.body).toMatchObject([
+      expect(result.body.options).toMatchObject([
         {
           optionCode: '01',
           displayUnitPriceVnd: '52503.5',
@@ -106,11 +106,11 @@ describeSourcingDb('K7.1 staff view', () => {
       await f.api
         .post(base + '/proposals')
         .set(f.vn.auth)
-        .send(body)
+        .send({ ...body, previewVersion: result.body.previewVersion })
         .expect(201);
       const sent = (await customer()).body;
       expect((await sales().expect(200)).body).toEqual(sent);
-      for (const [i, draft] of result.body.entries())
+      for (const [i, draft] of result.body.options.entries())
         expect(sent[i]).toMatchObject({ ...draft, id: sent[i].id, status: 'PUBLISHED' });
       await preview().expect(409);
       await f.api

@@ -60,6 +60,10 @@ it('reopens the sent version without buyer actions or newly revoked documents', 
   );
   fireEvent.click(screen.getByText('Xem lại bảng đã gửi'));
   expect(await screen.findByRole('table')).toHaveTextContent('Ảnh và catalogue 1');
+  fireEvent.click(screen.getByRole('button', { name: 'NCC 01' }));
+  expect(screen.getByRole('table')).not.toHaveTextContent('NCC 03');
+  fireEvent.click(screen.getByRole('button', { name: 'Tất cả phương án' }));
+  expect(screen.getByRole('table')).toHaveTextContent('NCC 03');
   fireEvent.click(screen.getByText('Đóng bảng đã gửi'));
   fireEvent.click(screen.getByText('Xem lại bảng đã gửi'));
   const table = await screen.findByRole('table');

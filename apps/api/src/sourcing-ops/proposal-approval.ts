@@ -17,6 +17,19 @@ type Quote = {
   warehouseSupplier: Prisma.WarehouseSupplierGetPayload<object>;
 };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export function proposalVersion(
+  actorId: string,
+  requestId: string,
+  updatedAt: Date,
+  prepared: { approvalToken: string; publicFields: unknown }[],
+) {
+  return digest([
+    actorId,
+    requestId,
+    updatedAt,
+    prepared.map(({ approvalToken, publicFields }) => [approvalToken, publicFields]),
+  ]);
+}
 const stored = z.object({
   companyReviewed: z.boolean().optional(),
   stamp: z.string(),

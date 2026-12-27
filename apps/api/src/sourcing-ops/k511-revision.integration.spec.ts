@@ -105,7 +105,7 @@ describeSourcingDb('K5.11 handoff revisions', () => {
         ],
       });
       await publish(a.id).expect(422);
-      await f.approve(id, {
+      const confirmed = await f.approve(id, {
         options: [
           {
             quoteId: latest.id,
@@ -117,7 +117,11 @@ describeSourcingDb('K5.11 handoff revisions', () => {
           },
         ],
       });
-      await publish(latest.id).expect(201);
+      await f.api
+        .post(f.vnPath(id) + '/proposals')
+        .set(f.vn.auth)
+        .send({ ...confirmed, reviewed: true })
+        .expect(201);
       const buyer = async () =>
         (
           await f.api

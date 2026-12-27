@@ -51,7 +51,11 @@ export type ApprovalInput = z.infer<typeof approvalSchema>;
 export const publishOptionsSchema = z
   .object({
     reviewed: z.literal(true),
-    options: z.array(salesOptionSchema).min(1).max(100),
+    previewVersion: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    options: z.array(salesOptionSchema).min(1).max(10),
   })
   .refine(
     (input) => new Set(input.options.map((o) => o.quoteId)).size === input.options.length,

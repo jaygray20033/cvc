@@ -1,5 +1,8 @@
 jest.mock('./proposal-approval', () => ({
-  checkApproval: jest.fn().mockResolvedValue({ position: 0, source: { fields: {} } }),
+  proposalVersion: jest.fn().mockReturnValue('version'),
+  checkApproval: jest
+    .fn()
+    .mockResolvedValue({ position: 0, view: { token: 'approved' }, source: { fields: {} } }),
   approvalReader: jest.fn(),
 }));
 jest.mock('./sourcing-write', () => ({
@@ -39,10 +42,12 @@ function harness() {
     sourcingIntakeSheet: {
       findUniqueOrThrow: jest.fn().mockResolvedValue({
         claimedByVnUserId: 'staff',
+        updatedAt: new Date(),
         status: 'CN_QUOTED',
         request: {
           status: 'OPEN',
           buyerId: 'buyer',
+          assignedToId: 'staff',
           requestNo: 'RFQ',
           structuredSpecs: [{ label: 'Length', value: '10', unit: 'cm' }],
         },
@@ -102,7 +107,11 @@ describe('H6 sourcing option publication', () => {
   });
   it('publishes decimal prices and reviewed specifications, then notifies the owner', async () => {
     const { service, tx, emit } = harness();
-    await service.publishOptions(actor, 'r', { reviewed: true, options: [option] });
+    await service.publishOptions(actor, 'r', {
+      previewVersion: 'version',
+      reviewed: true,
+      options: [option],
+    });
     expect(tx.warehouseQuoteHistory.findMany.mock.calls[0]?.[0].where.rfqId).toBe('r');
     const data = tx.sourcingOptionProposal.create.mock.calls[0]?.[0].data;
     expect(data.displayUnitPriceVnd.toString()).toBe('4320.75');

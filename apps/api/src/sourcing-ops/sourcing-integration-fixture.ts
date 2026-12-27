@@ -413,7 +413,12 @@ export async function createSourcingFixture(
           })
           .expect(201);
       }
-      return body;
+      const preview = await api
+        .post(path + '/proposal-preview')
+        .set(reviewer.auth)
+        .send({ ...body, reviewed: true })
+        .expect(200);
+      return { ...body, previewVersion: preview.body.previewVersion as string };
     },
     cnPath,
     quote,

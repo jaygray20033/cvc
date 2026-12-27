@@ -130,7 +130,7 @@ export class VnIntakeController {
   @RequireWarehouse('costs')
   @Post(':requestId/proposal-preview')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Xem trước các phương án đã duyệt theo vị trí bàn giao' })
+  @ApiOperation({ summary: 'Xem trước bảng phương án và lấy previewVersion để xác nhận gửi' })
   preview(
     @CurrentUser() user: AccessPayload,
     @Param('requestId') requestId: string,
@@ -147,7 +147,7 @@ export class VnIntakeController {
   @RequireWarehouse('costs')
   @Post(':requestId/proposals')
   @ApiOperation({
-    summary: 'Gửi phương án đã duyệt cho chủ phiếu (reviewed và terms.confirmed phải là true)',
+    summary: 'Gửi thêm phương án đã duyệt cho chủ phiếu theo previewVersion',
   })
   publish(
     @CurrentUser() user: AccessPayload,

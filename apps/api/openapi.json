@@ -11599,7 +11599,7 @@
     "/staff/vn-intake/{requestId}/proposal-preview": {
       "post": {
         "operationId": "VnIntakeController_preview",
-        "summary": "Xem trước các phương án đã duyệt theo vị trí bàn giao",
+        "summary": "Xem trước bảng phương án và lấy previewVersion để xác nhận gửi",
         "parameters": [
           {
             "name": "requestId",
@@ -11645,7 +11645,7 @@
       },
       "post": {
         "operationId": "VnIntakeController_publish",
-        "summary": "Gửi phương án đã duyệt cho chủ phiếu (reviewed và terms.confirmed phải là true)",
+        "summary": "Gửi thêm phương án đã duyệt cho chủ phiếu theo previewVersion",
         "parameters": [
           {
             "name": "requestId",
