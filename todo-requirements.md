@@ -16,12 +16,12 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | [K4](#k4) | Không gian làm việc và công cụ tìm nguồn TQ |           6/6 |
 | [K5](#k5) | Từng phương án TQ và bàn giao về Việt Nam   |         11/11 |
 | [K6](#k6) | Sales VN kiểm tra và duyệt từng NCC         |           5/5 |
-| [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           5/6 |
+| [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           6/6 |
 | [K8](#k8) | Phía khách, thông báo và tương thích        |           0/4 |
 | [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           0/4 |
-| **Tổng**  | **10 nhóm**                                 |     **45/54** |
+| **Tổng**  | **10 nhóm**                                 |     **46/54** |
 
-**Đã hoàn thành K7.5. Tiếp theo là K7.6.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
+**Đã hoàn thành K7.6. Tiếp theo là K8.1.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
 
 - **P0** — Phải có để luồng chính chạy đúng, bảo vệ dữ liệu và tránh gửi nhầm.
 - **P1** — Hoàn thiện công cụ, giao diện và vận hành. Vẫn thuộc phạm vi nghiệm thu.
@@ -156,7 +156,7 @@ Chủ dự án xác nhận 8/8 ngày 24/12/2026. Xem [bảng quyền, ngoại l�
 - [x] **K7.3 · P0 · Tạo bản thay đổi kể cả chỉ sửa giá** (VN 33–36). TQ chủ động hoặc theo yêu cầu, cùng mã phiếu và NCC. Nhập lý do, sửa dòng, thêm thông số, thêm, bỏ, thay, khôi phục tệp trước khi gửi. Đếm trường và tệp thay đổi. Cảnh báo khi chưa có khác biệt. VN thấy khung vàng “Có cập nhật mới” bên cạnh trạng thái bản cũ “Đã gửi khách”, phân biệt “Đang bổ sung”. Không có đường tắt sửa trực tiếp giá đã gửi. [Áp dụng Q2, Q7](#chot). [Biên bản kiểm thử](docs/k7-3-offer-revisions.md).
 - [x] **K7.4 · P0 · Đối chiếu phiên bản và quyền tệp** (VN 37–38). Trái đánh dấu vàng giá trị TQ cũ → mới. Phải cho sửa và đối chiếu với giá trị khách đã nhận. Lưu nháp rồi mở lại. Tệp cũ giữ nguyên quyết định nếu cùng nội dung và quyền còn hiệu lực. Tệp mới hoặc thay thế phải kiểm tra riêng, tệp bỏ khỏi bản mới không lẫn vào danh sách gửi. Có thể giữ nội bộ hoặc xét lại. Còn tệp chưa xử lý thì chưa duyệt. [Áp dụng Q1, Q6](#chot). [Biên bản kiểm thử](docs/k7-4-review-revisions.md).
 - [x] **K7.5 · P0 · Duyệt cập nhật và gửi riêng** (VN 39–41). Cho hỏi lại TQ nếu thiếu, khóa duyệt khi chờ. Duyệt xong chỉ chuyển sang chờ gửi. Xem tóm tắt cũ → mới, tổng tiền, điều kiện và danh sách tệp cuối. Mở lại bản chờ gửi, sửa thì phải duyệt lại. Chỉ khi bấm xác nhận gửi thành công mới thay bản khách của đúng NCC, thông báo NCC nào thay đổi và giữ mốc SLA đã xong. [Áp dụng Q1, Q2, Q3, Q8](#chot). [Biên bản kiểm thử](docs/k7-5-publish-updates.md).
-- [ ] **K7.6 · P0 · Tra cứu lịch sử** (VN 41–42). Lưu từng lần gửi với số phiên bản, ngày giờ, người thực hiện, lý do, tên trường, giá trị trước và sau, tên tệp thêm, bỏ, thay. Mở lại từng bản đã gửi và bảng tổng hợp theo quyền. Thử cập nhật MOQ sau lần sửa giá, phải có hai lần riêng và không đổi dữ liệu NCC khác. [Áp dụng Q2](#chot).
+- [x] **K7.6 · P0 · Tra cứu lịch sử** (VN 41–42). Lưu từng lần gửi với số phiên bản, ngày giờ, người thực hiện, lý do, tên trường, giá trị trước và sau, tên tệp thêm, bỏ, thay. Mở lại từng bản đã gửi và bảng tổng hợp theo quyền. Thử cập nhật MOQ sau lần sửa giá, phải có hai lần riêng và không đổi dữ liệu NCC khác. [Áp dụng Q2](#chot). [Biên bản kiểm thử](docs/k7-6-proposal-history.md).
 
 <a id="k8"></a>
 
@@ -256,3 +256,4 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 27/12/2026 | K7.5 | Codex | Đạt | [37 ca API và nghiệp vụ, 46 ca giao diện, MySQL riêng, Chromium 360 và 1280 px](docs/k7-5-publish-updates.md) | feat/k7-5-publish-updates · tiếp theo K7.6 |
 
 **Điều kiện tick** — Đạt tiêu chí của mã, có bằng chứng và đã xử lý điểm cần chốt liên quan. Với mã triển khai, chạy lint, typecheck và test liên quan trong Docker, cập nhật tài liệu nếu đổi API hoặc dữ liệu, ghi commit riêng kèm mã. Với mã phân tích hoặc nghiệm thu, gắn biên bản hoặc kết quả đối chiếu. Ghi riêng mốc lên production sau khi triển khai và kiểm tra thực tế.
+| 27/12/2026 | K7.6 | Codex | Đạt | [38 ca API và nghiệp vụ, 47 ca giao diện, MySQL riêng, Chromium 360 và 1280 px](docs/k7-6-proposal-history.md) | feat/k7-6-proposal-history · tiếp theo K8.1 |

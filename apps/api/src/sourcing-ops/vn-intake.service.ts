@@ -38,6 +38,7 @@ import {
   saveApproval,
   saveUpdateDraft,
 } from './proposal-approval';
+import { publicationHistory } from './proposal-history';
 import { assertContactFile, contactFile, dispatchFiles, reviewedFiles } from './rfq-file-review';
 import { checkTechnicalFields, RfqTranslationService } from './rfq-translation.service';
 import {
@@ -1652,6 +1653,12 @@ export class VnIntakeService {
       previewVersion,
       options: [...sent, ...drafts].sort((a, b) => a.sortOrder - b.sortOrder),
     };
+  }
+  async proposalHistory(actor: AccessPayload, requestId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.authorizeTechnicalReview(actor, requestId, tx);
+      return publicationHistory(tx, requestId);
+    });
   }
   async sentOptions(actor: AccessPayload, requestId: string) {
     await this.authorizeTechnicalReview(actor, requestId);

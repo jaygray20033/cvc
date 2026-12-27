@@ -17,6 +17,7 @@ import { CnFulfillmentSummary } from './CnFulfillmentPanel';
 import { CnReviewSummary } from './CnVerification';
 import { HandoffRevision } from './HandoffRevision';
 import { type Approval, useOfferApproval } from './OfferApproval';
+import { PublicationHistory } from './PublicationHistory';
 import { QuoteSource } from './QuoteSource';
 import { ReadyUpdate } from './ReadyUpdate';
 import { RevisionReview, type UpdateReview } from './RevisionReview';
@@ -220,6 +221,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
             quotes={candidates.data ?? []}
             quantity={quantity}
           />
+          <PublicationHistory base={base} userId={detail.viewerContext.userId} />
           <SharedMaterials base={base} userId={detail.viewerContext.userId} />
         </>
       )}

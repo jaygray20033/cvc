@@ -118,6 +118,13 @@ export class VnIntakeController {
   }
 
   @RequireWarehouse('costs')
+  @Get(':requestId/proposal-history')
+  @ApiOperation({ summary: 'Tra cứu các bảng và phiên bản NCC đã gửi khách' })
+  history(@CurrentUser() user: AccessPayload, @Param('requestId') requestId: string) {
+    return this.vnIntake.proposalHistory(user, requestId);
+  }
+
+  @RequireWarehouse('costs')
   @Get(':requestId/proposal-candidates')
   candidates(@CurrentUser() user: AccessPayload, @Param('requestId') requestId: string) {
     return this.vnIntake.proposalCandidates(user, requestId);

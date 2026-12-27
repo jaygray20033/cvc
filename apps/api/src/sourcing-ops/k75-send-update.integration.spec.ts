@@ -156,7 +156,7 @@ describeSourcingDb('K7.5 separate publication', () => {
       expect(await customer()).toEqual(visible);
       const race = await Promise.all([send(final), send(final)]);
       expect(race.map((r) => r.status).sort()).toEqual([201, 409]);
-      const updated = await customer();
+      let updated = await customer();
       expect(updated).toHaveLength(2);
       expect(updated[1]).toEqual(visible[1]);
       expect(updated[0].id).not.toBe(visible[0].id);
@@ -178,8 +178,56 @@ describeSourcingDb('K7.5 separate publication', () => {
           },
         }),
       ).toBe(1);
+      // K7.6: only confirmed publications belong in the historical boards.
+      const history = (user = f.vn) => f.api.get(base + '/proposal-history').set(user.auth);
+      await history(await f.user('sales', 'VN_INTAKE')).expect(403);
+      await history(f.buyer).expect(403);
       await post({
         revisionId: q.handoffRevision.id,
+        field: 'moq',
+        value: '10',
+        checked: ['price'],
+        reason: 'Thay đổi số lượng tối thiểu',
+      }).expect(201);
+      const moq = await read();
+      await approve({
+        ...payload(moq),
+        option: { ...data.option, quoteId: moq.id, terms: { ...reviewedTerms, moq: 10 } },
+      }).expect(201);
+      const beforeSend = (await history().expect(200)).body;
+      expect(beforeSend.boards).toHaveLength(2);
+      await send({ ...command, quoteId: moq.id, token: (await read()).approval.token }).expect(201);
+      updated = await customer();
+      expect(updated[1]).toEqual(visible[1]);
+      const log = (await history().expect(200)).body;
+      expect(log.boards.slice(1)).toEqual(beforeSend.boards);
+      expect(log.boards).toHaveLength(3);
+      expect(log.versions).toHaveLength(4);
+      const [latest, second, initial] = log.boards;
+      expect(latest).toMatchObject({ version: 3, by: expect.any(String), at: expect.any(String) });
+      expect(latest.members[1]).toEqual(initial.members[1]);
+      expect(second.members[1]).toEqual(initial.members[1]);
+      expect(log.versions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: second.members[0].id,
+            version: 2,
+            reason: 'Nhà máy cập nhật',
+            changes: expect.arrayContaining([{ key: 'price', before: '15', after: '18' }]),
+            fileChanges: [{ before: removed.name, after: null }],
+          }),
+          expect.objectContaining({
+            id: latest.members[0].id,
+            version: 3,
+            reason: 'Thay đổi số lượng tối thiểu',
+            changes: [{ key: 'moq', before: '1', after: '10' }],
+            fileChanges: [],
+          }),
+        ]),
+      );
+      expect(JSON.stringify(log)).not.toContain(hidden.id);
+      await post({
+        revisionId: moq.handoffRevision.id,
         field: 'warrantyTerms',
         value: '36 tháng',
         checked: ['terms'],

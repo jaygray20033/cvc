@@ -11550,6 +11550,30 @@
         ]
       }
     },
+    "/staff/vn-intake/{requestId}/proposal-history": {
+      "get": {
+        "operationId": "VnIntakeController_history",
+        "summary": "Tra cứu các bảng và phiên bản NCC đã gửi khách",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
     "/staff/vn-intake/{requestId}/proposal-candidates": {
       "get": {
         "operationId": "VnIntakeController_candidates",

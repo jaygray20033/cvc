@@ -8124,6 +8124,23 @@ export interface paths {
         patch: operations["VnIntakeController_updateSheet"];
         trace?: never;
     };
+    "/staff/vn-intake/{requestId}/proposal-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tra cứu các bảng và phiên bản NCC đã gửi khách */
+        get: operations["VnIntakeController_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/staff/vn-intake/{requestId}/proposal-candidates": {
         parameters: {
             query?: never;
@@ -20066,6 +20083,25 @@ export interface operations {
         };
     };
     VnIntakeController_updateSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VnIntakeController_history: {
         parameters: {
             query?: never;
             header?: never;

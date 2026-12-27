@@ -144,6 +144,7 @@ export async function recordBatch(
         quoteId,
         proposalId,
         sourceId: source?.id ?? original.id,
+        reason: buyer && replaces ? source?.reason : null,
         version: (last?.version ?? 0) + 1,
         previousVersion: last?.version,
         ...money,

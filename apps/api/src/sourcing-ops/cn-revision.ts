@@ -107,6 +107,7 @@ const change = z.object({
   before: z.string(),
   after: z.string(),
   fileId: z.string().optional(),
+  replacedId: z.string().optional(),
   label: z.string().optional(),
 });
 export function revisionInfo(
@@ -227,7 +228,13 @@ export async function updateHandoff(
         if (old) product.files = product.files.map((f) => (f.id === target ? next : f));
         else product.files.push(next);
       } else product.files = product.files.filter((f) => f.id !== target);
-      changes.push({ field: key, before: old?.name ?? '', after: file?.name ?? '', fileId: value });
+      changes.push({
+        field: key,
+        before: old?.name ?? '',
+        after: file?.name ?? '',
+        fileId: value,
+        ...(file && old ? { replacedId: old.id } : {}),
+      });
       continue;
     }
     if (key === 'productSpec') {
