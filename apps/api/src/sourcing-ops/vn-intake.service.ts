@@ -47,6 +47,7 @@ import {
 import { mayDeliver, queueTeamNotices } from './sourcing-notice';
 import { editVersion, mapWriteConflict, recordBatch, staleWrite } from './sourcing-write';
 import { lockActiveTeam } from './team-registry';
+import { vnComparison } from './vn-comparison';
 import type {
   AddCustomerContactLogInput,
   DispatchToCnInput,
@@ -1252,6 +1253,7 @@ export class VnIntakeService {
       where: { rfqId: requestId, ...currentQuote },
       orderBy: { quotedAt: 'desc' },
       include: {
+        optionProposals: { where: { publishedAt: { not: null } }, select: { id: true }, take: 1 },
         flowRevisions: {
           where: { kind: 'CN_HANDOFF' },
           take: 1,
@@ -1281,6 +1283,13 @@ export class VnIntakeService {
           : null;
       const secrets = supplierSecrets(q);
       return {
+        comparison: vnComparison(fields, q.offeredProduct, q.warehouseSupplier, [
+          ...secrets,
+          q.sourceChannel,
+          notes,
+        ]),
+        sentToBuyer: q.optionProposals.length > 0,
+        supplierKey: q.warehouseSupplierId,
         handoffRevision: revisionInfo(revision),
         batch: member
           ? {

@@ -482,6 +482,34 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
               warehouseSupplier: { legalNameZh: 'Factory ' + id },
               sourceChannel: '1688',
               sourceNote: 'internal-only',
+              comparison: {
+                company: {
+                  name: 'Công ty Ánh Sáng',
+                  companyAddress: 'Địa chỉ nội bộ',
+                  factoryScale: '300 người',
+                  establishedYear: 2012,
+                  certificationsSummary: 'ISO 9001',
+                },
+                productNameVi: 'Đèn LED',
+                categoryVi: 'Chiếu sáng',
+                specs: [{ key: 'power', label: 'Power', requested: '100W', offered: '110W' }],
+                internal: {
+                  originalName: 'Factory ' + id,
+                  originalProduct: '原名',
+                  supplierContactWechat: 'private-wechat',
+                },
+                preview: {
+                  name: 'Công ty Ánh Sáng',
+                  companyAddress: null,
+                  factoryScale: '300 người',
+                  establishedYear: 2012,
+                  certificationsSummary: 'ISO 9001',
+                  productNameVi: 'Đèn LED',
+                  categoryVi: 'Chiếu sáng',
+                  specs: ['110W'],
+                },
+              },
+
               batch: {
                 id,
                 revision: id === 'a' ? 2 : 3,
@@ -566,7 +594,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
       const path = resolveNotificationTargetPath(Role.Sales, 'sourcing.cn_results_submitted', {
         requestId: 'rfq-101',
       });
-      expect(path).toBe('/app/staff/vn-intake/rfq-101');
+      expect(path).toBe('/app/staff/vn-intake/rfq-101?offers=1');
       renderAt(path!);
       if (scenario === 'journal') {
         const t = viLocale.vnIntake;
@@ -628,8 +656,27 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         const pane = within(document.getElementById('rfq-options')!);
         const labels = viLocale.buyer.rfq;
         for (const box of await pane.findAllByRole('checkbox')) await user.click(box);
-        expect(pane.getByText('internal-batch-a')).toBeVisible();
+        expect(pane.getByText('internal-batch-a')).not.toBeVisible();
         expect(pane.getByText('internal-batch-b')).toBeVisible();
+        await user.click(pane.getByRole('button', { name: viLocale.vnCompare.open }));
+        expect(pane.getByText('internal-batch-a')).toBeVisible();
+        expect(pane.getByText('internal-batch-b')).not.toBeVisible();
+        const opened = pane.getByText('internal-batch-a').closest('fieldset')!;
+        expect(opened.querySelector('aside')).toHaveTextContent('private-wechat');
+        const right = Array.from(opened.querySelectorAll('[data-side="preview"]'))
+          .map((el) => el.textContent)
+          .join(' ');
+        for (const value of [
+          'Công ty Ánh Sáng',
+          'ISO 9001',
+          '300 người',
+          '2012',
+          'Chiếu sáng',
+          'Đèn LED',
+          '110W',
+        ])
+          expect(right).toContain(value);
+        expect(right).not.toMatch(/private-wechat|Factory|1688|internal-|Địa chỉ nội bộ|原名/);
         const prices = pane.getAllByLabelText(/Đơn giá gửi khách/);
         expect(prices).toHaveLength(2);
         for (const price of prices) {

@@ -179,7 +179,11 @@ describeSourcingDb('K5.10 CN batches', () => {
         }
         const after = (await vn()).body;
         expect(after).toHaveLength(5);
-        expect(after).toEqual(expect.arrayContaining(initial));
+        expect(after).toEqual(
+          expect.arrayContaining(
+            initial.map((q: object, i: number) => ({ ...q, sentToBuyer: published && i === 0 })),
+          ),
+        );
         expect(after.filter((q: { batch: { id: string } }) => q.batch.id !== batch)).toHaveLength(
           2,
         );

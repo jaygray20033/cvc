@@ -59,6 +59,7 @@ import {
 import { mayDeliver } from './sourcing-notice';
 import { reQuoteContextSchema } from './sourcing-warehouse.dto';
 import { editVersion, mapWriteConflict, recordBatch, staleWrite } from './sourcing-write';
+import { comparisonSupplier } from './vn-comparison';
 import { warehouseRights } from './warehouse-access';
 
 const supplierSelect = {
@@ -1125,6 +1126,7 @@ export class CnSourcingService {
             normalizedProductNameVi: true,
             normalizedProductNameZh: true,
             confirmedCategoryId: true,
+            confirmedCategory: { select: { name: true } },
             normalizedSpecs: true,
             normalizedUnit: true,
             request: {
@@ -1518,6 +1520,7 @@ export class CnSourcingService {
             identityConflict();
           resolved.push({ id: supplierId, name, code, model, first, account });
           const saved = await tx.warehouseQuoteHistory.create({
+            include: { warehouseSupplier: { select: comparisonSupplier } },
             data: {
               offeredProduct: { ...opt.product!, requested: requested.map((r) => ({ ...r })) },
               supplierModel: opt.model || null,
@@ -1565,7 +1568,13 @@ export class CnSourcingService {
             taskId,
             quoteId: saved.id,
             fileIds: opt.quoteAttachmentFileIds,
-            fields: { ...opt, handoffNotes: input.cnResultNotes ?? null },
+            fields: {
+              ...opt,
+              companySnapshot: saved.warehouseSupplier,
+              productNameVi,
+              categoryVi: taskMeta.intakeSheet.confirmedCategory?.name ?? null,
+              handoffNotes: input.cnResultNotes ?? null,
+            },
           });
         }
 

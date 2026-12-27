@@ -215,7 +215,11 @@ export function resolveNotificationTargetPath(
         'sourcing.quote_received',
       ].includes(event)
     )
-      return '/app/staff/vn-intake/' + encodeURIComponent(reqId);
+      return (
+        '/app/staff/vn-intake/' +
+        encodeURIComponent(reqId) +
+        (event === 'sourcing.cn_results_submitted' ? '?offers=1' : '')
+      );
     if (role === Role.Supplier) return '/app/supplier/requests';
     if (role === Role.Sales || role === Role.Inspector) return '/app/staff/pipeline';
     if (role === Role.Admin) return '/admin/orders';

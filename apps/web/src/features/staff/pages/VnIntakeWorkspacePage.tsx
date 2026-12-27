@@ -1249,7 +1249,12 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
     return () => clearTimeout(timer);
   }, [shouldTranslate, requestId, Boolean(draft)]);
   const tab =
-    selectedTab ?? (sheet?.status === 'CN_QUOTED' && canEdit ? 'optionsTab' : 'requestTab');
+    selectedTab ??
+    ((sheet?.status === 'CN_QUOTED' ||
+      (sheet?.status === 'PROPOSALS_PUBLISHED' && threadParams.has('offers'))) &&
+    canEdit
+      ? 'optionsTab'
+      : 'requestTab');
   const activeTask =
     sheet?.cnTasks.find((task) => task.id === threadParams.get('thread')) ?? sheet?.cnTasks[0];
   const messages = (sheet?.cnTasks ?? [])

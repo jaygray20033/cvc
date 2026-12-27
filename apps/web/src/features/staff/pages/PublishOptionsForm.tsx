@@ -4,6 +4,7 @@ import { type CnPreliminaryPayment, isCnQuotePrice } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 
 import { AsyncStateView, Button, Card, CardHeader, Notice, useToast } from '@/components/ui';
 import type { PublishedSourcingOption } from '@/features/buyer/api';
@@ -18,8 +19,16 @@ import { CnTermsSummary } from './CnTerms';
 import { CnReviewSummary } from './CnVerification';
 import { HandoffRevision } from './HandoffRevision';
 import { QuoteSource } from './QuoteSource';
-
-interface Candidate {
+import {
+  type OfferComparison,
+  OfferCounts,
+  offerState,
+  VnOfferComparison,
+} from './VnOfferComparison';
+export interface Candidate {
+  supplierKey?: string;
+  sentToBuyer?: boolean;
+  comparison?: OfferComparison;
   handoffRevision?: import('@cvc/shared').CnRevisionInfo | null;
   batch?: { id: string; revision: number; position: number; handoffNotes: string | null } | null;
   model?: string | null;
@@ -50,6 +59,12 @@ interface Candidate {
   quoteAttachmentFileIds: string[] | null;
 }
 
+function suggestedSpec(q: Candidate, label: string, requested?: string) {
+  const index =
+    q.comparison?.specs.findIndex((row) => row.label === label && row.requested === requested) ??
+    -1;
+  return index < 0 ? requested : (q.comparison?.preview.specs[index] ?? '');
+}
 type Draft = {
   quoteId: string;
   priceCny: string;
@@ -104,6 +119,14 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
     onError: () => pushToast(t('cnFulfillment.downloadError'), 'error'),
   });
   const [files, setFiles] = useState<Record<string, File[]>>({});
+  const location = useLocation();
+  const target = new URLSearchParams(location.search).get('handoff');
+  const [opened, setOpened] = useState<{ key: string; id: string }>();
+  const active =
+    opened?.key === location.key
+      ? opened.id
+      : candidates.data?.find((q) => target && q.handoffRevision?.optionId === target)?.id;
+  const open = (id: string) => setOpened({ key: location.key, id });
   const [selected, setSelected] = useState<string[]>([]);
   const [review, setReview] = useState<{
     drafts: Draft[];
@@ -154,6 +177,14 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
     setError('');
     const data = new FormData(event.currentTarget);
     const read = (name: string) => String(data.get(name) ?? '').trim();
+    if (
+      selected.some(
+        (id) => !candidates.data?.some((q) => q.id === id && !q.handoffRevision?.pending),
+      )
+    ) {
+      setError(t('vnCompare.stale'));
+      return;
+    }
     const options = selected.map((id) => ({
       quoteId: id,
       priceCny: read(id + '-price'),
@@ -218,31 +249,31 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
           className="space-y-3"
           hidden={!!review || publish.isSuccess || !candidates.data?.length}
         >
-          {candidates.data?.map((q) => (
+          {!!candidates.data?.length && <OfferCounts items={candidates.data} />}
+          {candidates.data?.map((q, index) => (
             <fieldset
               key={q.id}
               className="min-w-0 space-y-2 rounded-lg border border-line p-3 [overflow-wrap:anywhere]"
             >
-              {q.handoffRevision && (
-                <HandoffRevision
-                  key={q.handoffRevision.pending?.id ?? q.id}
-                  info={q.handoffRevision}
-                  quote={q}
-                  vn
-                  onDone={() => setSelected((prev) => prev.filter((id) => id !== q.id))}
-                />
-              )}
-              {q.batch && (
-                <div className="text-sm text-teal">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <strong>
-                    {t('cnBatch.batch')} #{q.batch.revision} · {q.batch.position + 1}
-                  </strong>{' '}
-                  {q.model}
-                  {q.batch.handoffNotes && (
-                    <p className="whitespace-pre-wrap">{q.batch.handoffNotes}</p>
-                  )}
+                    {t('cnSourcing.optionCardHeading', { index: index + 1 })} {q.model}
+                  </strong>
+                  <span className="rounded bg-surface-alt px-2 py-1 text-sm">
+                    {t('vnCompare.' + offerState(q))}
+                  </span>
                 </div>
-              )}
+                <button
+                  type="button"
+                  className="rounded-md border border-teal px-3 py-2 text-sm font-medium text-teal"
+                  aria-expanded={active === q.id}
+                  aria-controls={'offer-' + q.id}
+                  onClick={() => open(active === q.id ? '' : q.id)}
+                >
+                  {t(active === q.id ? 'vnCompare.close' : 'vnCompare.open')}
+                </button>
+              </div>
               <label>
                 {!readOnly && (
                   <input
@@ -250,6 +281,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                     disabled={!!q.handoffRevision?.pending}
                     checked={selected.includes(q.id)}
                     onChange={(e) => {
+                      if (e.target.checked) open(q.id);
                       if (!e.target.checked) setFiles((prev) => ({ ...prev, [q.id]: [] }));
                       setSelected(
                         e.target.checked
@@ -259,67 +291,96 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                     }}
                   />
                 )}{' '}
-                {q.warehouseSupplier.legalNameZh} · {t('buyer.rfq.internalCost')}{' '}
-                {formatMoney(q.unitPriceCny, 'CNY', i18n.language, 4)} · {q.quantity} {q.unit} · MOQ{' '}
-                {q.moq} · {q.incoterms}
+                {q.comparison?.preview.name && q.comparison.preview.name + ' · '}
+                {t('buyer.rfq.internalCost')} {formatMoney(q.unitPriceCny, 'CNY', i18n.language, 4)}{' '}
+                · {q.quantity} {q.unit} · MOQ {q.moq} · {q.incoterms}
               </label>
-              <CnTermsSummary quote={q} />
-              <CnFulfillmentSummary value={q.fulfillment} />
-              <CnReviewSummary review={q.manualReview} />
-              {q.identityReviewRequired && (
-                <Notice variant="warning">{t('cnSourcing.reviewIdentity')}</Notice>
-              )}
-              <p className="text-sm text-muted">
-                {[
-                  q.anonymizedSupplierSummary?.province,
-                  q.anonymizedSupplierSummary?.establishedYear,
-                  q.anonymizedSupplierSummary?.factoryScale,
-                  q.anonymizedSupplierSummary?.certificationsSummary,
-                  q.anonymizedSupplierSummary?.legalVerified ? t('buyer.rfq.verified') : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-              {q.specMatchStatus === 'NEEDS_REVIEW' && (
-                <div className="rounded border border-amber-400 p-2 [overflow-wrap:anywhere]">
-                  <strong>{t('cnSourcing.specMatchNEEDS_REVIEW')}</strong>
-                  <p className="whitespace-pre-wrap">{q.actualDetails}</p>
-                </div>
-              )}
-              <QuoteSource channel={q.sourceChannel} note={q.sourceNote} />
-              {q.validUntil && (
-                <p>
-                  {t('cnSourcing.validUntil')} {q.validUntil.slice(0, 10)}
-                </p>
-              )}
-              <p className="text-xs text-muted">
-                {[
-                  q.quotedByUser?.profile?.displayName,
-                  q.quotedAt && formatDateTime(q.quotedAt, i18n.language),
-                  q.quoteAttachmentFileIds?.length
-                    ? t('cnSourcing.quoteFilesCount', { count: q.quoteAttachmentFileIds.length })
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-              {q.quoteAttachmentFileIds?.map((id, i) => (
-                <Button
-                  key={id}
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={downloadQuote.isPending}
-                  onClick={() =>
-                    downloadQuote.mutate(
-                      '/quotes/' + encodeURIComponent(q.id) + '/files/' + encodeURIComponent(id),
-                    )
-                  }
-                >
-                  {t('cnFulfillment.download')} {i + 1}
-                </Button>
-              ))}
-              <p>{[q.warrantyTerms, q.specDiffNotes].filter(Boolean).join(' · ')}</p>
+              <div hidden={active !== q.id} id={'offer-' + q.id} className="min-w-0 space-y-3">
+                <VnOfferComparison detail={detail} q={q}>
+                  {q.handoffRevision && (
+                    <HandoffRevision
+                      key={q.handoffRevision.pending?.id ?? q.id}
+                      info={q.handoffRevision}
+                      quote={q}
+                      vn
+                      onDone={() => setSelected((prev) => prev.filter((id) => id !== q.id))}
+                    />
+                  )}
+                  {q.batch && (
+                    <div className="text-sm text-teal">
+                      <strong>
+                        {t('cnBatch.batch')} #{q.batch.revision} · {q.batch.position + 1}
+                      </strong>{' '}
+                      {q.model}
+                      {q.batch.handoffNotes && (
+                        <p className="whitespace-pre-wrap">{q.batch.handoffNotes}</p>
+                      )}
+                    </div>
+                  )}
+                  <CnTermsSummary quote={q} />
+                  <CnFulfillmentSummary value={q.fulfillment} />
+                  <CnReviewSummary review={q.manualReview} />
+                  {q.identityReviewRequired && (
+                    <Notice variant="warning">{t('cnSourcing.reviewIdentity')}</Notice>
+                  )}
+                  <p className="text-sm text-muted">
+                    {[
+                      q.anonymizedSupplierSummary?.province,
+                      q.anonymizedSupplierSummary?.establishedYear,
+                      q.anonymizedSupplierSummary?.factoryScale,
+                      q.anonymizedSupplierSummary?.certificationsSummary,
+                      q.anonymizedSupplierSummary?.legalVerified ? t('buyer.rfq.verified') : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                  {q.specMatchStatus === 'NEEDS_REVIEW' && (
+                    <div className="rounded border border-amber-400 p-2 [overflow-wrap:anywhere]">
+                      <strong>{t('cnSourcing.specMatchNEEDS_REVIEW')}</strong>
+                      <p className="whitespace-pre-wrap">{q.actualDetails}</p>
+                    </div>
+                  )}
+                  <QuoteSource channel={q.sourceChannel} note={q.sourceNote} />
+                  {q.validUntil && (
+                    <p>
+                      {t('cnSourcing.validUntil')} {q.validUntil.slice(0, 10)}
+                    </p>
+                  )}
+                  <p className="text-xs text-muted">
+                    {[
+                      q.quotedByUser?.profile?.displayName,
+                      q.quotedAt && formatDateTime(q.quotedAt, i18n.language),
+                      q.quoteAttachmentFileIds?.length
+                        ? t('cnSourcing.quoteFilesCount', {
+                            count: q.quoteAttachmentFileIds.length,
+                          })
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                  {q.quoteAttachmentFileIds?.map((id, i) => (
+                    <Button
+                      key={id}
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={downloadQuote.isPending}
+                      onClick={() =>
+                        downloadQuote.mutate(
+                          '/quotes/' +
+                            encodeURIComponent(q.id) +
+                            '/files/' +
+                            encodeURIComponent(id),
+                        )
+                      }
+                    >
+                      {t('cnFulfillment.download')} {i + 1}
+                    </Button>
+                  ))}
+                  <p>{[q.warrantyTerms, q.specDiffNotes].filter(Boolean).join(' · ')}</p>
+                </VnOfferComparison>
+              </div>
               {selected.includes(q.id) && (
                 <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 [&_label]:min-w-0 [&_input]:mt-1 [&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:bg-surface [&_input]:p-2">
                   <label>
@@ -357,7 +418,11 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                   {specs.map((spec, i) => (
                     <label key={i}>
                       {spec.label || spec.name} ({spec.value} {spec.unit}){' '}
-                      <input name={q.id + '-spec-' + i} required defaultValue={spec.value} />
+                      <input
+                        name={q.id + '-spec-' + i}
+                        required
+                        defaultValue={suggestedSpec(q, spec.label || spec.name || '', spec.value)}
+                      />
                     </label>
                   ))}
                   <label>

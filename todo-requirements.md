@@ -15,13 +15,13 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | [K3](#k3) | Trao đổi VN ↔ TQ và bổ sung phiếu           |           4/4 |
 | [K4](#k4) | Không gian làm việc và công cụ tìm nguồn TQ |           6/6 |
 | [K5](#k5) | Từng phương án TQ và bàn giao về Việt Nam   |         11/11 |
-| [K6](#k6) | Sales VN kiểm tra và duyệt từng NCC         |           0/5 |
+| [K6](#k6) | Sales VN kiểm tra và duyệt từng NCC         |           1/5 |
 | [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           0/6 |
 | [K8](#k8) | Phía khách, thông báo và tương thích        |           0/4 |
 | [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           0/4 |
-| **Tổng**  | **10 nhóm**                                 |     **35/54** |
+| **Tổng**  | **10 nhóm**                                 |     **36/54** |
 
-**Đã hoàn thành K5.11 và nhóm K5. Tiếp theo là K6.1.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
+**Đã hoàn thành K6.1. Tiếp theo là K6.2.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
 
 - **P0** — Phải có để luồng chính chạy đúng, bảo vệ dữ liệu và tránh gửi nhầm.
 - **P1** — Hoàn thiện công cụ, giao diện và vận hành. Vẫn thuộc phạm vi nghiệm thu.
@@ -141,7 +141,7 @@ Chủ dự án xác nhận 8/8 ngày 24/12/2026. Xem [bảng quyền, ngoại l�
 
 ## K6 · Sales VN kiểm tra và duyệt từng NCC
 
-- [ ] **K6.1 · P1 · Nhận danh sách và đối chiếu hai cột** (VN 19–20, 24). Có thông báo, số NCC theo trạng thái và mở riêng từng hồ sơ. Trái là bản TQ bàn giao chỉ đọc, phải là bản dự kiến cho khách. Căn cùng hàng khi nội dung dài, đối chiếu công ty, địa chỉ, quy mô, năm, chứng nhận, sản phẩm tiếng Việt, ngành, lượng, đơn vị và thông số. Tên gốc, đầu mối, kênh tìm, ghi chú riêng nằm cuối cột nội bộ, phía khách không có ô tương ứng. Áp dụng Q1. [Áp dụng Q1](#chot).
+- [x] **K6.1 · P1 · Nhận danh sách và đối chiếu hai cột** (VN 19–20, 24). Có thông báo, số NCC theo trạng thái và mở riêng từng hồ sơ. Trái là bản TQ bàn giao chỉ đọc, phải là bản dự kiến cho khách. Căn cùng hàng khi nội dung dài, đối chiếu công ty, địa chỉ, quy mô, năm, chứng nhận, sản phẩm tiếng Việt, ngành, lượng, đơn vị và thông số. Tên gốc, đầu mối, kênh tìm, ghi chú riêng nằm cuối cột nội bộ, phía khách không có ô tương ứng. Áp dụng Q1. [Áp dụng Q1](#chot). [Biên bản kiểm thử](docs/k6-1-vn-comparison.md).
 - [ ] **K6.2 · P0 · Giá bán và điều kiện gửi khách** (VN 21–22). Giá vốn CNY và tổng vốn chỉ ở cột nội bộ cho người có quyền. Cho sửa theo nhóm giá bán CNY, tỷ giá dự kiến, tính đơn giá VND và tổng tiền theo Q2. Kiểm tra MOQ với nhu cầu, thời gian sản xuất, giao, thanh toán, bảo hành, ghi chú. Chặn trống bắt buộc, giá âm và dữ liệu sai, chỉ đúng ô lỗi, giữ dữ liệu khác. Không sửa bản TQ. Sau khi sửa yêu cầu duyệt lại phần liên quan. [Áp dụng Q2](#chot).
 - [ ] **K6.3 · P0 · Duyệt tài liệu gửi khách** (VN 23–24). Mở trước, kiểm tra liên hệ, giá vốn, nguồn, nhận diện và thông tin nội bộ theo Q1. Chọn chia sẻ hoặc giữ nội bộ, có xét lại. Máy chủ chỉ trả danh sách trường và tệp được phép cho khách, kể cả khi tải trực tiếp, xem trước, in và xem lịch sử. Tệp báo giá gốc nội bộ không được tự chọn. [Áp dụng Q1, Q6](#chot).
 - [ ] **K6.4 · P0 · Bốn xác nhận mỗi NCC** (VN 25). Kiểm tra riêng (1) công ty, (2) sản phẩm và thông số, (3) giá và điều kiện, (4) tài liệu và bảo mật. Còn tệp chưa xử lý hoặc yêu cầu bổ sung đang mở thì chặn duyệt tương ứng. Duyệt xong tự tích vào danh sách dự kiến, cho bỏ chọn. Chưa phát thông báo tới khách. [Áp dụng Q1, Q2, Q8](#chot).
@@ -244,5 +244,6 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 27/12/2026 | K5.9 | Codex | Đạt | [96/96 ca API và nghiệp vụ, 51/51 ca giao diện, Chromium 360 px và PDF A4, MySQL riêng](docs/k5-9-cn-comparison.md) | feat/k5-9-cn-comparison · tiếp theo K5.10 |
 | 27/12/2026 | K5.10 | Codex | Đạt | [98/98 ca API và nghiệp vụ, 62/62 ca giao diện, MySQL riêng](docs/k5-10-cn-batches.md) | feat/k5-10-cn-batches · tiếp theo K5.11 |
 | 27/12/2026 | K5.11 | Codex | Đạt | [99/99 ca API và nghiệp vụ, 66/66 ca giao diện, AT09 trên MySQL riêng](docs/k5-11-cn-revisions.md) | feat/k5-11-cn-revisions · tiếp theo K6.1 |
+| 27/12/2026 | K6.1 | Codex | Đạt | [110 ca API và nghiệp vụ, 26 ca giao diện, MySQL riêng, Chromium 360 và 1280 px](docs/k6-1-vn-comparison.md) | feat/k6-1-vn-comparison · tiếp theo K6.2 |
 
 **Điều kiện tick** — Đạt tiêu chí của mã, có bằng chứng và đã xử lý điểm cần chốt liên quan. Với mã triển khai, chạy lint, typecheck và test liên quan trong Docker, cập nhật tài liệu nếu đổi API hoặc dữ liệu, ghi commit riêng kèm mã. Với mã phân tích hoặc nghiệm thu, gắn biên bản hoặc kết quả đối chiếu. Ghi riêng mốc lên production sau khi triển khai và kiểm tra thực tế.
