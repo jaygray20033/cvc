@@ -1,6 +1,21 @@
 import type { TranslationShape } from './vi';
 
 export const zh: TranslationShape = {
+  material: {
+    revoke: '撤销客户访问权限',
+    confirm: '撤销此文件的访问权限，包括已发放的链接？',
+    title: '客户资料 · {{count}}/12',
+    file: '文件 {{index}}',
+    limits: '添加已脱敏文件。每组最多10个。图片5 MB，PDF 10 MB，视频15 MB。',
+    inspect: '打开原件并逐项确认已去除以下信息后再分享。',
+    contact: '联系方式及二维码',
+    cost: '成本价',
+    source: '货源和链接',
+    identity: '未经批准的身份标识',
+    internal: '内部备注和信息',
+    share: '分享给客户',
+    allowed: '已批准分享',
+  },
   reviewFiles: {
     keep: '仅限内部',
     internal: '仅越南团队可见',

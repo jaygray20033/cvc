@@ -8,10 +8,12 @@ import type { AccessPayload } from '../common/decorators/current-user.decorator'
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { buyerMaterial } from './buyer-materials';
 import { CnSourcingService } from './cn-sourcing.service';
 import { assertRfqFile, attachment, cnScope, contactFile, latest } from './rfq-file-review';
 import { hasWarehouseEvidence } from './sourcing-data-access';
 import { VnIntakeService } from './vn-intake.service';
+import { warehouseRights } from './warehouse-access';
 
 export type Variant = 'original' | 'thumbnail';
 type Context = { requestId: string; fileId: string; variant: Variant; inspect?: string } & (
@@ -19,6 +21,7 @@ type Context = { requestId: string; fileId: string; variant: Variant; inspect?: 
   | { side: 'CN'; taskId: string; attachmentId: string }
   | { side: 'VN' | 'OWNER'; attachmentId: string }
   | { side: 'BUYER'; proposalId: string }
+  | { side: 'MATERIAL'; quoteId: string }
   | { side: 'QUOTE'; quoteId: string }
 );
 type Ticket = {
@@ -44,7 +47,13 @@ export class RfqAccessService {
     const { requestId, fileId } = s;
     let stamp = '',
       kind = 'QUOTE';
-    if (s.side === 'CONTACT') {
+    let approvedAt: Date | undefined;
+    if (s.side === 'MATERIAL') {
+      await this.vn.authorizeTechnicalReview(user, requestId);
+      if (!(await warehouseRights(this.db, user)).costs) throw new ForbiddenException();
+      kind = 'BUYER';
+      stamp = (await buyerMaterial(this.db, requestId, s.quoteId, fileId)).stamp;
+    } else if (s.side === 'CONTACT') {
       await this.vn.authorizeTechnicalReview(user, requestId);
       const link = await contactFile(this.db, requestId, s.attachmentId);
       if (link.logId !== s.logId || link.fileObjectId !== fileId) throw new NotFoundException();
@@ -87,6 +96,7 @@ export class RfqAccessService {
         (buyer && (await hasWarehouseEvidence(this.db, [fileId])))
       )
         throw new NotFoundException();
+      if (buyer) approvedAt = grant.decidedAt;
       stamp = revision.id + ':' + grant.sequence;
     } else {
       if (s.side === 'CN') {
@@ -118,7 +128,7 @@ export class RfqAccessService {
       }
     }
     const file = await this.db.fileObject.findUnique({ where: { id: fileId } });
-    if (!file) throw new NotFoundException();
+    if (!file || (approvedAt && file.updatedAt > approvedAt)) throw new NotFoundException();
     assertRfqFile(file, kind);
     if (s.variant === 'thumbnail' && !file.thumbnailKey) throw new NotFoundException();
     const mime =
@@ -163,6 +173,32 @@ export class RfqAccessService {
     )
       throw new ForbiddenException('Tệp hoặc quyền đã thay đổi. Mở lại tệp trước khi duyệt.');
   }
+  async requireMaterialInspection(
+    user: AccessPayload,
+    proof: string | undefined,
+    requestId: string,
+    quoteId: string,
+    fileId: string,
+    material: Awaited<ReturnType<typeof buyerMaterial>>,
+  ) {
+    const raw = proof && (await this.cache.get('rfq-read:' + proof));
+    if (!raw) throw new ForbiddenException('Mở lại bản gốc trước khi chia sẻ.');
+    const ticket = JSON.parse(raw) as Ticket;
+    const s = ticket.scope;
+    if (
+      ticket.user !== user.sub ||
+      ticket.sid !== user.sid ||
+      ticket.role !== user.role ||
+      ticket.expires <= Date.now() ||
+      s.side !== 'MATERIAL' ||
+      s.requestId !== requestId ||
+      s.quoteId !== quoteId ||
+      s.fileId !== fileId ||
+      s.variant !== 'original' ||
+      ticket.stamp !== material.stamp + ':' + material.updatedAt.toISOString()
+    )
+      throw new ForbiddenException();
+  }
   async issue(user: AccessPayload, scope: Context) {
     const { stamp, mime } = await this.check(user, scope);
     const id = randomUUID();
@@ -191,8 +227,11 @@ export class RfqAccessService {
     const { file, stamp, mime } = await this.check(user, ticket.scope);
     if (stamp !== ticket.stamp) throw new ForbiddenException();
     const scope = ticket.scope;
-    const inspecting = scope.side === 'VN' && scope.variant === 'original' && !!scope.inspect;
-    const sequence = inspecting ? await this.sequence(this.db, scope) : 0;
+    const inspecting =
+      (scope.side === 'VN' || scope.side === 'MATERIAL') &&
+      scope.variant === 'original' &&
+      !!scope.inspect;
+    const sequence = inspecting && scope.side === 'VN' ? await this.sequence(this.db, scope) : 0;
     const stream = await this.files.streamRfq(user, file, scope.variant);
     if (!inspecting) return { mime, stream };
     const cache = this.cache;

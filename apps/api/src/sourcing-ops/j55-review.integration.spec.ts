@@ -117,10 +117,31 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
       await get(candidates, f.vn.auth).expect(403);
       await publish({ options, reviewed: true }).expect(403);
       await db.warehouseAccess.update({ where: { userId: f.vn.id }, data: { costs: true } });
+      await publish({ options, reviewed: true }).expect(422);
+      const material = f.vnPath(id) + '/quotes/' + options[0].quoteId + '/materials/';
+      await get(material + internal + '/download', f.vn.auth).expect(404);
+      const path = material + catalogue;
+      await f.api
+        .post(path + '/review')
+        .set(f.vn.auth)
+        .send({ decision: 'PENDING', sequence: 0 })
+        .expect(200);
+      const proof = await f.inspect(path, 10);
+      await f.api
+        .post(path + '/review')
+        .set(f.vn.auth)
+        .send({
+          decision: 'SHARED',
+          sequence: 1,
+          proof,
+          checks: { contact: true, cost: true, source: true, identity: true, internal: true },
+        })
+        .expect(200);
       for (const invalid of [
         { notes: contact },
         { notes: channel },
         { notes: f.supplierName },
+        { mediaFileIds: [catalogue] },
         { mediaFileIds: [pending] },
         { mediaFileIds: [evidence] },
         { mediaFileIds: [internal] },

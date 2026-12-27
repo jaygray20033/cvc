@@ -135,6 +135,7 @@ export async function recordBatch(
       authorId,
       fileIds ?? [],
       !last,
+      source?.id,
     );
     await tx.sourcingBatchMember.create({
       data: { requestId, batchId: batch.id, revisionId: revision.id, position },

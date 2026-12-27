@@ -21,11 +21,13 @@ import { type AccessPayload, CurrentUser } from '../common/decorators/current-us
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PrismaService } from '../prisma/prisma.service';
+import { buyerMaterial, materialDecision } from './buyer-materials';
 import { CnSourcingService } from './cn-sourcing.service';
 import { attachment, RfqAccessService, type Variant } from './rfq-access.service';
 import { assertRfqFile, contactFile, decide, reviewRevision } from './rfq-file-review';
 import { editVersion } from './sourcing-write';
 import { VnIntakeService } from './vn-intake.service';
+import { warehouseRights } from './warehouse-access';
 
 export const variantPipe = new ZodValidationPipe(
   z.enum(['original', 'thumbnail']).default('original'),
@@ -53,6 +55,63 @@ export class RfqFilesController {
     private vn: VnIntakeService,
     private cn: CnSourcingService,
   ) {}
+  @Get('vn-intake/:requestId/quotes/:quoteId/materials/:fileId/download')
+  material(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Param('quoteId') quoteId: string,
+    @Param('fileId') fileId: string,
+    @Query('variant', variantPipe) variant: Variant,
+    @Query('inspect', new ZodValidationPipe(z.literal('original').optional())) inspect?: string,
+  ) {
+    return this.access.issue(user, {
+      side: 'MATERIAL',
+      requestId,
+      quoteId,
+      fileId,
+      variant,
+      inspect,
+    });
+  }
+  @Post('vn-intake/:requestId/quotes/:quoteId/materials/:fileId/review')
+  @HttpCode(200)
+  reviewMaterial(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Param('quoteId') quoteId: string,
+    @Param('fileId') fileId: string,
+    @Body(new ZodValidationPipe(materialDecision)) input: z.infer<typeof materialDecision>,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM sourcing_intake_sheets WHERE requestId=${requestId} FOR UPDATE`;
+      await this.vn.authorizeTechnicalReview(user, requestId, tx);
+      if (!(await warehouseRights(tx, user)).costs) throw new ForbiddenException();
+      const material = await buyerMaterial(
+        tx,
+        requestId,
+        quoteId,
+        fileId,
+        input.decision === 'PENDING' ? user.sub : undefined,
+      );
+      if (material.sequence !== input.sequence) throw new ConflictException();
+      if (input.decision === 'SHARED')
+        await this.access.requireMaterialInspection(
+          user,
+          input.proof,
+          requestId,
+          quoteId,
+          fileId,
+          material,
+        );
+      return decide(
+        tx,
+        { requestId, revisionId: material.revisionId, fileId, target: 'BUYER' },
+        'MATERIAL',
+        input.decision,
+        user.sub,
+      );
+    });
+  }
   @Get('rfq-content/:ticket')
   @Roles(Role.Admin, Role.Sales, Role.Buyer)
   @Header('Cache-Control', 'private, no-store')
@@ -201,7 +260,15 @@ export class RfqFilesController {
         attachment: {
           select: {
             purpose: true,
-            revision: { select: { version: true, taskId: true, proposalId: true, kind: true } },
+            revision: {
+              select: {
+                version: true,
+                taskId: true,
+                proposalId: true,
+                kind: true,
+                proposal: { select: { optionLabel: true, mediaFileIds: true } },
+              },
+            },
           },
         },
       },

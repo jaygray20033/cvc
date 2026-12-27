@@ -30,6 +30,7 @@ import { ErrorCode } from '../common/errors/error-codes';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { materialLinks, materialList } from './buyer-materials';
 import { currentQuote, revisionInfo, revisionSelect } from './cn-revision';
 import { assertContactFile, contactFile, dispatchFiles, reviewedFiles } from './rfq-file-review';
 import { checkTechnicalFields, RfqTranslationService } from './rfq-translation.service';
@@ -1261,6 +1262,7 @@ export class VnIntakeService {
           take: 1,
           select: {
             ...revisionSelect,
+            files: materialLinks,
             fields: true,
             members: {
               take: 1,
@@ -1293,6 +1295,7 @@ export class VnIntakeService {
         sentToBuyer: q.optionProposals.length > 0,
         supplierKey: q.warehouseSupplierId,
         handoffRevision: revisionInfo(revision),
+        reviewFiles: revision ? materialList(q.offeredProduct, revision.files) : [],
         batch: member
           ? {
               id: member.batchId,
@@ -1446,19 +1449,17 @@ export class VnIntakeService {
           });
           const mediaFileIds = [...new Set(option.mediaFileIds ?? [])];
           if (mediaFileIds.length) {
-            const available = await tx.fileObject.count({
-              where: {
-                id: { in: mediaFileIds },
-                ownerType: 'user',
-                ownerId: actor.sub,
-                purpose: 'general',
-                isPublic: false,
-                status: 'READY',
-                scanStatus: 'CLEAN',
-                declaredMime: { in: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
-              },
+            const handoff = await tx.sourcingRevision.findFirst({
+              where: { requestId, quoteId: quote.id, kind: 'CN_HANDOFF', successors: { none: {} } },
+              select: { files: materialLinks },
             });
-            if (available !== mediaFileIds.length || (await hasWarehouseEvidence(tx, mediaFileIds)))
+            const approved = materialList(quote.offeredProduct, handoff?.files ?? []).filter(
+              (m) => m.decision === 'SHARED',
+            );
+            if (
+              mediaFileIds.some((id) => !approved.some((m) => m.id === id)) ||
+              (await hasWarehouseEvidence(tx, mediaFileIds))
+            )
               throw new UnprocessableEntityException('Invalid proposal attachment');
           }
           const code = String(index + 1).padStart(2, '0');

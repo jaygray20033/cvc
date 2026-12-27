@@ -470,6 +470,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
           }
           return jsonResponse(buildDetailPayload());
         }
+        if (url.endsWith('/file-reviews')) return jsonResponse([]);
         if (url.includes('/proposal-candidates'))
           return jsonResponse(
             ['a', 'b'].map((id) => ({

@@ -1,4 +1,19 @@
 export const vi = {
+  material: {
+    revoke: 'Thu hồi quyền xem của khách',
+    confirm: 'Thu hồi quyền xem tệp này, kể cả qua liên kết đã cấp?',
+    title: 'Tài liệu gửi khách · {{count}}/12',
+    file: 'Tệp {{index}}',
+    limits: 'Thêm bản đã che thông tin. Mỗi nhóm tối đa 10 tệp. Ảnh 5 MB, PDF 10 MB, video 15 MB.',
+    inspect: 'Mở bản gốc và xác nhận đã loại bỏ các thông tin sau trước khi chia sẻ.',
+    contact: 'Liên hệ, mã QR',
+    cost: 'Giá vốn',
+    source: 'Nguồn hàng, đường dẫn',
+    identity: 'Dấu hiệu nhận diện chưa được duyệt',
+    internal: 'Ghi chú và thông tin nội bộ',
+    share: 'Chia sẻ với khách',
+    allowed: 'Đã duyệt gửi khách',
+  },
   reviewFiles: {
     keep: 'Giữ nội bộ',
     internal: 'Chỉ dùng nội bộ VN',

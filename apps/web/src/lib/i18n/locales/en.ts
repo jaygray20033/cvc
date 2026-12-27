@@ -1,6 +1,21 @@
 import type { TranslationShape } from './vi';
 
 export const en: TranslationShape = {
+  material: {
+    revoke: 'Revoke buyer access',
+    confirm: 'Revoke access to this file, including existing links?',
+    title: 'Buyer materials · {{count}}/12',
+    file: 'File {{index}}',
+    limits: 'Add a redacted copy. Up to 10 per group. Images 5 MB, PDFs 10 MB, videos 15 MB.',
+    inspect: 'Open the original and confirm removal of each item before sharing.',
+    contact: 'Contacts and QR codes',
+    cost: 'Cost prices',
+    source: 'Sources and links',
+    identity: 'Unapproved identifiers',
+    internal: 'Internal notes and information',
+    share: 'Share with buyer',
+    allowed: 'Approved for buyer',
+  },
   reviewFiles: {
     keep: 'Keep internal',
     internal: 'Vietnam staff only',

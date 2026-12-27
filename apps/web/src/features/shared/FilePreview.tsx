@@ -10,10 +10,12 @@ export function FilePreview({
   label,
   endpoint,
   review,
+  onInspection,
   expandMedia = false,
 }: {
   label: string;
   endpoint: string;
+  onInspection?: (value: string | undefined) => void;
   expandMedia?: boolean;
   review?: {
     onDecision?: (version: { previous: string; current: string }) => void;
@@ -26,6 +28,9 @@ export function FilePreview({
   const qc = useQueryClient();
   const [viewed, setViewed] = useState(false);
   const [proof, setProof] = useState<string>();
+  useEffect(() => {
+    onInspection?.(proof);
+  }, [onInspection, proof]);
   const dialog = useRef<HTMLDialogElement>(null);
   const [large, setLarge] = useState<{ url: string; proof: string; video: boolean }>();
   const [zoom, setZoom] = useState(1);
@@ -130,19 +135,19 @@ export function FilePreview({
     try {
       clear();
       const current = await apiRequest<Download>(
-        review ? endpoint + '?inspect=' + (review.taskId ?? 'original') : endpoint,
+        review || onInspection ? endpoint + '?inspect=' + (review?.taskId ?? 'original') : endpoint,
       );
       if (!current.url.startsWith('/api/v1/staff/rfq-content/')) throw new Error();
       const { blob } = await apiDownloadBlob(current.url);
       if (
-        (review || expandMedia) &&
+        (review || onInspection || expandMedia) &&
         current.mime === 'application/pdf' &&
         !(await blob.slice(0, 1024).text()).includes('%PDF-')
       )
         throw new Error();
       const url = URL.createObjectURL(blob);
       const receipt = current.url.split('/').pop()!;
-      if ((review || expandMedia) && /^(image|video)\//.test(current.mime)) {
+      if ((review || onInspection || expandMedia) && /^(image|video)\//.test(current.mime)) {
         setZoom(1);
         setLarge({ url, proof: receipt, video: current.mime.startsWith('video/') });
         return;
@@ -153,7 +158,7 @@ export function FilePreview({
       link.target = '_blank';
       if (!/^(image\/|video\/|application\/pdf$)/.test(current.mime)) link.download = label;
       link.click();
-      if (review) setProof(receipt);
+      if (review || onInspection) setProof(receipt);
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch {
       fail();
@@ -199,7 +204,7 @@ export function FilePreview({
               className="w-full max-h-64"
               controls
               onPlay={
-                review
+                review || onInspection
                   ? (event) => {
                       event.currentTarget.pause();
                       void open(event);

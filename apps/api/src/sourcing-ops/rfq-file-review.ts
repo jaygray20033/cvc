@@ -1,4 +1,4 @@
-import { CN_QUOTE_MIMES } from '@cvc/shared';
+import { CN_QUOTE_MIMES, cnProductLimit } from '@cvc/shared';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Prisma, SourcingAudience, SourcingGrantDecision } from '@prisma/client';
 
@@ -71,12 +71,20 @@ export function assertRfqFile(
         ? [...pictures, ...documents]
         : kind === 'QUOTE'
           ? CN_QUOTE_MIMES
-          : [...pictures, 'application/pdf'];
+          : [
+              ...pictures,
+              'application/pdf',
+              ...(kind === 'BUYER' ? ['video/mp4', 'video/webm'] : []),
+            ];
   if (
     file.ownerType !== 'user' ||
     file.isPublic ||
     file.sizeBytes <= 0 ||
     file.sizeBytes > RFQ_MAX_BYTES ||
+    (kind === 'BUYER' &&
+      (file.sizeBytes > cnProductLimit(file.declaredMime) ||
+        file.purpose !== 'general' ||
+        (file.detectedMime != null && file.detectedMime !== file.declaredMime))) ||
     (file.purpose &&
       file.purpose !== 'general' &&
       !(kind === 'QUOTE' && file.purpose === 'cn_quote')) ||
@@ -165,7 +173,8 @@ export async function decide(
   });
   if (link.purpose !== purpose) throw new ConflictException('Tệp đã thay đổi. Hãy tải lại phiếu.');
   const last = await latest(db, key);
-  if (last?.decision === decision) return last;
+  if (last?.decision === decision && !(purpose === 'MATERIAL' && decision === 'SHARED'))
+    return last;
   return db.sourcingFileReview.create({
     data: { ...key, actorId, decision, sequence: (last?.sequence ?? 0) + 1, decidedAt },
   });
@@ -215,6 +224,7 @@ export async function bindBatchFiles(
   actorId: string,
   fileIds: string[],
   firstDispatch: boolean,
+  sourceId?: string,
 ) {
   if (target === 'CN') {
     if (!firstDispatch) return;
@@ -271,7 +281,15 @@ export async function bindBatchFiles(
     return;
   }
   for (const fileId of new Set(fileIds)) {
-    const file = await tx.fileObject.findFirst({ where: { id: fileId, ownerId: actorId } });
+    const file = await tx.fileObject.findFirst({
+      where: { id: fileId, ...(target === 'VN' ? { ownerId: actorId } : {}) },
+    });
+    if (target === 'BUYER') {
+      const grant =
+        sourceId && (await latest(tx, { requestId, revisionId: sourceId, fileId, target }));
+      if (!grant || grant.decision !== 'SHARED' || !file || file.updatedAt > grant.decidedAt)
+        throw new ForbiddenException();
+    }
     if (!file) throw new ForbiddenException();
     assertRfqFile(file, target === 'VN' ? 'QUOTE' : 'BUYER');
     await decide(

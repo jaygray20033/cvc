@@ -1,7 +1,7 @@
 ﻿import type { CnManualReview } from '@cvc/shared';
 import type { CnFulfillment } from '@cvc/shared';
 import { type CnPreliminaryPayment, vnUnitPrice } from '@cvc/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
@@ -10,10 +10,10 @@ import { AsyncStateView, Button, Card, CardHeader, Notice, useToast } from '@/co
 import type { PublishedSourcingOption } from '@/features/buyer/api';
 import { OptionsComparison } from '@/features/buyer/components/PublishedOptionsTable';
 import { ApiClientError, apiDownloadBlob, apiRequest } from '@/lib/api-client';
-import { uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime } from '@/lib/format';
 
 import type { VnIntakeDetailResponse } from '../vn-intake-api';
+import { BuyerMaterials, type Material,SharedMaterials } from './BuyerMaterials';
 import { CnFulfillmentSummary } from './CnFulfillmentPanel';
 import { CnReviewSummary } from './CnVerification';
 import { HandoffRevision } from './HandoffRevision';
@@ -26,6 +26,7 @@ import {
 } from './VnOfferComparison';
 import { type Pricing, type PricingEditor, VnPricing } from './VnPricing';
 export interface Candidate {
+  reviewFiles?: Material[];
   supplierKey?: string;
   sentToBuyer?: boolean;
   comparison?: OfferComparison;
@@ -66,6 +67,7 @@ function suggestedSpec(q: Candidate, label: string, requested?: string) {
   return index < 0 ? requested : (q.comparison?.preview.specs[index] ?? '');
 }
 type Draft = Pricing & {
+  mediaFileIds: string[];
   quoteId: string;
   specs: Array<{ key: string; offered: string }>;
 };
@@ -108,7 +110,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
     },
     onError: () => pushToast(t('cnFulfillment.downloadError'), 'error'),
   });
-  const [files, setFiles] = useState<Record<string, File[]>>({});
+  const saving = useIsMutating({ mutationKey: ['buyer-material'] }) > 0;
   const location = useLocation();
   const target = new URLSearchParams(location.search).get('handoff');
   const [opened, setOpened] = useState<{ key: string; id: string }>();
@@ -123,31 +125,12 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
     preview: PublishedSourcingOption[];
   } | null>(null);
   const [error, setError] = useState('');
-  const [uploads] = useState(() => new WeakMap<File, string>());
-  async function upload(file: File) {
-    const id = uploads.get(file) ?? (await uploadPlatformFile(file, 'general')).fileId;
-    uploads.set(file, id);
-    for (let n = 0; n < 20; n++) {
-      const result = await apiRequest<{ scanStatus: string }>(
-        '/api/v1/files/' + encodeURIComponent(id),
-      );
-      if (result.scanStatus === 'CLEAN') return id;
-      if (!['NOT_SCANNED', 'PENDING'].includes(result.scanStatus)) break;
-      await new Promise((resolve) => setTimeout(resolve, 750));
-    }
-    throw new Error(t('buyer.rfq.checkUpload'));
-  }
   const reminder = request.preferredReplyChannels
     .filter((c) => c === 'ZALO' || c === 'PHONE')
     .join(', ');
   const publish = useMutation({
     mutationFn: async (drafts: Draft[]) => {
-      const options = await Promise.all(
-        drafts.map(async (draft) => ({
-          ...draft,
-          mediaFileIds: await Promise.all((files[draft.quoteId] ?? []).map(upload)),
-        })),
-      );
+      const options = drafts;
       return apiRequest(base + '/proposals', { method: 'POST', body: { options, reviewed: true } });
     },
     onError: (err, drafts) => {
@@ -182,7 +165,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
   );
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (readOnly || review || publish.isPending || publish.isSuccess) return;
+    if (saving || readOnly || review || publish.isPending || publish.isSuccess) return;
     setError('');
     const data = new FormData(event.currentTarget);
     const read = (name: string) => String(data.get(name) ?? '').trim();
@@ -206,6 +189,11 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
         }
         options.push({
           quoteId: id,
+          mediaFileIds:
+            candidates.data
+              ?.find((q) => q.id === id)
+              ?.reviewFiles?.filter((f) => f.decision === 'SHARED')
+              .map((f) => f.id) ?? [],
           ...pricing,
           specs: specs.map((_, i) => ({
             key: 'spec_' + (i + 1),
@@ -242,6 +230,9 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
   return (
     <Card>
       <CardHeader title={t('buyer.rfq.optionHeading')} />
+      {(readOnly || publish.isSuccess || candidates.data?.some((q) => q.sentToBuyer)) && (
+        <SharedMaterials base={base} userId={detail.viewerContext.userId} />
+      )}
       <AsyncStateView
         isLoading={candidates.isLoading}
         error={candidates.error}
@@ -288,7 +279,6 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                     checked={selected.includes(q.id)}
                     onChange={(e) => {
                       if (e.target.checked) open(q.id);
-                      if (!e.target.checked) setFiles((prev) => ({ ...prev, [q.id]: [] }));
                       setSelected(
                         e.target.checked
                           ? [...selected, q.id]
@@ -396,19 +386,14 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                 active={active === q.id}
                 readOnly={readOnly}
               />
+              {selected.includes(q.id) && !readOnly && q.handoffRevision && (
+                <BuyerMaterials
+                  path={base + '/quotes/' + encodeURIComponent(q.id) + '/materials/'}
+                  files={q.reviewFiles ?? []}
+                />
+              )}
               {selected.includes(q.id) && (
                 <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 [&_label]:min-w-0 [&_input]:mt-1 [&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:bg-surface [&_input]:p-2">
-                  <label>
-                    {t('buyer.rfq.proposalMedia')}{' '}
-                    <input
-                      type="file"
-                      multiple
-                      accept="image/jpeg,image/png,image/webp,application/pdf"
-                      onChange={(e) =>
-                        setFiles({ ...files, [q.id]: Array.from(e.target.files ?? []) })
-                      }
-                    />
-                  </label>
                   {specs.map((spec, i) => (
                     <label key={i}>
                       {spec.label || spec.name} ({spec.value} {spec.unit}){' '}
@@ -428,7 +413,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
           {readOnly ? (
             <Notice variant="info">{t('vnIntake.optionsSent')}</Notice>
           ) : (
-            <Button type="submit" disabled={!selected.length || publish.isPending}>
+            <Button type="submit" disabled={saving || !selected.length || publish.isPending}>
               {t('buyer.rfq.reviewOptions')}
             </Button>
           )}
@@ -442,7 +427,10 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
               quantity={quantity}
               options={review.preview}
               fileNames={Object.fromEntries(
-                Object.entries(files).map(([id, list]) => [id, list.map((file) => file.name)]),
+                review.drafts.map((d) => [
+                  d.quoteId,
+                  d.mediaFileIds.map((_, i) => t('material.file', { index: i + 1 })),
+                ]),
               )}
             />
             {publish.error && <Notice variant="danger">{publish.error.message}</Notice>}

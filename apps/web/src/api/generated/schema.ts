@@ -8377,6 +8377,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/staff/vn-intake/{requestId}/quotes/{quoteId}/materials/{fileId}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RfqFilesController_material"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/vn-intake/{requestId}/quotes/{quoteId}/materials/{fileId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RfqFilesController_reviewMaterial"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/staff/rfq-content/{ticket}": {
         parameters: {
             query?: never;
@@ -20219,6 +20251,51 @@ export interface operations {
             header?: never;
             path: {
                 taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RfqFilesController_material: {
+        parameters: {
+            query: {
+                variant: string;
+                inspect: string;
+            };
+            header?: never;
+            path: {
+                requestId: string;
+                quoteId: string;
+                fileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RfqFilesController_reviewMaterial: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+                quoteId: string;
+                fileId: string;
             };
             cookie?: never;
         };

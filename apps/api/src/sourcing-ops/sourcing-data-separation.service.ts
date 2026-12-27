@@ -11,6 +11,8 @@ import { Prisma } from '@prisma/client';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { ErrorCode } from '../common/errors/error-codes';
 import { PrismaService } from '../prisma/prisma.service';
+import { safePublishedFile } from './buyer-materials';
+import { hasWarehouseEvidence } from './sourcing-data-access';
 import {
   assertNoCustomerPiiInCnPayload,
   assertNoSupplierSecretsInBuyerPayload,
@@ -273,13 +275,23 @@ export class SourcingDataSeparationService {
           files: {
             select: {
               fileId: true,
+              file: true,
               grants: { where: { target: 'BUYER' }, orderBy: { sequence: 'desc' }, take: 1 },
             },
           },
         },
       });
-      proposal.mediaFileIds = proposal.mediaFileIds.filter((id) =>
-        rev?.files.some((file) => file.fileId === id && file.grants[0]?.decision === 'SHARED'),
+      const visible: string[] = [];
+      for (const row of rev?.files ?? []) {
+        if (
+          proposal.mediaFileIds.includes(row.fileId) &&
+          safePublishedFile(row.file, row.grants[0]) &&
+          !(await hasWarehouseEvidence(this.prisma, [row.fileId]))
+        )
+          visible.push(row.fileId);
+      }
+      proposal.mediaFileIds = proposal.mediaFileIds.filter(
+        (id) => typeof id === 'string' && visible.includes(id),
       );
     }
     return assertNoSupplierSecretsInBuyerPayload(proposals);

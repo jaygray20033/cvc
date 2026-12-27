@@ -11929,6 +11929,100 @@
         ]
       }
     },
+    "/staff/vn-intake/{requestId}/quotes/{quoteId}/materials/{fileId}/download": {
+      "get": {
+        "operationId": "RfqFilesController_material",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quoteId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "variant",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "inspect",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-rfq-files"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}/quotes/{quoteId}/materials/{fileId}/review": {
+      "post": {
+        "operationId": "RfqFilesController_reviewMaterial",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quoteId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-rfq-files"
+        ]
+      }
+    },
     "/staff/rfq-content/{ticket}": {
       "get": {
         "operationId": "RfqFilesController_content",
