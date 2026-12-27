@@ -20,6 +20,7 @@ type Detail = {
   };
 };
 const site = 'http://127.0.0.1:5192';
+const mobile = process.env.K92_MOBILE === '1';
 const full = {
   hasClearProductAndCategory: true,
   hasSufficientSpecsOrSample: true,
@@ -51,7 +52,9 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
       const context = await browser.newContext({
         ...(acceptance ? { serviceWorkers: 'block' as const } : {}),
         locale: 'vi-VN',
-        viewport: { width: 1440, height: 960 },
+        viewport: mobile ? { width: 360, height: 800 } : { width: 1440, height: 960 },
+        isMobile: mobile,
+        hasTouch: mobile,
       });
       await context.addCookies([
         {
@@ -392,6 +395,13 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
       .context()
       .grantPermissions(['clipboard-read', 'clipboard-write'], { origin: site });
     for (const tool of ['sheet', 'clusters', 'channels', 'warehouse', 'inquiry', 'ask']) {
+      if (mobile && tool !== 'sheet') {
+        const tools = cn.page
+          .locator('nav')
+          .filter({ has: cn.page.getByTestId('cn-ask-shortcut') });
+        const toggle = tools.locator('button[aria-expanded]');
+        if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.tap();
+      }
       await cn.page.getByTestId(tool === 'sheet' ? 'cn-sheet' : 'cn-tool-' + tool).click();
       await expect(dialog).toBeVisible();
       if (tool === 'sheet' && acceptance) {

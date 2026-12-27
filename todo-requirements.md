@@ -267,3 +267,4 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 27/12/2026 | K9.2 | Codex | Đạt | [8/8 Playwright, AT01–AT16, MySQL riêng](docs/k9-2-sourcing-e2e.md) | feat/k9-2-sourcing-e2e · tiếp theo K9.3 |
 | 27/12/2026 | K9.3 | Codex | Đạt | [14 đối chiếu, 48 ảnh, 2 luồng Playwright trên DB riêng và 11 test giao diện](docs/k9-3-ui-acceptance.md) | feat/k9-3-ui-acceptance · tiếp theo K9.4 |
 | 27/12/2026 | K9.4 | Codex | Đạt | [115 ca API và nghiệp vụ, 90 ca web, build Docker, nâng cấp và quay lui trên DB riêng](docs/k9-4-release.md) | feat/k9-4-release-readiness · hoàn tất Phase K |
+| 27/12/2026 | K9.2 | Codex | Đạt | [Chạy lại 8/8 ca Playwright và thêm 2/2 lượt cảm ứng 360 × 800 cho K9.2 và H7 trên DB k92](docs/k9-2-sourcing-e2e.md) | fix/k-phase-audit · ứng dụng 2c814fc |

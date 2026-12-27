@@ -35,7 +35,10 @@ export default defineConfig({
     },
     {
       name: 'mobile-360px',
-      testMatch: /t7-mobile-360px\.spec\.ts/,
+      testMatch: [
+        /t7-mobile-360px\.spec\.ts/,
+        ...(process.env.K92_MOBILE === '1' ? [/phase-h-full-sourcing-and-ui\.spec\.ts/] : []),
+      ],
       use: {
         ...devices['Pixel 5'],
         viewport: { width: 360, height: 800 },

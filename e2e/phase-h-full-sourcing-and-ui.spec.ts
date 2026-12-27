@@ -81,6 +81,8 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
   expect(catalogBytes).toBeGreaterThan(0);
   expect(catalogBytes).toBeLessThan(2 * 1024 * 1024);
 
+  const menu = page.getByRole('button', { name: 'Mở menu điều hướng' });
+  if (await menu.isVisible()) await menu.click();
   await page
     .getByRole('link', { name: /^Đăng nhập$/ })
     .first()
@@ -194,7 +196,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
       .last()
       .fill('300W');
     await save('specs');
-    const dispatchButton = staff.getByRole('button', { name: /Gửi sang Đội Trung Quốc/ });
+    const dispatchButton = staff.getByRole('button', { name: /Gửi sang (Đội Trung Quốc|TQ)$/ });
     await expect(dispatchButton).toBeDisabled();
     for (const item of [/^1\. Đã/, /^2\. Đã/, /^3\. Đã/, /^4\. Đã/, /^5\. Đã/]) {
       await staff.getByRole('checkbox', { name: item }).check();
@@ -227,6 +229,13 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     );
     await china.getByRole('button', { name: '接单处理' }).first().click();
     expect((await acceptTask).status()).toBe(200);
+    if (await china.getByTestId('cn-ask-shortcut').isVisible()) {
+      await china
+        .locator('nav')
+        .filter({ has: china.getByTestId('cn-ask-shortcut') })
+        .locator('button[aria-expanded="false"]')
+        .click();
+    }
     await china.getByTestId('cn-tool-channels').click();
     await china.getByRole('checkbox', { name: /渠道 2 · 1688/ }).check();
     await china.getByRole('checkbox', { name: /渠道 3 · Alibaba/ }).check();

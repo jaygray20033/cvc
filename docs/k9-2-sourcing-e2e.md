@@ -18,9 +18,13 @@ Dùng [fixture](../apps/api/test/j71-fixture.ts) với NODE_ENV=development, DAT
 export RUN_K92=1 APP_URL=http://127.0.0.1:5173
 export E2E_API_URL=http://api:3000 E2E_APP_URL=http://127.0.0.1:5192
 pnpm exec playwright test e2e/k92-sourcing.spec.ts --output=/tmp/k92-results
+K92_MOBILE=1 RUN_K93=1 K93_WEB_DIST="$PWD/apps/web/dist" pnpm exec playwright test e2e/k92-sourcing.spec.ts --output=/tmp/k92-touch
 RUN_J71=1 pnpm exec playwright test e2e/j71-sourcing.spec.ts --output=/tmp/j71-results
 PW_TEST_CONNECT_WS_ENDPOINT=ws://127.0.0.1:39271 E2E_PHASE_H_FIXTURES=1 pnpm exec playwright test e2e/phase-h-full-sourcing-and-ui.spec.ts --output=/tmp/h-results
+K92_MOBILE=1 PW_TEST_CONNECT_WS_ENDPOINT=ws://127.0.0.1:39271 E2E_PHASE_H_FIXTURES=1 pnpm exec playwright test e2e/phase-h-full-sourcing-and-ui.spec.ts --project=mobile-360px -g "H7 buyer" --output=/tmp/h-touch
 ```
+
+Hai lượt bổ sung `K92_MOBILE=1` dùng Chromium ở 360 × 800 với màn hình cảm ứng ngay từ đầu. K9.2 tự tạo các phiên nên tên dự án trong báo cáo vẫn là `desktop-chromium`. Các bước chụp đối chiếu K9.3 và AT16 vẫn đổi kích thước giữa desktop và mobile. Trỏ `K93_WEB_DIST` đến đúng bản build đang phục vụ trên cổng 5192. H7 dùng dự án `mobile-360px`, mở menu để đăng nhập, dùng nút Gửi sang TQ và mở Công cụ trước khi chọn nguồn. Kiểm tra CORS trên bucket riêng sau khi khởi động lại kho thử. Nếu thiếu origin 5192, trình duyệt có thể lấy URL tải lên nhưng không gửi được ảnh, khiến ô xác nhận NCC bị khóa.
 
 Playwright thao tác trên giao diện và dùng API của từng phiên để chuẩn bị dữ liệu, gửi lệnh đồng thời, kiểm tra phân quyền và đối chiếu dữ liệu đã lưu. Một số thao tác như gửi từng đợt chạy qua API. Các ảnh chỉ minh họa một bước mỗi mã. Chỉ lưu vùng cần đối chiếu, che thông tin nhận dạng, tắt trace, ảnh toàn trang và video tự động. ESLint và TypeScript strict đạt trên năm tệp TypeScript liên quan.
 
