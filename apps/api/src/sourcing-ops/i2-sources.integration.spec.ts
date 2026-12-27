@@ -1,5 +1,6 @@
 import { CN_SOURCING_CHANNELS } from '@cvc/shared';
 
+import { reviewedTerms } from './sourcing-integration-fixture';
 import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
 
 describeSourcingDb('I2.1 internal supplier discovery', () => {
@@ -192,6 +193,7 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
             quoteId: quote.id,
             priceCny: '15',
             exchangeRate: '3500',
+            terms: reviewedTerms,
             notes: '',
             specs: [],
           })),

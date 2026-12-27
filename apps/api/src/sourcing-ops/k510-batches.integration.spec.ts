@@ -1,3 +1,4 @@
+import { reviewedTerms } from './sourcing-integration-fixture';
 import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
 describeSourcingDb('K5.10 CN batches', () => {
   it.each([false, true])(
@@ -144,6 +145,7 @@ describeSourcingDb('K5.10 CN batches', () => {
                   quoteId: initial[0].id,
                   priceCny: '15',
                   exchangeRate: '3500',
+                  terms: reviewedTerms,
                   notes: '',
                   specs: [],
                 },

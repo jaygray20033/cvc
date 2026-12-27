@@ -81,6 +81,8 @@ export interface SourcingRequestItem {
 }
 
 export interface PublishedSourcingOption {
+  deliveryConditions?: string | null;
+  paymentTerms?: string | null;
   mediaFileIds?: string[] | null;
   status: string;
   id: string;

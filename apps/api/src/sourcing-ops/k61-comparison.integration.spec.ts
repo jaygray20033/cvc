@@ -1,3 +1,4 @@
+import { reviewedTerms } from './sourcing-integration-fixture';
 import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
 import { vnComparison } from './vn-comparison';
 describeSourcingDb('K6.1 VN comparison', () => {
@@ -77,7 +78,14 @@ describeSourcingDb('K6.1 VN comparison', () => {
         .send({
           reviewed: true,
           options: [
-            { quoteId: first.id, priceCny: '15', exchangeRate: '3500', notes: '', specs: [] },
+            {
+              quoteId: first.id,
+              priceCny: '15',
+              exchangeRate: '3500',
+              terms: reviewedTerms,
+              notes: '',
+              specs: [],
+            },
           ],
         })
         .expect(201);

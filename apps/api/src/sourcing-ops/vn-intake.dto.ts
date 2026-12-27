@@ -1,4 +1,4 @@
-import { CN_TASK_KINDS, isCnTeamCode } from '@cvc/shared';
+import { CN_TASK_KINDS, isCnTeamCode, SOURCING_INCOTERMS } from '@cvc/shared';
 import { z } from 'zod';
 
 const positiveAmount = (digits: number, scale: number) =>
@@ -16,6 +16,17 @@ export const publishOptionsSchema = z
           quoteId: z.string().min(1),
           priceCny: positiveAmount(14, 4),
           exchangeRate: positiveAmount(10, 2),
+          terms: z
+            .object({
+              confirmed: z.literal(true),
+              moq: z.number().int().min(1).max(100000000),
+              leadTimeDays: z.number().int().min(1).max(365),
+              incoterms: z.enum(SOURCING_INCOTERMS),
+              deliveryConditions: z.string().trim().min(1).max(500),
+              paymentTerms: z.string().trim().min(1).max(500),
+              warrantyTerms: z.string().trim().min(1).max(300),
+            })
+            .strict(),
           notes: z.string().trim().max(2000),
           mediaFileIds: z.array(z.string().cuid()).max(12).optional(),
           specs: z

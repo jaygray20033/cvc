@@ -952,18 +952,38 @@ async function runJourney(withRequests: boolean) {
       quoteId: q.id,
       priceCny: '5',
       exchangeRate: '3980',
+      terms: {
+        confirmed: true,
+        moq: 1,
+        leadTimeDays: 15,
+        incoterms: 'FOB',
+        deliveryConditions: 'Giao tại cảng',
+        paymentTerms: 'Thanh toán khi nhận hàng',
+        warrantyTerms: '12 tháng',
+      } as const,
       notes: '',
       specs: specs.map((s, i) => ({
         key: 'spec_' + (i + 1),
         offered: q.sourceChannel === 'ALIBABA' && i === 1 ? '4000' : s.value,
       })),
     }));
-    for (const [i, q] of proposals.slice(0, 2).entries()) {
-      await form.getByRole('checkbox', { name: new RegExp('灯具厂 ' + qa.tag + ' ' + i) }).check();
+    for (const q of proposals.slice(0, 2)) {
+      await form
+        .locator('fieldset')
+        .filter({ has: form.page().getByTestId(q.quoteId + '-priceCny') })
+        .getByRole('checkbox')
+        .first()
+        .check();
       const field = (suffix: string) =>
         form.locator('input[name="' + q.quoteId + '-' + suffix + '"]');
-      await field('price').fill(q.priceCny);
-      await field('rate').fill(q.exchangeRate);
+      const group = form
+        .getByTestId(q.quoteId + '-priceCny')
+        .locator('xpath=ancestor::fieldset[1]');
+      await form.getByTestId(q.quoteId + '-priceCny').fill(q.priceCny);
+      await form.getByTestId(q.quoteId + '-exchangeRate').fill(q.exchangeRate);
+      for (const k of ['deliveryConditions', 'paymentTerms', 'warrantyTerms'] as const)
+        await form.getByTestId(q.quoteId + '-' + k).fill(q.terms[k]);
+      await group.getByRole('checkbox').check();
       await field('spec-1').fill(q.specs[1].offered);
     }
     await form.getByRole('button', { name: 'Duyệt hồ sơ và bảng phương án' }).click();

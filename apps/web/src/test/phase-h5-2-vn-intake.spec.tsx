@@ -680,22 +680,35 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         const prices = pane.getAllByLabelText(/Đơn giá gửi khách/);
         expect(prices).toHaveLength(2);
         for (const price of prices) {
-          expect(price).toHaveValue(null);
+          expect(price).toHaveValue('');
           fireEvent.change(price, { target: { value: '16' } });
         }
         for (const rate of pane.getAllByLabelText(/VND \/ CNY/))
           fireEvent.change(rate, { target: { value: '3500' } });
+        for (const id of ['a', 'b']) {
+          for (const [field, value] of Object.entries({
+            leadTimeDays: '18',
+            deliveryConditions: 'Giao tại cảng',
+            paymentTerms: 'Trả trước',
+            warrantyTerms: '30 tháng',
+          }))
+            fireEvent.change(pane.getByTestId(id + '-' + field), { target: { value } });
+        }
+        for (const box of pane.getAllByRole('checkbox', { name: viLocale.vnPrice.confirm }))
+          await user.click(box);
         const review = () => user.click(pane.getByRole('button', { name: labels.reviewOptions }));
         await review();
         const preview = await pane.findByRole('table');
         expect(preview).toHaveTextContent('56.000');
+        expect(preview).toHaveTextContent('30 tháng');
+        expect(preview).toHaveTextContent('Trả trước');
         expect(preview).toHaveTextContent('广东');
         expect(preview).not.toHaveTextContent(
           /internal-batch|internal-only|Factory|11[.,]9281|1688/,
         );
         expect(within(preview).queryByRole('button')).toBeNull();
         await user.click(pane.getByRole('button', { name: viLocale.common.edit }));
-        expect(prices[0]).toHaveValue(16);
+        expect(prices[0]).toHaveValue('16');
         await review();
         expect(published).not.toHaveBeenCalled();
         await user.click(pane.getByRole('button', { name: labels.publishOptions }));

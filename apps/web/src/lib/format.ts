@@ -16,13 +16,14 @@ export function resolveIntlLocale(locale?: string): string {
 /**
  * Parse a money input (string | bigint | integer/decimal) into exact minor-unit
  * parts without binary floating-point drift.
- * - VND: 0 decimal places (integer dong)
+ * - VND: integer dong by default, optional hundredths for sourcing estimates
  * - CNY: 2 decimal places for money, up to 4 for quoted unit prices
  */
 export function parseMoneyExact(
   raw: string | number | bigint,
   currency: Currency | 'VND' | 'CNY' | 'USD',
   cnyScale: 2 | 4 = 2,
+  vndScale: 0 | 2 = 0,
 ): { negative: boolean; whole: bigint; fraction: string } {
   const cleaned = String(raw).trim().replace(/,/g, '');
   if (!cleaned || !/^-?\d+(\.\d+)?$/.test(cleaned)) {
@@ -32,12 +33,14 @@ export function parseMoneyExact(
   const unsigned = negative ? cleaned.slice(1) : cleaned;
   const [wholePart = '0', fracPart = ''] = unsigned.split('.');
 
-  if (String(currency) === 'VND') {
+  if (String(currency) === 'VND' && !vndScale) {
     const roundedWhole = BigInt(wholePart);
     return { negative, whole: roundedWhole, fraction: '' };
   }
 
-  const trimmedFrac = fracPart.slice(0, cnyScale).replace(/0+$/, '');
+  const trimmedFrac = fracPart
+    .slice(0, String(currency) === 'VND' ? vndScale : cnyScale)
+    .replace(/0+$/, '');
   return { negative, whole: BigInt(wholePart), fraction: trimmedFrac };
 }
 
@@ -50,12 +53,13 @@ export function formatMoney(
   currency: Currency | 'VND' | 'CNY' | 'USD' = Currency.VND,
   locale: string = 'vi',
   cnyScale: 2 | 4 = 2,
+  vndScale: 0 | 2 = 0,
 ): string {
   if (amount === null || amount === undefined || amount === '') {
     return currency === 'USD' ? '0 USD' : currency === 'CNY' ? '0 CNY' : '0 ₫';
   }
   const intlLocale = resolveIntlLocale(locale);
-  const { negative, whole, fraction } = parseMoneyExact(amount, currency, cnyScale);
+  const { negative, whole, fraction } = parseMoneyExact(amount, currency, cnyScale, vndScale);
   const groupedWhole = new Intl.NumberFormat(intlLocale, {
     maximumFractionDigits: 0,
   }).format(whole);

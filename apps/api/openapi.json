@@ -11575,7 +11575,7 @@
     "/staff/vn-intake/{requestId}/proposals": {
       "post": {
         "operationId": "VnIntakeController_publish",
-        "summary": "Gửi các phương án đã duyệt cho chủ phiếu (reviewed phải là true)",
+        "summary": "Gửi phương án đã duyệt cho chủ phiếu (reviewed và terms.confirmed phải là true)",
         "parameters": [
           {
             "name": "requestId",

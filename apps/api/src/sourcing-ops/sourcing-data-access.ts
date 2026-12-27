@@ -255,6 +255,7 @@ export const BUYER_OPTION_PROPOSAL_SELECT = Prisma.validator<Prisma.SourcingOpti
     leadTimeDays: true,
     warrantyTerms: true,
     deliveryConditions: true,
+    paymentTerms: true,
     specMatchStatus: true,
     specComparisonRows: true,
     anonymizedSupplierSummary: true,

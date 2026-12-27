@@ -16,6 +16,15 @@ const option = {
   quoteId: 'q',
   priceCny: '1.2345',
   exchangeRate: '3500',
+  terms: {
+    confirmed: true,
+    moq: 1,
+    leadTimeDays: 15,
+    incoterms: 'FOB',
+    deliveryConditions: 'Giao tại cảng',
+    paymentTerms: 'Thanh toán khi nhận hàng',
+    warrantyTerms: '12 tháng',
+  } as const,
   notes: '',
   specs: [{ key: 'spec_1', offered: '12' }],
 };

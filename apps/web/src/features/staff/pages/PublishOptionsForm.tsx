@@ -1,21 +1,20 @@
 ﻿import type { CnManualReview } from '@cvc/shared';
 import type { CnFulfillment } from '@cvc/shared';
-import { type CnPreliminaryPayment, isCnQuotePrice } from '@cvc/shared';
+import { type CnPreliminaryPayment, vnUnitPrice } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 
 import { AsyncStateView, Button, Card, CardHeader, Notice, useToast } from '@/components/ui';
 import type { PublishedSourcingOption } from '@/features/buyer/api';
 import { OptionsComparison } from '@/features/buyer/components/PublishedOptionsTable';
-import { apiDownloadBlob, apiRequest } from '@/lib/api-client';
+import { ApiClientError, apiDownloadBlob, apiRequest } from '@/lib/api-client';
 import { uploadPlatformFile } from '@/lib/files-upload';
-import { formatDateTime, formatMoney } from '@/lib/format';
+import { formatDateTime } from '@/lib/format';
 
 import type { VnIntakeDetailResponse } from '../vn-intake-api';
 import { CnFulfillmentSummary } from './CnFulfillmentPanel';
-import { CnTermsSummary } from './CnTerms';
 import { CnReviewSummary } from './CnVerification';
 import { HandoffRevision } from './HandoffRevision';
 import { QuoteSource } from './QuoteSource';
@@ -25,6 +24,7 @@ import {
   offerState,
   VnOfferComparison,
 } from './VnOfferComparison';
+import { type Pricing, type PricingEditor, VnPricing } from './VnPricing';
 export interface Candidate {
   supplierKey?: string;
   sentToBuyer?: boolean;
@@ -65,29 +65,19 @@ function suggestedSpec(q: Candidate, label: string, requested?: string) {
     -1;
   return index < 0 ? requested : (q.comparison?.preview.specs[index] ?? '');
 }
-type Draft = {
+type Draft = Pricing & {
   quoteId: string;
-  priceCny: string;
-  exchangeRate: string;
-  notes: string;
   specs: Array<{ key: string; offered: string }>;
 };
-
-// Mirror the API's decimal multiplication and half-up rounding to two VND decimals.
-function priceVnd(price: string, rate: string) {
-  function scaled(value: string, places: number) {
-    const [whole, fraction = ''] = value.split('.');
-    return BigInt(whole + fraction.padEnd(places, '0'));
-  }
-  const cents = (scaled(price, 4) * scaled(rate, 2) + 5000n) / 10000n;
-  return String(cents / 100n) + '.' + String(cents % 100n).padStart(2, '0');
-}
 
 export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse }) {
   const { t, i18n } = useTranslation();
   const { pushToast } = useToast();
   const client = useQueryClient();
   const request = detail.customerOriginal;
+  const quantity = request.quantityUndetermined ? null : request.quantity;
+  const editors = useRef(new Map<string, PricingEditor>());
+  const validating = useRef(false);
   const readOnly = detail.intakeSheet.status === 'PROPOSALS_PUBLISHED';
   const base = `/api/v1/staff/vn-intake/${encodeURIComponent(request.requestId)}`;
   const candidates = useQuery({
@@ -160,6 +150,25 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
       );
       return apiRequest(base + '/proposals', { method: 'POST', body: { options, reviewed: true } });
     },
+    onError: (err, drafts) => {
+      if (!(err instanceof ApiClientError) || err.code !== 'PROPOSAL_PRIVATE_DATA') return;
+      const details = err.details;
+      if (
+        !details ||
+        typeof details !== 'object' ||
+        !('index' in details) ||
+        typeof details.index !== 'number' ||
+        !('field' in details) ||
+        typeof details.field !== 'string' ||
+        details.field === 'specs'
+      )
+        return;
+      const id = drafts[details.index]?.quoteId;
+      if (!id) return;
+      setReview(null);
+      open(id);
+      editors.current.get(id)?.rejectPrivate(details.field);
+    },
     onSuccess: () => {
       pushToast(
         t('buyer.rfq.optionsSent') +
@@ -171,7 +180,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
   const specs = request.structuredSpecs.filter(
     (s) => (s.label || s.name)?.trim() && s.value?.trim(),
   );
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (readOnly || review || publish.isPending || publish.isSuccess) return;
     setError('');
@@ -185,27 +194,27 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
       setError(t('vnCompare.stale'));
       return;
     }
-    const options = selected.map((id) => ({
-      quoteId: id,
-      priceCny: read(id + '-price'),
-      exchangeRate: read(id + '-rate'),
-      notes: read(id + '-notes'),
-      specs: specs.map((_, i) => ({
-        key: 'spec_' + (i + 1),
-        offered: read(id + '-spec-' + i),
-      })),
-    }));
-    if (
-      !options.length ||
-      options.some(
-        (o) =>
-          !isCnQuotePrice(o.priceCny) ||
-          !/^\d{1,10}(?:\.\d{1,2})?$/.test(o.exchangeRate) ||
-          !/[1-9]/.test(o.exchangeRate),
-      )
-    ) {
-      setError(t('buyer.rfq.checkAmounts'));
-      return;
+    if (!selected.length || validating.current) return;
+    validating.current = true;
+    const options: Draft[] = [];
+    try {
+      for (const id of selected) {
+        const pricing = await editors.current.get(id)?.validate();
+        if (!pricing) {
+          open(id);
+          return;
+        }
+        options.push({
+          quoteId: id,
+          ...pricing,
+          specs: specs.map((_, i) => ({
+            key: 'spec_' + (i + 1),
+            offered: read(id + '-spec-' + i),
+          })),
+        });
+      }
+    } finally {
+      validating.current = false;
     }
     const preview: PublishedSourcingOption[] = options.map((draft, index) => {
       const q = candidates.data!.find((c) => c.id === draft.quoteId)!;
@@ -214,11 +223,8 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
         status: 'DRAFT',
         optionLabel: t('cnSourcing.optionCardHeading', { index: index + 1 }),
         displayUnitPriceCny: draft.priceCny,
-        displayUnitPriceVnd: priceVnd(draft.priceCny, draft.exchangeRate),
-        moq: q.moq,
-        incoterms: q.incoterms,
-        leadTimeDays: q.leadTimeDays,
-        warrantyTerms: q.warrantyTerms,
+        displayUnitPriceVnd: vnUnitPrice(draft.priceCny, draft.exchangeRate)!,
+        ...draft.terms,
         cvcAdvisorNotes: draft.notes,
         anonymizedSupplierSummary: q.anonymizedSupplierSummary,
         specComparisonRows: specs.map((s, i) => ({
@@ -291,9 +297,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                     }}
                   />
                 )}{' '}
-                {q.comparison?.preview.name && q.comparison.preview.name + ' · '}
-                {t('buyer.rfq.internalCost')} {formatMoney(q.unitPriceCny, 'CNY', i18n.language, 4)}{' '}
-                · {q.quantity} {q.unit} · MOQ {q.moq} · {q.incoterms}
+                {q.comparison?.preview.name} · {q.quantity} {q.unit} · MOQ {q.moq} · {q.incoterms}
               </label>
               <div hidden={active !== q.id} id={'offer-' + q.id} className="min-w-0 space-y-3">
                 <VnOfferComparison detail={detail} q={q}>
@@ -317,7 +321,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                       )}
                     </div>
                   )}
-                  <CnTermsSummary quote={q} />
+
                   <CnFulfillmentSummary value={q.fulfillment} />
                   <CnReviewSummary review={q.manualReview} />
                   {q.identityReviewRequired && (
@@ -381,29 +385,19 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                   <p>{[q.warrantyTerms, q.specDiffNotes].filter(Boolean).join(' · ')}</p>
                 </VnOfferComparison>
               </div>
+              <VnPricing
+                ref={(editor) => {
+                  if (editor) editors.current.set(q.id, editor);
+                  else editors.current.delete(q.id);
+                }}
+                quote={q}
+                quantity={quantity}
+                selected={selected.includes(q.id)}
+                active={active === q.id}
+                readOnly={readOnly}
+              />
               {selected.includes(q.id) && (
                 <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 [&_label]:min-w-0 [&_input]:mt-1 [&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:bg-surface [&_input]:p-2">
-                  <label>
-                    {t('buyer.rfq.buyerPrice')} (CNY){' '}
-                    <input
-                      name={q.id + '-price'}
-                      required
-                      type="number"
-                      step="0.0001"
-                      min="0.0001"
-                    />
-                  </label>
-                  <label>
-                    VND / CNY{' '}
-                    <input
-                      name={q.id + '-rate'}
-                      required
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      defaultValue={q.exchangeRateVnd ?? ''}
-                    />
-                  </label>
                   <label>
                     {t('buyer.rfq.proposalMedia')}{' '}
                     <input
@@ -425,14 +419,6 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                       />
                     </label>
                   ))}
-                  <label>
-                    {t('buyer.rfq.advice')}{' '}
-                    <textarea
-                      className="mt-1 w-full rounded-md border border-line bg-surface p-2"
-                      name={q.id + '-notes'}
-                      maxLength={2000}
-                    />
-                  </label>
                 </div>
               )}
             </fieldset>
@@ -453,7 +439,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
               {t('buyer.rfq.reviewReminder')}
             </Notice>
             <OptionsComparison
-              quantity={request.quantity}
+              quantity={quantity}
               options={review.preview}
               fileNames={Object.fromEntries(
                 Object.entries(files).map(([id, list]) => [id, list.map((file) => file.name)]),

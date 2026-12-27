@@ -117,7 +117,9 @@ export class VnIntakeController {
 
   @RequireWarehouse('costs')
   @Post(':requestId/proposals')
-  @ApiOperation({ summary: 'Gửi các phương án đã duyệt cho chủ phiếu (reviewed phải là true)' })
+  @ApiOperation({
+    summary: 'Gửi phương án đã duyệt cho chủ phiếu (reviewed và terms.confirmed phải là true)',
+  })
   publish(
     @CurrentUser() user: AccessPayload,
     @Param('requestId') requestId: string,

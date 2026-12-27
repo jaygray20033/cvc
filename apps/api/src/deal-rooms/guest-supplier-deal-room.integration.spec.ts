@@ -1,3 +1,4 @@
+import { reviewedTerms } from '../sourcing-ops/sourcing-integration-fixture';
 import {
   createSourcingFixture,
   describeSourcingDb,
@@ -24,7 +25,14 @@ describeSourcingDb('H7 guest supplier session', () => {
           .send({
             reviewed: true,
             options: [
-              { quoteId: quote.id, priceCny: '15', exchangeRate: '3500', notes: '', specs: [] },
+              {
+                quoteId: quote.id,
+                priceCny: '15',
+                exchangeRate: '3500',
+                terms: reviewedTerms,
+                notes: '',
+                specs: [],
+              },
             ],
           })
           .expect(201);

@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 
+import { reviewedTerms } from './sourcing-integration-fixture';
 import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
 
 describeSourcingDb('I3.2 warehouse reports', () => {
@@ -42,7 +43,14 @@ describeSourcingDb('I3.2 warehouse reports', () => {
         .send({
           reviewed: true,
           options: [
-            { quoteId: quote.id, priceCny: '15', exchangeRate: '3500', notes: '', specs: [] },
+            {
+              quoteId: quote.id,
+              priceCny: '15',
+              exchangeRate: '3500',
+              terms: reviewedTerms,
+              notes: '',
+              specs: [],
+            },
           ],
         })
         .expect(201);

@@ -12,6 +12,16 @@ import { PrismaService } from '../prisma/prisma.service';
 
 export const describeSourcingDb = process.env.RUN_DB_TESTS === '1' ? describe : describe.skip;
 
+export const reviewedTerms = {
+  confirmed: true,
+  moq: 1,
+  leadTimeDays: 15,
+  incoterms: 'FOB',
+  deliveryConditions: 'Giao tại cảng',
+  paymentTerms: 'Thanh toán khi nhận hàng',
+  warrantyTerms: '12 tháng',
+} as const;
+
 export const fullChecklist = {
   hasClearProductAndCategory: true,
   hasSufficientSpecsOrSample: true,

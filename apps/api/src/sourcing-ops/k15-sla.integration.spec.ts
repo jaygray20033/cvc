@@ -1,3 +1,4 @@
+import { reviewedTerms } from './sourcing-integration-fixture';
 import {
   createSourcingFixture,
   describeSourcingDb,
@@ -44,6 +45,7 @@ describeSourcingDb('K1.5 SLA', () => {
               quoteId: quote.id,
               priceCny: '18',
               exchangeRate: '3500',
+              terms: reviewedTerms,
               notes: 'Giao hàng theo mẫu',
               specs: [],
               mediaFileIds: [],

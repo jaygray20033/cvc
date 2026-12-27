@@ -8,8 +8,10 @@ import {
   isIntakeChecklistComplete,
   type NormalizedBilingualSpec,
   normalizeIntakeChecklist,
+  quoteTotal,
   type SourcingIntakeStatusCode,
   sourcingIntakeTransition,
+  vnUnitPrice,
 } from '@cvc/shared';
 import {
   ConflictException,
@@ -1340,6 +1342,7 @@ export class VnIntakeService {
   }
 
   async publishOptions(actor: AccessPayload, requestId: string, input: PublishOptionsInput) {
+    if (actor.role !== 'sales') throw new ForbiddenException();
     const ctx = await this.requireVnActorContext(actor);
 
     const deliver = await this.prisma
@@ -1353,12 +1356,15 @@ export class VnIntakeService {
                 buyerId: true,
                 requestNo: true,
                 title: true,
+                quantity: true,
+                quantityUndetermined: true,
                 structuredSpecs: true,
               },
             },
           },
         });
         this.assertCanMutateSheet(ctx, actor.sub, sheet);
+        const demand = sheet.request.quantityUndetermined ? null : (sheet.request.quantity ?? null);
         const publishedAt = new Date();
         const firstAt = sheet.proposalsPublishedAt ?? publishedAt;
         const transition = sourcingIntakeTransition(sheet.status, 'PROPOSALS_PUBLISHED', {
@@ -1398,21 +1404,32 @@ export class VnIntakeService {
         const allSecrets = quotes.flatMap(supplierSecrets);
         for (const [index, option] of input.options.entries()) {
           const quote = quotes.find((q) => q.id === option.quoteId)!;
-          if (
-            [option.notes, ...option.specs.map((s) => s.offered)].some(
-              (value) => value && !proposalText(value, allSecrets),
-            )
-          )
+          const privateField = Object.entries({
+            deliveryConditions: option.terms.deliveryConditions,
+            paymentTerms: option.terms.paymentTerms,
+            warrantyTerms: option.terms.warrantyTerms,
+            notes: option.notes,
+          }).find(([, value]) => value && !proposalText(value, allSecrets))?.[0];
+          if (privateField || option.specs.some((s) => !proposalText(s.offered, allSecrets)))
             throw new UnprocessableEntityException({
               code: 'PROPOSAL_PRIVATE_DATA',
+              details: { index, field: privateField ?? 'specs' },
               message:
                 'Hãy bỏ tên NCC, thông tin liên hệ và dữ liệu nội bộ khỏi nội dung gửi khách.',
             });
           const price = new Prisma.Decimal(option.priceCny);
           const rate = new Prisma.Decimal(option.exchangeRate);
-          const displayVnd = price.mul(rate).toDecimalPlaces(2);
-          if (displayVnd.gte('10000000000000000'))
-            throw new UnprocessableEntityException('Price exceeds limit');
+          const terms = option.terms;
+          const unit = vnUnitPrice(option.priceCny, option.exchangeRate);
+          if (!unit || (demand !== null && terms.moq > demand))
+            throw new UnprocessableEntityException({
+              code: 'INVALID_PROPOSAL_TERMS',
+              message: !unit
+                ? 'Đơn giá quy đổi ngoài phạm vi.'
+                : 'MOQ vượt số lượng khách yêu cầu.',
+              details: { index, field: !unit ? 'priceCny' : 'terms.moq' },
+            });
+          const displayVnd = new Prisma.Decimal(unit);
           if (option.specs.length !== specs.length)
             throw new UnprocessableEntityException('Review all requested specifications');
           const rows = specs.map((spec) => {
@@ -1455,11 +1472,13 @@ export class VnIntakeService {
               displayUnitPriceCny: price,
               displayUnitPriceVnd: displayVnd,
               exchangeRateUsed: rate,
-              moq: quote.moq,
-              incoterms: quote.incoterms,
+              moq: terms.moq,
+              incoterms: terms.incoterms,
               taxIncluded: quote.taxIncluded,
-              leadTimeDays: quote.leadTimeDays,
-              warrantyTerms: proposalText(quote.warrantyTerms, allSecrets),
+              leadTimeDays: terms.leadTimeDays,
+              warrantyTerms: terms.warrantyTerms,
+              deliveryConditions: terms.deliveryConditions,
+              paymentTerms: terms.paymentTerms,
               specMatchStatus: quote.specMatchStatus,
               specComparisonRows: rows,
               mediaFileIds,
@@ -1481,7 +1500,7 @@ export class VnIntakeService {
             priceCny: price,
             exchangeRateVnd: rate,
             unitPriceVnd: displayVnd,
-            fields: option,
+            fields: { ...option, demand, totalVnd: quoteTotal(unit, demand, 2) },
           });
         }
         await recordBatch(tx, requestId, actor.sub, 'BUYER', members);

@@ -1,3 +1,4 @@
+import { reviewedTerms } from './sourcing-integration-fixture';
 import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
 describeSourcingDb('K5.11 handoff revisions', () => {
   it('links a warranty reply, retains prices and publications, and serializes proactive revisions', async () => {
@@ -61,7 +62,16 @@ describeSourcingDb('K5.11 handoff revisions', () => {
           .set(f.vn.auth)
           .send({
             reviewed: true,
-            options: [{ quoteId, priceCny: '15', exchangeRate: '3500', notes: '', specs: [] }],
+            options: [
+              {
+                quoteId,
+                priceCny: '15',
+                exchangeRate: '3500',
+                terms: reviewedTerms,
+                notes: '',
+                specs: [],
+              },
+            ],
           });
       await publish(a.id).expect(409);
       const fix = {

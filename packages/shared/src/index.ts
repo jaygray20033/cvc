@@ -77,4 +77,5 @@ export * from './sourcing-lifecycle';
 export * from './sourcing-ops';
 export * from './sourcing-request-form';
 export * from './vietqr';
+export * from './vn-pricing';
 export * from './withdrawal-state-machine';

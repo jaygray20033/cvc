@@ -1,3 +1,4 @@
+import { reviewedTerms } from './sourcing-integration-fixture';
 import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
 
 describeSourcingDb('H7 warehouse quotes and public data', () => {
@@ -223,7 +224,14 @@ describeSourcingDb('H7 warehouse quotes and public data', () => {
         .send({
           reviewed: true,
           options: [
-            { quoteId: history[1].id, priceCny: '15', exchangeRate: '3500', notes: '', specs: [] },
+            {
+              quoteId: history[1].id,
+              priceCny: '15',
+              exchangeRate: '3500',
+              terms: reviewedTerms,
+              notes: '',
+              specs: [],
+            },
           ],
         })
         .expect(201);

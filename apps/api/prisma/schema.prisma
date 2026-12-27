@@ -5456,6 +5456,7 @@ model SourcingOptionProposal {
   leadTimeDays              Int?
   warrantyTerms             String?                @db.VarChar(300)
   deliveryConditions        String?                @db.VarChar(500)
+  paymentTerms              String?                @db.VarChar(500)
   specMatchStatus           SpecMatchStatus        @default(EXACT_MATCH)
   specComparisonRows        Json?
   // Curated factory summary with zero direct contact / WeChat / 1688 URLs.

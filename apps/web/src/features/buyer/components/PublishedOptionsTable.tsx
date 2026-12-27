@@ -1,4 +1,4 @@
-import { Currency } from '@cvc/shared';
+import { Currency, quoteTotal } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -107,19 +107,29 @@ export function OptionsComparison({
       ],
       [
         t('buyer.rfq.estimatedVnd'),
-        (o) => formatMoney(o.displayUnitPriceVnd, Currency.VND, i18n.language),
+        (o) => formatMoney(o.displayUnitPriceVnd, Currency.VND, i18n.language, 2, 2),
       ],
-      [
-        t('buyer.rfq.goodsTotal'),
-        (o) => {
-          if (quantity == null) return null;
-          const [whole, fraction = ''] = o.displayUnitPriceVnd.split('.');
-          const cents = BigInt(whole + fraction.padEnd(2, '0')) * BigInt(quantity);
-          return ((cents + 50n) / 100n).toLocaleString(i18n.language);
-        },
-      ],
+      ...(quantity == null
+        ? []
+        : [
+            [
+              t('buyer.rfq.goodsTotal'),
+              (o: PublishedSourcingOption) =>
+                formatMoney(
+                  quoteTotal(o.displayUnitPriceVnd, quantity, 2),
+                  Currency.VND,
+                  i18n.language,
+                  2,
+                  2,
+                ),
+            ] as [string, (o: PublishedSourcingOption) => string],
+          ]),
       [t('buyer.rfq.colMoq'), (o) => o.moq],
-      [t('buyer.rfq.colTerms'), (o) => o.incoterms],
+      [
+        t('buyer.rfq.colTerms'),
+        (o) => [o.incoterms, o.deliveryConditions].filter(Boolean).join(' · '),
+      ],
+      [t('vnPrice.paymentTerms'), (o) => o.paymentTerms],
       [t('buyer.rfq.colLeadTime'), (o) => o.leadTimeDays],
       [t('buyer.rfq.warranty'), (o) => o.warrantyTerms],
       [t('buyer.rfq.province'), (o) => o.anonymizedSupplierSummary?.province],

@@ -304,9 +304,15 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
       const option = staff.locator('fieldset').filter({ hasText: name });
       await expect(option).toContainText(index === 0 ? '1688.com' : 'Alibaba.com');
       await expect(option).toContainText('internal-' + key + '-' + index);
-      await option.getByRole('checkbox').check();
+      await option.getByRole('checkbox').first().check();
       await option.getByLabel(/Đơn giá gửi khách/).fill(index === 0 ? '100' : '102');
       await option.getByLabel('VND / CNY').fill('3500');
+      await option.getByLabel('Điều kiện giao hàng', { exact: true }).fill('Giao tại cảng');
+      await option
+        .getByLabel('Điều kiện thanh toán', { exact: true })
+        .fill('Thanh toán khi nhận hàng');
+      await option.getByLabel('Bảo hành', { exact: true }).fill('12 tháng');
+      await option.getByLabel('Đã duyệt giá và điều kiện gửi khách').check();
       if (index === 1) {
         await option.locator('input[name$="-spec-0"]').fill('AC110V');
       }

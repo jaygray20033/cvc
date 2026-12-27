@@ -1,3 +1,4 @@
+import { reviewedTerms } from './sourcing-integration-fixture';
 import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
 
 describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
@@ -98,6 +99,7 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
         quoteId: rows.find((q) => q.sourceChannel === source)!.id,
         priceCny: i ? '18' : '16',
         exchangeRate: '3500',
+        terms: reviewedTerms,
         specs: [],
         notes: 'Giao hàng theo mẫu',
         mediaFileIds: i ? [] : [catalogue],
@@ -177,7 +179,7 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
           optionCode: '01',
           displayUnitPriceVnd: '56000',
           mediaFileIds: [catalogue],
-          warrantyTerms: null,
+          warrantyTerms: reviewedTerms.warrantyTerms,
           anonymizedSupplierSummary: {
             province: '广东',
             establishedYear: 2014,
