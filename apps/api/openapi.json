@@ -11169,6 +11169,7 @@
     "/staff/sourcing-thread/{taskId}/handoff": {
       "post": {
         "operationId": "ThreadController_handoff",
+        "summary": "Yêu cầu hoặc xác nhận bản sửa của NCC theo revisionId, kèm các dòng additional nếu có",
         "parameters": [
           {
             "name": "taskId",

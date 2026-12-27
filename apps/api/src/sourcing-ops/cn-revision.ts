@@ -9,8 +9,8 @@ import { UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
-import { checkProductFiles, hasWarehouseEvidence,offeredSchema } from './cn-product';
-import { cnSupplierOptionSubmissionSchema } from './cn-sourcing.dto';
+import { checkProductFiles, hasWarehouseEvidence, offeredSchema } from './cn-product';
+import { cnSupplierOptionSubmissionSchema, tieredCnyPriceItemSchema } from './cn-sourcing.dto';
 import { bindBatchFiles } from './rfq-file-review';
 import { staleWrite } from './sourcing-write';
 
@@ -20,35 +20,57 @@ const base = {
   field,
   reason: z.string().trim().min(2).max(1000),
 };
+const extraSpec = z.object({
+  name: z.string().trim().min(1).max(120),
+  value: z.string().trim().min(1).max(1000),
+});
+const editRow = z
+  .object({
+    field,
+    value: z.string().trim().min(1).max(2000),
+    specName: extraSpec.shape.name.optional(),
+    specIndex: z.number().int().min(0).max(49).optional(),
+    removeId: z.string().cuid().optional(),
+    file: z
+      .object({
+        id: z.string().cuid(),
+        group: z.enum(CN_PRODUCT_GROUPS),
+        name: z.string().trim().min(1).max(255),
+        replaceId: z.string().cuid().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+function validRow(row: z.infer<typeof editRow>) {
+  const { field, file, removeId, specName, specIndex, value } = row;
+  if (field === 'productFiles')
+    return (
+      !specName &&
+      specIndex === undefined &&
+      !!file !== !!removeId &&
+      value === (file?.id ?? removeId)
+    );
+  if (file || removeId) return false;
+  return field === 'productSpec'
+    ? value.length <= 1000 && !!specName !== (specIndex !== undefined)
+    : !specName && specIndex === undefined;
+}
 export const revisionAction = z
   .discriminatedUnion('action', [
     z.object({ ...base, action: z.literal('request') }).strict(),
-    z
-      .object({
-        ...base,
-        action: z.literal('confirm'),
-        issueId: z.string().min(1).max(40).optional(),
-        value: z.string().trim().min(1).max(2000),
-        checked: z.array(z.enum(CN_VERIFICATIONS)).min(1).max(2),
-        confirmed: z.literal(true),
-        file: z
-          .object({
-            id: z.string().cuid(),
-            group: z.enum(CN_PRODUCT_GROUPS),
-            name: z.string().trim().min(1).max(255),
-            replaceId: z.string().cuid().optional(),
-          })
-          .strict()
-          .optional(),
-      })
-      .strict(),
+    editRow.extend({
+      ...base,
+      action: z.literal('confirm'),
+      issueId: z.string().min(1).max(40).optional(),
+      checked: z.array(z.enum(CN_VERIFICATIONS)).min(1).max(CN_VERIFICATIONS.length),
+      confirmed: z.literal(true),
+      additional: z.array(editRow).max(89).optional(),
+    }),
   ])
   .refine(
     (input) =>
-      input.action === 'request' ||
-      (input.field === 'productFiles'
-        ? !!input.file && input.value === input.file.id
-        : !input.file),
+      input.action === 'request' || (validRow(input) && (input.additional ?? []).every(validRow)),
   );
 export type RevisionAction = z.infer<typeof revisionAction>;
 export const currentQuote: Prisma.WarehouseQuoteHistoryWhereInput = {
@@ -84,6 +106,7 @@ const change = z.object({
   before: z.string(),
   after: z.string(),
   fileId: z.string().optional(),
+  label: z.string().optional(),
 });
 export function revisionInfo(
   row?: Prisma.SourcingRevisionGetPayload<{ select: typeof revisionSelect }>,
@@ -98,8 +121,12 @@ export function revisionInfo(
     pending: issue
       ? { id: issue.id, field: field.parse(issue.field), reason: issue.question.body }
       : null,
+    extraSpecs: z
+      .object({ extraSpecs: z.array(extraSpec).optional() })
+      .safeParse(row.option.revisions[0]?.fields).data?.extraSpecs,
     history: row.option.revisions.map((r) => ({
       ...z.object({ change }).parse(r.fields).change,
+      changes: z.object({ changes: z.array(change).optional() }).parse(r.fields).changes,
       version: r.version,
       reason: r.reason ?? '',
       question: r.corrections[0]?.question.body ?? null,
@@ -164,54 +191,110 @@ export async function updateHandoff(
     })
   )
     staleWrite();
+  const edits = [input, ...(input.additional ?? [])];
+  const required = new Set(edits.flatMap((row) => CN_RECHECK[row.field]));
   if (
-    !CN_RECHECK[input.field].every((k) => input.checked.includes(k)) ||
-    input.checked.length !== CN_RECHECK[input.field].length
+    required.size !== input.checked.length ||
+    [...required].some((k) => !input.checked.includes(k))
   )
     throw new UnprocessableEntityException();
   const fields = z.record(z.unknown()).parse(prior.fields);
-  const key = input.field;
-  const numeric = ['leadTimeDays', 'quantity', 'moq'].includes(key);
-  if (numeric && !/^[1-9]\d*$/.test(input.value)) throw new UnprocessableEntityException();
-  const value = numeric ? Number(input.value) : input.value;
-
+  const product = offeredSchema.safeParse(fields.product).data;
+  const originalFiles = product?.files.slice() ?? [];
+  const extras = z.array(extraSpec).parse(fields.extraSpecs ?? []);
+  const changes: z.infer<typeof change>[] = [];
+  const touched = new Set<string>();
+  const patch: Record<string, Prisma.InputJsonValue> = {};
+  const fresh: NonNullable<typeof product>['files'] = [];
+  function touch(id: string) {
+    if (touched.has(id)) throw new UnprocessableEntityException();
+    touched.add(id);
+  }
+  for (const row of edits) {
+    const { field: key, value, file, removeId, specName, specIndex } = row;
+    if (key === 'productFiles') {
+      if (!product) throw new UnprocessableEntityException();
+      const target = removeId ?? file?.replaceId;
+      const old = originalFiles.find((f) => f.id === target);
+      if (target && !old) throw new UnprocessableEntityException();
+      if (old) touch('old:' + old.id);
+      if (file) {
+        if (originalFiles.some((f) => f.id === file.id)) throw new UnprocessableEntityException();
+        touch('new:' + file.id);
+        const next = { id: file.id, group: file.group, name: file.name };
+        fresh.push(next);
+        if (old) product.files = product.files.map((f) => (f.id === target ? next : f));
+        else product.files.push(next);
+      } else product.files = product.files.filter((f) => f.id !== target);
+      changes.push({ field: key, before: old?.name ?? '', after: file?.name ?? '', fileId: value });
+      continue;
+    }
+    if (key === 'productSpec') {
+      if (!product) throw new UnprocessableEntityException();
+      if (specIndex !== undefined) {
+        touch('row:' + specIndex);
+        const before = product.values[specIndex];
+        if (before === undefined || before === value) throw new UnprocessableEntityException();
+        product.values[specIndex] = value;
+        changes.push({ field: key, label: '#' + (specIndex + 1), before, after: value });
+      } else if (specName) {
+        const norm = (v: string) => v.normalize('NFKC').toLowerCase();
+        touch('spec:' + norm(specName));
+        const existing = extras.find((s) => norm(s.name) === norm(specName));
+        if (existing?.value === value) throw new UnprocessableEntityException();
+        changes.push({ field: key, label: specName, before: existing?.value ?? '', after: value });
+        if (existing) existing.value = value;
+        else extras.push({ name: specName, value });
+        if (extras.length > 50) throw new UnprocessableEntityException();
+        patch.extraSpecs = extras;
+      }
+      continue;
+    }
+    touch(key);
+    const numeric = ['leadTimeDays', 'quantity', 'moq'].includes(key);
+    if (numeric && !/^[1-9]\d*$/.test(value)) throw new UnprocessableEntityException();
+    const before = String(fields[key] ?? '');
+    if (before === value) throw new UnprocessableEntityException();
+    patch[key] = numeric ? Number(value) : value;
+    changes.push({ field: key, before, after: value });
+  }
   let offeredProduct = quote.offeredProduct ?? undefined;
-  let patch: Prisma.InputJsonObject = { [key]: value };
-  let before = String(fields[key] ?? '');
-  let after = input.value;
-  if (input.file) {
-    const { replaceId, ...file } = input.file;
-    const parsedProduct = offeredSchema.safeParse(fields.product);
-    if (!parsedProduct.success) throw new UnprocessableEntityException();
-    const product = parsedProduct.data;
-    const old = product.files.find((f) => f.id === replaceId);
+  if (product && edits.some((r) => r.field === 'productFiles' || r.field === 'productSpec')) {
+    if (!offeredProduct || typeof offeredProduct !== 'object' || Array.isArray(offeredProduct))
+      staleWrite();
+    patch.product = product;
+    offeredProduct = { ...offeredProduct, ...product };
+  }
+  if (fresh.length && product) {
     if (
-      (replaceId && !old) ||
-      product.files.some((f) => f.id === file.id) ||
-      (await hasWarehouseEvidence(tx, [file.id]))
+      await hasWarehouseEvidence(
+        tx,
+        fresh.map((f) => f.id),
+      )
     )
       throw new UnprocessableEntityException();
     await checkProductFiles(tx, actorId, [
-      { product: { ...product, files: [file] }, quoteAttachmentFileIds: [] },
+      {
+        product: { ...product, files: fresh },
+        quoteAttachmentFileIds: z.array(z.string()).parse(quote.quoteAttachmentFileIds ?? []),
+      },
     ]);
-    const files = old
-      ? product.files.map((f) => (f.id === replaceId ? file : f))
-      : [...product.files, file];
-    patch = { product: { ...product, files } };
-    if (!offeredProduct || typeof offeredProduct !== 'object' || Array.isArray(offeredProduct))
-      staleWrite();
-    offeredProduct = { ...offeredProduct, files };
-    before = old?.name ?? '';
-    after = file.name;
+  }
+  if (touched.has('unitPriceCny') && Array.isArray(fields.tieredPrices)) {
+    const qty = Number(patch.quantity ?? quote.quantity);
+    patch.tieredPrices = z
+      .array(tieredCnyPriceItemSchema)
+      .parse(fields.tieredPrices)
+      .map((t) =>
+        t.minQty <= qty && (t.maxQty == null || qty <= t.maxQty)
+          ? { ...t, unitPriceCny: String(patch.unitPriceCny) }
+          : t,
+      );
   }
   const parsed = cnSupplierOptionSubmissionSchema.safeParse({ ...fields, ...patch });
   if (!parsed.success) throw new UnprocessableEntityException(parsed.error.issues);
   const opt = parsed.data;
-
-  if (
-    (!input.file && before === input.value) ||
-    (key === 'unitPriceCny' && quote.unitPriceCny.equals(opt.unitPriceCny))
-  )
+  if (touched.has('unitPriceCny') && quote.unitPriceCny.equals(opt.unitPriceCny))
     throw new UnprocessableEntityException();
   const saved = await tx.warehouseQuoteHistory.create({
     data: {
@@ -231,7 +314,7 @@ export async function updateHandoff(
       unit: opt.unit,
       unitPriceCny: new Prisma.Decimal(opt.unitPriceCny),
       validUntil: new Date(opt.validUntil),
-      tieredPrices: quote.tieredPrices ?? undefined,
+      tieredPrices: patch.tieredPrices ?? quote.tieredPrices ?? undefined,
       moq: opt.moq,
       incoterms: opt.incoterms,
       taxIncluded: opt.taxIncluded,
@@ -266,7 +349,8 @@ export async function updateHandoff(
       fields: {
         ...(prior.fields as Prisma.JsonObject),
         ...patch,
-        change: { field: key, before, after, ...(input.file ? { fileId: input.file.id } : {}) },
+        change: changes[0],
+        changes,
       },
     },
   });

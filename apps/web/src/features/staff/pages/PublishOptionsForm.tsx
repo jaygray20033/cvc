@@ -32,6 +32,7 @@ export interface Candidate {
   reviewFiles?: Material[];
   supplierKey?: string;
   sentToBuyer?: boolean;
+  updatedAfterPublication?: boolean;
   comparison?: OfferComparison;
   handoffRevision?: import('@cvc/shared').CnRevisionInfo | null;
   batch?: { id: string; revision: number; position: number; handoffNotes: string | null } | null;
@@ -248,6 +249,14 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                   <span className="rounded bg-surface-alt px-2 py-1 text-sm">
                     {t('vnCompare.' + offerState(q))}
                   </span>
+                  {q.sentToBuyer && q.handoffRevision?.pending && (
+                    <span>{t('vnCompare.sent')}</span>
+                  )}
+                  {q.updatedAfterPublication && !q.handoffRevision?.pending && (
+                    <strong className="rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-amber-900">
+                      {t('cnRevision.fresh')}
+                    </strong>
+                  )}
                 </div>
                 <button
                   type="button"

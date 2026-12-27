@@ -29,6 +29,7 @@ export const CN_REVISION_FIELDS = [
   'validUntil',
   'specDiffNotes',
   'productFiles',
+  'productSpec',
 ] as const;
 export type CnRevisionField = (typeof CN_REVISION_FIELDS)[number];
 export const CN_RECHECK: Record<CnRevisionField, CnVerification[]> = {
@@ -41,8 +42,17 @@ export const CN_RECHECK: Record<CnRevisionField, CnVerification[]> = {
   validUntil: ['terms'],
   specDiffNotes: ['specs'],
   productFiles: ['specs'],
+  productSpec: ['specs'],
+};
+export type CnRevisionChange = {
+  field: CnRevisionField;
+  before: string;
+  after: string;
+  label?: string;
+  fileId?: string;
 };
 export interface CnRevisionInfo {
+  extraSpecs?: { name: string; value: string }[];
   optionId: string;
   id: string;
   taskId: string;
@@ -54,6 +64,7 @@ export interface CnRevisionInfo {
     before: string;
     after: string;
     fileId?: string;
+    changes?: CnRevisionChange[];
     reason: string;
     question: string | null;
     unitPriceCny: string;

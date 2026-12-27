@@ -48,7 +48,14 @@ export async function approvalReader(db: Db, requestId: string) {
         optionId: true,
         taskId: true,
         option: {
-          select: { revisions: { where: { kind: 'PUBLICATION' }, take: 1, select: { id: true } } },
+          select: {
+            revisions: {
+              where: { kind: 'PUBLICATION' },
+              orderBy: { version: 'desc' },
+              take: 1,
+              select: { quoteId: true },
+            },
+          },
         },
         files: materialLinks,
       },
@@ -117,6 +124,8 @@ export async function approvalReader(db: Db, requestId: string) {
         : null;
     return {
       published: !!source.option?.revisions.length,
+      updatedAfterPublication:
+        !!source.option?.revisions.length && source.option.revisions[0]?.quoteId !== quote.id,
       companyReviewed: parsed.success && parsed.data.companyReviewed === true,
       source,
       position,

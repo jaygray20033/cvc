@@ -13,6 +13,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ApiOperation } from '@nestjs/swagger';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
@@ -300,6 +301,9 @@ export class ThreadController {
   }
 
   @Post('handoff')
+  @ApiOperation({
+    summary: 'Yêu cầu hoặc xác nhận bản sửa của NCC theo revisionId, kèm các dòng additional nếu có',
+  })
   async handoff(
     @CurrentUser() user: AccessPayload,
     @Param('taskId') taskId: string,

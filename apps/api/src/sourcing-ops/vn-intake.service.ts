@@ -1346,6 +1346,7 @@ export class VnIntakeService {
             q.sourceChannel,
             notes,
           ]),
+          updatedAfterPublication: context?.updatedAfterPublication,
           sentToBuyer: !!context?.published || q.optionProposals.length > 0,
           supplierKey: q.warehouseSupplierId,
           handoffRevision: revisionInfo(revision),

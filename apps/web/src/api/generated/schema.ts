@@ -7838,6 +7838,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/staff/sourcing-thread/{taskId}/handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Yêu cầu hoặc xác nhận bản sửa của NCC theo revisionId, kèm các dòng additional nếu có */
+        post: operations["ThreadController_handoff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/staff/sourcing-thread/{taskId}/history": {
         parameters: {
             query?: never;
@@ -19650,6 +19667,25 @@ export interface operations {
         };
     };
     ThreadController_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ThreadController_handoff: {
         parameters: {
             query?: never;
             header?: never;

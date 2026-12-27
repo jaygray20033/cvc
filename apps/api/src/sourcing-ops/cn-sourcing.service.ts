@@ -450,7 +450,12 @@ export class CnSourcingService {
     if (!isLeadOrAdmin && task.acceptedByCnUserId && task.acceptedByCnUserId !== actor.sub)
       throw new ForbiddenException();
     Object.assign(task.intakeSheet, appliedFields(task.flowRevisions?.[0]?.fields));
-    assertNoCustomerPiiInCnPayload(task);
+    // A revision snapshot includes internal supplier fields. Inspect only the projected history.
+    const submitted = task.quoteHistories.map(({ flowRevisions, ...quote }) => ({
+      ...quote,
+      handoffRevision: revisionInfo(flowRevisions?.[0]),
+    }));
+    assertNoCustomerPiiInCnPayload({ ...task, quoteHistories: submitted });
 
     const reQuote = reQuoteFor(task);
     const saved =
@@ -739,8 +744,8 @@ export class CnSourcingService {
             })),
         },
         clarifications: task.clarifications,
-        submittedQuotes: task.quoteHistories.map((q) => ({
-          handoffRevision: revisionInfo(q.flowRevisions?.[0]),
+        submittedQuotes: submitted.map((q) => ({
+          handoffRevision: q.handoffRevision,
           id: q.id,
           quotedAt: q.quotedAt,
           quantity: q.quantity,

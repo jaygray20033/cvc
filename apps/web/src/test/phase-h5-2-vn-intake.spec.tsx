@@ -507,6 +507,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
             ['a', 'b'].map((id) => ({
               id,
               sentToBuyer: scenario === 'append' && id === 'a',
+              updatedAfterPublication: scenario === 'append' && id === 'a',
               approval: {
                 approved: approvals.get(id) ?? null,
                 blocked: null,
@@ -724,6 +725,9 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         const review = await screen.findByRole('button', {
           name: viLocale.buyer.rfq.reviewOptions,
         });
+        const updated = await screen.findByText('Có cập nhật mới');
+        expect(updated).toBeVisible();
+        expect(updated.parentElement).toHaveTextContent('Đã gửi khách');
         await user.click(review);
         expect(await screen.findByRole('table')).toHaveTextContent('Đợt trước');
         await user.click(screen.getByRole('button', { name: 'Gửi thêm 1 phương án' }));
