@@ -2373,7 +2373,7 @@ export class VnIntakeService {
         }
       })
       .catch(mapWriteConflict);
-    publish?.();
+    await publish?.();
 
     await this.audit.log({
       actorId: actor.sub,
@@ -2737,7 +2737,8 @@ export class VnIntakeService {
       throw new NotFoundException('Không tìm thấy nhiệm vụ tìm nguồn Trung Quốc tương ứng.');
     }
 
-    const reply = await this.prisma.$transaction(async (tx) => {
+    const { reply, deliver } = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM sourcing_intake_sheets WHERE requestId=${requestId} FOR UPDATE`;
       if (
         input.replyToId &&
         !(await tx.cnSourcingClarification.findFirst({
@@ -2761,7 +2762,7 @@ export class VnIntakeService {
           data: { resolvedAt: now },
         });
       }
-      return tx.cnSourcingClarification.create({
+      const reply = await tx.cnSourcingClarification.create({
         data: {
           cnTaskId: cnTask.id,
           authorUserId: actor.sub,
@@ -2771,7 +2772,18 @@ export class VnIntakeService {
           resolvedAt: input.markResolved ? now : null,
         },
       });
+
+      const deliver = cnTask.acceptedByCnUserId
+        ? await this.notifications.stage(
+            tx,
+            'sourcing.vn_clarification_replied',
+            cnTask.acceptedByCnUserId,
+            { taskId: cnTask.id, requestNo: sheet.request.requestNo, clarificationId: reply.id },
+          )
+        : null;
+      return { reply, deliver };
     });
+    await deliver?.();
 
     if (
       cnTask.acceptedByCnUserId &&
@@ -2788,22 +2800,6 @@ export class VnIntakeService {
         authorSide: 'VN',
         clarificationId: reply.id,
       });
-      try {
-        await this.notifications.emit(
-          'sourcing.vn_clarification_replied',
-          cnTask.acceptedByCnUserId,
-          {
-            taskId: cnTask.id,
-            requestNo: sheet.request.requestNo,
-            message: input.message,
-          },
-        );
-      } catch (err) {
-        this.logger.warn(
-          { err: err instanceof Error ? err.message : String(err), requestId },
-          'failed to emit sourcing.vn_clarification_replied',
-        );
-      }
     }
 
     return this.getSheetDetail(actor, requestId, now);

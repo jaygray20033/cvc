@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -16,6 +17,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { ActiveSourcingGuard } from './active-sourcing.guard';
 import { RfqTranslationService } from './rfq-translation.service';
 import {
   type AddCustomerContactLogInput,
@@ -51,6 +53,7 @@ import { RequireWarehouse, WarehouseAccessInterceptor } from './warehouse-access
 @UseInterceptors(WarehouseAccessInterceptor)
 @ApiTags('staff-vn-intake')
 @Roles(Role.Admin, Role.Sales)
+@UseGuards(ActiveSourcingGuard)
 @Controller('staff/vn-intake')
 export class VnIntakeController {
   constructor(

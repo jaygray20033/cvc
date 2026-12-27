@@ -49,6 +49,7 @@ import {
 } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthContext';
 import { FilePreview } from '@/features/shared/FilePreview';
+import { useNoticeTarget } from '@/features/shared/useNoticeTarget';
 import type { RfqTranslation } from '@/features/staff/vn-intake-api';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
@@ -761,6 +762,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   // UI state
   const location = useLocation();
   const [tool, setTool] = useState<string | null>(null);
+  const targetClarification = useNoticeTarget('clarification', tool === 'ask');
   const [expanded, setExpanded] = useState(false);
   const [removing, setRemoving] = useState('');
   const cancelRemoval = useCallback(() => setRemoving(''), []);
@@ -772,7 +774,11 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
   };
   useEffect(() => {
     if (new URLSearchParams(location.search).has('handoff')) setTool(null);
-    else if (new URLSearchParams(location.search).has('messageId')) setTool('ask');
+    else if (
+      new URLSearchParams(location.search).has('messageId') ||
+      new URLSearchParams(location.search).has('clarification')
+    )
+      setTool('ask');
   }, [location.key, location.search]);
 
   const [inquiry, setInquiry] = useState<{ source: string; zh: string; vi: string } | null>(null);
@@ -1797,8 +1803,9 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         {task.clarifications.map((cl) => (
                           <li
                             key={cl.id}
+                            {...targetClarification(cl.id)}
                             className={cn(
-                              'rounded-md border p-2.5',
+                              'rounded-md border p-2.5 data-[notice-target]:ring-2 data-[notice-target]:ring-teal',
                               cl.authorSide === 'CN'
                                 ? 'border-teal/40 bg-mint/40'
                                 : 'border-line bg-surface-alt/60',

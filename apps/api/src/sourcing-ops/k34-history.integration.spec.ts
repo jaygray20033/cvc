@@ -72,6 +72,15 @@ describeSourcingDb('K3.4', () => {
         .send({ expectedVersion: await version(), baseRevision: first.id })
         .expect(201);
       const [second, previous] = await history();
+      const corrections = await f.prisma.notification.findMany({
+        where: { event: 'sourcing.thread_cn', data: { path: '$.revisionId', equals: second.id } },
+      });
+      expect(corrections).toHaveLength(1);
+      expect(corrections[0]).toMatchObject({
+        userId: f.cn.id,
+        data: { requestId: id, taskId, messageId: specs.split('/').at(-2) },
+      });
+      expect(JSON.stringify(corrections)).not.toContain('E27');
       expect(previous).toEqual(first);
       expect(second.specifications).toMatchObject(rows);
       expect(await history(f.vn.auth)).toEqual([second, first]);

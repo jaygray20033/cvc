@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import type { NotificationsService } from '../notifications/notifications.service';
 import { normalizeAssignedCnTeams } from './sourcing-data-access';
 
+const buyer = ['sourcing.proposals_published', 'sourcing.customer_question'];
 const vn = [
   'sourcing.thread_vn',
   'sourcing.intake_assigned',
@@ -17,7 +18,7 @@ const cn = [
 ];
 type Client = Pick<
   Prisma.TransactionClient,
-  'sourcingIntakeSheet' | 'cnSourcingTask' | 'user' | 'notification'
+  'sourcingIntakeSheet' | 'cnSourcingTask' | 'user' | 'notification' | 'sourcingRequest'
 >;
 type Row = { id: string; event: string; data: Prisma.JsonValue };
 
@@ -34,21 +35,32 @@ async function denied(db: Client, userId: string, rows: Row[]) {
     user?.status === 'ACTIVE' &&
     roles.has('admin') &&
     (roles.has('admin_ops') || roles.has('admin_super'));
-  if (!active && !admin) return rows.map((r) => r.id);
+  const customer = user?.status === 'ACTIVE' && roles.has('buyer');
+  if (!active && !admin && !customer) return rows.map((r) => r.id);
   const teams = normalizeAssignedCnTeams(profile?.cnTeamCodes);
   const lead = profile?.sourcingRole === 'CN_SOURCING_LEAD' || roles.has('cn_sourcing_lead');
+  const isCn = lead || profile?.sourcingRole === 'CN_SOURCING' || roles.has('cn_sourcing');
   const isVn =
-    !profile?.sourcingRole.startsWith('CN_') ||
+    !isCn ||
+    profile?.sourcingRole === 'VN_INTAKE' ||
+    profile?.sourcingRole === 'VN_INTAKE_LEAD' ||
     roles.has('vn_intake') ||
     roles.has('vn_intake_lead');
   const refs = rows.map((r) => {
     const data = r.data as Record<string, unknown> | null;
     return {
       ...r,
-      key: String(vn.includes(r.event) ? (data?.requestId ?? '') : (data?.taskId ?? '')),
+      key: String(!cn.includes(r.event) ? (data?.requestId ?? '') : (data?.taskId ?? '')),
     };
   });
   const keys = refs.map((r) => r.key).filter(Boolean);
+  const requests =
+    customer && refs.some((r) => buyer.includes(r.event))
+      ? await db.sourcingRequest.findMany({
+          where: { id: { in: keys }, buyerId: userId, deletedAt: null },
+          select: { id: true },
+        })
+      : [];
   const sheets = await db.sourcingIntakeSheet.findMany({
     where: {
       requestId: { in: keys },
@@ -67,20 +79,47 @@ async function denied(db: Client, userId: string, rows: Row[]) {
   });
   return refs
     .filter((r) =>
-      vn.includes(r.event)
-        ? !((admin || isVn) && sheets.some((s) => s.requestId === r.key))
-        : !tasks.some(
-            (t) =>
-              t.id === r.key &&
-              (t.acceptedByCnUserId === userId ||
-                (!t.acceptedByCnUserId && r.event === 'sourcing.cn_task_dispatched')),
-          ),
+      buyer.includes(r.event)
+        ? !requests.some((b) => b.id === r.key)
+        : vn.includes(r.event)
+          ? !((admin || (active && isVn)) && sheets.some((s) => s.requestId === r.key))
+          : !(admin || (active && isCn)) ||
+            !tasks.some(
+              (t) =>
+                t.id === r.key &&
+                (t.acceptedByCnUserId === userId ||
+                  (!t.acceptedByCnUserId && r.event === 'sourcing.cn_task_dispatched')),
+            ),
     )
     .map((r) => r.id);
 }
+// Rebuild old previews too. Only routing identifiers and public counts belong in the inbox.
+export function noticeData(event: string, data: Record<string, unknown>) {
+  if (!vn.includes(event) && !cn.includes(event) && event !== 'sourcing.proposals_published')
+    return data;
+  const keys = [
+    'requestId',
+    'requestNo',
+    'taskId',
+    'teamCode',
+    'messageId',
+    'clarificationId',
+    'optionId',
+    'revisionId',
+    'optionCount',
+    'count',
+    'updatedOptionCode',
+  ];
+  return Object.fromEntries(
+    keys
+      .filter((key) => typeof data[key] === 'string' || typeof data[key] === 'number')
+      .map((key) => [key, data[key]]),
+  );
+}
+
 export async function hiddenSourcingNotices(db: Client, userId: string) {
   const rows = await db.notification.findMany({
-    where: { userId, event: { in: [...vn, ...cn] } },
+    where: { userId, event: { in: [...vn, ...cn, ...buyer] } },
     select: { id: true, event: true, data: true },
   });
   return denied(db, userId, rows);
@@ -91,7 +130,7 @@ export async function mayDeliver(
   event: string,
   data: Record<string, unknown>,
 ) {
-  if (!vn.includes(event) && !cn.includes(event)) return true;
+  if (!vn.includes(event) && !cn.includes(event) && !buyer.includes(event)) return true;
   return !(await denied(db, userId, [{ id: 'pending', event, data: data as Prisma.JsonValue }]))
     .length;
 }

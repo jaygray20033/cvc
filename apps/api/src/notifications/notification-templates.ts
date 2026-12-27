@@ -2465,7 +2465,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     render: (data) => {
       const requestNo = String(data.requestNo ?? '');
       const teamCode = String(data.teamCode ?? '');
-      const question = String(data.message ?? '');
+      const question = 'Mở phiếu để xem câu hỏi kỹ thuật.';
       const subject = `CVC — Đội ${teamCode} cần làm rõ thông số phiếu ${requestNo}`;
       return {
         title: `Đội ${teamCode} hỏi lại thông số phiếu ${requestNo}`,
@@ -2478,7 +2478,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
           rows: [
             ['Mã phiếu', data.requestNo],
             ['Đội Trung Quốc', data.teamCode],
-            ['Nội dung câu hỏi', data.message],
+            ['Nội dung câu hỏi', question],
           ],
           data,
         }),
@@ -2491,7 +2491,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     channels: ['in_app', 'email'],
     render: (data) => {
       const requestNo = String(data.requestNo ?? '');
-      const reply = String(data.message ?? '');
+      const reply = '请打开需求单查看回复。 Mở phiếu để xem phản hồi.';
       const subject = `CVC — 越南团队已回复参数疑问 / Phản hồi làm rõ ${requestNo}`;
       return {
         title: `越南团队已回复 / Bộ phận VN đã phản hồi ${requestNo}`,
@@ -2503,7 +2503,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
           leadHtml: `越南接单团队已回复单号 <strong>${escHtml(requestNo)}</strong> 的技术参数疑问。`,
           rows: [
             ['单号 / Mã phiếu', data.requestNo],
-            ['回复内容 / Nội dung', data.message],
+            ['回复内容 / Nội dung', reply],
           ],
           data,
         }),

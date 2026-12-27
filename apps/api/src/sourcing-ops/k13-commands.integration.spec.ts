@@ -121,7 +121,49 @@ describeSourcingDb('K1.3 scoped commands', () => {
         (await notices.list(user, 1, 20)).items.filter(
           (x) => x.event === 'sourcing.cn_clarification_asked',
         );
-      expect(await history(f.vn.id)).toHaveLength(1);
+      const [notice] = await history(f.vn.id);
+      expect(notice).toBeTruthy();
+      expect(JSON.stringify(notice)).not.toContain('IP65?');
+      const data = notice.data as { clarificationId: string; taskId: string };
+      expect(data.taskId).toBe(taskPath.split('/').pop());
+      expect(data.clarificationId).toBeTruthy();
+      const mark = (user = f.vn) =>
+        f.api.post('/api/v1/notifications/' + notice.id + '/read').set(user.auth);
+      const reads = jest.spyOn(f.app.get(RealtimeService), 'toUser');
+      await Promise.all([mark().expect(200), mark().expect(200)]);
+      expect(
+        reads.mock.calls.filter(
+          ([user, event]) => user === f.vn.id && event === 'notification.read',
+        ),
+      ).toHaveLength(1);
+      expect((await history(f.vn.id))[0].readAt).toBeTruthy();
+      expect(
+        (await notices.list(f.vn.id, 1, 20, { unreadOnly: true })).items.map((row) => row.id),
+      ).not.toContain(notice.id);
+      reads.mockRestore();
+      await f.api
+        .post(path + '/clarifications')
+        .set(f.vn.auth)
+        .send({
+          cnTaskId: data.taskId,
+          replyToId: data.clarificationId,
+          message: 'Đã xác nhận IP65',
+        })
+        .expect(201);
+      const replies = (await notices.list(f.cn.id, 1, 30)).items.filter(
+        (r) => r.event === 'sourcing.vn_clarification_replied',
+      );
+      expect(replies).toHaveLength(1);
+      expect(replies[0].data).toMatchObject({
+        taskId: data.taskId,
+        clarificationId: expect.any(String),
+      });
+      expect(JSON.stringify(replies)).not.toContain('IP65');
+      await f.prisma.notification.update({
+        where: { id: notice.id },
+        data: { body: 'old-secret', data: { ...data, message: 'old-secret' } },
+      });
+      expect(JSON.stringify(await history(f.vn.id))).not.toContain('old-secret');
       const assign = (auth: typeof lead.auth) =>
         f.api
           .post(path + '/assign')
@@ -135,6 +177,7 @@ describeSourcingDb('K1.3 scoped commands', () => {
         .set(f.vn.auth)
         .expect(403);
       expect(await history(f.vn.id)).toHaveLength(0);
+      await mark().expect(404);
       const live = jest.spyOn(f.app.get(RealtimeService), 'toUser');
       await ask().expect(201);
       expect(
@@ -143,6 +186,16 @@ describeSourcingDb('K1.3 scoped commands', () => {
           .map(([user]) => user),
       ).toEqual([next.id]);
       expect(await history(next.id)).toHaveLength(1);
+      await f.prisma.user.update({ where: { id: next.id }, data: { status: 'DISABLED' } });
+      await ask().expect(201);
+      expect(await history(next.id)).toHaveLength(0);
+      expect(
+        await f.prisma.notification.count({
+          where: { userId: next.id, event: 'sourcing.cn_clarification_asked' },
+        }),
+      ).toBe(1);
+      await f.api.get('/api/v1/notifications').set(next.auth).expect(403);
+      await f.api.get(path).set(next.auth).expect(403);
     } finally {
       jest.restoreAllMocks();
       await f.close();

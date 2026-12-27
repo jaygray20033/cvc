@@ -1,10 +1,21 @@
 import { Role } from '@cvc/shared';
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { ActiveSourcingGuard } from '../sourcing-ops/active-sourcing.guard';
 import { RfqAccessService, type Variant } from '../sourcing-ops/rfq-access.service';
 import { variantPipe } from '../sourcing-ops/rfq-files.controller';
 import { SourcingDataSeparationService } from '../sourcing-ops/sourcing-data-separation.service';
@@ -26,6 +37,7 @@ import { SourcingRequestsService } from './sourcing-requests.service';
 // touches its own requests.
 @ApiTags('sourcing-requests')
 @Roles(Role.Buyer)
+@UseGuards(ActiveSourcingGuard)
 @Controller('sourcing-requests')
 export class BuyerSourcingController {
   constructor(

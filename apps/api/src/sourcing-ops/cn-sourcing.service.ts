@@ -942,25 +942,43 @@ export class CnSourcingService {
       }))
     )
       throw new NotFoundException();
-    const clarification = await this.prisma.cnSourcingClarification.create({
-      data: {
-        cnTaskId: taskId,
-        authorUserId: actor.sub,
-        authorSide: 'CN',
-        message: input.message,
-        replyToId: input.replyToId ?? null,
-      },
-      select: {
-        id: true,
-        authorSide: true,
-        message: true,
-        replyToId: true,
-        resolvedAt: true,
-        createdAt: true,
-      },
-    });
+    const { clarification, vnRecipientId, deliver } = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM sourcing_intake_sheets WHERE requestId=${taskMeta.requestId} FOR UPDATE`;
+      const current = await tx.sourcingIntakeSheet.findUnique({
+        where: { requestId: taskMeta.requestId },
+        select: { claimedByVnUserId: true },
+      });
+      const vnRecipientId = current?.claimedByVnUserId;
+      const clarification = await tx.cnSourcingClarification.create({
+        data: {
+          cnTaskId: taskId,
+          authorUserId: actor.sub,
+          authorSide: 'CN',
+          message: input.message,
+          replyToId: input.replyToId ?? null,
+        },
+        select: {
+          id: true,
+          authorSide: true,
+          message: true,
+          replyToId: true,
+          resolvedAt: true,
+          createdAt: true,
+        },
+      });
 
-    const vnRecipientId = taskMeta.intakeSheet.claimedByVnUserId ?? taskMeta.dispatchedByVnUserId;
+      const deliver = vnRecipientId
+        ? await this.notifications.stage(tx, 'sourcing.cn_clarification_asked', vnRecipientId, {
+            requestId: taskMeta.requestId,
+            requestNo: taskMeta.intakeSheet.request.requestNo,
+            taskId,
+            clarificationId: clarification.id,
+            teamCode: taskMeta.teamCode,
+          })
+        : null;
+      return { clarification, vnRecipientId, deliver };
+    });
+    await deliver?.();
     if (
       vnRecipientId &&
       (await mayDeliver(this.prisma, vnRecipientId, 'sourcing.cn_clarification_asked', {
@@ -973,19 +991,6 @@ export class CnSourcingService {
         authorSide: 'CN',
         clarificationId: clarification.id,
       });
-      try {
-        await this.notifications.emit('sourcing.cn_clarification_asked', vnRecipientId, {
-          requestId: taskMeta.requestId,
-          requestNo: taskMeta.intakeSheet.request.requestNo,
-          teamCode: taskMeta.teamCode,
-          message: input.message,
-        });
-      } catch (err) {
-        this.logger.warn(
-          { err: err instanceof Error ? err.message : String(err), taskId },
-          'failed to emit sourcing.cn_clarification_asked',
-        );
-      }
     }
 
     return this.getTaskDetail(actor, taskId, now);

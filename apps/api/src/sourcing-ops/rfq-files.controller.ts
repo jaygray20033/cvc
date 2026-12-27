@@ -13,6 +13,7 @@ import {
   Post,
   Query,
   StreamableFile,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
@@ -21,6 +22,7 @@ import { type AccessPayload, CurrentUser } from '../common/decorators/current-us
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PrismaService } from '../prisma/prisma.service';
+import { ActiveSourcingGuard } from './active-sourcing.guard';
 import { buyerMaterial, materialDecision } from './buyer-materials';
 import { CnSourcingService } from './cn-sourcing.service';
 import { attachment, RfqAccessService, type Variant } from './rfq-access.service';
@@ -46,6 +48,7 @@ const revoke = z
   .strict();
 
 @ApiTags('staff-rfq-files')
+@UseGuards(ActiveSourcingGuard)
 @Controller('staff')
 @Roles(Role.Admin, Role.Sales)
 export class RfqFilesController {

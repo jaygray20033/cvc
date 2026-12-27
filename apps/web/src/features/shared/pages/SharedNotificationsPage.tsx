@@ -49,7 +49,18 @@ export default function SharedNotificationsPage() {
   const [pageError, setPageError] = useState<string | null>(null);
 
   const listQuery = useQuery({
-    queryKey: ['shared', 'notifications', 'list', { page, unreadOnly, category }],
+    queryKey: [
+      'shared',
+      'notifications',
+      'list',
+      me?.id,
+      activeRole,
+      { page, unreadOnly, category },
+    ],
+    refetchOnReconnect: 'always',
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
+    gcTime: 0,
     queryFn: ({ signal }) =>
       inboxApi.listNotifications(
         {
@@ -119,9 +130,15 @@ export default function SharedNotificationsPage() {
     },
   });
 
-  const handleOpenNotification = (item: SharedNotificationItem) => {
+  const handleOpenNotification = async (item: SharedNotificationItem) => {
+    if (markReadMutation.isPending) return;
     if (!item.readAt) {
-      markReadMutation.mutate(item.id);
+      try {
+        await markReadMutation.mutateAsync(item.id);
+      } catch {
+        invalidateAllNotifs();
+        return;
+      }
     }
     const target = resolveNotificationTargetPath(activeRole, item.event, item.data);
     if (target) {
@@ -129,7 +146,7 @@ export default function SharedNotificationsPage() {
     }
   };
 
-  const items = listQuery.data?.items ?? [];
+  const items = listQuery.isError ? [] : (listQuery.data?.items ?? []);
   const total = listQuery.data?.total ?? 0;
   const unreadCount = listQuery.data?.unreadCount ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));

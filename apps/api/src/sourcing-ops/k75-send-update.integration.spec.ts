@@ -197,6 +197,12 @@ describeSourcingDb('K7.5 separate publication', () => {
           },
         }),
       ).toBe(1);
+      const alerts = (
+        await f.api.get('/api/v1/notifications').set(f.buyer.auth).expect(200)
+      ).body.items.filter((row: { event: string }) => row.event === 'sourcing.proposals_published');
+      expect(alerts).toHaveLength(2);
+      expect(alerts[0].data).toMatchObject({ requestId: id, updatedOptionCode: '01' });
+      expect(JSON.stringify(alerts)).not.toContain(f.supplierName);
       // K7.6: only confirmed publications belong in the historical boards.
       const history = (user = f.vn) => f.api.get(base + '/proposal-history').set(user.auth);
       await history(await f.user('sales', 'VN_INTAKE')).expect(403);

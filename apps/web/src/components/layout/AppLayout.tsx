@@ -42,10 +42,13 @@ export function AppLayout() {
   const queryClient = useQueryClient();
 
   const headerNotifQuery = useQuery({
-    queryKey: ['shared', 'notifications', 'header-unread'],
+    queryKey: ['shared', 'notifications', 'header-unread', me?.id, activeRole],
     queryFn: ({ signal }) => inboxApi.listNotifications({ page: 1, limit: 1 }, signal),
     enabled: Boolean(me),
     staleTime: 20_000,
+    refetchOnReconnect: 'always',
+    refetchOnWindowFocus: 'always',
+    gcTime: 0,
   });
 
   const refreshUnreadCounts = useCallback(() => {
@@ -56,6 +59,7 @@ export function AppLayout() {
 
   useRealtimeSubscription({
     enabled: Boolean(me),
+    onReady: refreshUnreadCounts,
     onEvent: (event) => {
       if (event === 'notification.new' || event === 'notification.read') {
         refreshUnreadCounts();

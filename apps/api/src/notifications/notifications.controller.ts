@@ -10,6 +10,7 @@ import {
   Put,
   Query,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -19,6 +20,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { renderUnsubscribeConfirmationHtml } from '../common/mail/mail.templates';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { ActiveSourcingGuard } from '../sourcing-ops/active-sourcing.guard';
 import {
   type UnsubscribeQueryInput,
   unsubscribeQuerySchema,
@@ -32,6 +34,7 @@ export class NotificationsController {
   constructor(private readonly notifications: NotificationsService) {}
 
   @Roles()
+  @UseGuards(ActiveSourcingGuard)
   @Get('notifications')
   @ApiOperation({ summary: 'Danh sách thông báo của tôi + số chưa đọc (?unreadOnly=&category=)' })
   list(@CurrentUser() user: AccessPayload, @Query() query: Record<string, string | undefined>) {
@@ -43,6 +46,7 @@ export class NotificationsController {
   }
 
   @Roles()
+  @UseGuards(ActiveSourcingGuard)
   @Post('notifications/:id/read')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Đánh dấu một thông báo đã đọc' })
@@ -51,6 +55,7 @@ export class NotificationsController {
   }
 
   @Roles()
+  @UseGuards(ActiveSourcingGuard)
   @Post('notifications/read-all')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Đánh dấu tất cả thông báo đã đọc' })
@@ -59,6 +64,7 @@ export class NotificationsController {
   }
 
   @Roles()
+  @UseGuards(ActiveSourcingGuard)
   @Get('me/notification-preferences')
   @ApiOperation({ summary: 'Xem tùy chọn kênh thông báo (chỉ in-app & email — P5.18)' })
   getPreferences(@CurrentUser() user: AccessPayload) {
@@ -66,6 +72,7 @@ export class NotificationsController {
   }
 
   @Roles()
+  @UseGuards(ActiveSourcingGuard)
   @Put('me/notification-preferences')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

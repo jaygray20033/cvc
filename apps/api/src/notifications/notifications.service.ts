@@ -18,7 +18,7 @@ import { assertOwned } from '../common/policies/ownership';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
-import { hiddenSourcingNotices, mayDeliver } from '../sourcing-ops/sourcing-notice';
+import { hiddenSourcingNotices, mayDeliver, noticeData } from '../sourcing-ops/sourcing-notice';
 import {
   ACTIVE_NOTIFICATION_CHANNELS,
   NOTIFICATION_CHANNELS,
@@ -82,6 +82,7 @@ export class NotificationsService {
       code: 'CONTACT_CHANNEL_DISABLED',
       message: 'Kênh này chưa khả dụng. Phiếu chưa chuyển sang chờ.',
     });
+    if (!(await mayDeliver(tx, userId, event, { requestId }))) throw unavailable;
     if (input.channel === 'EMAIL') {
       if (
         !input.contactEmail ||
@@ -115,7 +116,8 @@ export class NotificationsService {
     const row = await tx.notification.create({
       data: { userId, event, title, body: question, data },
     });
-    return () =>
+    return async () => {
+      if (!(await mayDeliver(this.prisma, userId, event, data))) return;
       this.realtime.toUser(userId, 'notification.new', {
         id: row.id,
         event,
@@ -125,6 +127,7 @@ export class NotificationsService {
         isMandatory: false,
         createdAt: row.createdAt,
       });
+    };
   }
 
   async stage(
@@ -133,6 +136,7 @@ export class NotificationsService {
     userId: string,
     data: Record<string, unknown>,
   ) {
+    data = noticeData(event, data);
     if (!(await mayDeliver(db, userId, event, data))) return async () => {};
     const template = NOTIFICATION_TEMPLATES[event];
     const mandatory = Boolean(template?.mandatory);
@@ -305,7 +309,7 @@ export class NotificationsService {
     const [rawItems, total, unreadCount] = await Promise.all([
       this.prisma.notification.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
       }),
@@ -313,10 +317,17 @@ export class NotificationsService {
       this.prisma.notification.count({ where: { ...visible, readAt: null } }),
     ]);
 
-    const items = rawItems.map((item) => ({
-      ...item,
-      isMandatory: Boolean(NOTIFICATION_TEMPLATES[item.event]?.mandatory),
-    }));
+    const items = rawItems.map((item) => {
+      const raw = (item.data ?? {}) as Record<string, unknown>;
+      const data = noticeData(item.event, raw);
+      const template = NOTIFICATION_TEMPLATES[item.event];
+      const preview = data !== raw && template ? template.render(data) : null;
+      return {
+        ...item,
+        ...(preview ? { title: preview.title, body: preview.body, data } : {}),
+        isMandatory: Boolean(template?.mandatory),
+      };
+    });
 
     return { items, total, unreadCount, page, limit };
   }
@@ -343,10 +354,11 @@ export class NotificationsService {
       throw new NotFoundException();
     const readAt = notification.readAt ?? new Date();
     if (!notification.readAt) {
-      await this.prisma.notification.update({
-        where: { id: notificationId },
+      const changed = await this.prisma.notification.updateMany({
+        where: { id: notificationId, userId, readAt: null },
         data: { readAt },
       });
+      if (!changed.count) return { message: 'Đã đánh dấu đã đọc.' };
       const unreadCount = await this.prisma.notification.count({
         where: {
           userId,

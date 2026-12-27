@@ -11,6 +11,7 @@ import {
   Param,
   Post,
   ServiceUnavailableException,
+  UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiOperation } from '@nestjs/swagger';
@@ -24,6 +25,7 @@ import { chatProvider, safeChatText } from '../deal-rooms/translation.provider';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { ActiveSourcingGuard } from './active-sourcing.guard';
 import { type RevisionAction, revisionAction, updateHandoff } from './cn-revision';
 import { correction, publicHandoff, sendCorrection } from './issue-correction';
 import { attachment } from './rfq-access.service';
@@ -72,6 +74,7 @@ async function allowedFiles(db: Db, requestId: string, taskId: string) {
   return result;
 }
 
+@UseGuards(ActiveSourcingGuard)
 @Controller('staff/sourcing-thread/:taskId')
 @Roles(Role.Sales)
 export class ThreadController {
@@ -302,7 +305,8 @@ export class ThreadController {
 
   @Post('handoff')
   @ApiOperation({
-    summary: 'Yêu cầu hoặc xác nhận bản sửa của NCC theo revisionId, kèm các dòng additional nếu có',
+    summary:
+      'Yêu cầu hoặc xác nhận bản sửa của NCC theo revisionId, kèm các dòng additional nếu có',
   })
   async handoff(
     @CurrentUser() user: AccessPayload,

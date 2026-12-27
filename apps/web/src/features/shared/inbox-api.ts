@@ -197,6 +197,32 @@ export function resolveNotificationTargetPath(
   }
   if (event.startsWith('sourcing.')) {
     const taskId = str('taskId');
+    const clarification = str('clarificationId');
+    const req = str('requestId');
+    if (role === Role.Buyer && event === 'sourcing.proposals_published' && req) {
+      const code = str('updatedOptionCode');
+      return (
+        '/app/buyer/rfqs/' +
+        encodeURIComponent(req) +
+        (code && /^(0[1-9]|10)$/.test(code) ? '?option=' + code : '')
+      );
+    }
+    if (role === Role.Sales && clarification && taskId) {
+      if (event === 'sourcing.cn_clarification_asked' && req)
+        return (
+          '/app/staff/vn-intake/' +
+          encodeURIComponent(req) +
+          '?' +
+          new URLSearchParams({ thread: taskId, clarification })
+        );
+      if (event === 'sourcing.vn_clarification_replied')
+        return (
+          '/app/staff/cn-sourcing/' +
+          encodeURIComponent(taskId) +
+          '?' +
+          new URLSearchParams({ clarification })
+        );
+    }
     if (
       (role === Role.Sales || role === Role.Admin) &&
       ['sourcing.cn_task_dispatched', 'sourcing.vn_clarification_replied'].includes(event)

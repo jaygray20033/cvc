@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { AsyncStateView, Button, Card, CardHeader, ConfirmDialog, Notice } from '@/components/ui';
 import { FilePreview } from '@/features/shared/FilePreview';
+import { useNoticeTarget } from '@/features/shared/useNoticeTarget';
 import { ApiClientError } from '@/lib/api-client';
 import { formatDateTime, formatMoney } from '@/lib/format';
 
@@ -37,6 +38,7 @@ export function PublishedOptionsTable({
   quantity: number | null;
 }) {
   const { t, i18n } = useTranslation();
+  const target = useNoticeTarget('option');
   const navigate = useNavigate();
   const client = useQueryClient();
   const [selected, setSelected] = useState<PublishedSourcingOption | null>(null);
@@ -94,6 +96,7 @@ export function PublishedOptionsTable({
         onRetry={() => void query.refetch()}
       >
         <OptionsComparison
+          target={target}
           requestId={requestId}
           options={options}
           quantity={quantity}
@@ -134,12 +137,14 @@ export function PublishedOptionsTable({
 }
 
 export function OptionsComparison({
+  target,
   requestId,
   quantity,
   options,
   onSelect,
   fileNames,
 }: {
+  target?: ReturnType<typeof useNoticeTarget>;
   requestId?: string;
   quantity: number | null;
   options: PublishedSourcingOption[];
@@ -147,6 +152,7 @@ export function OptionsComparison({
   fileNames?: Record<string, string[]>;
 }) {
   const { t, i18n } = useTranslation();
+
   const rows: [string, (option: PublishedSourcingOption) => string | number | null | undefined][] =
     [
       [t('vnCompare.name'), (o) => o.anonymizedSupplierSummary?.name],
@@ -221,7 +227,12 @@ export function OptionsComparison({
               {t('buyer.rfq.criterion')}
             </th>
             {options.map((o) => (
-              <th key={o.id} scope="col" className="min-w-44 bg-surface-alt p-3">
+              <th
+                {...target?.(o.optionCode)}
+                key={o.id}
+                scope="col"
+                className="data-[notice-target]:ring-2 data-[notice-target]:ring-inset data-[notice-target]:ring-teal min-w-44 bg-surface-alt p-3"
+              >
                 {o.optionLabel}
                 {requestId && o.publishedAt && (
                   <time className="block text-xs font-normal text-muted" dateTime={o.publishedAt}>

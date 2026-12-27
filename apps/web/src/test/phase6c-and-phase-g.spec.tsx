@@ -171,6 +171,17 @@ describe('Phase 6C (F62 Shared Inbox & Realtime Bell) & Phase G (G9–G11 Storef
       expect(screen.getByTestId('header-unread-badge')).toHaveTextContent('5');
     });
 
+    // K8.3: a missed event is recovered from the server on reconnect, even without a new push.
+    await act(async () => {
+      for (const cb of socketListeners.get('disconnect') ?? []) cb({});
+    });
+    unreadCount = 7;
+    await act(async () => {
+      for (const cb of socketListeners.get('connect') ?? []) cb({});
+    });
+    await waitFor(() => expect(screen.getByTestId('header-unread-badge')).toHaveTextContent('7'));
+    expect(screen.getAllByText('Đơn hàng CVC-ORD-99 đã sang bước QC')).toHaveLength(1);
+
     // Clicking the notification marks it read and navigates directly to /app/buyer/orders/ord-99
     await user.click(await screen.findByText('Đơn hàng CVC-ORD-99 đã sang bước QC'));
     await waitFor(() => {

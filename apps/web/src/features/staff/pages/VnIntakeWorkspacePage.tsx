@@ -35,6 +35,7 @@ import {
 import { DealRoomWorkspace } from '@/features/buyer/components/DealRoomWorkspace';
 import { SupplierInvitation } from '@/features/deal-room/SupplierInvitation';
 import { FilePreview } from '@/features/shared/FilePreview';
+import { useNoticeTarget } from '@/features/shared/useNoticeTarget';
 import type { RfqTranslation } from '@/features/staff/vn-intake-api';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
@@ -740,8 +741,10 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const threadLocation = useLocation();
   const threadParams = new URLSearchParams(threadLocation.search);
   useEffect(() => {
-    if (new URLSearchParams(threadLocation.search).has('handoff')) setTab('optionsTab');
-    else if (new URLSearchParams(threadLocation.search).has('thread')) setTab('discussionTab');
+    const params = new URLSearchParams(threadLocation.search);
+    if (params.has('handoff')) setTab('optionsTab');
+    else if (params.has('thread')) setTab('discussionTab');
+    else setTab(null);
   }, [threadLocation.key, threadLocation.search]);
   const fromPipeline = useLocation().state?.fromPipeline === true;
   const { t, i18n } = useTranslation();
@@ -1255,6 +1258,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
     canEdit
       ? 'optionsTab'
       : 'requestTab');
+  const targetClarification = useNoticeTarget('clarification', tab === 'discussionTab');
   const activeTask =
     sheet?.cnTasks.find((task) => task.id === threadParams.get('thread')) ?? sheet?.cnTasks[0];
   const messages = (sheet?.cnTasks ?? [])
@@ -2432,8 +2436,9 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   {messages.map((msg) => (
                     <li
                       key={msg.id}
+                      {...targetClarification(msg.id)}
                       className={cn(
-                        'max-w-[90%] rounded-xl p-4 text-sm',
+                        'max-w-[90%] rounded-xl p-4 text-sm data-[notice-target]:ring-2 data-[notice-target]:ring-teal',
                         msg.authorSide === 'VN' ? 'ml-auto bg-teal/10' : 'bg-surface-alt',
                       )}
                     >

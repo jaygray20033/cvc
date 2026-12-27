@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -16,6 +17,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { ActiveSourcingGuard } from './active-sourcing.guard';
 import {
   type CnAskClarificationInput,
   cnAskClarificationSchema,
@@ -38,6 +40,7 @@ import { WarehouseAccessInterceptor } from './warehouse-access';
 @UseInterceptors(WarehouseAccessInterceptor)
 @ApiTags('staff-cn-sourcing')
 @Roles(Role.Admin, Role.Sales)
+@UseGuards(ActiveSourcingGuard)
 @Controller('staff/cn-sourcing')
 export class CnSourcingController {
   constructor(
