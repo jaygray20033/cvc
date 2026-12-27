@@ -1614,7 +1614,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
           <div
             role="tablist"
             aria-label={t('vnIntake.pageTitle')}
-            className="grid grid-cols-3 rounded-xl border border-line bg-surface p-1 shadow-card"
+            className="grid grid-cols-3 border-b border-line sm:flex sm:gap-3"
           >
             {intakeTabs.map((key, index) => (
               <button
@@ -1644,10 +1644,19 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   document.getElementById('tab-' + id)?.focus();
                 }}
                 className={cn(
-                  'min-h-12 rounded-lg px-1 py-2 text-xs font-bold sm:text-sm',
-                  tab === key ? 'bg-teal text-white' : 'text-muted hover:bg-surface-alt',
+                  'min-h-12 border-b-[3px] px-1 py-2 text-xs font-bold sm:px-3 sm:text-sm',
+                  tab === key
+                    ? 'border-teal text-teal'
+                    : 'border-transparent text-muted hover:bg-surface-alt',
                 )}
               >
+                <Icon
+                  className="mr-2 hidden sm:inline-block"
+                  name={
+                    key === 'discussionTab' ? 'message' : key === 'optionsTab' ? 'factory' : 'file'
+                  }
+                  size={16}
+                />
                 {t('vnIntake.' + key)}
                 {key === 'discussionTab' && (
                   <span className="ml-1 inline-block rounded-full bg-surface-alt px-2 text-xs text-teal">
@@ -1665,8 +1674,11 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
             className="space-y-4"
           >
             <div data-pair="product" className="grid min-w-0 gap-2 lg:grid-cols-2 lg:gap-4">
-              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-blue-50/40 p-4 text-sm">
-                <h3 className="font-bold text-navy">{t('vnIntake.sourceTitle')}</h3>
+              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-surface p-4 text-sm">
+                <h3 className="-mx-4 -mt-4 flex items-center gap-2 rounded-t-lg bg-blue-500/10 px-4 py-3 font-bold text-ink">
+                  <Icon name="lock" size={16} />
+                  {t('vnIntake.sourceTitle')}
+                </h3>
                 <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div>
                     <dt className="text-muted">{t('vnIntake.origProductName')}</dt>
@@ -1685,8 +1697,13 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                 </dl>
               </section>
               <section className="min-w-0 space-y-4 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card">
-                {actions('product')}
-                <h3 className="font-bold text-teal">{t('vnIntake.normalizedTitle')}</h3>
+                <div className="-mx-4 -mt-4 flex flex-wrap items-center justify-between gap-2 rounded-t-lg bg-teal/10 px-4 py-2">
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-teal">
+                    <Icon name="file" size={16} />
+                    {t('vnIntake.normalizedTitle')}
+                  </h3>
+                  {actions('product')}
+                </div>
                 {shouldTranslate && (
                   <div className="mb-3 space-y-2 text-xs">
                     <Button
@@ -1781,7 +1798,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               </section>
             </div>
             <div data-pair="demand" className="grid min-w-0 gap-2 lg:grid-cols-2 lg:gap-4">
-              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-blue-50/40 p-4 text-sm">
+              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-surface p-4 text-sm">
                 <h3 className="font-bold text-navy">{t('vnIntake.demandHeading')}</h3>
                 <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div>
@@ -1857,7 +1874,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               </section>
             </div>
             <div data-pair="specs" className="grid min-w-0 gap-2 lg:grid-cols-2 lg:gap-4">
-              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-blue-50/40 p-4 text-sm">
+              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-surface p-4 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-bold text-ink">{t('vnIntake.specHeading')}</h4>
                   <Badge tone={orig.specFilesProvided ? 'teal' : 'gray'}>
@@ -2020,7 +2037,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               data-pair="files"
               className="grid min-w-0 gap-2 lg:grid-cols-2 lg:gap-4"
             >
-              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-blue-50/40 p-4 text-sm">
+              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-surface p-4 text-sm">
                 <div className="text-xs">
                   <div>
                     <div className="font-semibold text-ink">
@@ -2330,15 +2347,12 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   }
                 />
 
-                <div className="space-y-3">
+                <div className="grid gap-1 [&_input]:size-5 [&_input]:shrink-0 [&_input]:scroll-my-[35dvh] [&_label]:flex [&_label]:min-h-11 [&_label]:items-center [&_label]:rounded-lg [&_label]:p-2 [&_label:hover]:bg-surface-alt">
                   <Checkbox
                     disabled={!canEdit || !!draft || busy}
                     checked={checklist.hasClearProductAndCategory}
-                    onChange={(e) =>
-                      setChecklist((prev) => ({
-                        ...prev,
-                        hasClearProductAndCategory: e.target.checked,
-                      }))
+                    onChange={({ currentTarget: { checked } }) =>
+                      setChecklist((prev) => ({ ...prev, hasClearProductAndCategory: checked }))
                     }
                     label={t('vnIntake.check1ProductAndCategory')}
                   />
@@ -2346,30 +2360,24 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   <Checkbox
                     disabled={!canEdit || !!draft || busy}
                     checked={checklist.hasConfirmedPurchaseDemand}
-                    onChange={(e) =>
-                      setChecklist((prev) => ({
-                        ...prev,
-                        hasConfirmedPurchaseDemand: e.target.checked,
-                      }))
+                    onChange={({ currentTarget: { checked } }) =>
+                      setChecklist((prev) => ({ ...prev, hasConfirmedPurchaseDemand: checked }))
                     }
                     label={t('vnIntake.check3PurchaseDemand')}
                   />
                   <Checkbox
                     disabled={!canEdit || !!draft || busy}
                     checked={checklist.hasSufficientSpecsOrSample}
-                    onChange={(e) =>
-                      setChecklist((prev) => ({
-                        ...prev,
-                        hasSufficientSpecsOrSample: e.target.checked,
-                      }))
+                    onChange={({ currentTarget: { checked } }) =>
+                      setChecklist((prev) => ({ ...prev, hasSufficientSpecsOrSample: checked }))
                     }
                     label={t('vnIntake.check2SpecsOrSample')}
                   />
                   <Checkbox
                     disabled={!canEdit || !!draft || busy || !!pendingFiles || !sufficient}
                     checked={checklist.hasReviewedFiles && !pendingFiles}
-                    onChange={(e) =>
-                      setChecklist({ ...checklist, hasReviewedFiles: e.target.checked })
+                    onChange={({ currentTarget: { checked } }) =>
+                      setChecklist((prev) => ({ ...prev, hasReviewedFiles: checked }))
                     }
                     label={t(reviewFiles.length ? 'vnIntake.checkFiles' : 'vnIntake.noFiles')}
                   />
@@ -2381,11 +2389,8 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   <Checkbox
                     disabled={!canEdit || !!draft || busy}
                     checked={checklist.hasProtectedCustomerData}
-                    onChange={(e) =>
-                      setChecklist((prev) => ({
-                        ...prev,
-                        hasProtectedCustomerData: e.target.checked,
-                      }))
+                    onChange={({ currentTarget: { checked } }) =>
+                      setChecklist((prev) => ({ ...prev, hasProtectedCustomerData: checked }))
                     }
                     label={t('vnIntake.check4CustomerContact')}
                   />

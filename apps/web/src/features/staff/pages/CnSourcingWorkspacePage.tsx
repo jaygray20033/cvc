@@ -1456,8 +1456,71 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           ) : null}
 
           <h2 className="sr-only">{t('cnSourcing.pageTitle')}</h2>
+          <nav
+            aria-label={t('desk.tools')}
+            className="sticky top-[68px] max-h-[35dvh] overflow-y-auto xl:max-h-none z-20 rounded-xl border border-line bg-surface p-2 text-sm shadow-card xl:top-20"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-teal xl:hidden">
+              <button
+                className="rounded-md bg-teal px-2 py-2 text-white"
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {t('desk.tools')} {expanded ? '−' : '+'}
+              </button>
+              <button
+                type="button"
+                className="py-2"
+                data-testid="cn-ask-shortcut"
+                onClick={() => openTool('ask')}
+              >
+                {t('desk.ask')}
+                {unresolved ? ' (' + unresolved + ')' : ''}
+              </button>
+              {active && (
+                <button
+                  type="button"
+                  className="py-2"
+                  onClick={() => jump(active.opt.uid, active.absent[0])}
+                >
+                  #{active.index + 1} · {active.percent}%
+                </button>
+              )}
+            </div>
+            <div
+              className={cn(
+                'space-y-1 xl:grid xl:grid-cols-5 xl:gap-2 xl:space-y-0',
+                !expanded && 'hidden',
+              )}
+            >
+              {tools.map((key, i) => (
+                <button
+                  type="button"
+                  key={key}
+                  data-testid={'cn-tool-' + key}
+                  className="flex w-full items-center gap-2 rounded-lg border border-line bg-surface-alt px-2 py-3 text-left text-sm font-semibold hover:border-teal hover:bg-teal/10 xl:justify-center xl:text-center"
+                  onClick={() => openTool(key)}
+                >
+                  <Icon
+                    className="text-teal"
+                    name={(['globe', 'search', 'store', 'file', 'message'] as const)[i]}
+                    size={17}
+                  />
+                  <span>
+                    {t('desk.' + key)}
+                    {key === 'channels'
+                      ? ' (' + checkedChannels.length + '/6)'
+                      : key === 'ask' && unresolved
+                        ? ' (' + unresolved + ')'
+                        : ''}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </nav>
           <section
-            className="min-w-0 rounded-xl border border-line bg-surface p-4 text-sm shadow-card [overflow-wrap:anywhere]"
+            className="min-w-0 rounded-xl border border-line border-t-2 border-t-teal bg-surface p-4 text-sm shadow-card [overflow-wrap:anywhere]"
             data-testid="cn-summary"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1491,15 +1554,15 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               </Button>
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs">
-              {req.specifications.slice(0, 4).map((s, i) => (
+              {req.specifications.slice(0, 9).map((s, i) => (
                 <span key={i} className="max-w-full truncate rounded-md bg-surface-alt px-2 py-1.5">
                   {(isZh && s.labelZh) || s.labelVi} ·{' '}
                   <b>{formatSpec((isZh && s.valueZh) || s.valueVi, s.unit)}</b>
                 </span>
               ))}
-              {req.specifications.length > 4 && (
+              {req.specifications.length > 9 && (
                 <button type="button" onClick={() => openTool('sheet')}>
-                  +{req.specifications.length - 4}
+                  +{req.specifications.length - 9}
                 </button>
               )}
               <button
@@ -2300,63 +2363,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               </div>
             )}
           </Modal>
-          <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[9rem_minmax(0,1fr)_14rem] 2xl:grid-cols-[10.5rem_minmax(0,1fr)_16rem]">
-            <nav
-              aria-label={t('desk.tools')}
-              className="sticky top-[68px] max-h-[35dvh] overflow-y-auto xl:max-h-[calc(100dvh-6rem)] z-20 rounded-xl border border-line bg-surface p-2 text-sm shadow-card xl:top-20"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-teal xl:hidden">
-                <button
-                  className="rounded-md bg-teal px-2 py-2 text-white"
-                  type="button"
-                  aria-expanded={expanded}
-                  onClick={() => setExpanded(!expanded)}
-                >
-                  {t('desk.tools')} {expanded ? '−' : '+'}
-                </button>
-                <button
-                  type="button"
-                  className="py-2"
-                  data-testid="cn-ask-shortcut"
-                  onClick={() => openTool('ask')}
-                >
-                  {t('desk.ask')}
-                  {unresolved ? ' (' + unresolved + ')' : ''}
-                </button>
-                {active && (
-                  <button
-                    type="button"
-                    className="py-2"
-                    onClick={() => jump(active.opt.uid, active.absent[0])}
-                  >
-                    #{active.index + 1} · {active.percent}%
-                  </button>
-                )}
-              </div>
-              <div className={cn('space-y-1 xl:block', !expanded && 'hidden')}>
-                {tools.map((key, i) => (
-                  <button
-                    type="button"
-                    key={key}
-                    data-testid={'cn-tool-' + key}
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-3 text-left text-sm font-medium hover:bg-teal/10"
-                    onClick={() => openTool(key)}
-                  >
-                    <span className="rounded-md bg-teal/10 px-2 py-1 font-mono text-xs font-bold text-teal">
-                      {i + 1}
-                    </span>
-                    <span>
-                      {t('desk.' + key)}
-                      {key === 'channels'
-                        ? ' (' + checkedChannels.length + '/6)'
-                        : key === 'ask' && unresolved
-                          ? ' (' + unresolved + ')'
-                          : ''}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </nav>
+          <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_16rem] 2xl:grid-cols-[minmax(0,1fr)_19rem]">
             <div className="min-w-0 rounded-xl border border-line bg-surface p-3 shadow-card sm:p-4">
               <div className="space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -2380,7 +2387,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                 </div>
 
                 <nav className="flex flex-wrap gap-2" aria-label={t('cnCards.cards')}>
-                  {entries.map(({ opt, index }) => (
+                  {entries.map(({ opt, index, price }) => (
                     <Button
                       key={opt.uid}
                       size="sm"
@@ -2389,6 +2396,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       onClick={() => jump(opt.uid)}
                     >
                       {t('cnSourcing.optionCardHeading', { index: index + 1 })}
+                      {price !== '—' && <span className="ml-1 text-xs">{price}</span>}
                     </Button>
                   ))}
                   {active && (
@@ -3297,8 +3305,24 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
             </div>
             <aside
               data-testid="cn-comparison"
-              className="min-w-0 space-y-2 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto"
+              className="min-w-0 space-y-2 xl:sticky xl:top-40 xl:max-h-[calc(100vh-11rem)] xl:overflow-y-auto"
             >
+              {active && (
+                <div
+                  className="rounded-xl border border-teal/20 bg-teal/5 p-4 text-teal"
+                  data-testid="cn-active-total"
+                >
+                  <div className="flex items-center justify-between gap-2 text-sm font-semibold">
+                    <span>{t('cnSourcing.goodsTotal')}</span>
+                    <span>#{active.index + 1}</span>
+                  </div>
+                  <div className="mt-2 break-words text-xl font-bold">
+                    {active.pricing.total
+                      ? formatMoney(active.pricing.total, 'CNY', i18n.language, 4)
+                      : '—'}
+                  </div>
+                </div>
+              )}
               <h3 className="font-bold">{t('desk.progress')}</h3>
               {canEdit && !task.draftLocked && (
                 <Button

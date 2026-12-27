@@ -10,6 +10,8 @@ Ngày 27/12/2026 · 8/8 ca Playwright đạt trong Docker. Các mã AT bên dư�
 
 ## Môi trường và cách chạy lại
 
+**Thứ tự khởi động cho DB riêng.** Khởi động API và worker trước khi cấu hình CORS cho bài thử. Mỗi lần khởi động, `S3Service.onModuleInit` đặt lại danh sách origin về `APP_URL`. Trên SeaweedFS thử `k92-s3`, sau khi API sẵn sàng, kiểm tra bucket riêng có cả `http://127.0.0.1:5173` và `http://127.0.0.1:5192` cho PUT. Kiểm tra lại sau mỗi lần khởi động API hoặc worker. Không thêm origin thử vào production.
+
 Dữ liệu tổng hợp trên MySQL 8.4 `k92-db/k92` dùng tmpfs, 81 migration và seed dev. Dùng Redis 7, SeaweedFS 4.53 và Mailpit riêng trên mạng Docker nội bộ. Không gửi thư ra ngoài, ký hoặc chuyển tiền thật. Chromium 159.0.8154.6 chạy trong Docker. Chưa kiểm tra từ mạng Trung Quốc đại lục.
 
 Dùng [fixture](../apps/api/test/j71-fixture.ts) với NODE_ENV=development, DATABASE_URL trỏ đến DB trên, MAIL_HOST=k92-mail, REDIS_URL=redis://k92-redis:6379, S3_ENDPOINT=http://k92-s3:8333. Chạy API ở api:3000, web dev trên 5173, bản Vite đã build trên 5192. Cho phép hai origin trong CORS của kho tệp. Chạy Playwright server cùng phiên bản trên 127.0.0.1:39271 trong cùng không gian mạng với web và trình chạy test.

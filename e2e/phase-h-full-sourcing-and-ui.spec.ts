@@ -199,7 +199,10 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     const dispatchButton = staff.getByRole('button', { name: /Gửi sang (Đội Trung Quốc|TQ)$/ });
     await expect(dispatchButton).toBeDisabled();
     for (const item of [/^1\. Đã/, /^2\. Đã/, /^3\. Đã/, /^4\. Đã/, /^5\. Đã/]) {
-      await staff.getByRole('checkbox', { name: item }).check();
+      const checkbox = staff.getByRole('checkbox', { name: item });
+      await checkbox.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await checkbox.check();
+      await expect(checkbox).toBeChecked();
     }
     const dispatchResponse = staff.waitForResponse(
       (response) =>

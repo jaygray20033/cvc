@@ -1,5 +1,13 @@
 # K9.3 · Nghiệm thu giao diện Tìm nguồn hàng
 
+## Đối chiếu bổ sung với Sales V3.1 và TQ V2.2
+
+- Sales VN dùng tab có gạch chân, tiêu đề xanh lam cho bản gốc và xanh ngọc cho bản chuẩn hóa. Nút sửa nằm cùng hàng với tiêu đề khi đủ chỗ. Năm mục kiểm tra có vùng bấm riêng, giữ kích thước ô chọn khi nhãn xuống dòng.
+- TQ dùng hàng ngang năm công cụ trên desktop, thu gọn trên màn hình hẹp, giữ nút hỏi VN. Phiếu tóm tắt hiển thị tối đa chín thông số. Thẻ phương án hiện đơn giá đã nhập và cột phải hiện tổng tiền của phương án đang chọn theo kết quả tính sẵn.
+- Giao diện vẫn giữ điều hướng tài khoản theo quyền, nhóm nhập liệu và các bước duyệt từng tệp. Thẻ báo giá VN mở hồ sơ chi tiết. Không chép bộ chuyển kịch bản, ảnh mẫu hoặc số liệu minh họa. Hai ZIP không có mẫu khách hàng độc lập.
+
+Các ảnh và kết quả bên dưới ghi lại lần nghiệm thu ban đầu, trước lần chỉnh bố cục bổ sung.
+
 **27/12/2026 · Chấp nhận kỹ thuật 14 đối chiếu ở hai kích thước.** Đã kiểm tra các phiên khách, Sales VN và nhân viên TQ trên Chromium trong Docker. Không thay đổi giao diện sản phẩm hay quy tắc nghiệp vụ trong K9.3.
 
 ## Cách đọc ảnh

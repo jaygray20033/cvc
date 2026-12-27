@@ -925,6 +925,11 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     await user.click(checkboxes[0]);
     await user.click(checkboxes[1]);
     await user.click(checkboxes[2]);
+    for (const item of checkboxes.slice(0, 3)) expect(item).toBeChecked();
+    await user.click(checkboxes[2]);
+    expect(checkboxes[2]).not.toBeChecked();
+    expect(checkboxes[1]).toBeChecked();
+    await user.click(checkboxes[2]);
     expect(dispatchBtn).toBeDisabled();
 
     // The privacy confirmation is mandatory even when all files stay internal.
