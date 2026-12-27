@@ -290,6 +290,9 @@ describe('Phase 6B.1 Buyer Screens & DoDs (F19 – F29)', () => {
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           );
         }
+        if (url.endsWith('/api/v1/sourcing-requests/rfq-created-1/proposals')) {
+          return jsonResponse([]);
+        }
         if (url.endsWith('/api/v1/sourcing-requests/rfq-created-1/quotes')) {
           return new Response(
             JSON.stringify({

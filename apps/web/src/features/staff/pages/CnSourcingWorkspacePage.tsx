@@ -1523,8 +1523,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
             className="min-w-0 rounded-xl border border-line border-t-2 border-t-teal bg-surface p-4 text-sm shadow-card [overflow-wrap:anywhere]"
             data-testid="cn-summary"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-3 lg:grid lg:grid-cols-[minmax(0,2fr)_1fr_1fr_auto] lg:divide-x lg:divide-line lg:[&>*+*]:pl-5">
+              <div className="min-w-0 flex-1 lg:contents">
                 <h2 className="line-clamp-2 text-base font-bold">
                   {(isZh ? req.productNameZh : req.productNameVi) ||
                     req.productNameVi ||
@@ -2386,10 +2386,14 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                   ) : null}
                 </div>
 
-                <nav className="flex flex-wrap gap-2" aria-label={t('cnCards.cards')}>
+                <nav
+                  className="flex flex-wrap items-end gap-2 border-b border-teal pb-1"
+                  aria-label={t('cnCards.cards')}
+                >
                   {entries.map(({ opt, index, price }) => (
                     <Button
                       key={opt.uid}
+                      className="rounded-b-none px-4 py-3 aria-pressed:border-teal aria-pressed:bg-mint"
                       size="sm"
                       variant={active?.opt.uid === opt.uid ? 'soft' : 'secondary'}
                       aria-pressed={active?.opt.uid === opt.uid}
@@ -3316,12 +3320,26 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     <span>{t('cnSourcing.goodsTotal')}</span>
                     <span>#{active.index + 1}</span>
                   </div>
-                  <div className="mt-2 break-words text-xl font-bold">
+                  <div className="mt-2 break-words text-2xl font-bold">
                     {active.pricing.total
                       ? formatMoney(active.pricing.total, 'CNY', i18n.language, 4)
                       : '—'}
                   </div>
                 </div>
+              )}
+              {active && (
+                <dl className="space-y-2 rounded-lg border border-line bg-surface p-4 text-xs">
+                  {[
+                    [t('cnSourcing.moqLabel'), active.opt.moqRaw],
+                    [t('cnSourcing.leadTimeDaysLabel'), active.opt.leadTimeDaysRaw],
+                    [t('cnSourcing.validUntil'), active.opt.validUntil],
+                  ].map(([label, value]) => (
+                    <div key={label} className="flex justify-between gap-2">
+                      <dt className="text-muted">{label}</dt>
+                      <dd className="font-bold">{value || '—'}</dd>
+                    </div>
+                  ))}
+                </dl>
               )}
               <h3 className="font-bold">{t('desk.progress')}</h3>
               {canEdit && !task.draftLocked && (

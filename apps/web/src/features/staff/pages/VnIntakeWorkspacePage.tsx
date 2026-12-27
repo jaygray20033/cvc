@@ -1671,7 +1671,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
             role="tabpanel"
             aria-labelledby="tab-requestTab"
             hidden={tab !== 'requestTab'}
-            className="space-y-4"
+            className="space-y-4 lg:space-y-0 lg:[&>[data-pair]>section]:rounded-none lg:[&>[data-pair]>section]:border-t-0 lg:[&>[data-pair]>section]:shadow-none lg:[&>[data-pair=product]>section]:rounded-t-xl lg:[&>[data-pair=product]>section]:border-t-2 lg:[&>[data-pair=files]>section]:rounded-b-xl"
           >
             <div data-pair="product" className="grid min-w-0 gap-2 lg:grid-cols-2 lg:gap-4">
               <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-surface p-4 text-sm">
@@ -1696,7 +1696,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   </div>
                 </dl>
               </section>
-              <section className="min-w-0 space-y-4 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card">
+              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card lg:[&_input:disabled]:h-7 lg:[&_input:disabled]:border-transparent lg:[&_input:disabled]:bg-transparent lg:[&_input:disabled]:px-0 lg:[&_input:disabled]:font-semibold lg:[&_input:disabled]:text-ink lg:[&_input:disabled]:opacity-100">
                 <div className="-mx-4 -mt-4 flex flex-wrap items-center justify-between gap-2 rounded-t-lg bg-teal/10 px-4 py-2">
                   <h3 className="flex items-center gap-2 text-sm font-bold text-teal">
                     <Icon name="file" size={16} />
@@ -1841,7 +1841,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   ) : null}
                 </dl>
               </section>
-              <section className="min-w-0 space-y-4 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card">
+              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card lg:[&_input:disabled]:h-7 lg:[&_input:disabled]:border-transparent lg:[&_input:disabled]:bg-transparent lg:[&_input:disabled]:px-0 lg:[&_input:disabled]:font-semibold lg:[&_input:disabled]:text-ink lg:[&_input:disabled]:opacity-100">
                 {actions('demand')}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {orig.quantityUndetermined && (
@@ -1908,7 +1908,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   </div>
                 ) : null}
               </section>
-              <section className="min-w-0 space-y-4 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card">
+              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card lg:[&_input:disabled]:h-7 lg:[&_input:disabled]:border-transparent lg:[&_input:disabled]:bg-transparent lg:[&_input:disabled]:px-0 lg:[&_input:disabled]:font-semibold lg:[&_input:disabled]:text-ink lg:[&_input:disabled]:opacity-100">
                 {actions('specs')}
                 {/* Bilingual VI-ZH Spec Rows */}
                 <div className="space-y-2">
@@ -1943,7 +1943,11 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   {normSpecs.map((row, idx) => (
                     <div
                       key={row.key || idx}
-                      className="grid grid-cols-1 gap-2 rounded-md border border-line bg-surface-alt/40 p-2.5 xl:grid-cols-12"
+                      className={
+                        draft?.group === 'specs'
+                          ? 'grid grid-cols-1 gap-2 rounded-md border border-line bg-surface-alt/40 p-2.5 xl:grid-cols-12'
+                          : 'grid grid-cols-2 gap-2 border-b border-line pb-1 xl:grid-cols-12'
+                      }
                     >
                       <div className="xl:col-span-3">
                         <Input
@@ -2107,7 +2111,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   </div>
                 ) : null}
               </section>
-              <section className="min-w-0 space-y-4 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card">
+              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card lg:[&_input:disabled]:h-7 lg:[&_input:disabled]:border-transparent lg:[&_input:disabled]:bg-transparent lg:[&_input:disabled]:px-0 lg:[&_input:disabled]:font-semibold lg:[&_input:disabled]:text-ink lg:[&_input:disabled]:opacity-100">
                 {actions('files')}
                 {fileEditor && (
                   <div

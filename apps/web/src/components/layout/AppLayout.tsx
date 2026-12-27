@@ -85,6 +85,8 @@ export function AppLayout() {
     return items;
   }, [activeRole, currentNav, t]);
 
+  const cnDetail = /^\/app\/staff\/cn-sourcing\/[^/]+\/?$/.test(location.pathname);
+  const vnDetail = /^\/app\/staff\/vn-intake\/[^/]+\/?$/.test(location.pathname);
   const mobileQuickItems = navItems.slice(0, 4);
 
   const handleLogout = async () => {
@@ -162,7 +164,7 @@ export function AppLayout() {
             <IconButton
               icon="menu"
               aria-label={t('nav.openMenu')}
-              className="lg:hidden"
+              className={cnDetail ? undefined : 'lg:hidden'}
               onClick={() => setDrawerOpen(true)}
             />
             <Logo to={isCustomer ? '/' : roleHomePath(activeRole)} />
@@ -239,10 +241,21 @@ export function AppLayout() {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-[1680px] grid-cols-1 lg:grid-cols-[244px_minmax(0,1fr)]">
+      <div
+        className={cn(
+          'mx-auto grid max-w-[1680px] grid-cols-1',
+          !cnDetail &&
+            (vnDetail
+              ? 'lg:grid-cols-[208px_minmax(0,1fr)]'
+              : 'lg:grid-cols-[244px_minmax(0,1fr)]'),
+        )}
+      >
         <aside
           aria-label={t('nav.sidebarAria')}
-          className="hidden h-[calc(100vh-68px)] sticky top-[68px] overflow-y-auto border-r border-line bg-surface p-4 lg:block"
+          className={cn(
+            'hidden h-[calc(100vh-68px)] sticky top-[68px] overflow-y-auto border-r border-line bg-surface p-4',
+            !cnDetail && 'lg:block',
+          )}
         >
           {renderSidebarLinks()}
         </aside>
@@ -252,7 +265,7 @@ export function AppLayout() {
           tabIndex={-1}
           className="min-w-0 px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:pb-12"
         >
-          <Breadcrumb items={breadcrumbs} />
+          {!cnDetail && <Breadcrumb items={breadcrumbs} />}
           <Outlet />
         </main>
       </div>
