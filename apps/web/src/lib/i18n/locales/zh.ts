@@ -1123,6 +1123,8 @@ export const zh: TranslationShape = {
       proposalMedia: '实物图和产品目录',
       boardVersion: '第 {{version}} 版',
       boardChanged: '方案已变更或正在等待补充，请核对后重新选择。',
+      waitingOptions: '暂无已发布的方案',
+      scrollOptions: '横向滚动以比较供应商。',
       openOption: '选择方案并进入洽谈室',
       compareHeading: '供应商报价横向对比表',
       compareEmpty: 'CVC 顾问正在邀请合适工厂为您的需求提交报价。',

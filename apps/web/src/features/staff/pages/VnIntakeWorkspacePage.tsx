@@ -40,7 +40,7 @@ import type { RfqTranslation } from '@/features/staff/vn-intake-api';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { uploadPlatformFile } from '@/lib/files-upload';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatMoney } from '@/lib/format';
 import { formatSpec } from '@/lib/spec-unit';
 
 import { StaffThread, ThreadCount } from '../StaffThread';
@@ -555,7 +555,7 @@ function VnIntakeQueueDashboard() {
                         <div className="mt-1 text-[11px] text-muted">
                           {item.quantityUndetermined || item.quantity === null
                             ? t('vnIntake.qtyUndeterminedBadge')
-                            : `${item.quantity.toLocaleString()} ${item.unit}`}
+                            : `${item.quantity.toLocaleString(i18n.language)} ${item.unit}`}
                         </div>
                       </td>
 
@@ -1495,7 +1495,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
         <div
           onFocusCapture={(e) => {
             const field = e.target;
-            if (!field.matches('input,select,textarea')) return;
+            if (!e.currentTarget.contains(field) || field.closest('footer')) return;
             const bounds = field.getBoundingClientRect();
             const top =
               e.currentTarget.querySelector('footer')?.getBoundingClientRect().top ??
@@ -1503,7 +1503,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
             if (bounds.bottom > top - 10 || bounds.top < 80)
               field.scrollIntoView?.({ block: 'center' });
           }}
-          className="pb-36 space-y-4 [overflow-wrap:anywhere] [&_input]:scroll-mb-64 [&_textarea]:scroll-mb-64 [&_select]:scroll-mb-64 [&_button]:scroll-mb-64 [&_input]:scroll-mt-28 [&_textarea]:scroll-mt-28"
+          className="space-y-4 [overflow-wrap:anywhere] [&_input]:scroll-mb-64 [&_textarea]:scroll-mb-64 [&_select]:scroll-mb-64 [&_button]:scroll-mb-64 [&_input]:scroll-mt-28 [&_textarea]:scroll-mt-28"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-4 shadow-card">
             <div className="space-y-1">
@@ -1665,7 +1665,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
             className="space-y-4"
           >
             <div data-pair="product" className="grid min-w-0 gap-2 lg:grid-cols-2 lg:gap-4">
-              <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface-alt/40 p-4 text-sm">
+              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-blue-50/40 p-4 text-sm">
                 <h3 className="font-bold text-navy">{t('vnIntake.sourceTitle')}</h3>
                 <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div>
@@ -1684,7 +1684,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   </div>
                 </dl>
               </section>
-              <section className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 shadow-card">
+              <section className="min-w-0 space-y-4 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card">
                 {actions('product')}
                 <h3 className="font-bold text-teal">{t('vnIntake.normalizedTitle')}</h3>
                 {shouldTranslate && (
@@ -1781,7 +1781,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               </section>
             </div>
             <div data-pair="demand" className="grid min-w-0 gap-2 lg:grid-cols-2 lg:gap-4">
-              <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface-alt/40 p-4 text-sm">
+              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-blue-50/40 p-4 text-sm">
                 <h3 className="font-bold text-navy">{t('vnIntake.demandHeading')}</h3>
                 <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div>
@@ -1789,14 +1789,24 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     <dd className="font-semibold text-ink">
                       {orig.quantityUndetermined || orig.quantity === null
                         ? t('vnIntake.qtyUndeterminedBadge')
-                        : `${orig.quantity.toLocaleString()} ${orig.quantityUnit}`}
+                        : `${orig.quantity.toLocaleString(i18n.language)} ${orig.quantityUnit}`}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-muted">{t('vnIntake.origTargetPrice')}</dt>
                     <dd className="font-semibold text-ink">
                       {orig.targetUnitPrice
-                        ? `${orig.targetUnitPrice} ${orig.targetCurrency}`
+                        ? orig.targetCurrency === 'VND' ||
+                          orig.targetCurrency === 'CNY' ||
+                          orig.targetCurrency === 'USD'
+                          ? formatMoney(
+                              orig.targetUnitPrice,
+                              orig.targetCurrency,
+                              i18n.language,
+                              4,
+                              2,
+                            )
+                          : `${orig.targetUnitPrice} ${orig.targetCurrency}`
                         : '—'}
                     </dd>
                   </div>
@@ -1814,7 +1824,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   ) : null}
                 </dl>
               </section>
-              <section className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 shadow-card">
+              <section className="min-w-0 space-y-4 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card">
                 {actions('demand')}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {orig.quantityUndetermined && (
@@ -1847,7 +1857,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               </section>
             </div>
             <div data-pair="specs" className="grid min-w-0 gap-2 lg:grid-cols-2 lg:gap-4">
-              <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface-alt/40 p-4 text-sm">
+              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-blue-50/40 p-4 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-bold text-ink">{t('vnIntake.specHeading')}</h4>
                   <Badge tone={orig.specFilesProvided ? 'teal' : 'gray'}>
@@ -1881,7 +1891,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   </div>
                 ) : null}
               </section>
-              <section className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 shadow-card">
+              <section className="min-w-0 space-y-4 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card">
                 {actions('specs')}
                 {/* Bilingual VI-ZH Spec Rows */}
                 <div className="space-y-2">
@@ -2010,7 +2020,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               data-pair="files"
               className="grid min-w-0 gap-2 lg:grid-cols-2 lg:gap-4"
             >
-              <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface-alt/40 p-4 text-sm">
+              <section className="min-w-0 space-y-3 rounded-xl border border-line border-t-4 border-t-blue-500 bg-blue-50/40 p-4 text-sm">
                 <div className="text-xs">
                   <div>
                     <div className="font-semibold text-ink">
@@ -2080,7 +2090,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   </div>
                 ) : null}
               </section>
-              <section className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 shadow-card">
+              <section className="min-w-0 space-y-4 rounded-xl border border-line border-t-4 border-t-teal bg-surface p-4 shadow-card">
                 {actions('files')}
                 {fileEditor && (
                   <div
@@ -2477,7 +2487,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
           </section>
           <footer
             data-testid="intake-actions"
-            className="fixed inset-x-4 sm:inset-x-6 lg:left-[max(276px,calc(50%-564px))] lg:right-[max(32px,calc(50%-808px))] bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 flex flex-wrap items-center gap-1 sm:gap-2 rounded-xl border border-line bg-surface p-2 shadow-lg [&_button]:min-h-9 lg:bottom-2 sm:p-3 [&_button]:min-w-0 [&_button]:whitespace-normal [&_button]:text-xs"
+            className="sticky max-h-[32dvh] overflow-y-auto bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 flex flex-wrap items-center gap-1 sm:gap-2 rounded-xl border border-line bg-surface p-2 shadow-lg [&_button]:min-h-9 lg:bottom-2 sm:p-3 [&_button]:min-w-0 [&_button]:whitespace-normal [&_button]:text-xs"
           >
             <Button variant="secondary" size="sm" onClick={() => setJournal(true)}>
               {t('vnIntake.journal')} ({sheet.contactLogs.length})
@@ -2725,7 +2735,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                     <div className="text-muted">{t('vnIntake.normQuantityLabel')}</div>
                     <div className="font-semibold text-ink">
                       {handoffModalSheet.quantity !== null
-                        ? `${handoffModalSheet.quantity.toLocaleString()} ${handoffModalSheet.unit ?? ''}`
+                        ? `${handoffModalSheet.quantity.toLocaleString(i18n.language)} ${handoffModalSheet.unit ?? ''}`
                         : t('vnIntake.qtyUndeterminedBadge')}
                     </div>
                   </div>

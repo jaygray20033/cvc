@@ -1197,6 +1197,8 @@ export const vi = {
       boardVersion: 'Bảng số {{version}}',
       boardChanged:
         'Bảng phương án đã thay đổi hoặc đang chờ bổ sung. Vui lòng kiểm tra lại trước khi chọn.',
+      waitingOptions: 'Chưa có phương án nào được công bố',
+      scrollOptions: 'Cuộn ngang để so sánh các nhà cung cấp.',
       openOption: 'Chọn phương án này & Mở Deal Room',
       compareHeading: 'Bảng so sánh báo giá nhận được',
       compareEmpty: 'Đội ngũ CVC đang mời các nhà cung cấp phù hợp gửi báo giá cho yêu cầu này.',

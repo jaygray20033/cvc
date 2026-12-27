@@ -653,7 +653,7 @@ function CnSourcingQueueDashboard() {
                         <td className="px-3 py-3 align-top font-semibold text-ink">
                           {item.quantityUndetermined || item.quantity === null
                             ? t('vnIntake.qtyUndeterminedBadge')
-                            : `${item.quantity.toLocaleString()} ${item.unit}`}
+                            : `${item.quantity.toLocaleString(i18n.language)} ${item.unit}`}
                         </td>
 
                         <td className="px-3 py-3 align-top text-[11px]">
@@ -1363,7 +1363,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     }) ?? [];
   const targetPrice =
     req?.targetUnitPrice && req.targetCurrency
-      ? formatMoney(req.targetUnitPrice, req.targetCurrency, i18n.language)
+      ? formatMoney(req.targetUnitPrice, req.targetCurrency, i18n.language, 4, 2)
       : '—';
   return (
     <AsyncStateView
@@ -1687,7 +1687,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                         <dd className="font-bold text-ink">
                           {req.quantityUndetermined || req.quantity === null
                             ? t('vnIntake.qtyUndeterminedBadge')
-                            : `${req.quantity.toLocaleString()} ${bilingualUnit(req.unit)}`}
+                            : `${req.quantity.toLocaleString(i18n.language)} ${bilingualUnit(req.unit)}`}
                         </dd>
                       </div>
                     </dl>
@@ -2303,7 +2303,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[9rem_minmax(0,1fr)_14rem] 2xl:grid-cols-[10.5rem_minmax(0,1fr)_16rem]">
             <nav
               aria-label={t('desk.tools')}
-              className="sticky top-[68px] z-20 rounded-xl border border-line bg-surface p-2 text-sm shadow-card xl:top-20"
+              className="sticky top-[68px] max-h-[35dvh] overflow-y-auto xl:max-h-[calc(100dvh-6rem)] z-20 rounded-xl border border-line bg-surface p-2 text-sm shadow-card xl:top-20"
             >
               <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-teal xl:hidden">
                 <button

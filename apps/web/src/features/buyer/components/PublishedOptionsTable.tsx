@@ -86,13 +86,14 @@ export function PublishedOptionsTable({
     ]
       .filter(Boolean)
       .join(' · ');
-  if (query.isSuccess && !options.length) return null;
   return (
     <Card>
       <CardHeader title={t('buyer.rfq.optionHeading')} />
       <AsyncStateView
         isLoading={query.isLoading || (!query.isFetchedAfterMount && query.isFetching)}
         error={query.error}
+        isEmpty={!options.length}
+        emptyTitle={t('buyer.rfq.waitingOptions')}
         onRetry={() => void query.refetch()}
       >
         <OptionsComparison
@@ -159,7 +160,7 @@ export function OptionsComparison({
       [t('vnCompare.companyAddress'), (o) => o.anonymizedSupplierSummary?.companyAddress],
       [t('vnCompare.category'), (o) => o.anonymizedSupplierSummary?.categoryVi],
       [t('vnCompare.product'), (o) => o.anonymizedSupplierSummary?.productNameVi],
-      [t('vnCompare.quantity'), () => quantity],
+      [t('vnCompare.quantity'), () => quantity?.toLocaleString(i18n.language)],
       [t('vnCompare.unit'), (o) => o.anonymizedSupplierSummary?.unit],
       [
         t('buyer.rfq.colUnitPrice'),
@@ -192,7 +193,7 @@ export function OptionsComparison({
                 ),
             ] as [string, (o: PublishedSourcingOption) => string],
           ]),
-      [t('buyer.rfq.colMoq'), (o) => o.moq],
+      [t('buyer.rfq.colMoq'), (o) => o.moq?.toLocaleString(i18n.language)],
       [
         t('buyer.rfq.colTerms'),
         (o) => [o.incoterms, o.deliveryConditions].filter(Boolean).join(' · '),
@@ -216,11 +217,26 @@ export function OptionsComparison({
     ),
   );
   return (
-    <div className="min-w-0 max-w-full overflow-x-auto">
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label={t('buyer.rfq.optionHeading')}
+      className="min-w-0 max-w-full overflow-x-auto [container-type:inline-size] [--criterion:min(35cqi,9rem)] scroll-pl-[var(--criterion)] focus-visible:outline-teal [&_th]:[overflow-wrap:anywhere]"
+    >
+      {options.length > 1 && (
+        <p className="sticky left-0 mb-2 text-xs text-muted">{t('buyer.rfq.scrollOptions')}</p>
+      )}
       <table
-        style={{ minWidth: '100%', width: 'max-content' }}
-        className="border-separate border-spacing-0 text-left text-sm"
+        style={{
+          minWidth: '100%',
+          width: `calc(var(--criterion) + ${options.length} * min(65cqi, 18rem))`,
+        }}
+        className="table-fixed border-separate border-spacing-0 text-left text-sm"
       >
+        <colgroup>
+          <col style={{ width: 'var(--criterion)' }} />
+          <col span={options.length} />
+        </colgroup>
         <thead>
           <tr>
             <th style={{ left: 0, zIndex: 1 }} className="sticky bg-white p-3">
@@ -231,7 +247,7 @@ export function OptionsComparison({
                 {...target?.(o.optionCode)}
                 key={o.id}
                 scope="col"
-                className="data-[notice-target]:ring-2 data-[notice-target]:ring-inset data-[notice-target]:ring-teal min-w-44 bg-surface-alt p-3"
+                className="data-[notice-target]:ring-2 data-[notice-target]:ring-inset data-[notice-target]:ring-teal bg-surface-alt p-3"
               >
                 {o.optionLabel}
                 {requestId && o.publishedAt && (
@@ -321,7 +337,12 @@ export function OptionsComparison({
               </th>
               {options.map((option) => (
                 <td key={option.id} className="p-3">
-                  <Button onClick={() => onSelect(option)}>{t('buyer.rfq.openOption')}</Button>
+                  <Button
+                    className="h-auto min-h-10 max-w-full whitespace-normal [overflow-wrap:anywhere]"
+                    onClick={() => onSelect(option)}
+                  >
+                    {t('buyer.rfq.openOption')}
+                  </Button>
                 </td>
               ))}
             </tr>

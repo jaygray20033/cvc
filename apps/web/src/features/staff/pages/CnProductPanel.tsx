@@ -188,11 +188,11 @@ export function CnProductPanel({
         </label>
       )}
       {rows.length > 0 && !exact && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="sm:col-span-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="min-w-0 sm:col-span-2">
             {t('cnSourcing.specMatchLabel')}{' '}
             <select
-              className="rounded border border-line bg-surface p-2"
+              className="block w-full min-w-0 rounded border border-line bg-surface p-2"
               value={card.specMatchStatus === 'ALTERNATIVE' ? 'ALTERNATIVE' : 'MINOR_DIFF'}
               onChange={(e) =>
                 patch(

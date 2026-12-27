@@ -1210,6 +1210,8 @@ export const en: TranslationShape = {
       boardVersion: 'Board {{version}}',
       boardChanged:
         'The comparison has changed or needs clarification. Review it before choosing again.',
+      waitingOptions: 'No options have been published yet',
+      scrollOptions: 'Scroll horizontally to compare suppliers.',
       openOption: 'Select option & open Deal Room',
       compareHeading: 'Quotation Comparison Table',
       compareEmpty: 'CVC specialists are inviting matched factories to quote on your request.',
