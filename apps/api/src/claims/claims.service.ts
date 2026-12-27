@@ -664,17 +664,92 @@ export class ClaimsService {
         `Số tiền hoàn vượt giá trị khiếu nại (${claimCap} ${claim.currency}).`,
       );
     }
-    const paid = await this.paidTotal(claim.orderId, claim.currency);
-    const refunded = await this.refundedTotal(claim.orderId, claim.currency);
-    const available = paid.minus(refunded);
-    if (amount.gt(available)) {
-      throw this.conflict(
-        'REFUND_EXCEEDS_PAID',
-        `Số tiền hoàn vượt số đã thu còn lại (${available} ${claim.currency}).`,
-      );
-    }
-
+    const file = await this.prisma.fileObject.findFirst({
+      where: {
+        id: input.fileObjectId,
+        ownerId: actor.sub,
+        purpose: 'payout_proof',
+        isPublic: false,
+        status: 'READY',
+        scanStatus: 'CLEAN',
+        detectedMime: { in: ['image/jpeg', 'image/png', 'image/webp'] },
+      },
+      select: { sha256: true },
+    });
+    const hash = file?.sha256;
+    if (!hash)
+      throw this.conflict('INVALID_REFUND_PROOF', 'Cần ảnh chứng từ chi riêng đã quét an toàn.');
     const result = await this.prisma.$transaction(async (tx) => {
+      // Acquire locks before the first snapshot read, including duplicate uploads of the same bytes.
+      await tx.$queryRaw`SELECT id FROM orders WHERE id=${claim.orderId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM files WHERE sha256=${hash} ORDER BY id FOR UPDATE`;
+      const ref = input.paymentRef;
+      if (
+        (await tx.payout.findFirst({
+          where: {
+            OR: [
+              { transactionRef: ref },
+              {
+                purposeType: 'claim_refund',
+                purposeId: claim.id,
+                status: { notIn: ['REJECTED', 'CANCELLED'] },
+              },
+            ],
+          },
+        })) ||
+        (await tx.withdrawal.findFirst({ where: { transactionRef: ref } })) ||
+        (await tx.paymentProofRef.findUnique({ where: { transactionRef: ref } })) ||
+        (await tx.paymentProof.findFirst({ where: { transactionRef: ref } })) ||
+        (await tx.payoutProof.findFirst({ where: { transactionRef: ref } })) ||
+        (await tx.refund.findFirst({ where: { paymentRef: ref } }))
+      )
+        throw this.conflict(
+          'DUPLICATE_TRANSACTION_REF',
+          'Mã giao dịch đã được sử dụng hoặc khiếu nại đã có lệnh chi.',
+        );
+      if (
+        (await tx.payoutProof.findFirst({ where: { sha256: hash } })) ||
+        (await tx.withdrawal.findFirst({ where: { proofSha256: hash } })) ||
+        (await tx.paymentProof.findFirst({ where: { sha256: hash } })) ||
+        (await tx.paymentProofFile.findFirst({ where: { sha256: hash } }))
+      )
+        throw this.conflict('DUPLICATE_PROOF_IMAGE', 'Ảnh chứng từ đã được sử dụng.');
+      const paid = await this.paidTotal(tx, claim.orderId, claim.currency);
+      const refunded = await this.refundedTotal(tx, claim.orderId, claim.currency);
+      const available = paid.minus(refunded);
+      if (amount.gt(available)) {
+        throw this.conflict(
+          'REFUND_EXCEEDS_PAID',
+          `Số tiền hoàn vượt số đã thu còn lại (${available} ${claim.currency}).`,
+        );
+      }
+
+      const payout = await tx.payout.create({
+        data: {
+          payoutNo: 'CVC-PO-' + hex(8),
+          payeeType: 'buyer',
+          payeeId: claim.order.buyerId,
+          purposeType: 'claim_refund',
+          purposeId: claim.id,
+          amount,
+          currency: claim.currency,
+          status: 'COMPLETED',
+          transactionRef: ref,
+          approvedById: actor.sub,
+          approvedAt: new Date(),
+          paidById: actor.sub,
+          paidAt: new Date(),
+        },
+      });
+      await tx.payoutProof.create({
+        data: {
+          payoutId: payout.id,
+          fileObjectId: input.fileObjectId,
+          sha256: hash,
+          transactionRef: ref,
+          uploadedById: actor.sub,
+        },
+      });
       const refund = await tx.refund.create({
         data: {
           orderId: claim.orderId,
@@ -1176,8 +1251,12 @@ export class ClaimsService {
     return { id: file.id };
   }
 
-  private async paidTotal(orderId: string, currency: string): Promise<Prisma.Decimal> {
-    const result = await this.prisma.payment.aggregate({
+  private async paidTotal(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    currency: string,
+  ): Promise<Prisma.Decimal> {
+    const result = await tx.payment.aggregate({
       where: {
         purposeType: 'order',
         purposeId: orderId,
@@ -1189,8 +1268,12 @@ export class ClaimsService {
     return result._sum.amount ?? new Prisma.Decimal(0);
   }
 
-  private async refundedTotal(orderId: string, currency: string): Promise<Prisma.Decimal> {
-    const result = await this.prisma.refund.aggregate({
+  private async refundedTotal(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    currency: string,
+  ): Promise<Prisma.Decimal> {
+    const result = await tx.refund.aggregate({
       where: { orderId, currency, status: { in: [...REFUND_STATUSES] } },
       _sum: { amount: true },
     });
@@ -1250,10 +1333,15 @@ export class ClaimsService {
         status === 'TOPUP_PENDING' &&
         claim.topupStage < 3,
       canConfirmTopup: role === 'buyer' && status === 'TOPUP_PENDING' && claim.topupStage >= 3,
-      canSendReturn: role === 'buyer' && status === 'RESOLUTION_CHOSEN',
+      canSendReturn:
+        role === 'buyer' &&
+        claim.resolutionKind === 'RETURN_REFUND' &&
+        status === 'RESOLUTION_CHOSEN',
       canReceiveReturn: role === 'staff' && status === 'RETURN_SENT',
       canExecuteRefund:
-        role === 'staff' && ['RESOLUTION_CHOSEN', 'RETURN_RECEIVED'].includes(status),
+        role === 'staff' &&
+        ((status === 'RESOLUTION_CHOSEN' && claim.resolutionKind === 'REFUND') ||
+          status === 'RETURN_RECEIVED'),
       canConfirmRefund: role === 'buyer' && status === 'REFUND_EXECUTED',
       canResolve: role === 'staff' && ['TOPUP_CONFIRMED', 'REFUND_CONFIRMED'].includes(status),
       canReject:

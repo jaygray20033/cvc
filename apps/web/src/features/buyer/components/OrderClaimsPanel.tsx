@@ -221,33 +221,38 @@ export function ClaimItemCard({
 
       {current.status === 'PROPOSED' ? (
         <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            loading={chooseMutation.isPending}
-            onClick={() => chooseMutation.mutate('TOPUP')}
-          >
-            {t('buyer.claims.chooseTopup')}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={chooseMutation.isPending}
-            onClick={() => chooseMutation.mutate('REFUND')}
-          >
-            {t('buyer.claims.chooseRefund')}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={chooseMutation.isPending}
-            onClick={() => chooseMutation.mutate('RETURN_REFUND')}
-          >
-            {t('buyer.claims.chooseReturnRefund')}
-          </Button>
+          {current.type === 'MISSING' ? (
+            <>
+              <Button
+                size="sm"
+                loading={chooseMutation.isPending}
+                onClick={() => chooseMutation.mutate('TOPUP')}
+              >
+                {t('buyer.claims.chooseTopup')}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={chooseMutation.isPending}
+                onClick={() => chooseMutation.mutate('REFUND')}
+              >
+                {t('buyer.claims.chooseRefund')}
+              </Button>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={chooseMutation.isPending}
+              onClick={() => chooseMutation.mutate('RETURN_REFUND')}
+            >
+              {t('buyer.claims.chooseReturnRefund')}
+            </Button>
+          )}
         </div>
       ) : null}
 
-      {current.status === 'TOPUP_PENDING' ? (
+      {current.status === 'TOPUP_PENDING' && (current.topupStage ?? 0) >= 3 ? (
         <div>
           <Button
             size="sm"

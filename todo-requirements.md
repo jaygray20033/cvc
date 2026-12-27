@@ -273,3 +273,4 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 27/12/2026 | K9.3 | Codex | Đạt | Bố cục VN hai cột liền, TQ mở rộng phiếu và tóm tắt phương án, 50/50 ca web và 9/9 lượt Playwright H7 + K9.2. | fix/k-phase-audit |
 | 27/12/2026 | F7 | Codex | Đạt | [x] [13 tài khoản ghi dữ liệu ở 1440 và 360 px, gồm 4 vai trò multi. Kiểm tra hồ sơ và tải báo cáo Sales.](docs/f7-role-writes.md) | fix/k-phase-audit |
 | 28/12/2026 | F7 | Codex | Đạt | [x] [48 ca Playwright theo vai trò gồm chạy lại, 18 ca thành phần. Sửa hóa đơn trả hàng, ký hồ sơ và ảnh mẫu riêng.](docs/f7-role-writes.md) | fix/k-phase-audit |
+| 28/12/2026 | F8 | Codex | Đạt | [x] [14/14 Playwright desktop và mobile, 18/18 ca web, 28/28 ca API. Duyệt chi, hoàn 45 ngày, khiếu nại, đối soát.](docs/f8-finance-writes.md) | fix/k-phase-audit |

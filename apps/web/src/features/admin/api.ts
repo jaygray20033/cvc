@@ -474,6 +474,13 @@ export interface AdminClaimQueueItem {
 }
 
 export interface AdminClaimDetail extends AdminClaimQueueItem {
+  canPropose?: boolean;
+  canReject?: boolean;
+  canResolve?: boolean;
+  canExecuteRefund?: boolean;
+  canAdvanceTopup?: boolean;
+  canReceiveReturn?: boolean;
+  topupStage?: number;
   lockedTerms: { id: string; terms: Record<string, unknown>; lockedAt: string } | null;
   contract: { id: string; status: string; fileHash: string | null } | null;
   proposals: Array<{
@@ -507,6 +514,9 @@ export interface AdminRestockItem {
 }
 
 export interface AdminReturnQueueItem {
+  campaignName?: string;
+  inspectionNote?: string;
+  lines?: { name: string; productId: string; quantity: number }[];
   id: string;
   returnNo?: string;
   status: string;

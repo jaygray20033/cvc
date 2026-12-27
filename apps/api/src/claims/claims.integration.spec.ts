@@ -102,6 +102,13 @@ async function cleanup(): Promise<void> {
     await tx.ledgerTransaction.deleteMany({ where: { id: { in: transactionIds } } });
     await tx.refund.deleteMany({ where: { id: { in: refundIds } } });
   });
+  const ids = await prisma.claim.findMany({
+    where: { orderId: { in: orderIds } },
+    select: { id: true },
+  });
+  await prisma.payout.deleteMany({
+    where: { purposeType: 'claim_refund', purposeId: { in: ids.map((row) => row.id) } },
+  });
   await prisma.contract.deleteMany({
     where: { ownerType: 'sourcing_order', ownerId: { in: orderIds } },
   });
@@ -187,7 +194,7 @@ describeDb('Claims (P4.22)', () => {
 
   async function makeFile(
     ownerId: string,
-    options: { status?: 'READY' | 'UPLOADING'; mime?: string } = {},
+    options: { status?: 'READY' | 'UPLOADING'; mime?: string; proof?: boolean } = {},
   ): Promise<string> {
     const file = await prisma.fileObject.create({
       data: {
@@ -195,7 +202,7 @@ describeDb('Claims (P4.22)', () => {
         ownerId,
         bucket: 'p4c',
         s3Key: `${FILE_PREFIX}${randomUUID()}`,
-        purpose: 'claim_evidence',
+        purpose: options.proof ? 'payout_proof' : 'claim_evidence',
         declaredMime: options.mime ?? 'image/png',
         detectedMime: options.mime ?? 'image/png',
         sizeBytes: 10,
@@ -435,25 +442,46 @@ describeDb('Claims (P4.22)', () => {
     const wrongGroup = await api()
       .post(`/api/v1/admin/claims/${claimId}/execute-refund`)
       .set(auth(opsAdmin))
-      .send({ amount: 520 });
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        fileObjectId: await makeFile(finance.id, { proof: true }),
+        paymentRef: randomUUID(),
+        amount: 520,
+      });
     expect(wrongGroup.status).toBe(403);
     const buyerTry = await api()
       .post(`/api/v1/admin/claims/${claimId}/execute-refund`)
       .set(auth(buyer))
-      .send({ amount: 520 });
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        fileObjectId: await makeFile(finance.id, { proof: true }),
+        paymentRef: randomUUID(),
+        amount: 520,
+      });
     expect(buyerTry.status).toBe(403);
 
     const overClaim = await api()
       .post(`/api/v1/admin/claims/${claimId}/execute-refund`)
       .set(auth(finance))
-      .send({ amount: 1_000 });
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        fileObjectId: await makeFile(finance.id, { proof: true }),
+        paymentRef: randomUUID(),
+        amount: 1_000,
+      });
     expect(overClaim.status).toBe(409);
     expect(overClaim.body.code).toBe('REFUND_EXCEEDS_CLAIM');
 
     const refunded = await api()
       .post(`/api/v1/admin/claims/${claimId}/execute-refund`)
       .set(auth(finance))
-      .send({ amount: 520, method: 'BANK_TRANSFER', paymentRef: 'FT-P4C-1' });
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        fileObjectId: await makeFile(finance.id, { proof: true }),
+        paymentRef: randomUUID(),
+        amount: 520,
+        method: 'BANK_TRANSFER',
+      });
     expect(refunded.status).toBe(200);
     expect(refunded.body.claim.status).toBe('REFUND_EXECUTED');
     expect(String(refunded.body.refund.amount)).toBe('520');
@@ -476,7 +504,12 @@ describeDb('Claims (P4.22)', () => {
     const again = await api()
       .post(`/api/v1/admin/claims/${claimId}/execute-refund`)
       .set(auth(finance))
-      .send({ amount: 520 });
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        fileObjectId: await makeFile(finance.id, { proof: true }),
+        paymentRef: randomUUID(),
+        amount: 520,
+      });
     expect(again.status).toBe(409);
 
     const confirmed = await api()
@@ -513,14 +546,24 @@ describeDb('Claims (P4.22)', () => {
     const overPaid = await api()
       .post(`/api/v1/admin/claims/${claimId}/execute-refund`)
       .set(auth(finance))
-      .send({ amount: 26_000 });
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        fileObjectId: await makeFile(finance.id, { proof: true }),
+        paymentRef: randomUUID(),
+        amount: 26_000,
+      });
     expect(overPaid.status).toBe(409);
     expect(overPaid.body.code).toBe('REFUND_EXCEEDS_PAID');
 
     const partial = await api()
       .post(`/api/v1/admin/claims/${claimId}/execute-refund`)
       .set(auth(finance))
-      .send({ amount: 10_000 });
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        fileObjectId: await makeFile(finance.id, { proof: true }),
+        paymentRef: randomUUID(),
+        amount: 10_000,
+      });
     expect(partial.status).toBe(200);
     expect(String(partial.body.refund.amount)).toBe('10000');
   });
@@ -542,7 +585,11 @@ describeDb('Claims (P4.22)', () => {
     const earlyRefund = await api()
       .post(`/api/v1/admin/claims/${claimId}/execute-refund`)
       .set(auth(finance))
-      .send({});
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        fileObjectId: await makeFile(finance.id, { proof: true }),
+        paymentRef: randomUUID(),
+      });
     expect(earlyRefund.status).toBe(409);
 
     const chosen = await api()
@@ -577,7 +624,11 @@ describeDb('Claims (P4.22)', () => {
     const refundBeforeReceipt = await api()
       .post(`/api/v1/admin/claims/${claimId}/execute-refund`)
       .set(auth(finance))
-      .send({});
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        fileObjectId: await makeFile(finance.id, { proof: true }),
+        paymentRef: randomUUID(),
+      });
     expect(refundBeforeReceipt.status).toBe(409);
 
     const buyerReceive = await api()
@@ -605,7 +656,11 @@ describeDb('Claims (P4.22)', () => {
     const refunded = await api()
       .post(`/api/v1/admin/claims/${claimId}/execute-refund`)
       .set(auth(finance))
-      .send({});
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        fileObjectId: await makeFile(finance.id, { proof: true }),
+        paymentRef: randomUUID(),
+      });
     expect(refunded.status).toBe(200);
     expect(String(refunded.body.refund.amount)).toBe('26000');
 

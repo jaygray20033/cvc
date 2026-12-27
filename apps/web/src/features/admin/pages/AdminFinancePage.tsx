@@ -38,8 +38,10 @@ import {
   type AdminLedgerTransactionItem,
   type AdminPaymentQueueItem,
 } from '../api';
+import { RetailPeriods, waitForProofScan } from '../components/FinancialActions';
 
-type FinanceTab = 'payments' | 'disbursements' | 'reconciliation' | 'fx-invoices' | 'ledger';
+type FinanceTab =
+  'periods' | 'payments' | 'disbursements' | 'reconciliation' | 'fx-invoices' | 'ledger';
 
 function formatApproverStamp(
   actorId: string | null | undefined,
@@ -373,12 +375,14 @@ export default function AdminFinancePage({ defaultTab = 'payments' }: { defaultT
 
   const handleUploadDisbursementProof = async (file: File) => {
     if (!payingItem) return;
+    setPayoutProofFileId('');
     setUploadingProof(true);
     try {
       const uploaded = await uploadPlatformFile(
         file,
         payingItem.kind === 'payout' ? 'payout_proof' : 'withdrawal_proof',
       );
+      await waitForProofScan(uploaded.fileId, t('closing.scan'));
       setPayoutProofFileId(uploaded.fileId);
     } catch (err) {
       if (err instanceof ApiClientError) setPageError(err.message);
@@ -415,6 +419,7 @@ export default function AdminFinancePage({ defaultTab = 'payments' }: { defaultT
         onChange={setTab}
         items={[
           { key: 'payments', label: t('admin.finance.tabPayments') },
+          { key: 'periods', label: t('closing.periods') },
           { key: 'disbursements', label: t('admin.finance.tabDisbursements') },
           { key: 'reconciliation', label: t('admin.finance.tabReconciliation') },
           { key: 'fx-invoices', label: t('admin.finance.tabFxInvoices') },
@@ -525,6 +530,7 @@ export default function AdminFinancePage({ defaultTab = 'payments' }: { defaultT
         </Card>
       ) : null}
 
+      {tab === 'periods' && <RetailPeriods />}
       {/* TAB 2: DISBURSEMENTS (PAYOUTS & WITHDRAWALS WITH DUAL APPROVAL + PROOF UPLOAD) */}
       {tab === 'disbursements' ? (
         <div className="space-y-6">
@@ -589,7 +595,7 @@ export default function AdminFinancePage({ defaultTab = 'payments' }: { defaultT
                     header: '',
                     render: (row) => (
                       <div className="flex flex-wrap gap-2">
-                        {row.status !== 'PAID' && row.status !== 'APPROVED' ? (
+                        {row.status === 'PENDING' ? (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -601,10 +607,15 @@ export default function AdminFinancePage({ defaultTab = 'payments' }: { defaultT
                             Approve
                           </Button>
                         ) : null}
-                        {row.status !== 'PAID' ? (
+                        {row.status === 'APPROVED' ? (
                           <Button
                             size="sm"
-                            onClick={() => setPayingItem({ kind: 'payout', item: row })}
+                            onClick={() => {
+                              setPayoutProofFileId('');
+                              setPayoutTxRef('');
+                              setPayoutNote('');
+                              setPayingItem({ kind: 'payout', item: row });
+                            }}
                           >
                             {t('admin.finance.markPaidAction')}
                           </Button>
@@ -671,7 +682,7 @@ export default function AdminFinancePage({ defaultTab = 'payments' }: { defaultT
                     header: '',
                     render: (row) => (
                       <div className="flex flex-wrap gap-2">
-                        {row.status !== 'PAID' && row.status !== 'APPROVED' ? (
+                        {row.status === 'PENDING' ? (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -686,10 +697,15 @@ export default function AdminFinancePage({ defaultTab = 'payments' }: { defaultT
                             Approve
                           </Button>
                         ) : null}
-                        {row.status !== 'PAID' ? (
+                        {row.status === 'APPROVED' ? (
                           <Button
                             size="sm"
-                            onClick={() => setPayingItem({ kind: 'withdrawal', item: row })}
+                            onClick={() => {
+                              setPayoutProofFileId('');
+                              setPayoutTxRef('');
+                              setPayoutNote('');
+                              setPayingItem({ kind: 'withdrawal', item: row });
+                            }}
                           >
                             {t('admin.finance.markPaidAction')}
                           </Button>
@@ -1104,13 +1120,15 @@ export default function AdminFinancePage({ defaultTab = 'payments' }: { defaultT
       {/* MARK DISBURSEMENT PAID MODAL */}
       <Modal
         open={Boolean(payingItem)}
-        onClose={() => setPayingItem(null)}
+        onClose={() => {
+          if (!uploadingProof && !markPaidMutation.isPending) setPayingItem(null);
+        }}
         title={t('admin.finance.markPaidAction')}
       >
         <div className="space-y-4">
           <FileUpload
             label={t('admin.finance.uploadPayoutProofLabel')}
-            accept="image/*,application/pdf"
+            accept="image/jpeg,image/png,image/webp"
             disabled={uploadingProof}
             onSelectFile={(file) => void handleUploadDisbursementProof(file)}
           />
@@ -1134,11 +1152,16 @@ export default function AdminFinancePage({ defaultTab = 'payments' }: { defaultT
             )}
           </FormField>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setPayingItem(null)}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                if (!uploadingProof && !markPaidMutation.isPending) setPayingItem(null);
+              }}
+            >
               {t('common.cancel')}
             </Button>
             <Button
-              disabled={!payoutProofFileId || !payoutTxRef.trim()}
+              disabled={uploadingProof || !payoutProofFileId || payoutTxRef.trim().length < 3}
               loading={markPaidMutation.isPending}
               onClick={() => markPaidMutation.mutate()}
             >

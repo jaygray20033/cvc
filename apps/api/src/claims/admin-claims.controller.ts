@@ -4,6 +4,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { AdminGroups } from '../common/decorators/admin-groups.decorator';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
+import { RequireIdempotency } from '../common/decorators/require-idempotency.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
@@ -30,6 +31,7 @@ export class AdminClaimsController {
     return this.claims.listForAdmin(query);
   }
 
+  @RequireIdempotency()
   @Post('claims/:id/execute-refund')
   @HttpCode(HttpStatus.OK)
   @AdminGroups('admin_finance', 'admin_super')

@@ -1,6 +1,32 @@
 import type { TranslationShape } from './vi';
 
 export const en: TranslationShape = {
+  closing: {
+    scan: 'Image scan has not passed. Check the file and try again.',
+    periods: 'Store settlements',
+    store: 'Store',
+    start: 'Start',
+    end: 'End',
+    refresh: 'Reload',
+    generate: 'Generate settlement',
+    salesRevenue: 'Revenue',
+    retailerEarning: 'Commission',
+    returnAmount: 'Returns',
+    amountDue: 'Amount due',
+    debtAmount: 'Outstanding',
+    approvePeriod: 'Approve settlement',
+    pay: 'Record remittance',
+    note: 'Inspection result',
+    inspect: 'Record inspection',
+    fee: 'Return freight (VND)',
+    approve: 'Approve all requested units',
+    ref: 'Transfer reference',
+    proof: 'Transfer proof image',
+    complete: 'Record return payout',
+    advance: 'Advance replacement',
+    receive: 'Receive returned items',
+    refund: 'Record bank refund',
+  },
   approval: {
     title: 'Review offer',
     company: 'Company profile checked',

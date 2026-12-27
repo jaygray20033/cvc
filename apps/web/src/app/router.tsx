@@ -360,7 +360,7 @@ export function AppRouter() {
           <Route path="banners" element={<Navigate to="/admin/catalog?tab=banners" replace />} />
           <Route path="campaigns" element={<AdminCampaignsPage />} />
           <Route path="finance" element={<AdminFinancePage />} />
-          <Route path="settlements" element={<AdminFinancePage defaultTab="disbursements" />} />
+          <Route path="settlements" element={<AdminFinancePage defaultTab="periods" />} />
           <Route path="operations" element={<AdminOperationsPage />} />
           <Route path="claims" element={<AdminOperationsPage defaultTab="claims" />} />
           <Route path="inventory" element={<AdminOperationsPage defaultTab="inventory" />} />

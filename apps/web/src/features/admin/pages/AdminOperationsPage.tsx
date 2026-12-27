@@ -31,6 +31,7 @@ import {
   type AdminReturnQueueItem,
   type AdminStockAdjustmentItem,
 } from '../api';
+import { ClaimAction, ReturnAction } from '../components/FinancialActions';
 
 export type OperationsTab = 'claims' | 'inventory' | 'allocations' | 'qc-inspection' | 'returns';
 
@@ -220,18 +221,6 @@ export default function AdminOperationsPage({
     },
   });
 
-  const campaignReturnMutation = useMutation({
-    mutationFn: (id: string) => adminApi.approveCampaignReturn(id, 'Approved 45-day return'),
-    onSuccess: () => {
-      setPageError(null);
-      pushToast(t('common.saved'));
-      void campaignReturnsQuery.refetch();
-    },
-    onError: (err) => {
-      if (err instanceof ApiClientError) setPageError(err.message);
-    },
-  });
-
   const renderSlaBadge = (createdAt: string, slaHours = 48) => {
     const sla = computeSla(createdAt, slaHours);
     return (
@@ -317,6 +306,8 @@ export default function AdminOperationsPage({
                       size="sm"
                       variant="secondary"
                       onClick={() => {
+                        setClaimNote('');
+                        setProposalKind(row.type === 'MISSING' ? 'REFUND' : 'RETURN');
                         setSelectedClaimId(row.id);
                         setProposalAmount(String(row.amount ?? 0));
                       }}
@@ -719,16 +710,13 @@ export default function AdminOperationsPage({
                   {
                     key: 'actions',
                     header: '',
-                    render: (row) =>
-                      row.status === 'REQUESTED' || row.status === 'PENDING' ? (
-                        <Button
-                          size="sm"
-                          loading={campaignReturnMutation.isPending}
-                          onClick={() => campaignReturnMutation.mutate(row.id)}
-                        >
-                          {t('admin.operations.approveReturnAction')}
-                        </Button>
-                      ) : null,
+                    render: (row) => (
+                      <ReturnAction
+                        key={row.id}
+                        row={row}
+                        refresh={() => void campaignReturnsQuery.refetch()}
+                      />
+                    ),
                   },
                 ]}
               />
@@ -777,39 +765,50 @@ export default function AdminOperationsPage({
             </Card>
 
             <div className="space-y-3">
-              <FormField label="Resolution Proposal">
-                {(props) => (
-                  <Select
-                    {...props}
-                    value={proposalKind}
-                    onChange={(e) =>
-                      setProposalKind(
-                        e.target.value as
-                          'REFUND' | 'PARTIAL_REFUND' | 'RETURN' | 'REPLACE' | 'COMPENSATE',
-                      )
-                    }
-                    options={[
-                      { value: 'PARTIAL_REFUND', label: 'PARTIAL_REFUND' },
-                      { value: 'REFUND', label: 'REFUND' },
-                      { value: 'RETURN', label: 'RETURN' },
-                      { value: 'REPLACE', label: 'REPLACE' },
-                      { value: 'COMPENSATE', label: 'COMPENSATE' },
-                    ]}
-                  />
-                )}
-              </FormField>
+              <ClaimAction
+                key={claimDetailQuery.data.id}
+                claim={claimDetailQuery.data}
+                refresh={() => {
+                  void claimDetailQuery.refetch();
+                  void claimsQuery.refetch();
+                }}
+              />
+              {claimDetailQuery.data.canPropose !== false && (
+                <>
+                  <FormField label="Resolution Proposal">
+                    {(props) => (
+                      <Select
+                        {...props}
+                        value={proposalKind}
+                        onChange={(e) =>
+                          setProposalKind(
+                            e.target.value as
+                              'REFUND' | 'PARTIAL_REFUND' | 'RETURN' | 'REPLACE' | 'COMPENSATE',
+                          )
+                        }
+                        options={[
+                          { value: 'PARTIAL_REFUND', label: 'PARTIAL_REFUND' },
+                          { value: 'REFUND', label: 'REFUND' },
+                          { value: 'RETURN', label: 'RETURN' },
+                          { value: 'REPLACE', label: 'REPLACE' },
+                          { value: 'COMPENSATE', label: 'COMPENSATE' },
+                        ]}
+                      />
+                    )}
+                  </FormField>
 
-              <FormField label="Amount">
-                {(props) => (
-                  <NumberInput
-                    {...props}
-                    currency={claimDetailQuery.data?.currency ?? 'VND'}
-                    value={proposalAmount}
-                    onChange={setProposalAmount}
-                  />
-                )}
-              </FormField>
-
+                  <FormField label="Amount">
+                    {(props) => (
+                      <NumberInput
+                        {...props}
+                        currency={claimDetailQuery.data?.currency ?? 'VND'}
+                        value={proposalAmount}
+                        onChange={setProposalAmount}
+                      />
+                    )}
+                  </FormField>
+                </>
+              )}
               <FormField label="Resolution Note">
                 {(props) => (
                   <Textarea
@@ -822,26 +821,32 @@ export default function AdminOperationsPage({
               </FormField>
 
               <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="secondary"
-                  loading={proposeClaimMutation.isPending}
-                  onClick={() => proposeClaimMutation.mutate()}
-                >
-                  {t('admin.operations.proposeResolutionAction')}
-                </Button>
-                <Button
-                  loading={resolveClaimMutation.isPending}
-                  onClick={() => resolveClaimMutation.mutate('ACCEPT')}
-                >
-                  {t('admin.operations.resolveAcceptAction')}
-                </Button>
-                <Button
-                  variant="danger"
-                  loading={resolveClaimMutation.isPending}
-                  onClick={() => resolveClaimMutation.mutate('REJECT')}
-                >
-                  {t('admin.operations.resolveRejectAction')}
-                </Button>
+                {claimDetailQuery.data.canPropose !== false && (
+                  <Button
+                    variant="secondary"
+                    loading={proposeClaimMutation.isPending}
+                    onClick={() => proposeClaimMutation.mutate()}
+                  >
+                    {t('admin.operations.proposeResolutionAction')}
+                  </Button>
+                )}
+                {claimDetailQuery.data.canResolve !== false && (
+                  <Button
+                    loading={resolveClaimMutation.isPending}
+                    onClick={() => resolveClaimMutation.mutate('ACCEPT')}
+                  >
+                    {t('admin.operations.resolveAcceptAction')}
+                  </Button>
+                )}
+                {claimDetailQuery.data.canReject !== false && (
+                  <Button
+                    variant="danger"
+                    loading={resolveClaimMutation.isPending}
+                    onClick={() => resolveClaimMutation.mutate('REJECT')}
+                  >
+                    {t('admin.operations.resolveRejectAction')}
+                  </Button>
+                )}
               </div>
             </div>
           </div>

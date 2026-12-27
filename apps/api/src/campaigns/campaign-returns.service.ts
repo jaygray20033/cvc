@@ -681,7 +681,24 @@ export class CampaignReturnsService {
       page: query.page,
       limit: query.limit,
     });
-    return { items: rows.map((row) => this.summary(row)), page: query.page, limit: query.limit };
+    return {
+      items: rows.map((row) =>
+        staff
+          ? {
+              ...this.summary(row),
+              campaignName: row.campaign.name,
+              inspectionNote: row.inspectionNote,
+              lines: row.lines.map((line) => ({
+                name: line.product.name,
+                productId: line.productId,
+                quantity: line.quantity,
+              })),
+            }
+          : this.summary(row),
+      ),
+      page: query.page,
+      limit: query.limit,
+    };
   }
 
   // --------------------------------------------------------------- internals

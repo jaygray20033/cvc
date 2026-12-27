@@ -1,6 +1,32 @@
 import type { TranslationShape } from './vi';
 
 export const zh: TranslationShape = {
+  closing: {
+    scan: '图片尚未通过安全扫描，请检查后重试。',
+    periods: '门店结算',
+    store: '门店',
+    start: '开始',
+    end: '结束',
+    refresh: '刷新',
+    generate: '生成结算单',
+    salesRevenue: '销售额',
+    retailerEarning: '佣金',
+    returnAmount: '退货额',
+    amountDue: '应收款',
+    debtAmount: '未收款',
+    approvePeriod: '批准结算',
+    pay: '确认收款',
+    note: '验货结果',
+    inspect: '登记验货',
+    fee: '退运费（VND）',
+    approve: '批准全部申请数量',
+    ref: '转账流水号',
+    proof: '付款凭证照片',
+    complete: '登记退货付款',
+    advance: '更新补货进度',
+    receive: '确认收到退货',
+    refund: '确认银行退款',
+  },
   approval: {
     title: '审核方案',
     company: '已核对公司资料',

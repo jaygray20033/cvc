@@ -81,8 +81,9 @@ export type ReceiveReturnInput = z.infer<typeof receiveReturnSchema>;
 export const executeRefundSchema = z.object({
   // Defaults to the claim amount; may not exceed it or the money collected.
   amount: moneyAmount.optional(),
-  method: z.enum(['BANK_TRANSFER', 'WALLET']).default('BANK_TRANSFER'),
-  paymentRef: z.string().trim().min(3).max(64).optional(),
+  method: z.literal('BANK_TRANSFER').default('BANK_TRANSFER'),
+  paymentRef: z.string().trim().min(3).max(64),
+  fileObjectId: z.string().cuid(),
   note: z.string().trim().max(500).optional(),
 });
 export type ExecuteRefundInput = z.infer<typeof executeRefundSchema>;
