@@ -32,8 +32,11 @@ const profileSchema = z
     representativeName: z.string().trim().optional(),
     address: z.string().trim().optional(),
   })
-  .refine((v) => v.orgType === 'PERSONAL' || Boolean(v.taxId?.trim() && v.businessRegNo?.trim()), {
+  .refine((v) => v.orgType === 'PERSONAL' || Boolean(v.taxId), {
     path: ['taxId'],
+  })
+  .refine((v) => v.orgType === 'PERSONAL' || Boolean(v.businessRegNo), {
+    path: ['businessRegNo'],
   });
 
 type ProfileFormValues = z.infer<typeof profileSchema>;
@@ -250,7 +253,13 @@ export default function ProfileAndBankPage() {
                     {(props) => <Input {...props} {...profileForm.register('taxId')} />}
                   </FormField>
 
-                  <FormField label={t('account.businessRegNoLabel')} required>
+                  <FormField
+                    label={t('account.businessRegNoLabel')}
+                    required
+                    error={
+                      profileForm.formState.errors.businessRegNo ? t('common.required') : undefined
+                    }
+                  >
                     {(props) => <Input {...props} {...profileForm.register('businessRegNo')} />}
                   </FormField>
 

@@ -580,7 +580,7 @@ async function seedDevDataset(): Promise<void> {
     cccdPlain: '079095001106',
     bankAccountPlain: '1012003006',
   });
-  await ensureRoleUser({
+  const multiUser = await ensureRoleUser({
     email: 'multi@cvc.dev',
     displayName: 'Đối tác Đa vai trò',
     roles: ['buyer', 'participant', 'retailer', 'supplier'],
@@ -706,6 +706,19 @@ async function seedDevDataset(): Promise<void> {
   });
 
   await prisma.$transaction((tx) => ensureSupplierWarehouse(tx, suppliers[0].id));
+
+  // Only for this dev seed. Keep an existing company binding intact on reruns.
+  const multiAccount = await prisma.supplierAccount.upsert({
+    where: { userId: multiUser.id },
+    update: {},
+    create: {
+      user: { connect: { id: multiUser.id } },
+      supplier: { create: { name: 'QA multi private' } },
+      isPrimary: true,
+      status: 'ACTIVE',
+    },
+  });
+  await prisma.$transaction((tx) => ensureSupplierWarehouse(tx, multiAccount.supplierId));
 
   // 4b) H3 — suppliers named in the Excel `Nhà cung cấp` column. Their
   // internal cost rows are created together with the products below.

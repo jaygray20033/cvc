@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ReportDownload } from '@/components/ReportDownload';
 import {
   AsyncStateView,
   Button,
@@ -167,17 +168,18 @@ export default function StaffReportsPage() {
 
       {exportsList.length > 0 ? (
         <Card className="space-y-3">
-          <CardHeader title="Exports" />
+          <CardHeader title={t('buyer.reports.exportsHistoryHeading')} />
           <div className="space-y-2 text-xs">
             {exportsList.slice(0, 8).map((ex) => (
               <div
                 key={ex.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded border border-line p-2.5"
+                className="flex flex-wrap items-center justify-between gap-2 rounded border border-line p-2.5 [overflow-wrap:anywhere]"
               >
                 <span className="font-mono font-bold">{ex.fileName}</span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span>{formatDateTime(ex.createdAt, i18n.language)}</span>
                   <StatusBadge status={ex.status} />
+                  {ex.status === 'READY' && ex.downloadUrl ? <ReportDownload id={ex.id} /> : null}
                 </div>
               </div>
             ))}
