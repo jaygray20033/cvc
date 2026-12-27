@@ -269,3 +269,4 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 27/12/2026 | K9.4 | Codex | Đạt | [115 ca API và nghiệp vụ, 90 ca web, build Docker, nâng cấp và quay lui trên DB riêng](docs/k9-4-release.md) | feat/k9-4-release-readiness · hoàn tất Phase K |
 | 27/12/2026 | K9.2 | Codex | Đạt | [Chạy lại 8/8 ca Playwright và thêm 2/2 lượt cảm ứng 360 × 800 cho K9.2 và H7 trên DB k92](docs/k9-2-sourcing-e2e.md) | fix/k-phase-audit · ứng dụng 2c814fc |
 | 27/12/2026 | K9.3 | Codex | Đạt | [Chỉnh bố cục theo Sales V3.1 và TQ V2.2, đối chiếu 14 màn hình ở 1440 và 360 px. Đạt 19/19 kiểm thử web, 9/9 lượt Playwright H7 và K9.2 trên DB k92](docs/k9-3-ui-acceptance.md) | fix/k-phase-audit |
+| 27/12/2026 | F29 | Codex | Đạt | Báo cáo khách dùng customer, tải tệp qua phiên đăng nhập cho bốn vai trò. Đã kiểm tra truy cập menu 13 tài khoản trên Chromium ở 1440 và 360 px. | fix/k-phase-audit |

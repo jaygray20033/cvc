@@ -1,7 +1,6 @@
 import type { OrderDisplayStage, OrderStatusCode } from '@cvc/shared';
 
 import { apiRequest } from '@/lib/api-client';
-import { runtimeConfig } from '@/runtime-config';
 
 // ---------------------------------------------------------------------------
 // Sourcing Requests & Quotes (F20, F21)
@@ -631,12 +630,10 @@ export interface FundingApplicationRecord {
 }
 
 export interface BuyerReportResponse {
-  type?: string;
-  period?: { from: string; to: string };
-  summary?: Record<string, unknown>;
-  ordersByStatus?: Record<string, number>;
-  totals?: Record<string, unknown>;
-  [key: string]: unknown;
+  report: 'customer';
+  currency: 'VND';
+  summary: Array<{ key: string; label: string; value: string | number }>;
+  sections: Array<{ key: string; rows: Array<{ status?: string }> }>;
 }
 
 export interface ReportExportRecord {
@@ -1280,7 +1277,7 @@ export const buyerApi = {
 
   // ---- Buyer Reports & Funding (F29) ----
   getBuyerReport(query?: { from?: string; to?: string; refresh?: boolean }, signal?: AbortSignal) {
-    return apiRequest<BuyerReportResponse>(`/api/v1/reports/buyer${buildQs(query ?? {})}`, {
+    return apiRequest<BuyerReportResponse>(`/api/v1/reports/customer${buildQs(query ?? {})}`, {
       signal,
     });
   },
@@ -1293,15 +1290,10 @@ export const buyerApi = {
   },
 
   createBuyerReportExport(input: { format: 'xlsx' | 'pdf'; from?: string; to?: string }) {
-    return apiRequest<ReportExportRecord>('/api/v1/reports/buyer/export', {
+    return apiRequest<ReportExportRecord>('/api/v1/reports/customer/export', {
       method: 'POST',
       body: input,
     });
-  },
-
-  getReportExportDownloadHref(exportId: string): string {
-    const base = runtimeConfig.apiUrl.replace(/\/+$/, '');
-    return `${base}/api/v1/reports/exports/${encodeURIComponent(exportId)}/download`;
   },
 
   listFundingApplications(

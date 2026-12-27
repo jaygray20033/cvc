@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ReportDownload } from '@/components/ReportDownload';
 import {
   AsyncStateView,
   Badge,
@@ -18,7 +19,7 @@ import {
   useToast,
 } from '@/components/ui';
 import { ApiClientError } from '@/lib/api-client';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatMoney } from '@/lib/format';
 
 import { buyerApi, type ReportExportRecord } from '../api';
 
@@ -68,30 +69,13 @@ export default function BuyerReportsPage() {
     ? exportsQuery.data
     : (exportsQuery.data?.items ?? []);
 
-  const numericMetrics = useMemo(() => {
-    const src = (reportQuery.data?.summary ??
-      reportQuery.data?.totals ??
-      reportQuery.data ??
-      {}) as Record<string, unknown>;
-    return Object.entries(src)
-      .filter(([, v]) => typeof v === 'number' || typeof v === 'string')
-      .filter(([k]) => k !== 'type')
-      .slice(0, 4);
-  }, [reportQuery.data]);
-
+  const numericMetrics = reportQuery.data?.summary ?? [];
   const chartData = useMemo(() => {
-    const byStatus = reportQuery.data?.ordersByStatus;
-    if (byStatus && typeof byStatus === 'object') {
-      return Object.entries(byStatus).map(([label, value]) => ({
-        label,
-        value: Number(value) || 0,
-      }));
-    }
-    return numericMetrics.map(([label, value]) => ({
-      label,
-      value: Number(value) || 0,
-    }));
-  }, [numericMetrics, reportQuery.data?.ordersByStatus]);
+    const orders = reportQuery.data?.sections.find((s) => s.key === 'orders')?.rows ?? [];
+    const totals = new Map<string, number>();
+    for (const { status } of orders) if (status) totals.set(status, (totals.get(status) ?? 0) + 1);
+    return Array.from(totals, ([label, value]) => ({ label, value }));
+  }, [reportQuery.data]);
 
   return (
     <div className="space-y-6">
@@ -154,8 +138,17 @@ export default function BuyerReportsPage() {
       >
         {numericMetrics.length > 0 ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {numericMetrics.map(([key, val]) => (
-              <Metric key={key} label={key} value={String(val)} icon="chart" />
+            {numericMetrics.map(({ key, label, value }) => (
+              <Metric
+                key={key}
+                label={label}
+                value={
+                  key === 'orderCount'
+                    ? String(value)
+                    : formatMoney(String(value), reportQuery.data?.currency ?? 'VND', i18n.language)
+                }
+                icon="chart"
+              />
             ))}
           </div>
         ) : null}
@@ -191,8 +184,10 @@ export default function BuyerReportsPage() {
                 className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
               >
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-ink">{exp.fileName}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-ink [overflow-wrap:anywhere]">
+                      {exp.fileName}
+                    </span>
                     <Badge tone="gray">{exp.format.toUpperCase()}</Badge>
                     <StatusBadge status={exp.status} />
                   </div>
@@ -200,17 +195,7 @@ export default function BuyerReportsPage() {
                     {formatDateTime(exp.createdAt, i18n.language)}
                   </div>
                 </div>
-                {exp.status === 'READY' ? (
-                  <a
-                    href={buyerApi.getReportExportDownloadHref(exp.id)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <Button size="sm" variant="secondary" icon="download">
-                      {t('buyer.reports.downloadReadyFile')}
-                    </Button>
-                  </a>
-                ) : null}
+                {exp.status === 'READY' ? <ReportDownload id={exp.id} /> : null}
               </li>
             ))}
           </ul>
