@@ -235,7 +235,10 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
       expect(link.body.mime).toBe('application/pdf');
       expect(link.body.url).toBeTruthy();
       const select = (optionId: string, auth = f.buyer.auth) =>
-        f.api.post(buyer + '/' + optionId + '/select').set(auth);
+        f.api
+          .post(buyer + '/' + optionId + '/select')
+          .set(auth)
+          .send({ boardVersion: compared.body[0].boardVersion });
       await select(a.id, outsider.auth).expect(404);
       const versions = await db.sourcingRevision.findMany({
         where: { requestId: id, kind: 'PUBLICATION' },
@@ -320,6 +323,9 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
       const chat = await get(room + '/messages').expect(200);
       expect(chat.body.messages).toHaveLength(1);
       safe(chat.text);
+      await get(room, f.vn.auth).expect(200);
+      const order = await db.order.findUniqueOrThrow({ where: { id: results[0].body.orderId } });
+      expect(order.totalAmount.toString()).toBe('11200000');
       safe((await get(room).expect(200)).text);
       safe((await get('/api/v1/notifications').expect(200)).text);
     } finally {

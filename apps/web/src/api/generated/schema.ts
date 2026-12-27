@@ -14014,7 +14014,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Bắt buộc với bảng có phiên bản. Dùng giá trị đã xem trong GET proposals. */
+                    boardVersion?: number;
+                };
+            };
+        };
         responses: {
             200: {
                 headers: {

@@ -258,7 +258,7 @@ export class SourcingDataSeparationService {
           status: { in: ['PUBLISHED', 'SELECTED'] },
           publishedAt: { not: null },
           flowRevisions: board
-            ? { some: { kind: 'PUBLICATION', id: { in: board } } }
+            ? { some: { kind: 'PUBLICATION', id: { in: board.ids } } }
             : { none: { kind: 'PUBLICATION' } },
         },
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
@@ -272,7 +272,7 @@ export class SourcingDataSeparationService {
             requestId,
             kind: 'PUBLICATION',
             proposalId: proposal.id,
-            id: { in: board ?? [] },
+            id: { in: board?.ids ?? [] },
           },
           orderBy: { version: 'desc' },
           select: {
@@ -298,7 +298,9 @@ export class SourcingDataSeparationService {
           (id) => typeof id === 'string' && visible.includes(id),
         );
       }
-      return assertNoSupplierSecretsInBuyerPayload(proposals);
+      return assertNoSupplierSecretsInBuyerPayload(
+        proposals.map((p) => ({ ...p, boardVersion: board?.version })),
+      );
     });
   }
 }

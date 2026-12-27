@@ -13,7 +13,7 @@ export async function buyerBoard(db: Prisma.TransactionClient, buyerId: string, 
             where: { target: 'BUYER', confirmedAt: { not: null }, boardVersion: { not: null } },
             orderBy: { boardVersion: 'desc' },
             take: 1,
-            select: { members: { select: { revisionId: true } } },
+            select: { boardVersion: true, members: { select: { revisionId: true } } },
           },
         },
       },
@@ -23,5 +23,5 @@ export async function buyerBoard(db: Prisma.TransactionClient, buyerId: string, 
   const batch = request.lifecycle?.batches[0];
   // Only pre-versioned proposals can use the legacy path.
   if (!batch && !request.lifecycle?.boardVersion) return null;
-  return batch?.members.map((m) => m.revisionId) ?? [];
+  return { version: batch?.boardVersion, ids: batch?.members.map((m) => m.revisionId) ?? [] };
 }

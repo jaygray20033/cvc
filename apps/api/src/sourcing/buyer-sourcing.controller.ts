@@ -1,6 +1,6 @@
 import { Role } from '@cvc/shared';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -13,6 +13,8 @@ import { QuoteSelectionService } from './quote-selection.service';
 import {
   CreateSourcingRequestInput,
   createSourcingRequestSchema,
+  SelectProposalInput,
+  selectProposalSchema,
   SelectQuoteInput,
   selectQuoteSchema,
   SourcingRequestQueryInput,
@@ -98,12 +100,28 @@ export class BuyerSourcingController {
   }
   @Post(':id/proposals/:proposalId/select')
   @HttpCode(HttpStatus.OK)
+  @ApiBody({
+    required: false,
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        boardVersion: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 4294967295,
+          description: 'Bắt buộc với bảng có phiên bản. Dùng giá trị đã xem trong GET proposals.',
+        },
+      },
+    },
+  })
   selectProposal(
     @CurrentUser() user: AccessPayload,
     @Param('id') id: string,
     @Param('proposalId') proposalId: string,
+    @Body(new ZodValidationPipe(selectProposalSchema)) body: SelectProposalInput,
   ) {
-    return this.quotes.selectPublishedOption(user, id, proposalId);
+    return this.quotes.selectPublishedOption(user, id, proposalId, body.boardVersion);
   }
 
   @Post(':id/select-quote')

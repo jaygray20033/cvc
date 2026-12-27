@@ -217,6 +217,12 @@ export const inviteSuppliersSchema = z.object({
 export type InviteSuppliersInput = z.infer<typeof inviteSuppliersSchema>;
 
 // P4.10 — buyer picks the winning quote.
+export const selectProposalSchema = z
+  .object({ boardVersion: z.number().int().positive().max(4294967295).optional() })
+  .strict()
+  .default({});
+export type SelectProposalInput = z.infer<typeof selectProposalSchema>;
+
 export const selectQuoteSchema = z.object({
   quoteId: z.string().cuid(),
   note: z.string().trim().max(500).optional(),

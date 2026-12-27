@@ -1207,6 +1207,9 @@ export const en: TranslationShape = {
       specExact: '✅ Meets requirement',
       specDifferent: '⚠️ Difference',
       proposalMedia: 'Photos and catalogues',
+      boardVersion: 'Board {{version}}',
+      boardChanged:
+        'The comparison has changed or needs clarification. Review it before choosing again.',
       openOption: 'Select option & open Deal Room',
       compareHeading: 'Quotation Comparison Table',
       compareEmpty: 'CVC specialists are inviting matched factories to quote on your request.',

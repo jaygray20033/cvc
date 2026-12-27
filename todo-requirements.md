@@ -17,11 +17,11 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | [K5](#k5) | Từng phương án TQ và bàn giao về Việt Nam   |         11/11 |
 | [K6](#k6) | Sales VN kiểm tra và duyệt từng NCC         |           5/5 |
 | [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           6/6 |
-| [K8](#k8) | Phía khách, thông báo và tương thích        |           1/4 |
+| [K8](#k8) | Phía khách, thông báo và tương thích        |           2/4 |
 | [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           0/4 |
-| **Tổng**  | **10 nhóm**                                 |     **47/54** |
+| **Tổng**  | **10 nhóm**                                 |     **48/54** |
 
-**Đã hoàn thành K8.1. Tiếp theo là K8.2.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
+**Đã hoàn thành K8.2. Tiếp theo là K8.3.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
 
 - **P0** — Phải có để luồng chính chạy đúng, bảo vệ dữ liệu và tránh gửi nhầm.
 - **P1** — Hoàn thiện công cụ, giao diện và vận hành. Vẫn thuộc phạm vi nghiệm thu.
@@ -163,7 +163,7 @@ Chủ dự án xác nhận 8/8 ngày 24/12/2026. Xem [bảng quyền, ngoại l�
 ## K8 · Phía khách, thông báo và tương thích
 
 - [x] **K8.1 · P0 · Khách xem đúng bảng đã công bố** (VN 29–30, 39–42). Khách vào từ thông báo hoặc danh sách RFQ, thấy cùng kết quả mới nhất đã xác nhận theo từng NCC, so sánh được và chỉ mở được tài liệu được duyệt. Thử lúc TQ gửi bản mới, Sales lưu nháp, yêu cầu bổ sung, duyệt, gửi lỗi và gửi thành công. Chỉ bước cuối được đổi dữ liệu khách. [Áp dụng Q1, Q2, Q3, Q6, Q7](#chot). [Biên bản kiểm thử](docs/k8-1-buyer-board.md).
-- [ ] **K8.2 · P0 · Chọn phương án và mở Deal Room** (hồi quy J7.1, Q3). Ràng buộc lựa chọn với đúng phiên bản đã xem, xử lý trường hợp bản mới đến đồng thời. Kiểm tra NCC có tài khoản và khách mời, không mở trùng đơn, không đổi giá đã chốt qua chat hoặc khi có phiên bản mới. Bảo toàn quyền hỗ trợ Sales hiện có. [Áp dụng Q3](#chot).
+- [x] **K8.2 · P0 · Chọn phương án và mở Deal Room** (hồi quy J7.1, Q3). Ràng buộc lựa chọn với đúng phiên bản đã xem, xử lý trường hợp bản mới đến đồng thời. Kiểm tra NCC có tài khoản và khách mời, không mở trùng đơn, không đổi giá đã chốt qua chat hoặc khi có phiên bản mới. Bảo toàn quyền hỗ trợ Sales hiện có. [Áp dụng Q3](#chot). [Biên bản kiểm thử](docs/k8-2-lock-selection.md).
 - [ ] **K8.3 · P0 · Thông báo và quyền sau thay đổi** (VN 12–18, 28–30, 41, TQ 19–20, 23–26). Kiểm tra từng sự kiện chuyển phiếu, hỏi đáp, bổ sung, bàn giao TQ, VN gửi khách, cập nhật riêng. Mỗi người nhận đúng sự kiện một lần, đường dẫn vào đúng phiếu, yêu cầu hoặc NCC. Kiểm tra đã đọc, tải lại, mất mạng, đổi người phụ trách và tài khoản bị khóa. Phần xem nhanh không lộ nội dung hạn chế. [Áp dụng Q1, Q5, Q8](#chot).
 - [ ] **K8.4 · P1 · Giao diện và ngôn ngữ** (hai demo và chuẩn dự án). Đối chiếu ảnh desktop, kiểm tra 360 px và máy tính bảng. Hai cột xếp lại mà vẫn đối chiếu được, bảng nhiều NCC có cuộn, nút cố định không che nội dung, có trạng thái tải, trống, lỗi, thử lại và thiếu quyền. Chuyển VI/ZH và kiểm tra bản EN đang có, giữ số, đơn vị, thuật ngữ, nội dung nháp và thời gian.
 
@@ -258,3 +258,4 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 **Điều kiện tick** — Đạt tiêu chí của mã, có bằng chứng và đã xử lý điểm cần chốt liên quan. Với mã triển khai, chạy lint, typecheck và test liên quan trong Docker, cập nhật tài liệu nếu đổi API hoặc dữ liệu, ghi commit riêng kèm mã. Với mã phân tích hoặc nghiệm thu, gắn biên bản hoặc kết quả đối chiếu. Ghi riêng mốc lên production sau khi triển khai và kiểm tra thực tế.
 | 27/12/2026 | K7.6 | Codex | Đạt | [38 ca API và nghiệp vụ, 47 ca giao diện, MySQL riêng, Chromium 360 và 1280 px](docs/k7-6-proposal-history.md) | feat/k7-6-proposal-history · tiếp theo K8.1 |
 | 27/12/2026 | K8.1 | Codex | Đạt | [48 ca API và nghiệp vụ, 49 ca giao diện, MySQL riêng, Chromium 360 và 1280 px](docs/k8-1-buyer-board.md) | feat/k8-1-buyer-board · tiếp theo K8.2 |
+| 27/12/2026 | K8.2 | Codex | Đạt | [54 ca API và nghiệp vụ, 50 ca giao diện, MySQL riêng, Chromium 360 và 1280 px](docs/k8-2-lock-selection.md) | feat/k8-2-lock-selection · tiếp theo K8.3 |

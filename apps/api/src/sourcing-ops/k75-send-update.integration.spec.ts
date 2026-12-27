@@ -177,7 +177,7 @@ describeSourcingDb('K7.5 separate publication', () => {
       await ticketFor(updated[0].id, file.id).expect(404);
       await ticketFor(updated[0].id, removed.id).expect(404);
       expect(updated).toHaveLength(2);
-      expect(updated[1]).toEqual(visible[1]);
+      expect(updated[1]).toEqual({ ...visible[1], boardVersion: 2 });
       expect(updated[0].id).not.toBe(visible[0].id);
       expect(updated[0]).toMatchObject({
         optionCode: '01',
@@ -217,7 +217,7 @@ describeSourcingDb('K7.5 separate publication', () => {
       expect(beforeSend.boards).toHaveLength(2);
       await send({ ...command, quoteId: moq.id, token: (await read()).approval.token }).expect(201);
       updated = await customer();
-      expect(updated[1]).toEqual(visible[1]);
+      expect(updated[1]).toEqual({ ...visible[1], boardVersion: 3 });
       const log = (await history().expect(200)).body;
       expect(log.boards.slice(1)).toEqual(beforeSend.boards);
       expect(log.boards).toHaveLength(3);
@@ -284,12 +284,16 @@ describeSourcingDb('K7.5 separate publication', () => {
       await f.api
         .post(buyerPath + visible[0].id + '/select')
         .set(f.buyer.auth)
-        .expect(404);
+        .send({ boardVersion: visible[0].boardVersion })
+        .expect(409);
       await f.api
         .post(buyerPath + updated[0].id + '/select')
         .set(f.buyer.auth)
+        .send({ boardVersion: updated[0].boardVersion })
         .expect(200);
       await send(final).expect(409);
+      const locked = await f.prisma.order.findFirstOrThrow({ where: { sourcingRequestId: id } });
+      expect(locked.totalAmount.toString()).toBe('12600000');
       expect((await customer()).map((row: { id: string }) => row.id)).toEqual([updated[0].id]);
     } finally {
       await f.close();

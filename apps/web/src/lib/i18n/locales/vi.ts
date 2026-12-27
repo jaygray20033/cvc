@@ -1194,6 +1194,9 @@ export const vi = {
       specExact: '✅ Đúng yêu cầu',
       specDifferent: '⚠️ Khác biệt',
       proposalMedia: 'Ảnh và catalogue',
+      boardVersion: 'Bảng số {{version}}',
+      boardChanged:
+        'Bảng phương án đã thay đổi hoặc đang chờ bổ sung. Vui lòng kiểm tra lại trước khi chọn.',
       openOption: 'Chọn phương án này & Mở Deal Room',
       compareHeading: 'Bảng so sánh báo giá nhận được',
       compareEmpty: 'Đội ngũ CVC đang mời các nhà cung cấp phù hợp gửi báo giá cho yêu cầu này.',

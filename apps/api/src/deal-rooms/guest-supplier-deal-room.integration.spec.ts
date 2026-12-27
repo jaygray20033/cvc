@@ -43,8 +43,16 @@ describeSourcingDb('H7 guest supplier session', () => {
         const selected = await f.api
           .post(buyerPath + '/' + options.body[0].id + '/select')
           .set(f.buyer.auth)
+          .send({ boardVersion: options.body[0].boardVersion })
           .expect(200);
         const { orderId, dealRoomId } = selected.body;
+        const order = () => f.prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+        const initial = (await order()).totalAmount;
+        expect(initial.toString()).toBe('10500000');
+        await f.api
+          .get('/api/v1/deal-rooms/' + dealRoomId)
+          .set(f.vn.auth)
+          .expect(200);
         const profile = '/api/v1/staff/sourcing-warehouse/suppliers/' + quote.warehouseSupplierId;
         const history = profile + '/cooperation';
         const directory = '/api/v1/staff/sourcing-warehouse/suppliers?q=' + f.key;
@@ -96,6 +104,7 @@ describeSourcingDb('H7 guest supplier session', () => {
           .set(guest)
           .send({ body: '样品准备好了' })
           .expect(201);
+        expect((await order()).totalAmount).toEqual(initial);
         await f.prisma.order.update({ where: { id: orderId }, data: { status } });
         expect((await preview().expect(403)).body.code).toBe('GUEST_CLOSED');
         const closed = await f.api.get(history).set(f.vn.auth).expect(200);

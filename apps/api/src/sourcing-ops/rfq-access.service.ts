@@ -72,7 +72,7 @@ export class RfqAccessService {
             ? {
                 kind: 'PUBLICATION',
                 proposalId: s.proposalId,
-                id: { in: board ?? [] },
+                id: { in: board?.ids ?? [] },
                 proposal: {
                   status: { in: ['PUBLISHED', 'SELECTED'] },
                   publishedAt: { not: null },

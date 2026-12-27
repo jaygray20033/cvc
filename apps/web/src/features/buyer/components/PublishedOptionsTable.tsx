@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { AsyncStateView, Button, Card, CardHeader, ConfirmDialog, Notice } from '@/components/ui';
 import { FilePreview } from '@/features/shared/FilePreview';
+import { ApiClientError } from '@/lib/api-client';
 import { formatDateTime, formatMoney } from '@/lib/format';
 
 import { buyerApi, type PublishedSourcingOption } from '../api';
@@ -35,12 +36,13 @@ export function PublishedOptionsTable({
   requestId: string;
   quantity: number | null;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const client = useQueryClient();
   const [selected, setSelected] = useState<PublishedSourcingOption | null>(null);
   const select = useMutation({
-    mutationFn: (id: string) => buyerApi.selectProposal(requestId, id),
+    mutationFn: (option: PublishedSourcingOption) =>
+      buyerApi.selectProposal(requestId, option.id, option.boardVersion),
     onSuccess: (result) => {
       void client.invalidateQueries({ queryKey: ['buyer'] });
       navigate('/app/buyer/orders/' + encodeURIComponent(result.orderId));
@@ -54,8 +56,34 @@ export function PublishedOptionsTable({
     queryFn: ({ signal }) => buyerApi.listProposals(requestId, signal),
   });
   const options = query.data ?? [];
-  const current = options.find((o) => o.id === selected?.id);
+  const current = options.find(
+    (o) => o.id === selected?.id && o.boardVersion === selected?.boardVersion,
+  );
   const locked = options.some((o) => o.status === 'SELECTED');
+  const changed =
+    (!!selected && !current) ||
+    (select.error instanceof ApiClientError && select.error.code === 'SOURCING_VERSION_CONFLICT');
+  const summary =
+    current &&
+    [
+      current.optionLabel,
+      current.boardVersion && t('buyer.rfq.boardVersion', { version: current.boardVersion }),
+      t('buyer.rfq.estimatedVnd') +
+        ' ' +
+        formatMoney(current.displayUnitPriceVnd, Currency.VND, i18n.language, 2, 2),
+      quantity != null &&
+        t('buyer.rfq.goodsTotal') +
+          ' ' +
+          formatMoney(
+            quoteTotal(current.displayUnitPriceVnd, quantity, 2),
+            Currency.VND,
+            i18n.language,
+            2,
+            2,
+          ),
+    ]
+      .filter(Boolean)
+      .join(' · ');
   if (query.isSuccess && !options.length) return null;
   return (
     <Card>
@@ -69,19 +97,30 @@ export function PublishedOptionsTable({
           requestId={requestId}
           options={options}
           quantity={quantity}
-          onSelect={locked ? undefined : setSelected}
+          onSelect={
+            locked
+              ? undefined
+              : (option) => {
+                  select.reset();
+                  setSelected(option);
+                }
+          }
         />
-        {select.error && <Notice variant="danger">{select.error.message}</Notice>}
+        {changed ? (
+          <Notice variant="warning">{t('buyer.rfq.boardChanged')}</Notice>
+        ) : (
+          select.error && <Notice variant="danger">{select.error.message}</Notice>
+        )}
         <ConfirmDialog
           open={!!current && !locked}
           onClose={() => setSelected(null)}
           loading={select.isPending || query.isFetching}
           title={t('buyer.rfq.openOption')}
-          description={current?.optionLabel}
+          description={summary}
           confirmLabel={t('buyer.rfq.openOption')}
           onConfirm={() => {
-            if (current && !locked && !query.isFetching)
-              select.mutate(current.id, {
+            if (current && !locked && !query.isFetching && !select.isPending)
+              select.mutate(current, {
                 onError: () => {
                   setSelected(null);
                   void query.refetch();

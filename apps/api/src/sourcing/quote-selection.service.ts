@@ -8,6 +8,7 @@ import type { AccessPayload } from '../common/decorators/current-user.decorator'
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { mapWriteConflict } from '../sourcing-ops/sourcing-write';
 import type { SelectQuoteInput } from './sourcing-requests.dto';
 import { SourcingRequestsService } from './sourcing-requests.service';
 
@@ -15,6 +16,13 @@ import { SourcingRequestsService } from './sourcing-requests.service';
 // repeating it with the same quote returns the existing order, while a
 // different quote after selection is rejected. Converting a quote opens the
 // order and its Deal Room in a single transaction.
+function changedBoard(): never {
+  throw new ConflictException({
+    code: 'SOURCING_VERSION_CONFLICT',
+    message: 'Bảng phương án đã thay đổi. Kiểm tra lại trước khi chọn.',
+    details: { reload: true },
+  });
+}
 @Injectable()
 export class QuoteSelectionService {
   private readonly logger = new Logger(QuoteSelectionService.name);
@@ -26,160 +34,188 @@ export class QuoteSelectionService {
     private readonly realtime: RealtimeService,
   ) {}
 
-  async selectPublishedOption(buyer: AccessPayload, requestId: string, proposalId: string) {
-    const result = await this.prisma.$transaction(async (tx) => {
-      const selectedAt = new Date();
-      const claimed = await tx.sourcingRequest.updateMany({
-        where: {
-          id: requestId,
-          buyerId: buyer.sub,
-          deletedAt: null,
-          status: { in: ['OPEN', 'QUOTED'] },
-          OR: [{ expiresAt: null }, { expiresAt: { gt: selectedAt } }],
-          dealRoom: null,
-        },
-        data: { status: 'CONVERTED' },
-      });
-      const request = await tx.sourcingRequest.findFirst({
-        where: { id: requestId, buyerId: buyer.sub, deletedAt: null },
-        include: { intakeSheet: true, dealRoom: { select: { id: true, orderId: true } } },
-      });
-      if (!request) throw new NotFoundException('Request not found');
-      const option = await tx.sourcingOptionProposal.findFirst({
-        where: { id: proposalId, requestId, status: { in: ['PUBLISHED', 'SELECTED'] } },
-        include: { warehouseSupplier: true },
-      });
-      if (!option) throw new NotFoundException('Option not found');
-      if (!claimed.count) {
-        if (option.status === 'SELECTED' && request.dealRoom?.orderId)
-          return {
-            orderId: request.dealRoom.orderId,
-            roomId: request.dealRoom.id,
-            accounts: [],
-            memberIds: [],
-            requestNo: request.requestNo,
-          };
-        throw new ConflictException('Request is no longer available');
-      }
-      const flow = await tx.sourcingLifecycle.findUnique({ where: { requestId } });
-      if (flow?.boardVersion) {
-        const snapshot = await tx.sourcingRevision.findFirst({
+  async selectPublishedOption(
+    buyer: AccessPayload,
+    requestId: string,
+    proposalId: string,
+    boardVersion?: number,
+  ) {
+    const result = await this.prisma
+      .$transaction(async (tx) => {
+        // Use the publication lock first so a send and a choice cannot cross.
+        await tx.$queryRaw`SELECT id FROM sourcing_intake_sheets WHERE requestId=${requestId} FOR UPDATE`;
+        const selectedAt = new Date();
+        const claimed = await tx.sourcingRequest.updateMany({
           where: {
-            requestId,
-            proposalId,
-            kind: 'PUBLICATION',
-            members: { some: { batch: { boardVersion: flow.boardVersion, target: 'BUYER' } } },
+            id: requestId,
+            buyerId: buyer.sub,
+            deletedAt: null,
+            status: { in: ['OPEN', 'QUOTED'] },
+            OR: [{ expiresAt: null }, { expiresAt: { gt: selectedAt } }],
+            dealRoom: null,
           },
+          data: { status: 'CONVERTED' },
         });
-        const blocked = await tx.sourcingIssue.count({
-          where: {
-            requestId,
-            AND: [
-              { OR: [{ optionId: null }, { optionId: snapshot?.optionId }] },
-              { OR: [{ replyId: null }, { correctedInId: null }] },
-            ],
-          },
+        const request = await tx.sourcingRequest.findFirst({
+          where: { id: requestId, buyerId: buyer.sub, deletedAt: null },
+          include: { intakeSheet: true, dealRoom: { select: { id: true, orderId: true } } },
         });
-        if (!snapshot || blocked)
-          throw new ConflictException({
-            code: 'SOURCING_VERSION_CONFLICT',
-            message: 'Tải lại bảng báo giá và kiểm tra trước khi chọn.',
-            details: { reload: true },
+        if (!request) throw new NotFoundException('Request not found');
+        const flow = await tx.sourcingLifecycle.findUnique({ where: { requestId } });
+        if ((flow?.boardVersion || undefined) !== boardVersion) changedBoard();
+        const option = await tx.sourcingOptionProposal.findFirst({
+          where: { id: proposalId, requestId, status: { in: ['PUBLISHED', 'SELECTED'] } },
+          include: { warehouseSupplier: true },
+        });
+        if (!option) throw new NotFoundException('Option not found');
+        if (!claimed.count) {
+          if (option.status === 'SELECTED' && request.dealRoom?.orderId)
+            return {
+              orderId: request.dealRoom.orderId,
+              roomId: request.dealRoom.id,
+              accounts: [],
+              memberIds: [],
+              requestNo: request.requestNo,
+            };
+          throw new ConflictException('Request is no longer available');
+        }
+
+        let unitPrice = option.displayUnitPriceVnd;
+        if (flow?.boardVersion) {
+          const snapshot = await tx.sourcingRevision.findFirst({
+            where: {
+              requestId,
+              proposalId,
+              kind: 'PUBLICATION',
+              members: {
+                some: {
+                  batch: {
+                    boardVersion: flow.boardVersion,
+                    target: 'BUYER',
+                    confirmedAt: { not: null },
+                  },
+                },
+              },
+            },
           });
-        const locked = await tx.sourcingLifecycle.updateMany({
-          where: {
-            requestId,
-            revision: flow.revision,
-            boardVersion: flow.boardVersion,
-            selectedRevisionId: null,
-          },
+          if (
+            !snapshot?.unitPriceVnd ||
+            !snapshot.unitPriceVnd.equals(option.displayUnitPriceVnd) ||
+            !option.publishedAt
+          )
+            changedBoard();
+          unitPrice = snapshot.unitPriceVnd;
+          const blocked = await tx.sourcingIssue.count({
+            where: {
+              requestId,
+              AND: [
+                { OR: [{ optionId: null }, { optionId: snapshot?.optionId }] },
+                { OR: [{ replyId: null }, { correctedInId: null }] },
+              ],
+            },
+          });
+          if (blocked)
+            throw new ConflictException({
+              code: 'SOURCING_VERSION_CONFLICT',
+              message: 'Tải lại bảng báo giá và kiểm tra trước khi chọn.',
+              details: { reload: true },
+            });
+          const locked = await tx.sourcingLifecycle.updateMany({
+            where: {
+              requestId,
+              revision: flow.revision,
+              boardVersion: flow.boardVersion,
+              selectedRevisionId: null,
+            },
+            data: {
+              selectedRevisionId: snapshot.id,
+              selectedById: buyer.sub,
+              selectedAt,
+              revision: { increment: 1 },
+            },
+          });
+          if (!locked.count) changedBoard();
+        }
+        const sheet = request.intakeSheet;
+        const support =
+          sheet?.claimedByVnUserId ?? request.assignedToId ?? option.publishedByUserId;
+        if (
+          !sheet ||
+          !support ||
+          !option.warehouseSupplier ||
+          !sourcingIntakeTransition(sheet.status, 'DEAL_ROOM_OPENED', { role: 'buyer' }).ok
+        )
+          throw new ConflictException('Option is no longer available');
+        let supplierId = option.warehouseSupplier.supplierId;
+        if (!supplierId) {
+          // An order requires a supplier entity. Guest factories have no user account.
+          const supplier = await tx.supplier.create({
+            data: { name: option.optionLabel, province: option.warehouseSupplier.province },
+          });
+          const linked = await tx.warehouseSupplier.updateMany({
+            where: { id: option.warehouseSupplier.id, supplierId: null },
+            data: { supplierId: supplier.id },
+          });
+          if (!linked.count) throw new ConflictException('Supplier changed. Please retry.');
+          supplierId = supplier.id;
+        }
+        const accounts = await tx.supplierAccount.findMany({
+          where: { supplierId, status: 'ACTIVE', user: { status: 'ACTIVE' } },
+          select: { userId: true },
+        });
+        const order = await tx.order.create({
           data: {
-            selectedRevisionId: snapshot.id,
-            selectedById: buyer.sub,
-            selectedAt,
-            revision: { increment: 1 },
-          },
-        });
-        if (!locked.count) throw new ConflictException('Tải lại bảng báo giá trước khi chọn.');
-      }
-      const sheet = request.intakeSheet;
-      const support = sheet?.claimedByVnUserId ?? request.assignedToId ?? option.publishedByUserId;
-      if (
-        !sheet ||
-        !support ||
-        !option.warehouseSupplier ||
-        !sourcingIntakeTransition(sheet.status, 'DEAL_ROOM_OPENED', { role: 'buyer' }).ok
-      )
-        throw new ConflictException('Option is no longer available');
-      let supplierId = option.warehouseSupplier.supplierId;
-      if (!supplierId) {
-        // An order requires a supplier entity. Guest factories have no user account.
-        const supplier = await tx.supplier.create({
-          data: { name: option.optionLabel, province: option.warehouseSupplier.province },
-        });
-        const linked = await tx.warehouseSupplier.updateMany({
-          where: { id: option.warehouseSupplier.id, supplierId: null },
-          data: { supplierId: supplier.id },
-        });
-        if (!linked.count) throw new ConflictException('Supplier changed. Please retry.');
-        supplierId = supplier.id;
-      }
-      const accounts = await tx.supplierAccount.findMany({
-        where: { supplierId, status: 'ACTIVE', user: { status: 'ACTIVE' } },
-        select: { userId: true },
-      });
-      const order = await tx.order.create({
-        data: {
-          orderNo: `CVC-ORD-${randomBytes(5).toString('hex').toUpperCase()}`,
-          sourcingRequestId: requestId,
-          buyerId: buyer.sub,
-          supplierId,
-          status: 'NEGOTIATING',
-          currency: 'VND',
-          totalAmount: option.displayUnitPriceVnd.mul(request.quantity ?? option.moq),
-          stageLogs: {
-            create: {
-              stageIndex: 0,
-              status: 'NEGOTIATING',
-              actorId: buyer.sub,
-              note: 'Selected published option',
+            orderNo: `CVC-ORD-${randomBytes(5).toString('hex').toUpperCase()}`,
+            sourcingRequestId: requestId,
+            buyerId: buyer.sub,
+            supplierId,
+            status: 'NEGOTIATING',
+            currency: 'VND',
+            totalAmount: unitPrice.mul(request.quantity ?? option.moq),
+            stageLogs: {
+              create: {
+                stageIndex: 0,
+                status: 'NEGOTIATING',
+                actorId: buyer.sub,
+                note: 'Selected published option',
+              },
             },
           },
-        },
-      });
-      const members = [
-        { userId: buyer.sub, role: 'buyer' },
-        { userId: support, role: 'sales' },
-        ...accounts.map((a) => ({ userId: a.userId, role: 'supplier' })),
-      ];
-      const room = await tx.dealRoom.create({
-        data: {
+        });
+        const members = [
+          { userId: buyer.sub, role: 'buyer' },
+          { userId: support, role: 'sales' },
+          ...accounts.map((a) => ({ userId: a.userId, role: 'supplier' })),
+        ];
+        const room = await tx.dealRoom.create({
+          data: {
+            orderId: order.id,
+            sourcingRequestId: requestId,
+            title: request.title,
+            members: { create: members },
+          },
+        });
+        await tx.sourcingIntakeSheet.update({
+          where: { requestId },
+          data: { status: 'DEAL_ROOM_OPENED' },
+        });
+        await tx.sourcingOptionProposal.update({
+          where: { id: proposalId },
+          data: { status: 'SELECTED', selectedAt },
+        });
+        await tx.sourcingOptionProposal.updateMany({
+          where: { requestId, status: 'PUBLISHED' },
+          data: { status: 'SUPERSEDED' },
+        });
+        return {
           orderId: order.id,
-          sourcingRequestId: requestId,
-          title: request.title,
-          members: { create: members },
-        },
-      });
-      await tx.sourcingIntakeSheet.update({
-        where: { requestId },
-        data: { status: 'DEAL_ROOM_OPENED' },
-      });
-      await tx.sourcingOptionProposal.update({
-        where: { id: proposalId },
-        data: { status: 'SELECTED', selectedAt },
-      });
-      await tx.sourcingOptionProposal.updateMany({
-        where: { requestId, status: 'PUBLISHED' },
-        data: { status: 'SUPERSEDED' },
-      });
-      return {
-        orderId: order.id,
-        roomId: room.id,
-        accounts,
-        memberIds: members.map((m) => m.userId),
-        requestNo: request.requestNo,
-      };
-    });
+          roomId: room.id,
+          accounts,
+          memberIds: members.map((m) => m.userId),
+          requestNo: request.requestNo,
+        };
+      })
+      .catch(mapWriteConflict);
     await Promise.all(
       result.memberIds.map((id) => this.realtime.grantDealRoomAccess(result.roomId, id)),
     );

@@ -330,15 +330,17 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
           await expect
             .poll(() => notices(buyer, 'sourcing.proposals_published', 'requestId', id))
             .toBe(1);
-          const offers = await buyer.api<{ id: string; optionCode: string }[]>(choices);
+          const offers =
+            await buyer.api<{ id: string; boardVersion: number; optionCode: string }[]>(choices);
           expect(offers).toHaveLength(2);
           const selected = quotes.findIndex(
             (q) => q.sourceChannel === (guest ? '1688' : 'INTERNAL_DB'),
           );
           expect(selected).toBeGreaterThanOrEqual(0);
           const select = choices + '/' + offers[selected].id + '/select';
-          const deal = await buyer.api<{ dealRoomId: string; orderId: string }>(select, {});
-          expect(await buyer.api(select, {})).toEqual(deal);
+          const selection = { boardVersion: offers[selected].boardVersion };
+          const deal = await buyer.api<{ dealRoomId: string; orderId: string }>(select, selection);
+          expect(await buyer.api(select, selection)).toEqual(deal);
           const room = '/deal-rooms/' + deal.dealRoomId;
           async function sendAcrossReconnect(page: Page, body: string, lang: 'vi' | 'zh') {
             await test.step(

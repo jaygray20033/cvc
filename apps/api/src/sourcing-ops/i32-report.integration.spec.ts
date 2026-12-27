@@ -61,6 +61,7 @@ describeSourcingDb('I3.2 warehouse reports', () => {
       await f.api
         .post(buyer + '/' + options.body[0].id + '/select')
         .set(f.buyer.auth)
+        .send({ boardVersion: options.body[0].boardVersion })
         .expect(200);
       const url = '/api/v1/staff/sourcing-warehouse/reports/summary';
       const range = { from: day, to: day };

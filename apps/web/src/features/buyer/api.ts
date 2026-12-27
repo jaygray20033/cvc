@@ -81,6 +81,7 @@ export interface SourcingRequestItem {
 }
 
 export interface PublishedSourcingOption {
+  boardVersion?: number;
   publishedAt?: string | null;
   optionCode?: string;
   deliveryConditions?: string | null;
@@ -739,10 +740,10 @@ export const buyerApi = {
     });
   },
 
-  selectProposal(requestId: string, proposalId: string) {
+  selectProposal(requestId: string, proposalId: string, boardVersion?: number) {
     return apiRequest<{ orderId: string; dealRoomId: string }>(
       `/api/v1/sourcing-requests/${encodeURIComponent(requestId)}/proposals/${encodeURIComponent(proposalId)}/select`,
-      { method: 'POST' },
+      { method: 'POST', body: { boardVersion } },
     );
   },
 
