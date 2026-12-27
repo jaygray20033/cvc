@@ -4,25 +4,42 @@ import { hash } from '@node-rs/argon2';
 import { PrismaClient, type SourcingStaffRole } from '@prisma/client';
 
 // Only provision fresh accounts on the disposable local QA stack. No production seed.
-export async function createJourney() {
+export async function createJourney(teamAdmin = false) {
   const url = new URL(process.env.DATABASE_URL ?? '');
   if (
     process.env.NODE_ENV !== 'development' ||
-    url.hostname !== 'mysql' ||
-    url.pathname !== '/cvc_j22' ||
-    process.env.MAIL_HOST !== 'mailpit' ||
-    process.env.APP_URL !== 'http://127.0.0.1:5212'
+    !(
+      (process.env.RUN_K92 !== '1' &&
+        url.hostname === 'mysql' &&
+        url.pathname === '/cvc_j22' &&
+        process.env.MAIL_HOST === 'mailpit' &&
+        process.env.APP_URL === 'http://127.0.0.1:5212') ||
+      (process.env.RUN_K92 === '1' &&
+        url.hostname === 'k92-db' &&
+        url.pathname === '/k92' &&
+        process.env.MAIL_HOST === 'k92-mail' &&
+        process.env.APP_URL === 'http://127.0.0.1:5173' &&
+        process.env.S3_ENDPOINT === 'http://k92-s3:8333' &&
+        process.env.REDIS_URL === 'redis://k92-redis:6379')
+    )
   )
-    throw new Error('J7.1 needs the isolated cvc-j22 stack with local mail');
+    throw new Error('J7.1 needs the isolated J7.1 or K9.2 stack with local mail');
   const db = new PrismaClient();
   const tag = randomUUID().slice(0, 8);
   const users: string[] = [];
   const password = randomUUID();
   const passwordHash = await hash(password);
-  async function user(role: string, sourcingRole?: SourcingStaffRole) {
+  async function user(role: string, sourcingRole?: SourcingStaffRole, team = 'CN01') {
     const u = await db.user.create({
       data: {
-        email: 'j71-' + tag + '-' + (sourcingRole ?? role).toLowerCase() + '@cvc.dev',
+        email:
+          'j71-' +
+          tag +
+          '-' +
+          (sourcingRole ?? role).toLowerCase() +
+          '-' +
+          users.length +
+          '@cvc.dev',
         status: 'ACTIVE',
         emailVerifiedAt: new Date(),
         passwordHash,
@@ -30,7 +47,7 @@ export async function createJourney() {
         profile: { create: { displayName: 'J71 ' + (sourcingRole ?? role) } },
         sourcingStaffProfile: sourcingRole
           ? {
-              create: { sourcingRole, cnTeamCodes: sourcingRole === 'CN_SOURCING' ? ['CN01'] : [] },
+              create: { sourcingRole, cnTeamCodes: sourcingRole === 'CN_SOURCING' ? [team] : [] },
             }
           : undefined,
       },
@@ -57,7 +74,10 @@ export async function createJourney() {
           where: { id: ids },
           data: { status: 'DISABLED', passwordHash: null },
         }),
-        db.category.updateMany({ where: { slug: 'j71-' + tag }, data: { deletedAt: new Date() } }),
+        db.category.updateMany({
+          where: { slug: { in: ['j71-' + tag, 'j71-child-' + tag] } },
+          data: { deletedAt: new Date() },
+        }),
       ]);
       // Verify this run's accounts after commit, including early exits during provisioning.
       const [locked, sessions, invites, profiles] = await db.$transaction([
@@ -108,9 +128,61 @@ export async function createJourney() {
         firstSourceChannel: 'INTERNAL_DB',
       },
     });
+    const admin = await user('admin');
+    if (teamAdmin && process.env.RUN_K92 === '1')
+      await db.userRole.create({ data: { userId: admin.id, role: 'admin_super' } });
     return {
+      async externalFactory(legalNameZh: string, unifiedSocialCreditCode: string) {
+        const supplier = await db.warehouseSupplier.create({
+          data: {
+            legalNameZh,
+            unifiedSocialCreditCode,
+            companyType: 'MANUFACTURER',
+            province: '广东',
+            city: '中山',
+            companyAddress: '古镇 12',
+            mainProducts: 'LED',
+            contactName: '王',
+            contactWechat: 'wx-test',
+            firstSourceChannel: '1688',
+          },
+        });
+        const product = await db.warehouseProductSpec.create({
+          data: { nameVi: 'LED ' + tag, canonicalSpecs: { power: '10 W' } },
+        });
+        await db.warehouseQuoteHistory.create({
+          data: {
+            warehouseSupplierId: supplier.id,
+            warehouseProductId: product.id,
+            supplierModel: 'BD-5E',
+            quantity: 10000,
+            unitPriceCny: '4.60',
+          },
+        });
+        return supplier.id;
+      },
+      legacyRequest: () =>
+        db.sourcingRequest.create({
+          data: {
+            requestNo: 'K92-' + tag,
+            title: 'Đèn bulb LED 10W',
+            buyerId: buyer.id,
+            categoryId: category.id,
+            quantity: 10000,
+          },
+        }),
       tag,
-      admin: await user('admin'),
+      user,
+      child: async () =>
+        db.category.create({
+          data: {
+            slug: 'j71-child-' + tag,
+            name: 'LED ' + tag,
+            parentId: category.id,
+            cnTeamCode: 'CN01',
+          },
+        }),
+      admin,
       buyer,
       sales,
       lead,

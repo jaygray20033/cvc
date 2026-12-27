@@ -1,15 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
-import {
-  type BrowserContext,
-  chromium,
-  expect,
-  type Locator,
-  type Page,
-  test,
-} from '@playwright/test';
+import { chromium, expect, type Locator, type Page, test } from '@playwright/test';
 
 import { createJourney } from '../apps/api/test/j71-fixture';
+import { approve, client, endpoint, localK92 } from './phase-k/journey';
 
 // Local Docker only. In the matching Playwright image on the web container's
 // network namespace, start "playwright run-server --port 39271 --host 0.0.0.0"
@@ -19,7 +13,7 @@ import { createJourney } from '../apps/api/test/j71-fixture';
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 test.skip(process.env.RUN_J71 !== '1', 'Local cvc-j22 QA stack only');
 const site = 'http://127.0.0.1:5173';
-const root = 'http://api:3000/api/v1';
+
 // J7.3: only capture selected QA widgets. Never capture login, claim, invite or full pages.
 const evidence = process.env.RUN_J73 === '1';
 // Only for a production build pointed at the disposable DB, with synthetic messages.
@@ -35,44 +29,9 @@ async function capture(widget: Locator, name: string, mask: Locator[] = []) {
   });
 }
 
-function client(context: BrowserContext, token?: string) {
-  return async function call<T = unknown>(
-    path: string,
-    data?: unknown,
-    expected = 200,
-    method = data === undefined ? 'GET' : 'POST',
-  ): Promise<T> {
-    const res = await context.request.fetch(root + path, {
-      method,
-      data,
-      headers: {
-        ...(token ? { Authorization: 'Bearer ' + token } : {}),
-        'Idempotency-Key': randomUUID(),
-      },
-      failOnStatusCode: false,
-      timeout: 45000,
-    });
-    if (res.status() !== expected) {
-      const code = (await res.json().catch(() => ({}))) as { code?: string };
-      throw new Error(
-        method +
-          ' ' +
-          path.split('?')[0] +
-          ' expected ' +
-          expected +
-          ' received ' +
-          res.status() +
-          ' ' +
-          (code.code ?? ''),
-      );
-    }
-    return res.json() as Promise<T>;
-  };
-}
-
 test('J7.1 registered and guest suppliers complete two support cycles with real homepage unread state', async () => {
   test.setTimeout(540000);
-  const browser = await chromium.connect('ws://web:39271');
+  const browser = await chromium.connect(endpoint);
   try {
     if (evidence)
       test.info().annotations.push({ type: 'Chromium', description: browser.version() });
@@ -207,7 +166,7 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
             mime: 'image/png',
             sizeBytes: image.length,
           });
-          expect(new URL(file.uploadUrl).hostname).toBe('127.0.0.1');
+          expect(new URL(file.uploadUrl).hostname).toBe(localK92 ? 'k92-s3' : '127.0.0.1');
           expect(
             (
               await cn.page.request.put(file.uploadUrl, {
@@ -298,16 +257,17 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
               },
             ],
           });
-          const quotes = await sales.api<{ id: string; sourceChannel: string }[]>(
+          const quotes = await sales.api<{ id: string; position: number; sourceChannel: string }[]>(
             path + '/proposal-candidates',
           );
           expect(quotes).toHaveLength(2);
           quotes.sort((a, b) => a.sourceChannel.localeCompare(b.sourceChannel));
           await sales.api(
             path + '/proposals',
-            {
-              reviewed: true,
-              options: quotes.map((q, i) => ({
+            await approve(
+              sales.api,
+              path,
+              quotes.map((q, i) => ({
                 quoteId: q.id,
                 priceCny: i ? '18' : '16',
                 exchangeRate: '3500',
@@ -322,8 +282,9 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
                 } as const,
                 notes: '',
                 specs: [],
+                mediaFileIds: [],
               })),
-            },
+            ),
             201,
           );
           const choices = '/sourcing-requests/' + id + '/proposals';
@@ -337,8 +298,12 @@ test('J7.1 registered and guest suppliers complete two support cycles with real 
             (q) => q.sourceChannel === (guest ? '1688' : 'INTERNAL_DB'),
           );
           expect(selected).toBeGreaterThanOrEqual(0);
-          const select = choices + '/' + offers[selected].id + '/select';
-          const selection = { boardVersion: offers[selected].boardVersion };
+          const choice = offers.find(
+            (o) => o.optionCode === String(quotes[selected].position + 1).padStart(2, '0'),
+          );
+          expect(choice).toBeDefined();
+          const select = choices + '/' + choice!.id + '/select';
+          const selection = { boardVersion: choice!.boardVersion };
           const deal = await buyer.api<{ dealRoomId: string; orderId: string }>(select, selection);
           expect(await buyer.api(select, selection)).toEqual(deal);
           const room = '/deal-rooms/' + deal.dealRoomId;

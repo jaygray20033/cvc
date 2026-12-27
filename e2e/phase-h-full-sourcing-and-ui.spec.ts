@@ -11,11 +11,11 @@ import {
   putPresignedS3,
   uploadReadyPng,
 } from './helpers';
-
+import { approve, client } from './phase-k/journey';
 const api = '/api/v1';
 const buyerEmail = 'buyer@cvc.dev';
 const excelSku = 'CVC-EX-04-028';
-test.use({ actionTimeout: 15_000 });
+test.use({ trace: 'off', screenshot: 'off', video: 'off', actionTimeout: 15_000 });
 test.skip(
   process.env.E2E_PHASE_H_FIXTURES !== '1',
   'Requires seeded Phase H fixtures and manual signing.',
@@ -152,6 +152,17 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     );
     await staff.getByRole('button', { name: 'Nhận xử lý phiếu' }).first().click();
     expect((await claim).status()).toBe(200);
+    const edit = async (pair: string) =>
+      staff
+        .locator('[data-pair="' + pair + '"]')
+        .getByRole('button', { name: 'Sửa nhóm' })
+        .click();
+    const save = async (pair: string) => {
+      const panel = staff.locator('[data-pair="' + pair + '"]');
+      await panel.getByRole('button', { name: 'Lưu nhóm' }).click();
+      await expect(panel.getByRole('button', { name: 'Sửa nhóm' })).toBeVisible();
+    };
+    await edit('product');
     await staff.getByLabel('Tên sản phẩm chuẩn hóa (Tiếng Việt)').fill(normalizedName);
     await staff.getByLabel(/Tên sản phẩm Tiếng Trung/).fill(normalizedZh);
     const category = staff.getByLabel(/Ngành hàng xác nhận/);
@@ -159,8 +170,12 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     await expect(mappedCategory).toBeAttached();
     await category.selectOption((await mappedCategory.getAttribute('value')) ?? '');
     await expect(staff.getByLabel(/Đội tìm nguồn Trung Quốc nhận phiếu/)).toHaveValue('CN02');
+    await save('product');
+    await edit('demand');
     await staff.getByLabel('Số lượng chuẩn hóa').fill('200');
     await staff.getByRole('textbox', { name: 'Đơn vị tính', exact: true }).fill('个');
+    await save('demand');
+    await edit('specs');
     await staff.getByRole('button', { name: /Thêm dòng thông số/ }).click();
     await staff
       .getByLabel(/Tên thông số \(VI\)/)
@@ -178,9 +193,10 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
       .getByLabel(/参数值 \(ZH\)/)
       .last()
       .fill('300W');
+    await save('specs');
     const dispatchButton = staff.getByRole('button', { name: /Gửi sang Đội Trung Quốc/ });
     await expect(dispatchButton).toBeDisabled();
-    for (const item of [/^1\. Đã xác định/, /^2\. Đã đủ/, /^3\. Đã xác nhận/, /^4\. Đã xác minh/]) {
+    for (const item of [/^1\. Đã/, /^2\. Đã/, /^3\. Đã/, /^4\. Đã/, /^5\. Đã/]) {
       await staff.getByRole('checkbox', { name: item }).check();
     }
     const dispatchResponse = staff.waitForResponse(
@@ -189,6 +205,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
         new URL(response.url()).pathname === api + vnPath + '/dispatch-cn',
     );
     await dispatchButton.click();
+    await staff.getByRole('button', { name: 'Xác nhận gửi', exact: true }).click();
     const dispatch = await dispatchResponse;
     expect(dispatch.ok()).toBe(true);
     const dispatched = (await dispatch.json()) as {
@@ -210,13 +227,14 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
     );
     await china.getByRole('button', { name: '接单处理' }).first().click();
     expect((await acceptTask).status()).toBe(200);
-    await china.getByRole('tab', { name: /6大寻源渠道与数据仓/ }).click();
+    await china.getByTestId('cn-tool-channels').click();
     await china.getByRole('checkbox', { name: /渠道 2 · 1688/ }).check();
     await china.getByRole('checkbox', { name: /渠道 3 · Alibaba/ }).check();
-    await china.getByRole('tab', { name: /录入供应商与人民币报价/ }).click();
-    await china.getByRole('button', { name: /添加另一套供应商报价方案/ }).click();
+    await china.keyboard.press('Escape');
+
     const supplierNames = ['储能测试 A ' + key, '储能测试 B ' + key];
     for (const [index, name] of supplierNames.entries()) {
+      if (index) await china.getByRole('button', { name: /添加另一套供应商报价方案/ }).click();
       const card = china.getByTestId('cn-supplier-option-card-' + (index + 1));
       await card.getByTestId('cn-productName').fill(name);
       await card.getByTestId('product-copy').click();
@@ -274,7 +292,7 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
         response.request().method() === 'POST' &&
         new URL(response.url()).pathname === api + cnPath + '/submit-results',
     );
-    await china.getByRole('button', { name: '提交寻源结果回越南' }).click();
+    await china.getByRole('button', { name: /提交寻源结果回越南/ }).click();
     await china.getByTestId('cn-confirm-batch').click();
     expect((await submittedQuotes).ok()).toBe(true);
     const warehousePath = '/staff/sourcing-warehouse';
@@ -299,35 +317,49 @@ test('H7 buyer, VN staff, CN staff and guest complete sourcing on the dev stack'
       },
     );
     expect(requote.targets[0].messageZh).toMatch(/功率.*300W/s);
+    const sales = client(staff.context(), vn.accessToken);
+    const quotes = await sales<{ id: string; sourceChannel: string }[]>(
+      vnPath + '/proposal-candidates',
+    );
+    expect(quotes).toHaveLength(2);
+    await approve(
+      sales,
+      vnPath,
+      quotes.map((q, i) => ({
+        quoteId: q.id,
+        priceCny: i ? '102' : '100',
+        exchangeRate: '3500',
+        terms: {
+          confirmed: true,
+          moq: i ? 60 : 50,
+          leadTimeDays: 15,
+          incoterms: 'EXW',
+          deliveryConditions: 'Giao tại cảng',
+          paymentTerms: 'Thanh toán khi nhận hàng',
+          warrantyTerms: '12 tháng',
+        },
+        notes: '',
+        mediaFileIds: [],
+        specs: rfq.structuredSpecs.map((spec, index) => ({
+          key: 'spec_' + (index + 1),
+          offered: i && !index ? 'AC110V' : spec.value,
+        })),
+      })),
+    );
     await staff.reload();
-    for (const [index, name] of supplierNames.entries()) {
-      const option = staff.locator('fieldset').filter({ hasText: name });
-      await expect(option).toContainText(index === 0 ? '1688.com' : 'Alibaba.com');
-      await expect(option).toContainText('internal-' + key + '-' + index);
-      await option.getByRole('checkbox').first().check();
-      await option.getByLabel(/Đơn giá gửi khách/).fill(index === 0 ? '100' : '102');
-      await option.getByLabel('VND / CNY').fill('3500');
-      await option.getByLabel('Điều kiện giao hàng', { exact: true }).fill('Giao tại cảng');
-      await option
-        .getByLabel('Điều kiện thanh toán', { exact: true })
-        .fill('Thanh toán khi nhận hàng');
-      await option.getByLabel('Bảo hành', { exact: true }).fill('12 tháng');
-      await option.getByLabel('Đã duyệt giá và điều kiện gửi khách').check();
-      if (index === 1) {
-        await option.locator('input[name$="-spec-0"]').fill('AC110V');
-      }
-    }
+    await staff.locator('#tab-optionsTab').click();
+    await expect(staff.locator('#rfq-options')).toContainText(supplierNames[0]);
+    const choices = staff.locator('#rfq-options form fieldset > label > input[type=checkbox]');
+    await expect(choices).toHaveCount(2);
+    for (const choice of await choices.all()) await choice.check();
     await staff.getByRole('button', { name: 'Duyệt hồ sơ và bảng phương án' }).click();
-    await expect(
-      staff.getByRole('button', { name: 'Gửi bảng phương án cho khách hàng' }),
-    ).toBeVisible();
-    const published = staff.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        new URL(response.url()).pathname === api + vnPath + '/proposals',
+    const publish = staff.waitForResponse(
+      (r) =>
+        r.request().method() === 'POST' &&
+        new URL(r.url()).pathname === api + vnPath + '/proposals',
     );
     await staff.getByRole('button', { name: 'Gửi bảng phương án cho khách hàng' }).click();
-    expect((await published).ok()).toBe(true);
+    expect((await publish).status()).toBe(201);
     await page.reload();
     const matrix = page
       .getByRole('table')
