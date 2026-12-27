@@ -172,13 +172,26 @@ export async function mountBrowserSession(page: Page, session: AuthSession): Pro
       url: APP_BASE,
     },
   ]);
-  // Use /offline (lightweight public route that never redirects authenticated users like /login does)
+  // Establish the origin without starting React. Otherwise a slow first mount can consume
+  // the new refresh token before reload. Only this first document is intercepted.
+  await page.route(
+    '/offline',
+    (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+    { times: 1 },
+  );
   await page.goto('/offline', { waitUntil: 'domcontentloaded' });
   await page.evaluate((refreshToken) => {
     window.sessionStorage.clear();
     window.sessionStorage.setItem('cvc.session.refresh', refreshToken);
   }, activeRefresh);
-  await page.reload({ waitUntil: 'networkidle' });
+  // A busy browser may report networkidle before the asynchronous session bootstrap.
+  // Let the new session finish rotating before any protected page navigation.
+  await Promise.all([
+    page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/v1/me' && (r.ok() || r.status() === 304),
+    ),
+    page.reload({ waitUntil: 'networkidle' }),
+  ]);
 }
 
 export async function createOpenCampaign(token: string, label: string) {

@@ -458,7 +458,17 @@ export class FilesService {
       })
     )
       throw new ForbiddenException();
-    this.assertCanView(user, file.ownerId);
+    // Only an attached private sample photo can extend access to the order buyer.
+    const sampleBuyer =
+      user.role === 'buyer' &&
+      file.purpose === 'sample_photo' &&
+      !file.isPublic &&
+      file.bucket === this.s3.privateBucket &&
+      (await this.prisma.sample.findFirst({
+        where: { photoFileObjectId: file.id, order: { buyerId: user.sub } },
+        select: { id: true },
+      }));
+    if (!sampleBuyer) this.assertCanView(user, file.ownerId);
     if (
       user.sub !== file.ownerId &&
       (await this.prisma.fileObject.count({

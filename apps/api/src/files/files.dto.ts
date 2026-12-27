@@ -10,6 +10,7 @@ export const FILE_PURPOSES = [
   'fx_voucher',
   'shipping_proof',
   'invoice_doc',
+  'sample_photo',
   'product_image',
   'banner_image',
   'store_image',
@@ -76,7 +77,7 @@ export const presignFileSchema = z
   })
   .refine(
     (input) =>
-      !['product_image', 'banner_image', 'store_image'].includes(input.purpose) ||
+      !['sample_photo', 'product_image', 'banner_image', 'store_image'].includes(input.purpose) ||
       isImageMime(input.mime),
     {
       message:

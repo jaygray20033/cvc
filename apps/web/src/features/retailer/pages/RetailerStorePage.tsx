@@ -176,23 +176,6 @@ export default function RetailerStorePage() {
     },
   });
 
-  const quickSignMutation = useMutation({
-    mutationFn: () => retailerApi.simulateSignRegistration(selectedRegId),
-    onSuccess: () => {
-      setActionError(null);
-      pushToast(t('retailer.store.signedToast'));
-      void regDetailQuery.refetch();
-      void registrationsQuery.refetch();
-    },
-    onError: (err) => {
-      if (err instanceof ApiClientError && err.code === 'SIMULATED_SIGN_DISABLED') {
-        prepareContractMutation.mutate();
-        return;
-      }
-      if (err instanceof ApiClientError) setActionError(err);
-    },
-  });
-
   const initDepositMutation = useMutation({
     mutationFn: () => retailerApi.initOrSubmitDeposit(selectedRegId, {}),
     onSuccess: () => {
@@ -462,14 +445,6 @@ export default function RetailerStorePage() {
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
-                      loading={quickSignMutation.isPending}
-                      onClick={() => quickSignMutation.mutate()}
-                    >
-                      {t('retailer.store.quickSignAction')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
                       loading={prepareContractMutation.isPending}
                       onClick={() => prepareContractMutation.mutate()}
                     >

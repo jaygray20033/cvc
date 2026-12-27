@@ -196,7 +196,7 @@ export interface SampleRecord {
   note: string | null;
   feeAmount: string | number | null;
   feeCurrency: string | null;
-  fileObjectId: string | null;
+  photoFileObjectId?: string | null;
   carrier: string | null;
   trackingNo: string | null;
   trackingUrl: string | null;

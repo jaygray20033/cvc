@@ -203,14 +203,7 @@ export class SamplesService {
     if (guestOrderId && sample.orderId !== guestOrderId) throw new ForbiddenException();
     const role = guestOrderId ? 'supplier' : await this.requireRole(sample, actor);
     this.assertEdge(sample, 'UPLOADED', role);
-    if (guestOrderId && input.fileObjectId) {
-      const ownFile = await this.prisma.fileObject.findFirst({
-        where: { id: input.fileObjectId, ownerId: actor.sub },
-        select: { id: true },
-      });
-      if (!ownFile) throw new ForbiddenException();
-    }
-    if (input.fileObjectId) await this.assertFileReady(input.fileObjectId);
+    if (input.fileObjectId) await this.assertFileReady(input.fileObjectId, actor.sub);
 
     const now = new Date();
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -645,9 +638,9 @@ export class SamplesService {
     }
   }
 
-  private async assertFileReady(fileObjectId: string): Promise<void> {
+  private async assertFileReady(fileObjectId: string, ownerId: string): Promise<void> {
     const file = await this.prisma.fileObject.findUnique({
-      where: { id: fileObjectId },
+      where: { id: fileObjectId, ownerId, isPublic: false, purpose: 'sample_photo' },
       select: { id: true, status: true },
     });
     if (!file) throw new NotFoundException('Tệp không tồn tại.');

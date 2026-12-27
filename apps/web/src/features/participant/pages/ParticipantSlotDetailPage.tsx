@@ -101,22 +101,6 @@ export default function ParticipantSlotDetailPage() {
     },
   });
 
-  const quickSignMutation = useMutation({
-    mutationFn: () => participantApi.signParticipationSimulated(id, 'MANUAL'),
-    onSuccess: () => {
-      setActionError(null);
-      void slotQuery.refetch();
-    },
-    onError: async (err) => {
-      if (err instanceof ApiClientError && err.code === 'SIMULATED_SIGN_DISABLED') {
-        // Production/manual mode: transparently prepare formal ContractProvider workflow
-        prepareContractMutation.mutate();
-        return;
-      }
-      if (err instanceof ApiClientError) setActionError(err);
-    },
-  });
-
   const requestPaymentMutation = useMutation({
     mutationFn: () => participantApi.requestParticipationPayment(id),
     onSuccess: () => {
@@ -335,14 +319,6 @@ export default function ParticipantSlotDetailPage() {
 
                 <div className="flex flex-wrap items-center gap-3">
                   <Button
-                    loading={quickSignMutation.isPending || prepareContractMutation.isPending}
-                    onClick={() => quickSignMutation.mutate()}
-                  >
-                    {t('participant.join.signQuickAction')}
-                  </Button>
-
-                  <Button
-                    variant="secondary"
                     loading={prepareContractMutation.isPending}
                     onClick={() => prepareContractMutation.mutate()}
                   >

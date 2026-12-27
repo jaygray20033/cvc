@@ -765,9 +765,17 @@ describe('Phase 6B.3 Retailer Screens & DoDs (F38 – F42)', () => {
           return jsonResponse({
             items: [
               {
+                id: 'other',
+                saleNo: 'OTHER-STORE',
+                store: { id: 'store-q2' },
+                status: 'COMPLETED',
+                kind: 'SALE',
+                lines: [],
+              },
+              {
                 id: 'sale1',
                 saleNo: 'SALE-01',
-                storeId: 'store-q1',
+                store: { id: 'store-q1', name: 'Q1', code: 'Q1' },
                 soldAt: '2026-11-01T01:00:00.000Z',
                 status: 'COMPLETED',
                 kind: 'SALE',
@@ -857,6 +865,7 @@ describe('Phase 6B.3 Retailer Screens & DoDs (F38 – F42)', () => {
     const labels = viLocale.retailer.settlements;
     await user.click(await screen.findByText(labels.tabReturns));
     await screen.findByRole('option', { name: /SALE-01/ });
+    expect(screen.queryByRole('option', { name: /OTHER-STORE/ })).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText(/Hóa đơn bán gốc/), 'sale1');
     await user.selectOptions(screen.getByLabelText(/Mã SKU hàng lỗi/), 'prd-1');
     const price = screen.getByLabelText(

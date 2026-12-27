@@ -8,6 +8,7 @@ export type UploadFilePurpose =
   | 'fx_voucher'
   | 'shipping_proof'
   | 'invoice_doc'
+  | 'sample_photo'
   | 'product_image'
   | 'banner_image'
   | 'store_image'

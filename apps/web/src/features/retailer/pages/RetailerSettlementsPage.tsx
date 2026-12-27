@@ -59,7 +59,10 @@ export default function RetailerSettlementsPage() {
     enabled: !!activeStoreId && tab === 'returns',
   });
   const sales = (saleQuery.data?.items ?? []).filter(
-    (row) => row.storeId === activeStoreId && row.status === 'COMPLETED' && row.kind === 'SALE',
+    (row) =>
+      (row.store?.id ?? row.storeId) === activeStoreId &&
+      row.status === 'COMPLETED' &&
+      row.kind === 'SALE',
   );
   const selectedSale = sales.find((row) => row.id === saleId);
   const selectedLine = selectedSale?.lines.find((line) => line.productId === returnProduct);

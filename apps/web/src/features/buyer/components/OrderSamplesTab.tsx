@@ -205,11 +205,11 @@ export function OrderSamplesTab({
                     <StatusBadge status={sample.status} />
                   </div>
 
-                  {sample.fileObjectId ? (
+                  {sample.photoFileObjectId ? (
                     <Button
                       size="sm"
                       variant="secondary"
-                      onClick={() => void handleOpenSampleMedia(sample.fileObjectId!)}
+                      onClick={() => void handleOpenSampleMedia(sample.photoFileObjectId!)}
                     >
                       {t('buyer.samples.downloadSampleMedia')}
                     </Button>

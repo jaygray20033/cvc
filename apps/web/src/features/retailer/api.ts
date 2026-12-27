@@ -202,7 +202,7 @@ export interface RetailSaleLineView {
 export interface RetailSaleItem {
   id: string;
   saleNo: string | null;
-  storeId: string;
+  storeId?: string;
   store?: { id: string; name: string; code: string | null } | null;
   campaignId: string | null;
   soldAt: string;

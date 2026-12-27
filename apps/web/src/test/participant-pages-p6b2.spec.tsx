@@ -509,15 +509,11 @@ describe('Phase 6B.2 Participant Screens & DoDs (F30 – F37)', () => {
             content: 'THỎA THUẬN THAM GIA LÔ HÀNG — 5 ĐƠN VỊ — HOÀN 45 NGÀY +3%',
           });
         }
-        if (url.endsWith('/api/v1/participations/slot-winner-1/sign') && init?.method === 'POST') {
-          slotStatus = 'PENDING_PAYMENT';
-          return jsonResponse({
-            participationId: 'slot-winner-1',
-            status: 'PENDING_PAYMENT',
-            contractId: 'ctr-pt-1',
-            contractNo: 'CVC-PT-001',
-            payDueAt: futureIso,
-          });
+        if (
+          url.endsWith('/api/v1/contracts/owner/participation/slot-winner-1') &&
+          init?.method === 'POST'
+        ) {
+          return jsonResponse({ id: 'ctr-pt-1', provider: 'manual', status: 'PENDING_SIGNATURE' });
         }
         if (url.endsWith('/api/v1/participations/slot-winner-1/pay') && init?.method === 'POST') {
           slotPayments = [
@@ -577,7 +573,18 @@ describe('Phase 6B.2 Participant Screens & DoDs (F30 – F37)', () => {
     expect(await screen.findByText(/THỎA THUẬN THAM GIA LÔ HÀNG — 5 ĐƠN VỊ/i)).toBeInTheDocument();
     expect(capturedIdemKeys.length).toBe(1);
 
-    await user.click(screen.getByRole('button', { name: /Ký xác nhận thỏa thuận tham gia/i }));
+    expect(
+      screen.queryByRole('button', { name: /Ký xác nhận thỏa thuận tham gia/i }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Khởi tạo hồ sơ ký PDF/i }));
+    await screen.findByText(/Tải lên bản PDF thỏa thuận đã ký/i);
+    expect(
+      screen.queryByRole('button', { name: /Lấy thông tin tài khoản nhận/i }),
+    ).not.toBeInTheDocument();
+    // Simulate the server confirming all parties, then reopen the slot.
+    slotStatus = 'PENDING_PAYMENT';
+    winnerView.unmount();
+    const paidView = renderParticipantApp('/app/participant/participations/slot-winner-1');
     const genPaymentBtn = await screen.findByRole('button', {
       name: /Lấy thông tin tài khoản nhận & mã VietQR/i,
     });
@@ -588,7 +595,7 @@ describe('Phase 6B.2 Participant Screens & DoDs (F30 – F37)', () => {
     expect(await screen.findByAltText('VietQR CVC-LOT-RACE-P1')).toBeInTheDocument();
     // Proof submit button locked until proof file uploaded
     expect(screen.getByRole('button', { name: /Gửi minh chứng thanh toán/i })).toBeDisabled();
-    winnerView.unmount();
+    paidView.unmount();
 
     // 2) Participant B quotes & clicks confirm for the same 5 units -> loses the race and receives clear guidance!
     const loserView = renderParticipantApp('/app/participant/campaigns/cmp-race');

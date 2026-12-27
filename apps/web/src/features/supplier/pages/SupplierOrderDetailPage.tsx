@@ -249,7 +249,7 @@ export default function SupplierOrderDetailPage() {
     const file = files[0];
     if (!file) return;
     try {
-      const uploaded = await uploadPlatformFile(file, 'product_image');
+      const uploaded = await uploadPlatformFile(file, 'sample_photo');
       setSamplePhoto(uploaded);
     } catch (err) {
       setPageError(err instanceof ApiClientError ? err.message : t('errors.unexpectedError'));

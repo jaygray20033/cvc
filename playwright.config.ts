@@ -38,7 +38,7 @@ export default defineConfig({
       testMatch: [
         /t7-mobile-360px\.spec\.ts/,
         ...(process.env.RUN_ROLE_WRITES === '1'
-          ? [/role-writes\.spec\.ts/, /t6-core-flows\.spec\.ts/]
+          ? [/(role|business|trade|handoff|returns)-writes\.spec\.ts/, /t6-core-flows\.spec\.ts/]
           : []),
         ...(process.env.K92_MOBILE === '1' ? [/phase-h-full-sourcing-and-ui\.spec\.ts/] : []),
       ],
