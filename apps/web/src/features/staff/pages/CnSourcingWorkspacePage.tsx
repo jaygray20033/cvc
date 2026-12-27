@@ -80,6 +80,7 @@ import { CnSupplierLookup, SupplierOrigin } from './CnSupplierLookup';
 import { CnTerms, CnTermsSummary, evaluateTerms } from './CnTerms';
 import { CnReviewSummary, CnVerificationPanel, editCnOption } from './CnVerification';
 import { CnWarehouse } from './CnWarehouse';
+import { HandoffRevision } from './HandoffRevision';
 import { QuoteSource } from './QuoteSource';
 function createEmptyOptionDraft(
   defaultQuantity: number | null,
@@ -770,7 +771,8 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
     setTool(name);
   };
   useEffect(() => {
-    if (new URLSearchParams(location.search).has('messageId')) setTool('ask');
+    if (new URLSearchParams(location.search).has('handoff')) setTool(null);
+    else if (new URLSearchParams(location.search).has('messageId')) setTool('ask');
   }, [location.key, location.search]);
 
   const [inquiry, setInquiry] = useState<{ source: string; zh: string; vi: string } | null>(null);
@@ -1536,6 +1538,13 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                       </Badge>
                     </div>
                     <SupplierOrigin supplier={sq.supplier} />
+                    {sq.handoffRevision && (
+                      <HandoffRevision
+                        key={sq.handoffRevision.pending?.id ?? sq.id}
+                        quote={sq}
+                        info={sq.handoffRevision}
+                      />
+                    )}
                     <div className="mt-2 text-xs">{t('cnSourcing.quoteOrigin')}</div>
                     {sq.offeredProduct && (
                       <p>

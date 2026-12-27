@@ -28,6 +28,7 @@ import { ErrorCode } from '../common/errors/error-codes';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { currentQuote, revisionInfo, revisionSelect } from './cn-revision';
 import { assertContactFile, contactFile, dispatchFiles, reviewedFiles } from './rfq-file-review';
 import { checkTechnicalFields, RfqTranslationService } from './rfq-translation.service';
 import {
@@ -1248,13 +1249,14 @@ export class VnIntakeService {
     if (!ctx.isVnLead && sheet.claimedByVnUserId !== actor.sub) throw new ForbiddenException();
     this.assertCanMutateSheet(ctx, actor.sub, sheet);
     const quotes = await this.prisma.warehouseQuoteHistory.findMany({
-      where: { rfqId: requestId },
+      where: { rfqId: requestId, ...currentQuote },
       orderBy: { quotedAt: 'desc' },
       include: {
         flowRevisions: {
           where: { kind: 'CN_HANDOFF' },
           take: 1,
           select: {
+            ...revisionSelect,
             fields: true,
             members: {
               take: 1,
@@ -1279,6 +1281,7 @@ export class VnIntakeService {
           : null;
       const secrets = supplierSecrets(q);
       return {
+        handoffRevision: revisionInfo(revision),
         batch: member
           ? {
               id: member.batchId,
@@ -1372,7 +1375,11 @@ export class VnIntakeService {
         if (input.options.some((option) => option.mediaFileIds?.length))
           await this.authorizeTechnicalReview(actor, requestId, tx);
         const quotes = await tx.warehouseQuoteHistory.findMany({
-          where: { rfqId: requestId, id: { in: input.options.map((o) => o.quoteId) } },
+          where: {
+            rfqId: requestId,
+            ...currentQuote,
+            id: { in: input.options.map((o) => o.quoteId) },
+          },
           include: { warehouseSupplier: true },
         });
         if (quotes.length !== input.options.length)

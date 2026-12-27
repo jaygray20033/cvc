@@ -8,6 +8,8 @@ import {
 import { UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { currentQuote } from './cn-revision';
+
 // Even the uploader must not forward warehouse evidence into a customer conversation.
 export async function hasWarehouseEvidence(db: Prisma.TransactionClient, ids: string[]) {
   if (!ids.length) return false;
@@ -193,6 +195,7 @@ export const CN_SOURCING_TASK_SELECT = Prisma.validator<Prisma.CnSourcingTaskSel
     },
   },
   quoteHistories: {
+    where: currentQuote,
     orderBy: { quotedAt: 'desc' },
     select: {
       id: true,

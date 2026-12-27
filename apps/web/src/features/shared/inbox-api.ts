@@ -184,6 +184,7 @@ export function resolveNotificationTargetPath(
     const task = str('taskId'),
       msg = str('messageId'),
       req = str('requestId');
+    const handoff = str('optionId');
     if (task && msg && req)
       return (
         '/app/staff/' +
@@ -191,7 +192,7 @@ export function resolveNotificationTargetPath(
           ? 'cn-sourcing/' + encodeURIComponent(task)
           : 'vn-intake/' + encodeURIComponent(req)) +
         '?' +
-        new URLSearchParams({ thread: task, messageId: msg }).toString()
+        new URLSearchParams(handoff ? { handoff } : { thread: task, messageId: msg }).toString()
       );
   }
   if (event.startsWith('sourcing.')) {

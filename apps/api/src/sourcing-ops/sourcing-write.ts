@@ -82,7 +82,9 @@ export async function recordBatch(
     const { taskId, quoteId, proposalId, fields, fileIds, ...money } = item;
     const source =
       buyer && quoteId
-        ? await tx.sourcingRevision.findFirst({ where: { requestId, quoteId, kind: 'CN_HANDOFF' } })
+        ? await tx.sourcingRevision.findFirst({
+            where: { requestId, quoteId, kind: 'CN_HANDOFF', successors: { none: {} } },
+          })
         : target === 'VN' && taskId
           ? await tx.sourcingRevision.findFirst({
               where: { requestId, taskId, kind: 'VN_DISPATCH' },

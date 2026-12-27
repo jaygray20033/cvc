@@ -50,6 +50,7 @@ describeSourcingDb('K5.10 CN batches', () => {
           ...f.pricing,
           product: f.product,
           model: 'M' + n,
+          warrantyTerms: '12 tháng',
           legalNameZh: f.supplierName + n,
           unitPriceCny: '4.50',
           quantity: 200,
@@ -190,6 +191,47 @@ describeSourcingDb('K5.10 CN batches', () => {
         expect(final.intakeStatus).toBe(published ? 'PROPOSALS_PUBLISHED' : 'CN_QUOTED');
         expect(final.completedAt).toBeTruthy();
         expect(final.draft).toBeNull();
+        // AT09: the original batch remains comparable even after the last drafts were sent.
+        if (!published) {
+          const target = initial[0].handoffRevision;
+          const url = '/api/v1/staff/sourcing-thread/' + target.taskId + '/handoff';
+          const ref = { revisionId: target.id, field: 'warrantyTerms' };
+          await f.api
+            .post(url)
+            .set(f.vn.auth)
+            .send({ ...ref, action: 'request', reason: 'Kiểm tra bảo hành' })
+            .expect(201);
+          const detail = (await f.api.get(taskPath).set(f.cn.auth).expect(200)).body.task;
+          const pending = detail.submittedQuotes.find((q: { id: string }) => q.id === initial[0].id)
+            .handoffRevision.pending;
+          await f.api
+            .post(url)
+            .set(f.cn.auth)
+            .send({
+              ...ref,
+              issueId: pending.id,
+              action: 'confirm',
+              value: '30 tháng',
+              checked: ['terms'],
+              reason: 'Đã xác nhận',
+              confirmed: true,
+            })
+            .expect(201);
+          const updated = (await vn()).body;
+          expect(updated).toHaveLength(5);
+          expect(
+            updated.find(
+              (q: { handoffRevision: { optionId: string } }) =>
+                q.handoffRevision.optionId === target.optionId,
+            ),
+          ).toMatchObject({
+            warrantyTerms: '30 tháng',
+            handoffRevision: { version: 2, history: [{ before: '12 tháng', after: '30 tháng' }] },
+          });
+          expect((await history()).find((q) => q.id === initial[0].id)?.warrantyTerms).toBe(
+            '12 tháng',
+          );
+        }
       } finally {
         await f.close();
       }

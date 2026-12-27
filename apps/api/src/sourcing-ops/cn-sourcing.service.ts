@@ -33,6 +33,7 @@ import { draftConflicts, identityConflict, identityMatches } from './cn-identity
 import { protectedDraft } from './cn-option-draft';
 import { savedDraft, storeDraft } from './cn-option-draft';
 import { checkProductFiles } from './cn-product';
+import { currentQuote, revisionInfo, revisionSelect } from './cn-revision';
 import type {
   CnAskClarificationInput,
   CnSaveProgressInput,
@@ -422,6 +423,13 @@ export class CnSourcingService {
       select: {
         ...CN_SOURCING_TASK_SELECT,
         flowRevisions: appliedRevision,
+        quoteHistories: {
+          ...CN_SOURCING_TASK_SELECT.quoteHistories,
+          select: {
+            ...CN_SOURCING_TASK_SELECT.quoteHistories.select,
+            flowRevisions: { where: { kind: 'CN_HANDOFF' }, take: 1, select: revisionSelect },
+          },
+        },
         optionDrafts: { where: { userId: actor.sub }, select: { payload: true } },
       },
     });
@@ -731,6 +739,7 @@ export class CnSourcingService {
         },
         clarifications: task.clarifications,
         submittedQuotes: task.quoteHistories.map((q) => ({
+          handoffRevision: revisionInfo(q.flowRevisions?.[0]),
           id: q.id,
           quotedAt: q.quotedAt,
           quantity: q.quantity,
@@ -1222,7 +1231,7 @@ export class CnSourcingService {
             message: 'Phiếu đã được gửi hoặc thay đổi người phụ trách.',
           });
         const prior = await tx.warehouseQuoteHistory.findMany({
-          where: { cnTaskId: taskId },
+          where: { cnTaskId: taskId, ...currentQuote },
           select: { warehouseSupplierId: true, supplierModel: true },
         });
         if (currentIntakeStatus === 'PROPOSALS_PUBLISHED' && !prior.length) staleWrite();

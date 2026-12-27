@@ -740,7 +740,8 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const threadLocation = useLocation();
   const threadParams = new URLSearchParams(threadLocation.search);
   useEffect(() => {
-    if (new URLSearchParams(threadLocation.search).has('thread')) setTab('discussionTab');
+    if (new URLSearchParams(threadLocation.search).has('handoff')) setTab('optionsTab');
+    else if (new URLSearchParams(threadLocation.search).has('thread')) setTab('discussionTab');
   }, [threadLocation.key, threadLocation.search]);
   const fromPipeline = useLocation().state?.fromPipeline === true;
   const { t, i18n } = useTranslation();

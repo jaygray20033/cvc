@@ -16,9 +16,11 @@ import type { VnIntakeDetailResponse } from '../vn-intake-api';
 import { CnFulfillmentSummary } from './CnFulfillmentPanel';
 import { CnTermsSummary } from './CnTerms';
 import { CnReviewSummary } from './CnVerification';
+import { HandoffRevision } from './HandoffRevision';
 import { QuoteSource } from './QuoteSource';
 
 interface Candidate {
+  handoffRevision?: import('@cvc/shared').CnRevisionInfo | null;
   batch?: { id: string; revision: number; position: number; handoffNotes: string | null } | null;
   model?: string | null;
   manualReview?: CnManualReview | null;
@@ -221,6 +223,15 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
               key={q.id}
               className="min-w-0 space-y-2 rounded-lg border border-line p-3 [overflow-wrap:anywhere]"
             >
+              {q.handoffRevision && (
+                <HandoffRevision
+                  key={q.handoffRevision.pending?.id ?? q.id}
+                  info={q.handoffRevision}
+                  quote={q}
+                  vn
+                  onDone={() => setSelected((prev) => prev.filter((id) => id !== q.id))}
+                />
+              )}
               {q.batch && (
                 <div className="text-sm text-teal">
                   <strong>
@@ -236,6 +247,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                 {!readOnly && (
                   <input
                     type="checkbox"
+                    disabled={!!q.handoffRevision?.pending}
                     checked={selected.includes(q.id)}
                     onChange={(e) => {
                       if (!e.target.checked) setFiles((prev) => ({ ...prev, [q.id]: [] }));

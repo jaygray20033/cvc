@@ -23,12 +23,15 @@ import { chatProvider, safeChatText } from '../deal-rooms/translation.provider';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { type RevisionAction, revisionAction, updateHandoff } from './cn-revision';
 import { correction, publicHandoff, sendCorrection } from './issue-correction';
 import { attachment } from './rfq-access.service';
 import { assertRfqFile, cnScope } from './rfq-file-review';
 import { assertPiiFreeNotesForCn } from './sourcing-data-access';
 import { SourcingDataSeparationService } from './sourcing-data-separation.service';
+import { mapWriteConflict } from './sourcing-write';
 import { VnIntakeService } from './vn-intake.service';
+import { warehouseRights } from './warehouse-access';
 
 const send = z
   .object({
@@ -152,7 +155,9 @@ export class ThreadController {
         occurredAt: true,
         seenAt: true,
         replyToId: true,
-        question: { select: { id: true, field: true, replyId: true, correctedInId: true } },
+        question: {
+          select: { optionId: true, id: true, field: true, replyId: true, correctedInId: true },
+        },
         files: { select: { fileId: true } },
       },
       orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
@@ -169,14 +174,15 @@ export class ThreadController {
       canRequest: canSend && canRequest,
       files: files.map((f) => ({ id: f.id, kind: f.kind })),
       messages: rows.map(({ files: links, question, ...row }) => ({
-        issue: question
-          ? {
-              code: question.id,
-              group: question.field,
-              replied: !!question.replyId,
-              corrected: !!question.correctedInId,
-            }
-          : null,
+        issue:
+          question && !question.optionId
+            ? {
+                code: question.id,
+                group: question.field,
+                replied: !!question.replyId,
+                corrected: !!question.correctedInId,
+              }
+            : null,
         ...row,
         attachments: links.map((l) => files.find((f) => f.fileId === l.fileId)?.id ?? null),
       })),
@@ -291,6 +297,58 @@ export class ThreadController {
     });
     await deliver?.();
     return { id };
+  }
+
+  @Post('handoff')
+  async handoff(
+    @CurrentUser() user: AccessPayload,
+    @Param('taskId') taskId: string,
+    @Body(new ZodValidationPipe(revisionAction)) input: RevisionAction,
+  ) {
+    const deliver = await this.db
+      .$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM cn_sourcing_tasks WHERE id=${taskId} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM sourcing_intake_sheets WHERE id=(SELECT intakeSheetId FROM cn_sourcing_tasks WHERE id=${taskId}) FOR UPDATE`;
+        const { requestId, request, teamCode, recipient, canSend, side } = await this.access(
+          tx,
+          user,
+          taskId,
+        );
+        const rights = await warehouseRights(tx, user);
+        if (
+          !rights.contacts ||
+          !rights.costs ||
+          !recipient ||
+          !canSend ||
+          side !== (input.action === 'request' ? 'VN' : 'CN')
+        )
+          throw new ForbiddenException();
+        const task = await tx.cnSourcingTask.findUniqueOrThrow({
+          where: { id: taskId },
+          select: {
+            acceptedByCnUserId: true,
+            intakeSheet: { select: { claimedByVnUserId: true, status: true } },
+          },
+        });
+        if (
+          task.intakeSheet.claimedByVnUserId !== request.assignedToId ||
+          !['CN_QUOTED', 'PROPOSALS_PUBLISHED'].includes(task.intakeSheet.status) ||
+          (side === 'CN' ? task.acceptedByCnUserId : request.assignedToId) !== user.sub
+        )
+          throw new ForbiddenException();
+        this.vn.assertNoExactCustomerPiiLeakedToCnFields([input.reason], request);
+        assertPiiFreeNotesForCn(input.reason);
+        const target = await updateHandoff(tx, requestId, taskId, user.sub, teamCode, input);
+        return this.notifications.stage(
+          tx,
+          side === 'VN' ? 'sourcing.thread_cn' : 'sourcing.thread_vn',
+          recipient,
+          { requestId, requestNo: request.requestNo, taskId, ...target, teamCode },
+        );
+      })
+      .catch(mapWriteConflict);
+    await deliver?.();
+    return { ok: true };
   }
   @Get('history')
   async history(@CurrentUser() user: AccessPayload, @Param('taskId') taskId: string) {

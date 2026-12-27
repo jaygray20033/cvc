@@ -249,6 +249,7 @@ export interface CnSourcingTaskDetailResponse {
       createdAt: string;
     }>;
     submittedQuotes: Array<{
+      handoffRevision?: import('@cvc/shared').CnRevisionInfo | null;
       offeredProduct?: (CnProduct & { title: string }) | null;
       model?: string | null;
       discoverySnapshot?: {

@@ -14,14 +14,14 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | [K2](#k2) | Sales Việt Nam tiếp nhận và chuyển phiếu    |           6/6 |
 | [K3](#k3) | Trao đổi VN ↔ TQ và bổ sung phiếu           |           4/4 |
 | [K4](#k4) | Không gian làm việc và công cụ tìm nguồn TQ |           6/6 |
-| [K5](#k5) | Từng phương án TQ và bàn giao về Việt Nam   |         10/11 |
+| [K5](#k5) | Từng phương án TQ và bàn giao về Việt Nam   |         11/11 |
 | [K6](#k6) | Sales VN kiểm tra và duyệt từng NCC         |           0/5 |
 | [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           0/6 |
 | [K8](#k8) | Phía khách, thông báo và tương thích        |           0/4 |
 | [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           0/4 |
-| **Tổng**  | **10 nhóm**                                 |     **34/54** |
+| **Tổng**  | **10 nhóm**                                 |     **35/54** |
 
-**Đã hoàn thành K5.10. Tiếp theo là K5.11.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
+**Đã hoàn thành K5.11 và nhóm K5. Tiếp theo là K6.1.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
 
 - **P0** — Phải có để luồng chính chạy đúng, bảo vệ dữ liệu và tránh gửi nhầm.
 - **P1** — Hoàn thiện công cụ, giao diện và vận hành. Vẫn thuộc phạm vi nghiệm thu.
@@ -135,7 +135,7 @@ Chủ dự án xác nhận 8/8 ngày 24/12/2026. Xem [bảng quyền, ngoại l�
 - [x] **K5.8 · P0 · Tính tiến độ và điều hướng lỗi** (TQ 18). Mỗi phần A, B, C, D chỉ cộng 25% khi toàn phần hợp lệ. D đạt 3/6 vẫn cộng 0%. Tính lại ngay khi sửa ở giao diện và kiểm tra lại phía máy chủ. Bấm mục thiếu mở đúng thẻ, đúng trường. Một NCC 50% không chặn NCC khác đã đạt 100%. [Áp dụng Q8](#chot). [Biên bản kiểm thử](docs/k5-8-cn-progress.md).
 - [x] **K5.9 · P1 · So sánh và xem trước nội bộ** (TQ 21–22). So sánh song song giá đơn vị, tổng, chênh lệch, thông số khác, MOQ, giao, số ngày, ưu nhược điểm. Bấm trở lại đúng phần sửa. Không tự chọn giá rẻ nhất. Bản xem trước và bản in nội bộ có các phương án, kênh đã tìm, tệp và ghi chú bàn giao. Trở lại sửa không mất dữ liệu và không lộ cho NCC hoặc khách. [Biên bản kiểm thử](docs/k5-9-cn-comparison.md).
 - [x] **K5.10 · P0 · Gửi từng đợt về VN và tích lũy kho** (TQ 23–24). Cho chọn riêng phương án đủ điều kiện, hiển thị bản xác nhận đúng tập chọn. Gửi 3/5 thì hai thẻ thiếu tiếp tục nhập được, có nhãn phân biệt đã gửi. VN chỉ nhận đúng phương án của từng đợt. Lưu đúng một lần hồ sơ, sản phẩm và lịch sử giá theo thời điểm, truy được nguồn và người tìm. Không ghi đè lần trước, không tự đăng ký tài khoản cho NCC ngoài hệ thống. [Áp dụng Q7, Q8](#chot). [Biên bản kiểm thử](docs/k5-10-cn-batches.md).
-- [ ] **K5.11 · P0 · TQ sửa sau bàn giao** (TQ 26, VN 26–28, 34–35). Mở đúng NCC và trường VN yêu cầu, trả lời gắn với yêu cầu, sửa dữ liệu, xác minh lại mục D liên quan, xem chênh lệch rồi xác nhận phiên bản mới. Nếu TQ chủ động cập nhật, ghi lý do và cũng qua kiểm tra. Thử bảo hành 12 → 30 tháng. Giữ giá và bản cũ để so, báo đúng Sales, không tự cập nhật bản khách. [Áp dụng Q7, Q8](#chot).
+- [x] **K5.11 · P0 · TQ sửa sau bàn giao** (TQ 26, VN 26–28, 34–35). Mở đúng NCC và trường VN yêu cầu, trả lời gắn với yêu cầu, sửa dữ liệu, xác minh lại mục D liên quan, xem chênh lệch rồi xác nhận phiên bản mới. Nếu TQ chủ động cập nhật, ghi lý do và cũng qua kiểm tra. Thử bảo hành 12 → 30 tháng. Giữ giá và bản cũ để so, báo đúng Sales, không tự cập nhật bản khách. [Áp dụng Q7, Q8](#chot). [Biên bản kiểm thử](docs/k5-11-cn-revisions.md).
 
 <a id="k6"></a>
 
@@ -192,7 +192,7 @@ Các mã AT dùng để ghi bằng chứng cho K9, không cộng thêm vào số
 | AT06 | K4–K5 · TQ 8–13             | Dùng NCC chưa tham gia có model BD-5E. Thử mã trùng trong kho và trong phiếu, kể cả khác kiểu chữ. Gắn đúng pháp nhân, giá cũ 4,60 vẫn trong lịch sử. Bỏ thẻ nháp không mất hồ sơ.                                                                                      | Chưa chạy |
 | AT07 | K5 · TQ 14–18               | Đổi 3500 K → 4000 K, bắt nêu khác biệt. Thử bậc trùng, không phủ lượng, dưới MOQ, đổi 48.000 → 45.000 CNY, cọc 35/65, thiếu thời điểm trả và phương án đóng gói. Sửa giá sau 6/6 chỉ mất xác nhận liên quan, D mất 25 điểm phần trăm.                                   | Chưa chạy |
 | AT08 | K5 · TQ 21–22               | So 10.000 cái, giá 4,50 / 4,18 / 4,72 CNY, tổng 45.000 / 41.800 / 47.200 CNY. EXW / EXW / FOB, 15 / 18 / 12 ngày. NCC 02 rẻ hơn 3.200 CNY nhưng khác nhiệt độ màu, NCC 03 bảo hành 24 thay vì 12 tháng. Không tự chọn. Đăng nhập lại còn đủ thẻ và ghi chú.             | Chưa chạy |
-| AT09 | K5–K6 · TQ 23–26            | TQ chọn 3/5, nhấn xác nhận hai lần. Chỉ một đợt tới VN, không nhân đôi lịch sử. Hai thẻ còn lại chỉnh tiếp được. VN yêu cầu sửa bảo hành một NCC, TQ sửa 12 → 30 tháng, còn bản cũ để so.                                                                               | Chưa chạy |
+| AT09 | K5–K6 · TQ 23–26            | TQ chọn 3/5, nhấn xác nhận hai lần. Chỉ một đợt tới VN, không nhân đôi lịch sử. Hai thẻ còn lại chỉnh tiếp được. VN yêu cầu sửa bảo hành một NCC, TQ sửa 12 → 30 tháng, còn bản cũ để so.                                                                               | [Đạt API/DB](docs/k5-11-cn-revisions.md) |
 | AT10 | K6–K7 · VN 19–30            | Sales kiểm tra 4 mục từng NCC. 10.000 × 5 CNY × 3.980 = 199.000.000 VND. Kiểm tra lỗi thiếu giá, quyền xem giá vốn và tệp. Gửi 3/5 → 4/5 → 5/5, SLA chỉ hoàn thành một lần. Sales không thấy nút chọn hoặc mở Deal Room cả khi xem lại.                                 | Chưa chạy |
 | AT11 | K7 · VN 31–34, 39–42        | Chỉ sửa giá 5 → 6,30 CNY, tỷ giá 3.980. Đơn giá 25.074 VND, tổng 250.740.000 VND. Khách vẫn thấy bản 199.000.000 VND tới khi Sales duyệt, xem trước và xác nhận gửi riêng.                                                                                              | Chưa chạy |
 | AT12 | K7 · VN 34–41               | Từ bản 5 CNY, TQ chủ động đổi 900 → 1.050 lm, 12 → 24 tháng, thêm 12 cái/hộp. Thử Sales nhập 36 tháng để đối chiếu, phải xác minh trước khi gửi. Giá 6 CNY cho tổng 238.800.000 VND. Bản gửi có 3 tệp cũ được phép và 2 tệp mới gồm ảnh, video. PDF bổ sung chỉ nội bộ. | Chưa chạy |
@@ -243,5 +243,6 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 27/12/2026 | K5.8 | Codex | Đạt | [96/96 ca API và nghiệp vụ, 48/48 ca giao diện, MySQL riêng](docs/k5-8-cn-progress.md) | feat/k5-8-cn-progress · tiếp theo K5.9 |
 | 27/12/2026 | K5.9 | Codex | Đạt | [96/96 ca API và nghiệp vụ, 51/51 ca giao diện, Chromium 360 px và PDF A4, MySQL riêng](docs/k5-9-cn-comparison.md) | feat/k5-9-cn-comparison · tiếp theo K5.10 |
 | 27/12/2026 | K5.10 | Codex | Đạt | [98/98 ca API và nghiệp vụ, 62/62 ca giao diện, MySQL riêng](docs/k5-10-cn-batches.md) | feat/k5-10-cn-batches · tiếp theo K5.11 |
+| 27/12/2026 | K5.11 | Codex | Đạt | [99/99 ca API và nghiệp vụ, 66/66 ca giao diện, AT09 trên MySQL riêng](docs/k5-11-cn-revisions.md) | feat/k5-11-cn-revisions · tiếp theo K6.1 |
 
 **Điều kiện tick** — Đạt tiêu chí của mã, có bằng chứng và đã xử lý điểm cần chốt liên quan. Với mã triển khai, chạy lint, typecheck và test liên quan trong Docker, cập nhật tài liệu nếu đổi API hoặc dữ liệu, ghi commit riêng kèm mã. Với mã phân tích hoặc nghiệm thu, gắn biên bản hoặc kết quả đối chiếu. Ghi riêng mốc lên production sau khi triển khai và kiểm tra thực tế.

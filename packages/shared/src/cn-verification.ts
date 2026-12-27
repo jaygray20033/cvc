@@ -18,3 +18,41 @@ export function completeCnReview(review?: CnManualReview | null): review is CnMa
     CN_VERIFICATIONS.every((key) => review.checked.includes(key))
   );
 }
+
+export const CN_REVISION_FIELDS = [
+  'warrantyTerms',
+  'leadTimeDays',
+  'deliveryPlace',
+  'moq',
+  'quantity',
+  'unitPriceCny',
+  'validUntil',
+  'specDiffNotes',
+] as const;
+export type CnRevisionField = (typeof CN_REVISION_FIELDS)[number];
+export const CN_RECHECK: Record<CnRevisionField, CnVerification[]> = {
+  warrantyTerms: ['terms'],
+  leadTimeDays: ['terms'],
+  deliveryPlace: ['terms'],
+  moq: ['price'],
+  quantity: ['price', 'capacity'],
+  unitPriceCny: ['price'],
+  validUntil: ['terms'],
+  specDiffNotes: ['specs'],
+};
+export interface CnRevisionInfo {
+  optionId: string;
+  id: string;
+  taskId: string;
+  version: number;
+  pending: { id: string; field: CnRevisionField; reason: string } | null;
+  history: {
+    version: number;
+    field: CnRevisionField;
+    before: string;
+    after: string;
+    reason: string;
+    question: string | null;
+    unitPriceCny: string;
+  }[];
+}
