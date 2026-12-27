@@ -3259,6 +3259,14 @@ export const zh: TranslationShape = {
     contact: '联系人',
     stale: '方案已变更，请重新选择。',
   },
+  updateReview: {
+    title: '核对更新',
+    received: '客户已收到',
+    newSpec: '新增参数',
+    removed: '本次更新已移除 {{count}} 个旧文件。',
+    save: '保存更新草稿',
+    saved: '草稿已保存。客户版本保持不变。',
+  },
   cnRevision: {
     duplicate: '此行已修改，请先恢复再修改。',
     productSpec: '产品参数',

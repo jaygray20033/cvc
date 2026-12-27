@@ -9,6 +9,7 @@ import { UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
+import { carryMaterialReviews } from './buyer-materials';
 import { checkProductFiles, hasWarehouseEvidence, offeredSchema } from './cn-product';
 import { cnSupplierOptionSubmissionSchema, tieredCnyPriceItemSchema } from './cn-sourcing.dto';
 import { bindBatchFiles } from './rfq-file-review';
@@ -355,6 +356,15 @@ export async function updateHandoff(
     },
   });
   const revisionId = revision.id;
+  await carryMaterialReviews(
+    tx,
+    requestId,
+    optionId,
+    prior.id,
+    revisionId,
+    originalFiles.map((f) => f.id),
+    opt.product?.files.map((f) => f.id) ?? [],
+  );
   await tx.sourcingRevisionCheck.createMany({
     data: input.checked.map((item) => ({ requestId, revisionId, item, actorId, confirmed: true })),
   });

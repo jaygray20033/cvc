@@ -29,6 +29,8 @@ import {
   publishOptionsSchema,
   type ReassignVnIntakeInput,
   reassignVnIntakeSchema,
+  type UpdateDraftInput,
+  updateDraftSchema,
   type UpdateVnIntakeSheetInput,
   updateVnIntakeSheetSchema,
   type VnIntakeQueueQueryInput,
@@ -117,6 +119,16 @@ export class VnIntakeController {
     return this.vnIntake.proposalCandidates(user, requestId);
   }
 
+  @RequireWarehouse('costs')
+  @Post(':requestId/proposal-update-drafts')
+  @ApiOperation({ summary: 'Lưu nháp đối chiếu bản TQ mới với phương án đã gửi khách' })
+  saveUpdateDraft(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Body(new ZodValidationPipe(updateDraftSchema)) input: UpdateDraftInput,
+  ) {
+    return this.vnIntake.saveOfferReview(user, requestId, input);
+  }
   @RequireWarehouse('costs')
   @Post(':requestId/proposal-approvals')
   @ApiOperation({ summary: 'Duyệt bốn mục của một phương án nội bộ, chưa gửi khách' })

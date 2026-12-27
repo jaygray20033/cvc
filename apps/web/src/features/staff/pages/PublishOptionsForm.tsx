@@ -18,6 +18,7 @@ import { CnReviewSummary } from './CnVerification';
 import { HandoffRevision } from './HandoffRevision';
 import { type Approval, useOfferApproval } from './OfferApproval';
 import { QuoteSource } from './QuoteSource';
+import { RevisionReview, type UpdateReview } from './RevisionReview';
 import { SalesPreview, SentOptions } from './SalesPreview';
 import {
   type OfferComparison,
@@ -33,6 +34,7 @@ export interface Candidate {
   supplierKey?: string;
   sentToBuyer?: boolean;
   updatedAfterPublication?: boolean;
+  updateReview?: UpdateReview;
   comparison?: OfferComparison;
   handoffRevision?: import('@cvc/shared').CnRevisionInfo | null;
   batch?: { id: string; revision: number; position: number; handoffNotes: string | null } | null;
@@ -374,18 +376,29 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                   <p>{[q.warrantyTerms, q.specDiffNotes].filter(Boolean).join(' · ')}</p>
                 </VnOfferComparison>
               </div>
-              <VnPricing
-                ref={(editor) => {
-                  if (editor) editors.current.set(q.id, editor);
-                  else editors.current.delete(q.id);
-                }}
-                quote={q}
-                quantity={quantity}
-                selected={active === q.id}
-                onEdit={() => approvals.change(q, 'pricing')}
-                active={active === q.id}
-                readOnly={readOnly || !!q.sentToBuyer}
-              />
+              {q.updateReview ? (
+                <RevisionReview
+                  q={q}
+                  base={base}
+                  quantity={quantity}
+                  active={active === q.id}
+                  review={q.updateReview}
+                  labels={specs.map((s) => s.label || s.name || '')}
+                />
+              ) : (
+                <VnPricing
+                  ref={(editor) => {
+                    if (editor) editors.current.set(q.id, editor);
+                    else editors.current.delete(q.id);
+                  }}
+                  quote={q}
+                  quantity={quantity}
+                  selected={active === q.id}
+                  onEdit={() => approvals.change(q, 'pricing')}
+                  active={active === q.id}
+                  readOnly={readOnly || !!q.sentToBuyer}
+                />
+              )}
               {active === q.id && !readOnly && !q.sentToBuyer && q.handoffRevision && (
                 <BuyerMaterials
                   path={base + '/quotes/' + encodeURIComponent(q.id) + '/materials/'}

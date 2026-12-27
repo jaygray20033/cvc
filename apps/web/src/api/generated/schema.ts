@@ -8140,6 +8140,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/staff/vn-intake/{requestId}/proposal-update-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lưu nháp đối chiếu bản TQ mới với phương án đã gửi khách */
+        post: operations["VnIntakeController_saveUpdateDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/staff/vn-intake/{requestId}/proposal-approvals": {
         parameters: {
             query?: never;
@@ -20045,6 +20062,25 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VnIntakeController_saveUpdateDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

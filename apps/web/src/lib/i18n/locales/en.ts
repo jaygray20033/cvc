@@ -3448,6 +3448,14 @@ export const en: TranslationShape = {
     contact: 'Contact',
     stale: 'Offers changed. Please select again.',
   },
+  updateReview: {
+    title: 'Review changes',
+    received: 'Previously sent',
+    newSpec: 'New specification',
+    removed: 'Removed {{count}} previous files from this update.',
+    save: 'Save update draft',
+    saved: 'Draft saved. The published offer is unchanged.',
+  },
   cnRevision: {
     duplicate: 'This row is already edited. Restore it before editing again.',
     productSpec: 'Product specification',

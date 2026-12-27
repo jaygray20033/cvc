@@ -31,7 +31,13 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { currentQuote, revisionInfo, revisionSelect } from './cn-revision';
-import { approvalReader, checkApproval, proposalVersion, saveApproval } from './proposal-approval';
+import {
+  approvalReader,
+  checkApproval,
+  proposalVersion,
+  saveApproval,
+  saveUpdateDraft,
+} from './proposal-approval';
 import { assertContactFile, contactFile, dispatchFiles, reviewedFiles } from './rfq-file-review';
 import { checkTechnicalFields, RfqTranslationService } from './rfq-translation.service';
 import {
@@ -51,7 +57,7 @@ import { mayDeliver, queueTeamNotices } from './sourcing-notice';
 import { editVersion, mapWriteConflict, recordBatch, staleWrite } from './sourcing-write';
 import { lockActiveTeam } from './team-registry';
 import { vnComparison } from './vn-comparison';
-import type { ApprovalInput } from './vn-intake.dto';
+import type { ApprovalInput, UpdateDraftInput } from './vn-intake.dto';
 import type {
   AddCustomerContactLogInput,
   DispatchToCnInput,
@@ -1346,6 +1352,7 @@ export class VnIntakeService {
             q.sourceChannel,
             notes,
           ]),
+          updateReview: context?.updateReview,
           updatedAfterPublication: context?.updatedAfterPublication,
           sentToBuyer: !!context?.published || q.optionProposals.length > 0,
           supplierKey: q.warehouseSupplierId,
@@ -1401,6 +1408,13 @@ export class VnIntakeService {
       .sort((a, b) => (a.position ?? 99) - (b.position ?? 99));
   }
   async approveOption(actor: AccessPayload, requestId: string, input: ApprovalInput) {
+    return this.saveOfferReview(actor, requestId, input);
+  }
+  async saveOfferReview(
+    actor: AccessPayload,
+    requestId: string,
+    input: ApprovalInput | UpdateDraftInput,
+  ) {
     return this.prisma
       .$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM sourcing_intake_sheets WHERE requestId=${requestId} FOR UPDATE`;
@@ -1438,6 +1452,16 @@ export class VnIntakeService {
           sheet.request.quantityUndetermined ? null : sheet.request.quantity,
           buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs),
         );
+        if ('extraSpecs' in input) {
+          const secrets = supplierSecrets(quote);
+          if (
+            input.extraSpecs.some(
+              (s) => !proposalText(s.name, secrets) || !proposalText(s.value, secrets),
+            )
+          )
+            throw new UnprocessableEntityException('Thông số chứa dữ liệu nội bộ.');
+          return saveUpdateDraft(tx, requestId, actor.sub, quote, input, displayVnd);
+        }
         return saveApproval(
           tx,
           requestId,

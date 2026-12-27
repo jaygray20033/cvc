@@ -6,7 +6,7 @@ import {
   vnUnitPrice,
 } from '@cvc/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { forwardRef, useImperativeHandle } from 'react';
+import { forwardRef, type ReactNode, useImperativeHandle } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -72,11 +72,27 @@ export const VnPricing = forwardRef<
     active: boolean;
     readOnly: boolean;
     onEdit?: () => void;
+    differences?: ReactNode;
   }
->(function VnPricing({ quote: q, quantity, selected, active, readOnly, onEdit }, ref) {
+>(function VnPricing({ quote: q, quantity, selected, active, readOnly, onEdit, differences }, ref) {
   const { t, i18n } = useTranslation();
   const schema = reviewSchema(quantity);
-  const saved = q.approval?.approved;
+  const received = q.updateReview?.sent;
+  const saved = q.updateReview?.draft?.option ?? received ?? q.approval?.approved;
+  const previous = (key: Exclude<keyof Values, 'confirmed'>) => {
+    if (!received) return null;
+    const value =
+      key === 'priceCny'
+        ? formatMoney(received.priceCny, 'CNY', i18n.language, 4)
+        : key === 'exchangeRate' || key === 'notes'
+          ? received[key]
+          : received.terms[key];
+    return (
+      <small className="block text-muted">
+        {t('updateReview.received')} · {value || '—'}
+      </small>
+    );
+  };
   const {
     setError,
     register,
@@ -152,6 +168,7 @@ export const VnPricing = forwardRef<
     return (
       <label className="block min-w-0">
         {label}
+        {previous(key)}
         <input
           className={input}
           inputMode={mode}
@@ -170,6 +187,7 @@ export const VnPricing = forwardRef<
       <div className="grid min-w-0 grid-cols-1 rounded-lg border border-line text-sm sm:grid-cols-2">
         <section data-testid="cost-column" className="min-w-0 space-y-2 bg-surface-alt p-3">
           <h4 className="font-semibold">{t('vnCompare.original')}</h4>
+          {differences}
           {cost && (
             <>
               <p>
@@ -212,7 +230,7 @@ export const VnPricing = forwardRef<
             {field('moq', t('buyer.rfq.colMoq'), 'numeric')}
             {field('leadTimeDays', t('cnSourcing.leadTimeDaysLabel'), 'numeric')}
             <label className="block">
-              Incoterms
+              Incoterms{previous('incoterms')}
               <select className={input} {...register('incoterms', { onChange: reset })}>
                 {SOURCING_INCOTERMS.map((v) => (
                   <option key={v}>{v}</option>
@@ -224,6 +242,7 @@ export const VnPricing = forwardRef<
             {field('warrantyTerms', t('buyer.rfq.warranty'))}
             <label className="block">
               {t('buyer.rfq.advice')}
+              {previous('notes')}
               <textarea className={input} {...register('notes', { onChange: reset })} />
               {error('notes')}
             </label>

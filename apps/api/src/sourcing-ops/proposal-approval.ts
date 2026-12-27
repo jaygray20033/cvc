@@ -8,7 +8,12 @@ import { z } from 'zod';
 import { materialLinks, materialList, safePublishedFile } from './buyer-materials';
 import { buildAnonymizedSupplierSummary, hasWarehouseEvidence } from './sourcing-data-access';
 import { staleWrite } from './sourcing-write';
-import { type ApprovalInput, salesOptionSchema } from './vn-intake.dto';
+import {
+  type ApprovalInput,
+  salesOptionSchema,
+  type UpdateDraftInput,
+  updateDraftSchema,
+} from './vn-intake.dto';
 
 type Db = Prisma.TransactionClient;
 type Quote = {
@@ -44,6 +49,7 @@ export async function approvalReader(db: Db, requestId: string) {
       select: {
         id: true,
         fields: true,
+        version: true,
         quoteId: true,
         optionId: true,
         taskId: true,
@@ -53,7 +59,13 @@ export async function approvalReader(db: Db, requestId: string) {
               where: { kind: 'PUBLICATION' },
               orderBy: { version: 'desc' },
               take: 1,
-              select: { quoteId: true },
+              select: {
+                id: true,
+                quoteId: true,
+                fields: true,
+                source: { select: { version: true, files: materialLinks } },
+                files: { select: materialLinks.select },
+              },
             },
           },
         },
@@ -67,6 +79,7 @@ export async function approvalReader(db: Db, requestId: string) {
         optionId: true,
         version: true,
         fields: true,
+        sourceId: true,
         checks: true,
         approvedById: true,
       },
@@ -94,6 +107,59 @@ export async function approvalReader(db: Db, requestId: string) {
     const previous = drafts.find((row) => row.optionId === optionId);
     const issue = issues.find((i) => i.optionId === optionId);
     const files = materialList(quote.offeredProduct, source.files);
+    const publication = source.option?.revisions[0];
+    const updating = publication && publication.quoteId !== quote.id;
+    const sent = updating ? salesOptionSchema.safeParse(publication.fields).data : undefined;
+    const saved =
+      previous?.sourceId === source.id && !previous.approvedById
+        ? updateDraftSchema
+            .pick({ option: true, extraSpecs: true })
+            .strip()
+            .safeParse(previous.fields).data
+        : undefined;
+    const removed = sent?.mediaFileIds?.filter((id) => !files.some((f) => f.id === id)) ?? [];
+    if (updating) {
+      for (const item of files) {
+        // A handoff saved before review carry-over may have no material link yet.
+        const baseline = publication.source;
+        if (!item.sequence && baseline && baseline.version + 1 === source.version) {
+          const prior = baseline.files.find((f) => f.fileId === item.id);
+          const grant = prior?.grants[0];
+          if (
+            prior &&
+            grant &&
+            grant.decidedAt >= prior.file.updatedAt &&
+            (grant.decision === 'INTERNAL' || safePublishedFile(prior.file, grant))
+          )
+            item.decision = grant.decision;
+        }
+        if (item.decision !== 'SHARED') continue;
+        const revoked = publication.files.find((f) => f.fileId === item.id)?.grants[0];
+        const current =
+          source.files.find((f) => f.fileId === item.id)?.grants[0] ??
+          baseline?.files.find((f) => f.fileId === item.id)?.grants[0];
+        if (revoked?.decision === 'REVOKED' && current && current.decidedAt <= revoked.decidedAt)
+          item.decision = 'PENDING';
+      }
+    }
+    const updateReview =
+      sent && publication
+        ? {
+            sourceVersion: publication.source?.version ?? 0,
+            sent: {
+              ...sent,
+              mediaFileIds:
+                sent.mediaFileIds?.filter((id) =>
+                  publication.files.some(
+                    (f) => f.fileId === id && safePublishedFile(f.file, f.grants[0]),
+                  ),
+                ) ?? [],
+            },
+            draft: saved,
+            draftVersion: saved ? previous?.version : undefined,
+            removed,
+          }
+        : undefined;
     const blocked = common
       ? 'common'
       : issue
@@ -108,7 +174,7 @@ export async function approvalReader(db: Db, requestId: string) {
       request,
       [...files].sort((a, b) => a.id.localeCompare(b.id)),
     ]);
-    const token = digest([stamp, previous?.id, issue?.id, common?.id]);
+    const token = digest([stamp, publication?.id, previous?.id, issue?.id, common?.id]);
     const parsed = stored.safeParse(previous?.fields);
     const approved =
       !blocked &&
@@ -123,6 +189,7 @@ export async function approvalReader(db: Db, requestId: string) {
         ? parsed.data.option
         : null;
     return {
+      updateReview,
       published: !!source.option?.revisions.length,
       updatedAfterPublication:
         !!source.option?.revisions.length && source.option.revisions[0]?.quoteId !== quote.id,
@@ -209,6 +276,46 @@ export async function saveApproval(
       checks: {
         create: required.map((item) => ({ item, actorId, confirmed: true, checkedAt: now })),
       },
+    },
+    select: { id: true, version: true },
+  });
+}
+
+export async function saveUpdateDraft(
+  db: Db,
+  requestId: string,
+  actorId: string,
+  quote: Quote,
+  input: UpdateDraftInput,
+  unit: Prisma.Decimal,
+) {
+  const context = (await approvalReader(db, requestId))(quote);
+  if (!context?.updateReview || context.view.token !== input.token) staleWrite();
+  const { optionId, source, previous, files } = context;
+  const { option, extraSpecs } = input;
+  if (
+    new Set(extraSpecs.map((s) => s.name.normalize('NFKC').toLowerCase())).size !==
+    extraSpecs.length
+  )
+    throw new UnprocessableEntityException();
+  const ids = files.filter((f) => f.decision === 'SHARED').map((f) => f.id);
+  if (ids.length > 12 || (await hasWarehouseEvidence(db, ids))) staleWrite();
+  return db.sourcingRevision.create({
+    data: {
+      requestId,
+      optionId,
+      streamKey: optionId,
+      kind: 'SALES_DRAFT',
+      sourceId: source.id,
+      taskId: source.taskId,
+      quoteId: quote.id,
+      version: (previous?.version ?? 0) + 1,
+      previousVersion: previous?.version,
+      authorId: actorId,
+      priceCny: new Prisma.Decimal(option.priceCny),
+      exchangeRateVnd: new Prisma.Decimal(option.exchangeRate),
+      unitPriceVnd: unit,
+      fields: { option, extraSpecs, mediaFileIds: ids },
     },
     select: { id: true, version: true },
   });

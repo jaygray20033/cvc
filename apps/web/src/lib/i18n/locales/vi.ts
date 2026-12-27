@@ -3439,6 +3439,14 @@ export const vi = {
     contact: 'Đầu mối liên hệ',
     stale: 'Phương án đã thay đổi. Vui lòng chọn lại.',
   },
+  updateReview: {
+    title: 'Đối chiếu bản cập nhật',
+    received: 'Khách đã nhận',
+    newSpec: 'Thông số mới',
+    removed: 'Đã loại {{count}} tệp cũ khỏi bản cập nhật.',
+    save: 'Lưu nháp cập nhật',
+    saved: 'Đã lưu nháp. Bản khách vẫn giữ nguyên.',
+  },
   cnRevision: {
     duplicate: 'Dòng này đã có trong bản sửa. Khôi phục dòng cũ trước khi sửa lại.',
     productSpec: 'Thông số sản phẩm',

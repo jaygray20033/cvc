@@ -33,6 +33,23 @@ export const salesOptionSchema = z.object({
     )
     .max(100),
 });
+export const updateDraftSchema = z
+  .object({
+    token: z.string().length(64),
+    option: salesOptionSchema.omit({ mediaFileIds: true }).strict(),
+    extraSpecs: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(1).max(120),
+            value: z.string().trim().min(1).max(1000),
+          })
+          .strict(),
+      )
+      .max(50),
+  })
+  .strict();
+export type UpdateDraftInput = z.infer<typeof updateDraftSchema>;
 export const approvalSchema = z
   .object({
     token: z.string().length(64),

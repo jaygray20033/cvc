@@ -2,9 +2,8 @@ import { ConflictException, ForbiddenException, NotFoundException } from '@nestj
 import type { Prisma, SourcingGrantDecision } from '@prisma/client';
 import { z } from 'zod';
 
-import { offeredSchema } from './cn-product';
-import { assertRfqFile } from './rfq-file-review';
-import { hasWarehouseEvidence } from './sourcing-data-access';
+import { hasWarehouseEvidence, offeredSchema } from './cn-product';
+import { assertRfqFile, decide } from './rfq-file-review';
 
 export const materialDecision = z
   .object({
@@ -65,7 +64,12 @@ export function materialList(product: Prisma.JsonValue, links: Link[]) {
     const link = links.find((l) => l.fileId === id);
     const grant = link?.grants[0];
     const decision: SourcingGrantDecision =
-      grant && link && grant.decidedAt >= link.file.updatedAt ? grant.decision : 'PENDING';
+      grant &&
+      link &&
+      grant.decidedAt >= link.file.updatedAt &&
+      (grant.decision === 'INTERNAL' || safePublishedFile(link.file, grant))
+        ? grant.decision
+        : 'PENDING';
     return { id, group, decision, sequence: grant?.sequence ?? 0 };
   });
 }
@@ -123,5 +127,45 @@ export function safePublishedFile(
   } catch (error) {
     if (error instanceof ForbiddenException) return false;
     throw error;
+  }
+}
+
+// Copy only decisions, never file bytes or buyer access. Preserve the inspection time.
+export async function carryMaterialReviews(
+  db: Prisma.TransactionClient,
+  requestId: string,
+  optionId: string,
+  priorId: string,
+  revisionId: string,
+  originalIds: string[],
+  retainedIds: string[],
+) {
+  const publication = await db.sourcingRevision.findFirst({
+    where: { requestId, optionId, kind: 'PUBLICATION' },
+    select: { id: true },
+  });
+  if (!publication) return;
+  const links = await db.sourcingRevisionFile.findMany({
+    where: { requestId, revisionId: priorId, ...materialLinks.where },
+    select: materialLinks.select,
+  });
+  for (const { fileId, file, grants } of links) {
+    if (originalIds.includes(fileId) && !retainedIds.includes(fileId)) continue;
+    const grant = grants[0];
+    if (
+      !grant ||
+      grant.decidedAt < file.updatedAt ||
+      !(grant.decision === 'INTERNAL' || safePublishedFile(file, grant)) ||
+      (await hasWarehouseEvidence(db, [fileId]))
+    )
+      continue;
+    await decide(
+      db,
+      { requestId, revisionId, fileId, target: 'BUYER' },
+      'MATERIAL',
+      grant.decision,
+      grant.actorId,
+      grant.decidedAt,
+    );
   }
 }

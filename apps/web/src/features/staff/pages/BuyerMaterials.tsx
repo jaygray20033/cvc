@@ -19,10 +19,12 @@ export function BuyerMaterials({
   files,
   path,
   changedId,
+  changedIds,
 }: {
   files: Material[];
   path: string;
   changedId?: string;
+  changedIds?: string[];
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -74,7 +76,7 @@ export function BuyerMaterials({
       {files.map((file, index) => (
         <Review
           key={file.id + file.sequence + file.decision}
-          changed={changedId === file.id}
+          changed={changedId === file.id || !!changedIds?.includes(file.id)}
           label={t('material.file', { index: index + 1 })}
           endpoint={path + encodeURIComponent(file.id) + '/download'}
           file={file}
@@ -195,6 +197,7 @@ export function SharedMaterials({ base, userId }: { base: string; userId: string
     onSuccess: async () => {
       await Promise.all([
         history.refetch(),
+        client.invalidateQueries({ queryKey: ['staff', 'proposal-candidates'] }),
         client.invalidateQueries({ queryKey: ['staff', 'sent-options', base, userId] }),
       ]);
     },

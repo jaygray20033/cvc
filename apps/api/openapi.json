@@ -11573,6 +11573,30 @@
         ]
       }
     },
+    "/staff/vn-intake/{requestId}/proposal-update-drafts": {
+      "post": {
+        "operationId": "VnIntakeController_saveUpdateDraft",
+        "summary": "Lưu nháp đối chiếu bản TQ mới với phương án đã gửi khách",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
     "/staff/vn-intake/{requestId}/proposal-approvals": {
       "post": {
         "operationId": "VnIntakeController_approve",
