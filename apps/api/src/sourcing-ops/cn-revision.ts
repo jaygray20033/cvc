@@ -1,8 +1,15 @@
-import { CN_RECHECK, CN_REVISION_FIELDS, CN_VERIFICATIONS, type CnRevisionInfo } from '@cvc/shared';
+import {
+  CN_PRODUCT_GROUPS,
+  CN_RECHECK,
+  CN_REVISION_FIELDS,
+  CN_VERIFICATIONS,
+  type CnRevisionInfo,
+} from '@cvc/shared';
 import { UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
+import { checkProductFiles, hasWarehouseEvidence,offeredSchema } from './cn-product';
 import { cnSupplierOptionSubmissionSchema } from './cn-sourcing.dto';
 import { bindBatchFiles } from './rfq-file-review';
 import { staleWrite } from './sourcing-write';
@@ -13,19 +20,36 @@ const base = {
   field,
   reason: z.string().trim().min(2).max(1000),
 };
-export const revisionAction = z.discriminatedUnion('action', [
-  z.object({ ...base, action: z.literal('request') }).strict(),
-  z
-    .object({
-      ...base,
-      action: z.literal('confirm'),
-      issueId: z.string().min(1).max(40).optional(),
-      value: z.string().trim().min(1).max(2000),
-      checked: z.array(z.enum(CN_VERIFICATIONS)).min(1).max(2),
-      confirmed: z.literal(true),
-    })
-    .strict(),
-]);
+export const revisionAction = z
+  .discriminatedUnion('action', [
+    z.object({ ...base, action: z.literal('request') }).strict(),
+    z
+      .object({
+        ...base,
+        action: z.literal('confirm'),
+        issueId: z.string().min(1).max(40).optional(),
+        value: z.string().trim().min(1).max(2000),
+        checked: z.array(z.enum(CN_VERIFICATIONS)).min(1).max(2),
+        confirmed: z.literal(true),
+        file: z
+          .object({
+            id: z.string().cuid(),
+            group: z.enum(CN_PRODUCT_GROUPS),
+            name: z.string().trim().min(1).max(255),
+            replaceId: z.string().cuid().optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict(),
+  ])
+  .refine(
+    (input) =>
+      input.action === 'request' ||
+      (input.field === 'productFiles'
+        ? !!input.file && input.value === input.file.id
+        : !input.file),
+  );
 export type RevisionAction = z.infer<typeof revisionAction>;
 export const currentQuote: Prisma.WarehouseQuoteHistoryWhereInput = {
   flowRevisions: { none: { kind: 'CN_HANDOFF', successors: { some: {} } } },
@@ -55,7 +79,12 @@ export const revisionSelect = Prisma.validator<Prisma.SourcingRevisionSelect>()(
     },
   },
 });
-const change = z.object({ field, before: z.string(), after: z.string() });
+const change = z.object({
+  field,
+  before: z.string(),
+  after: z.string(),
+  fileId: z.string().optional(),
+});
 export function revisionInfo(
   row?: Prisma.SourcingRevisionGetPayload<{ select: typeof revisionSelect }>,
 ): CnRevisionInfo | null {
@@ -145,12 +174,42 @@ export async function updateHandoff(
   const numeric = ['leadTimeDays', 'quantity', 'moq'].includes(key);
   if (numeric && !/^[1-9]\d*$/.test(input.value)) throw new UnprocessableEntityException();
   const value = numeric ? Number(input.value) : input.value;
-  const parsed = cnSupplierOptionSubmissionSchema.safeParse({ ...fields, [key]: value });
+
+  let offeredProduct = quote.offeredProduct ?? undefined;
+  let patch: Prisma.InputJsonObject = { [key]: value };
+  let before = String(fields[key] ?? '');
+  let after = input.value;
+  if (input.file) {
+    const { replaceId, ...file } = input.file;
+    const parsedProduct = offeredSchema.safeParse(fields.product);
+    if (!parsedProduct.success) throw new UnprocessableEntityException();
+    const product = parsedProduct.data;
+    const old = product.files.find((f) => f.id === replaceId);
+    if (
+      (replaceId && !old) ||
+      product.files.some((f) => f.id === file.id) ||
+      (await hasWarehouseEvidence(tx, [file.id]))
+    )
+      throw new UnprocessableEntityException();
+    await checkProductFiles(tx, actorId, [
+      { product: { ...product, files: [file] }, quoteAttachmentFileIds: [] },
+    ]);
+    const files = old
+      ? product.files.map((f) => (f.id === replaceId ? file : f))
+      : [...product.files, file];
+    patch = { product: { ...product, files } };
+    if (!offeredProduct || typeof offeredProduct !== 'object' || Array.isArray(offeredProduct))
+      staleWrite();
+    offeredProduct = { ...offeredProduct, files };
+    before = old?.name ?? '';
+    after = file.name;
+  }
+  const parsed = cnSupplierOptionSubmissionSchema.safeParse({ ...fields, ...patch });
   if (!parsed.success) throw new UnprocessableEntityException(parsed.error.issues);
   const opt = parsed.data;
-  const before = String(fields[key] ?? '');
+
   if (
-    before === input.value ||
+    (!input.file && before === input.value) ||
     (key === 'unitPriceCny' && quote.unitPriceCny.equals(opt.unitPriceCny))
   )
     throw new UnprocessableEntityException();
@@ -166,7 +225,7 @@ export async function updateHandoff(
       currency: quote.currency,
       exchangeRateVnd: quote.exchangeRateVnd,
       discoverySnapshot: quote.discoverySnapshot ?? undefined,
-      offeredProduct: quote.offeredProduct ?? undefined,
+      offeredProduct,
       companyFiles: quote.companyFiles ?? undefined,
       quantity: opt.quantity,
       unit: opt.unit,
@@ -206,8 +265,8 @@ export async function updateHandoff(
       reason: input.reason,
       fields: {
         ...(prior.fields as Prisma.JsonObject),
-        [key]: value,
-        change: { field: key, before, after: input.value },
+        ...patch,
+        change: { field: key, before, after, ...(input.file ? { fileId: input.file.id } : {}) },
       },
     },
   });

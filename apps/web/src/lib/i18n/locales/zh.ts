@@ -3248,6 +3248,11 @@ export const zh: TranslationShape = {
     stale: '方案已变更，请重新选择。',
   },
   cnRevision: {
+    productFiles: '产品资料',
+    replace: '要替换的附件',
+    add: '新增附件',
+    group: '资料类型',
+    changedFile: '需要检查的新文件',
     version: '第 {{version}} 版',
     pending: '越方要求补充',
     ask: '要求中方修改',

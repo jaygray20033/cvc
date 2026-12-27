@@ -83,3 +83,24 @@ export async function checkProductFiles(
       );
   }
 }
+
+// Even the uploader must not forward warehouse evidence into a customer conversation.
+export async function hasWarehouseEvidence(db: Prisma.TransactionClient, ids: string[]) {
+  if (!ids.length) return false;
+  const supplier = await db.warehouseSupplier.findFirst({
+    where: { OR: [{ businessCardFileId: { in: ids } }, { businessLicenseFileId: { in: ids } }] },
+    select: { id: true },
+  });
+  return (
+    !!supplier ||
+    !!(await db.warehouseQuoteHistory.findFirst({
+      where: {
+        OR: ids.flatMap((id) => [
+          { quoteAttachmentFileIds: { array_contains: [id] } },
+          { companyFiles: { array_contains: [{ id }] } },
+        ]),
+      },
+      select: { id: true },
+    }))
+  );
+}

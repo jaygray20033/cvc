@@ -242,6 +242,12 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                   {t(active === q.id ? 'vnCompare.close' : 'vnCompare.open')}
                 </button>
               </div>
+              {q.handoffRevision?.pending && (
+                <p className="rounded-md bg-amber-50 p-2 text-sm text-amber-900 whitespace-pre-wrap">
+                  {t('cnRevision.pending')} · {t('cnRevision.' + q.handoffRevision.pending.field)} —{' '}
+                  {q.handoffRevision.pending.reason}
+                </p>
+              )}
               <label>
                 {!readOnly && (
                   <input
@@ -358,6 +364,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                 <BuyerMaterials
                   path={base + '/quotes/' + encodeURIComponent(q.id) + '/materials/'}
                   files={q.reviewFiles ?? []}
+                  changedId={q.handoffRevision.history[0]?.fileId}
                 />
               )}
               {!readOnly && (

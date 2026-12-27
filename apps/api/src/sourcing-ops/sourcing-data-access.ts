@@ -10,26 +10,7 @@ import { Prisma } from '@prisma/client';
 
 import { currentQuote } from './cn-revision';
 
-// Even the uploader must not forward warehouse evidence into a customer conversation.
-export async function hasWarehouseEvidence(db: Prisma.TransactionClient, ids: string[]) {
-  if (!ids.length) return false;
-  const supplier = await db.warehouseSupplier.findFirst({
-    where: { OR: [{ businessCardFileId: { in: ids } }, { businessLicenseFileId: { in: ids } }] },
-    select: { id: true },
-  });
-  return (
-    !!supplier ||
-    !!(await db.warehouseQuoteHistory.findFirst({
-      where: {
-        OR: ids.flatMap((id) => [
-          { quoteAttachmentFileIds: { array_contains: [id] } },
-          { companyFiles: { array_contains: [{ id }] } },
-        ]),
-      },
-      select: { id: true },
-    }))
-  );
-}
+export { hasWarehouseEvidence } from './cn-product';
 
 // A guest Deal Room can create an order-only company without any supplier account.
 export const CN_SUPPLIER_LINK_SELECT = {

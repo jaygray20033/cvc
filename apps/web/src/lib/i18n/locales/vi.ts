@@ -3428,6 +3428,11 @@ export const vi = {
     stale: 'Phương án đã thay đổi. Vui lòng chọn lại.',
   },
   cnRevision: {
+    productFiles: 'Tài liệu sản phẩm',
+    replace: 'Tệp cần thay',
+    add: 'Bổ sung tệp mới',
+    group: 'Nhóm tài liệu',
+    changedFile: 'Tệp mới từ TQ cần kiểm tra',
     version: 'Bản {{version}}',
     pending: 'VN yêu cầu bổ sung',
     ask: 'Yêu cầu TQ sửa',

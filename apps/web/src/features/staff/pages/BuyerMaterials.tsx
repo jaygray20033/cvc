@@ -15,7 +15,15 @@ export type Material = {
 };
 const fields = ['contact', 'cost', 'source', 'identity', 'internal'] as const;
 const button = 'rounded-md border border-line p-2 disabled:opacity-50';
-export function BuyerMaterials({ files, path }: { files: Material[]; path: string }) {
+export function BuyerMaterials({
+  files,
+  path,
+  changedId,
+}: {
+  files: Material[];
+  path: string;
+  changedId?: string;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [uploads] = useState(() => new WeakMap<File, string>());
@@ -66,6 +74,7 @@ export function BuyerMaterials({ files, path }: { files: Material[]; path: strin
       {files.map((file, index) => (
         <Review
           key={file.id + file.sequence + file.decision}
+          changed={changedId === file.id}
           label={t('material.file', { index: index + 1 })}
           endpoint={path + encodeURIComponent(file.id) + '/download'}
           file={file}
@@ -87,12 +96,14 @@ export function BuyerMaterials({ files, path }: { files: Material[]; path: strin
   );
 }
 function Review({
+  changed,
   file,
   label,
   endpoint,
   full,
   decide,
 }: {
+  changed: boolean;
   file: Material;
   label: string;
   endpoint: string;
@@ -104,6 +115,11 @@ function Review({
   const [checks, setChecks] = useState<Record<string, boolean>>({});
   return (
     <div className="space-y-2 rounded-md border border-line p-3">
+      {changed && (
+        <strong className="text-teal">
+          {t('cnRevision.changedFile')} · {label}
+        </strong>
+      )}
       <FilePreview label={label} endpoint={endpoint} onInspection={setProof} />
       {file.decision === 'PENDING' ? (
         <>

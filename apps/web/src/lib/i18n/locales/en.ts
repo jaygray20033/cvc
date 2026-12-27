@@ -3437,6 +3437,11 @@ export const en: TranslationShape = {
     stale: 'Offers changed. Please select again.',
   },
   cnRevision: {
+    productFiles: 'Product documents',
+    replace: 'File to replace',
+    add: 'Add a new file',
+    group: 'Document group',
+    changedFile: 'New file from the China team for review',
     version: 'Version {{version}}',
     pending: 'Vietnam requested changes',
     ask: 'Request changes from China',

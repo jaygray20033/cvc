@@ -1,7 +1,12 @@
 import {
+  CN_PRODUCT_GROUPS,
   CN_RECHECK,
   CN_REVISION_FIELDS,
   CN_VERIFICATIONS,
+  type CnProduct,
+  type CnProductGroup,
+  cnProductLimit,
+  cnProductMime,
   type CnRevisionField,
   type CnRevisionInfo,
   isCnQuotePrice,
@@ -15,6 +20,7 @@ import { useLocation } from 'react-router-dom';
 import { z } from 'zod';
 
 import { apiRequest } from '@/lib/api-client';
+import { uploadPlatformFile } from '@/lib/files-upload';
 import { formatMoney } from '@/lib/format';
 
 const schema = z.object({
@@ -24,7 +30,9 @@ const schema = z.object({
   checked: z.array(z.enum(CN_VERIFICATIONS)),
 });
 type Edit = z.infer<typeof schema>;
-type Quote = Partial<Record<CnRevisionField, string | number | null>>;
+type Quote = { offeredProduct?: CnProduct | null } & Partial<
+  Record<CnRevisionField, string | number | null>
+>;
 export function HandoffRevision({
   info,
   quote,
@@ -56,6 +64,31 @@ export function HandoffRevision({
     const s = String(quote[field] ?? '');
     return field === 'validUntil' ? s.slice(0, 10) : s;
   };
+  const [group, setGroup] = useState<CnProductGroup>('photo');
+  const [replaceId, setReplaceId] = useState('');
+  const files = quote.offeredProduct?.files ?? [];
+  const replacement = files.find((f) => f.id === replaceId);
+  const upload = useMutation({
+    mutationFn: async (file: File) => {
+      if (
+        !file.size ||
+        file.size > cnProductLimit(file.type) ||
+        !cnProductMime(group).includes(file.type)
+      )
+        throw new Error();
+      const result = await uploadPlatformFile(file, 'general');
+      for (let i = 0; i < 20; i++) {
+        const status = await apiRequest<{ scanStatus: string }>(
+          '/api/v1/files/' + encodeURIComponent(result.fileId),
+        );
+        if (status.scanStatus === 'CLEAN') return { id: result.fileId, name: result.name };
+        if (!['NOT_SCANNED', 'PENDING'].includes(status.scanStatus)) break;
+        await new Promise((resolve) => setTimeout(resolve, 750));
+      }
+      throw new Error();
+    },
+    onSuccess: (file) => setValue('value', file.id),
+  });
   const first = pending?.field ?? 'warrantyTerms';
   const [editing, setEditing] = useState(!!pending && !vn);
   const [preview, setPreview] = useState<Edit>();
@@ -72,6 +105,12 @@ export function HandoffRevision({
   const field = watch('field');
   const value = watch('value').trim();
   const required = CN_RECHECK[field];
+  const fileEdit = field === 'productFiles';
+  const resetFile = () => {
+    upload.reset();
+    setValue('value', '');
+    setValue('checked', []);
+  };
   const price = (s: string) => formatMoney(s, 'CNY', i18n.language, 4);
   const display = (k: CnRevisionField, s: string) =>
     k === 'unitPriceCny' && s ? price(s) : s || '—';
@@ -87,6 +126,9 @@ export function HandoffRevision({
               issueId: pending?.id,
               revisionId: info.id,
               ...data,
+              ...(data.field === 'productFiles'
+                ? { file: { ...upload.data, group, replaceId: replaceId || undefined } }
+                : {}),
             },
       }),
     onSuccess: async () => {
@@ -103,6 +145,7 @@ export function HandoffRevision({
     },
   });
   const invalid =
+    (fileEdit && (!upload.data || upload.data.id !== value)) ||
     !value ||
     value === current(field) ||
     (field === 'unitPriceCny' && !isCnQuotePrice(value)) ||
@@ -125,7 +168,7 @@ export function HandoffRevision({
         </p>
       )}
       {info.history.map((h) => (
-        <details key={h.version} open={targeted && vn && info.version === h.version}>
+        <details key={h.version} open={vn && info.version === h.version}>
           <summary className="cursor-pointer text-teal">
             {t('cnRevision.version', { version: h.version - 1 })} → {h.version} ·{' '}
             {t('cnRevision.' + h.field)}
@@ -151,12 +194,13 @@ export function HandoffRevision({
         </button>
       )}
       {editing && (
-        <fieldset className="min-w-0 space-y-2" disabled={save.isPending}>
+        <fieldset className="min-w-0 space-y-2" disabled={save.isPending || upload.isPending}>
           {preview ? (
             <>
               <p className="font-semibold">{t('cnRevision.' + field)}</p>
               <p className="rounded bg-surface-alt p-2">
-                {display(field, current(field))} → {display(field, preview.value)}
+                {fileEdit ? (replacement?.name ?? '—') : display(field, current(field))} →{' '}
+                {fileEdit ? upload.data?.name : display(field, preview.value)}
               </p>
               <p>{preview.reason}</p>
               <button type="button" className={action} onClick={() => save.mutate(preview)}>
@@ -176,6 +220,8 @@ export function HandoffRevision({
                     value={field}
                     onChange={(e) => {
                       const k = e.target.value as CnRevisionField;
+                      upload.reset();
+                      setReplaceId('');
                       setValue('field', k);
                       setValue('value', vn ? '' : current(k));
                       setValue('checked', []);
@@ -189,7 +235,66 @@ export function HandoffRevision({
                   </select>
                 </label>
               )}
-              {!vn && (
+              {!vn && fileEdit && (
+                <>
+                  <label>
+                    {t('cnRevision.replace')}
+                    <select
+                      className={input}
+                      value={replaceId}
+                      onChange={(e) => {
+                        resetFile();
+                        setReplaceId(e.target.value);
+                        setGroup(files.find((f) => f.id === e.target.value)?.group ?? 'photo');
+                      }}
+                    >
+                      <option value="">{t('cnRevision.add')}</option>
+                      {files.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    {t('cnRevision.group')}
+                    <select
+                      className={input}
+                      value={group}
+                      onChange={(e) => {
+                        resetFile();
+                        setGroup(e.target.value as CnProductGroup);
+                      }}
+                    >
+                      {CN_PRODUCT_GROUPS.map((g) => (
+                        <option key={g} value={g}>
+                          {t('cnProduct.' + g)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    {t('cnRevision.productFiles')}
+                    <input
+                      className={input}
+                      type="file"
+                      accept={cnProductMime(group).join(',')}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) {
+                          resetFile();
+                          upload.mutate(file);
+                        }
+                      }}
+                    />
+                  </label>
+                  {upload.isPending && <p role="status">{t('reviewFiles.loading')}</p>}
+                  {upload.data && <p>{upload.data.name}</p>}
+                  {upload.isError && <p role="alert">{t('cnFulfillment.invalidFile')}</p>}
+                </>
+              )}
+              {!vn && !fileEdit && (
                 <label>
                   {t('cnRevision.' + field)}
                   <input
