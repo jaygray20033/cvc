@@ -51,19 +51,25 @@ describeSourcingDb('K6.2 reviewed terms', () => {
       await f.api
         .post(f.vnPath(id) + '/proposals')
         .set(lead.auth)
-        .send({
-          reviewed: true,
-          options: [
+        .send(
+          await f.approve(
+            id,
             {
-              quoteId: q.id,
-              priceCny: '5',
-              exchangeRate: '3980',
-              terms: reviewedTerms,
-              notes: '',
-              specs: [],
+              reviewed: true,
+              options: [
+                {
+                  quoteId: q.id,
+                  priceCny: '5',
+                  exchangeRate: '3980',
+                  terms: reviewedTerms,
+                  notes: '',
+                  specs: [],
+                },
+              ],
             },
-          ],
-        })
+            lead,
+          ),
+        )
         .expect(201);
       const revision = await f.prisma.sourcingRevision.findFirstOrThrow({
         where: { requestId: id, kind: 'PUBLICATION' },
@@ -119,6 +125,7 @@ describeSourcingDb('K6.2 reviewed terms', () => {
       await send({}).expect(403);
       expect(await f.prisma.sourcingOptionProposal.count({ where: { requestId: id } })).toBe(0);
       await f.prisma.warehouseAccess.update({ where: { userId: f.vn.id }, data: { costs: true } });
+      await f.approve(id, { options: [item] });
       await send({}).expect(201);
       const [row] = (
         await f.api

@@ -727,6 +727,7 @@ describe('H5.2 — Vietnam Sourcing Intake Portal, Atomic Claim Lock, 48h SLA & 
           'k61-db/k61',
           'k62-db/k62',
           'k63-db/k63',
+          'k64-db/k64',
         ].includes(db.hostname + db.pathname)
       )
         return new PrismaClient({ datasourceUrl: url });

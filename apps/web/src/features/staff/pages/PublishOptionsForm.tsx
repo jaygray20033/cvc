@@ -13,10 +13,11 @@ import { ApiClientError, apiDownloadBlob, apiRequest } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 
 import type { VnIntakeDetailResponse } from '../vn-intake-api';
-import { BuyerMaterials, type Material,SharedMaterials } from './BuyerMaterials';
+import { BuyerMaterials, type Material, SharedMaterials } from './BuyerMaterials';
 import { CnFulfillmentSummary } from './CnFulfillmentPanel';
 import { CnReviewSummary } from './CnVerification';
 import { HandoffRevision } from './HandoffRevision';
+import { type Approval, useOfferApproval } from './OfferApproval';
 import { QuoteSource } from './QuoteSource';
 import {
   type OfferComparison,
@@ -26,6 +27,7 @@ import {
 } from './VnOfferComparison';
 import { type Pricing, type PricingEditor, VnPricing } from './VnPricing';
 export interface Candidate {
+  approval?: Approval | null;
   reviewFiles?: Material[];
   supplierKey?: string;
   sentToBuyer?: boolean;
@@ -66,7 +68,7 @@ function suggestedSpec(q: Candidate, label: string, requested?: string) {
     -1;
   return index < 0 ? requested : (q.comparison?.preview.specs[index] ?? '');
 }
-type Draft = Pricing & {
+export type Draft = Pricing & {
   mediaFileIds: string[];
   quoteId: string;
   specs: Array<{ key: string; offered: string }>;
@@ -79,7 +81,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
   const request = detail.customerOriginal;
   const quantity = request.quantityUndetermined ? null : request.quantity;
   const editors = useRef(new Map<string, PricingEditor>());
-  const validating = useRef(false);
+
   const readOnly = detail.intakeSheet.status === 'PROPOSALS_PUBLISHED';
   const base = `/api/v1/staff/vn-intake/${encodeURIComponent(request.requestId)}`;
   const candidates = useQuery({
@@ -119,19 +121,22 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
       ? opened.id
       : candidates.data?.find((q) => target && q.handoffRevision?.optionId === target)?.id;
   const open = (id: string) => setOpened({ key: location.key, id });
-  const [selected, setSelected] = useState<string[]>([]);
+  const approvals = useOfferApproval(base, candidates.data ?? [], () => candidates.refetch());
+  const selected = approvals.selected;
   const [review, setReview] = useState<{
     drafts: Draft[];
     preview: PublishedSourcingOption[];
   } | null>(null);
-  const [error, setError] = useState('');
+
   const reminder = request.preferredReplyChannels
     .filter((c) => c === 'ZALO' || c === 'PHONE')
     .join(', ');
   const publish = useMutation({
     mutationFn: async (drafts: Draft[]) => {
-      const options = drafts;
-      return apiRequest(base + '/proposals', { method: 'POST', body: { options, reviewed: true } });
+      return apiRequest(base + '/proposals', {
+        method: 'POST',
+        body: { options: drafts, reviewed: true },
+      });
     },
     onError: (err, drafts) => {
       if (!(err instanceof ApiClientError) || err.code !== 'PROPOSAL_PRIVATE_DATA') return;
@@ -163,47 +168,12 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
   const specs = request.structuredSpecs.filter(
     (s) => (s.label || s.name)?.trim() && s.value?.trim(),
   );
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || readOnly || review || publish.isPending || publish.isSuccess) return;
-    setError('');
-    const data = new FormData(event.currentTarget);
-    const read = (name: string) => String(data.get(name) ?? '').trim();
-    if (
-      selected.some(
-        (id) => !candidates.data?.some((q) => q.id === id && !q.handoffRevision?.pending),
-      )
-    ) {
-      setError(t('vnCompare.stale'));
-      return;
-    }
-    if (!selected.length || validating.current) return;
-    validating.current = true;
-    const options: Draft[] = [];
-    try {
-      for (const id of selected) {
-        const pricing = await editors.current.get(id)?.validate();
-        if (!pricing) {
-          open(id);
-          return;
-        }
-        options.push({
-          quoteId: id,
-          mediaFileIds:
-            candidates.data
-              ?.find((q) => q.id === id)
-              ?.reviewFiles?.filter((f) => f.decision === 'SHARED')
-              .map((f) => f.id) ?? [],
-          ...pricing,
-          specs: specs.map((_, i) => ({
-            key: 'spec_' + (i + 1),
-            offered: read(id + '-spec-' + i),
-          })),
-        });
-      }
-    } finally {
-      validating.current = false;
-    }
+
+    if (!selected.length || approvals.busy) return;
+    const options = selected.map((q) => q.approval!.approved!);
     const preview: PublishedSourcingOption[] = options.map((draft, index) => {
       const q = candidates.data!.find((c) => c.id === draft.quoteId)!;
       return {
@@ -250,6 +220,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
           {candidates.data?.map((q, index) => (
             <fieldset
               key={q.id}
+              disabled={approvals.busy}
               className="min-w-0 space-y-2 rounded-lg border border-line p-3 [overflow-wrap:anywhere]"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -275,18 +246,14 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                 {!readOnly && (
                   <input
                     type="checkbox"
-                    disabled={!!q.handoffRevision?.pending}
-                    checked={selected.includes(q.id)}
-                    onChange={(e) => {
-                      if (e.target.checked) open(q.id);
-                      setSelected(
-                        e.target.checked
-                          ? [...selected, q.id]
-                          : selected.filter((id) => id !== q.id),
-                      );
-                    }}
+                    disabled={!approvals.approved(q)}
+                    checked={selected.includes(q)}
+                    onChange={(e) => approvals.select(q.id, e.target.checked)}
                   />
                 )}{' '}
+                {approvals.approved(q) && (
+                  <strong className="text-teal">{t('approval.ready')} · </strong>
+                )}
                 {q.comparison?.preview.name} · {q.quantity} {q.unit} · MOQ {q.moq} · {q.incoterms}
               </label>
               <div hidden={active !== q.id} id={'offer-' + q.id} className="min-w-0 space-y-3">
@@ -297,7 +264,7 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                       info={q.handoffRevision}
                       quote={q}
                       vn
-                      onDone={() => setSelected((prev) => prev.filter((id) => id !== q.id))}
+                      onDone={() => approvals.select(q.id, false)}
                     />
                   )}
                   {q.batch && (
@@ -382,38 +349,53 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                 }}
                 quote={q}
                 quantity={quantity}
-                selected={selected.includes(q.id)}
+                selected={active === q.id}
+                onEdit={() => approvals.change(q, 'pricing')}
                 active={active === q.id}
                 readOnly={readOnly}
               />
-              {selected.includes(q.id) && !readOnly && q.handoffRevision && (
+              {active === q.id && !readOnly && q.handoffRevision && (
                 <BuyerMaterials
                   path={base + '/quotes/' + encodeURIComponent(q.id) + '/materials/'}
                   files={q.reviewFiles ?? []}
                 />
               )}
-              {selected.includes(q.id) && (
-                <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 [&_label]:min-w-0 [&_input]:mt-1 [&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:bg-surface [&_input]:p-2">
+              {!readOnly && (
+                <div
+                  hidden={active !== q.id}
+                  className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 [&_label]:min-w-0 [&_input]:mt-1 [&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:bg-surface [&_input]:p-2"
+                >
                   {specs.map((spec, i) => (
                     <label key={i}>
                       {spec.label || spec.name} ({spec.value} {spec.unit}){' '}
                       <input
                         name={q.id + '-spec-' + i}
-                        required
-                        defaultValue={suggestedSpec(q, spec.label || spec.name || '', spec.value)}
+                        onChange={() => approvals.change(q, 'product')}
+                        defaultValue={
+                          q.approval?.approved?.specs[i]?.offered ??
+                          suggestedSpec(q, spec.label || spec.name || '', spec.value)
+                        }
                       />
                     </label>
                   ))}
                 </div>
               )}
+              {active === q.id && !readOnly && (
+                <fieldset disabled={saving}>
+                  {approvals.panel(q, () => editors.current.get(q.id), specs.length)}
+                </fieldset>
+              )}
             </fieldset>
           ))}
           {reminder && <p>{t('buyer.rfq.contactReminder', { channels: reminder })}</p>}
-          {error && <Notice variant="danger">{error}</Notice>}
+
           {readOnly ? (
             <Notice variant="info">{t('vnIntake.optionsSent')}</Notice>
           ) : (
-            <Button type="submit" disabled={saving || !selected.length || publish.isPending}>
+            <Button
+              type="submit"
+              disabled={saving || approvals.busy || !selected.length || publish.isPending}
+            >
               {t('buyer.rfq.reviewOptions')}
             </Button>
           )}

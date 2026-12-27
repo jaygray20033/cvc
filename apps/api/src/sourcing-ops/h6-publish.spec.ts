@@ -1,3 +1,4 @@
+jest.mock('./proposal-approval', () => ({ checkApproval: jest.fn(), approvalReader: jest.fn() }));
 jest.mock('./sourcing-write', () => ({
   ...jest.requireActual('./sourcing-write'),
   recordBatch: jest.fn(),
@@ -31,6 +32,7 @@ const option = {
 
 function harness() {
   const tx = {
+    $queryRaw: jest.fn(),
     sourcingIntakeSheet: {
       findUniqueOrThrow: jest.fn().mockResolvedValue({
         claimedByVnUserId: 'staff',

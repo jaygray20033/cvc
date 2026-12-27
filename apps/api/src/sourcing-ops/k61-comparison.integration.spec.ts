@@ -75,19 +75,21 @@ describeSourcingDb('K6.1 VN comparison', () => {
       await f.api
         .post(path + '/proposals')
         .set(f.vn.auth)
-        .send({
-          reviewed: true,
-          options: [
-            {
-              quoteId: first.id,
-              priceCny: '15',
-              exchangeRate: '3500',
-              terms: reviewedTerms,
-              notes: '',
-              specs: [],
-            },
-          ],
-        })
+        .send(
+          await f.approve(id, {
+            reviewed: true,
+            options: [
+              {
+                quoteId: first.id,
+                priceCny: '15',
+                exchangeRate: '3500',
+                terms: reviewedTerms,
+                notes: '',
+                specs: [],
+              },
+            ],
+          }),
+        )
         .expect(201);
       expect((await get().expect(200)).body[0].sentToBuyer).toBe(true);
       const visible = JSON.stringify((await buyer()).body);

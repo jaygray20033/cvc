@@ -38,20 +38,22 @@ describeSourcingDb('K1.5 SLA', () => {
       await f.api
         .post(path + '/proposals')
         .set(f.vn.auth)
-        .send({
-          reviewed: true,
-          options: [
-            {
-              quoteId: quote.id,
-              priceCny: '18',
-              exchangeRate: '3500',
-              terms: reviewedTerms,
-              notes: 'Giao hàng theo mẫu',
-              specs: [],
-              mediaFileIds: [],
-            },
-          ],
-        })
+        .send(
+          await f.approve(id, {
+            reviewed: true,
+            options: [
+              {
+                quoteId: quote.id,
+                priceCny: '18',
+                exchangeRate: '3500',
+                terms: reviewedTerms,
+                notes: 'Giao hàng theo mẫu',
+                specs: [],
+                mediaFileIds: [],
+              },
+            ],
+          }),
+        )
         .expect(201);
       expect(await read()).toMatchObject(expected);
       const saved = await f.prisma.sourcingIntakeSheet.findUniqueOrThrow({

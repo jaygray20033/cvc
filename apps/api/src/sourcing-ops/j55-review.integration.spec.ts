@@ -137,6 +137,7 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
           checks: { contact: true, cost: true, source: true, identity: true, internal: true },
         })
         .expect(200);
+      await f.approve(id, { options });
       for (const invalid of [
         { notes: contact },
         { notes: channel },

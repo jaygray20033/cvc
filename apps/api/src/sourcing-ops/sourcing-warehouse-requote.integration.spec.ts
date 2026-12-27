@@ -221,19 +221,21 @@ describeSourcingDb('H7 warehouse quotes and public data', () => {
       await f.api
         .post(f.vnPath(second) + '/proposals')
         .set(f.vn.auth)
-        .send({
-          reviewed: true,
-          options: [
-            {
-              quoteId: history[1].id,
-              priceCny: '15',
-              exchangeRate: '3500',
-              terms: reviewedTerms,
-              notes: '',
-              specs: [],
-            },
-          ],
-        })
+        .send(
+          await f.approve(second, {
+            reviewed: true,
+            options: [
+              {
+                quoteId: history[1].id,
+                priceCny: '15',
+                exchangeRate: '3500',
+                terms: reviewedTerms,
+                notes: '',
+                specs: [],
+              },
+            ],
+          }),
+        )
         .expect(201);
       const options = await f.api
         .get('/api/v1/sourcing-requests/' + second + '/proposals')

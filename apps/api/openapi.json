@@ -11572,6 +11572,30 @@
         ]
       }
     },
+    "/staff/vn-intake/{requestId}/proposal-approvals": {
+      "post": {
+        "operationId": "VnIntakeController_approve",
+        "summary": "Duyệt bốn mục của một phương án nội bộ, chưa gửi khách",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
     "/staff/vn-intake/{requestId}/proposals": {
       "post": {
         "operationId": "VnIntakeController_publish",

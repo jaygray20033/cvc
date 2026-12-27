@@ -1,6 +1,20 @@
 import type { TranslationShape } from './vi';
 
 export const en: TranslationShape = {
+  approval: {
+    title: 'Review offer',
+    company: 'Company profile checked',
+    product: 'Product and specifications checked',
+    pricing: 'Sale price and terms confirmed',
+    security: 'Documents and privacy checked',
+    files: 'Decide whether to share each pending file or keep it internal.',
+    issue: 'Waiting for details from this supplier.',
+    common: 'Waiting for request details.',
+    specs: 'Complete all specifications.',
+    save: 'Approve offer',
+    done: 'Approved internally. The buyer has not been notified.',
+    ready: 'Approved',
+  },
   material: {
     revoke: 'Revoke buyer access',
     confirm: 'Revoke access to this file, including existing links?',

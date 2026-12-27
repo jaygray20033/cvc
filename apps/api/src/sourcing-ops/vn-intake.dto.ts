@@ -7,40 +7,51 @@ const positiveAmount = (digits: number, scale: number) =>
     .regex(new RegExp(`^\\d{1,${digits}}(?:\\.\\d{1,${scale}})?$`))
     .refine((value) => /[1-9]/.test(value), 'Amount must be positive');
 
+export const salesOptionSchema = z.object({
+  quoteId: z.string().min(1),
+  priceCny: positiveAmount(14, 4),
+  exchangeRate: positiveAmount(10, 2),
+  terms: z
+    .object({
+      confirmed: z.literal(true),
+      moq: z.number().int().min(1).max(100000000),
+      leadTimeDays: z.number().int().min(1).max(365),
+      incoterms: z.enum(SOURCING_INCOTERMS),
+      deliveryConditions: z.string().trim().min(1).max(500),
+      paymentTerms: z.string().trim().min(1).max(500),
+      warrantyTerms: z.string().trim().min(1).max(300),
+    })
+    .strict(),
+  notes: z.string().trim().max(2000),
+  mediaFileIds: z.array(z.string().cuid()).max(12).optional(),
+  specs: z
+    .array(
+      z.object({
+        key: z.string().min(1).max(100),
+        offered: z.string().trim().min(1).max(1000),
+      }),
+    )
+    .max(100),
+});
+export const approvalSchema = z
+  .object({
+    token: z.string().length(64),
+    option: salesOptionSchema,
+    checks: z
+      .object({
+        company: z.literal(true),
+        product: z.literal(true),
+        pricing: z.literal(true),
+        security: z.literal(true),
+      })
+      .strict(),
+  })
+  .strict();
+export type ApprovalInput = z.infer<typeof approvalSchema>;
 export const publishOptionsSchema = z
   .object({
     reviewed: z.literal(true),
-    options: z
-      .array(
-        z.object({
-          quoteId: z.string().min(1),
-          priceCny: positiveAmount(14, 4),
-          exchangeRate: positiveAmount(10, 2),
-          terms: z
-            .object({
-              confirmed: z.literal(true),
-              moq: z.number().int().min(1).max(100000000),
-              leadTimeDays: z.number().int().min(1).max(365),
-              incoterms: z.enum(SOURCING_INCOTERMS),
-              deliveryConditions: z.string().trim().min(1).max(500),
-              paymentTerms: z.string().trim().min(1).max(500),
-              warrantyTerms: z.string().trim().min(1).max(300),
-            })
-            .strict(),
-          notes: z.string().trim().max(2000),
-          mediaFileIds: z.array(z.string().cuid()).max(12).optional(),
-          specs: z
-            .array(
-              z.object({
-                key: z.string().min(1).max(100),
-                offered: z.string().trim().min(1).max(1000),
-              }),
-            )
-            .max(100),
-        }),
-      )
-      .min(1)
-      .max(100),
+    options: z.array(salesOptionSchema).min(1).max(100),
   })
   .refine(
     (input) => new Set(input.options.map((o) => o.quoteId)).size === input.options.length,

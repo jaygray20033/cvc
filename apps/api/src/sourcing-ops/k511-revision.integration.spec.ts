@@ -105,6 +105,18 @@ describeSourcingDb('K5.11 handoff revisions', () => {
         ],
       });
       await publish(a.id).expect(422);
+      await f.approve(id, {
+        options: [
+          {
+            quoteId: latest.id,
+            priceCny: '15',
+            exchangeRate: '3500',
+            terms: reviewedTerms,
+            notes: '',
+            specs: [],
+          },
+        ],
+      });
       await publish(latest.id).expect(201);
       const buyer = async () =>
         (

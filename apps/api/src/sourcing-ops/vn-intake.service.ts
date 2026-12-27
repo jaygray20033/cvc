@@ -30,8 +30,8 @@ import { ErrorCode } from '../common/errors/error-codes';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { materialLinks, materialList } from './buyer-materials';
 import { currentQuote, revisionInfo, revisionSelect } from './cn-revision';
+import { approvalReader, checkApproval, saveApproval } from './proposal-approval';
 import { assertContactFile, contactFile, dispatchFiles, reviewedFiles } from './rfq-file-review';
 import { checkTechnicalFields, RfqTranslationService } from './rfq-translation.service';
 import {
@@ -40,7 +40,6 @@ import {
   buildAnonymizedSupplierSummary,
   CN_SOURCING_TASK_SELECT,
   cnReferenceLinks,
-  hasWarehouseEvidence,
   proposalText,
 } from './sourcing-data-access';
 import {
@@ -51,6 +50,7 @@ import { mayDeliver, queueTeamNotices } from './sourcing-notice';
 import { editVersion, mapWriteConflict, recordBatch, staleWrite } from './sourcing-write';
 import { lockActiveTeam } from './team-registry';
 import { vnComparison } from './vn-comparison';
+import type { ApprovalInput } from './vn-intake.dto';
 import type {
   AddCustomerContactLogInput,
   DispatchToCnInput,
@@ -81,6 +81,53 @@ function supplierSecrets(quote: ReviewQuote) {
   ].filter((value) => value && value.trim().length >= 2);
 }
 
+function validateOption(
+  option: ApprovalInput['option'],
+  index: number,
+  allSecrets: ReturnType<typeof supplierSecrets>,
+  demand: number | null,
+  specs: NormalizedBilingualSpec[],
+) {
+  const privateField = Object.entries({
+    deliveryConditions: option.terms.deliveryConditions,
+    paymentTerms: option.terms.paymentTerms,
+    warrantyTerms: option.terms.warrantyTerms,
+    notes: option.notes,
+  }).find(([, value]) => value && !proposalText(value, allSecrets))?.[0];
+  if (privateField || option.specs.some((s) => !proposalText(s.offered, allSecrets)))
+    throw new UnprocessableEntityException({
+      code: 'PROPOSAL_PRIVATE_DATA',
+      details: { index, field: privateField ?? 'specs' },
+      message: 'Hãy bỏ tên NCC, thông tin liên hệ và dữ liệu nội bộ khỏi nội dung gửi khách.',
+    });
+  const price = new Prisma.Decimal(option.priceCny);
+  const rate = new Prisma.Decimal(option.exchangeRate);
+  const terms = option.terms;
+  const unit = vnUnitPrice(option.priceCny, option.exchangeRate);
+  if (!unit || (demand !== null && terms.moq > demand))
+    throw new UnprocessableEntityException({
+      code: 'INVALID_PROPOSAL_TERMS',
+      message: !unit ? 'Đơn giá quy đổi ngoài phạm vi.' : 'MOQ vượt số lượng khách yêu cầu.',
+      details: { index, field: !unit ? 'priceCny' : 'terms.moq' },
+    });
+  const displayVnd = new Prisma.Decimal(unit);
+  if (option.specs.length !== specs.length)
+    throw new UnprocessableEntityException('Review all requested specifications');
+  const rows = specs.map((spec) => {
+    const offered = option.specs.find((s) => s.key === spec.key)?.offered;
+    if (!offered) throw new UnprocessableEntityException('Missing offered specification');
+    return {
+      key: spec.key,
+      label: spec.labelVi,
+      requested: spec.valueVi,
+      unit: spec.unit ?? '',
+      offered,
+      matches: offered === spec.valueVi,
+    };
+  });
+
+  return { price, rate, terms, unit, displayVnd, rows };
+}
 function parseNormalizedSpecs(raw: unknown): NormalizedBilingualSpec[] {
   if (!Array.isArray(raw)) return [];
   const rows: NormalizedBilingualSpec[] = [];
@@ -1262,7 +1309,7 @@ export class VnIntakeService {
           take: 1,
           select: {
             ...revisionSelect,
-            files: materialLinks,
+
             fields: true,
             members: {
               take: 1,
@@ -1274,7 +1321,9 @@ export class VnIntakeService {
         warehouseSupplier: true,
       },
     });
+    const read = await approvalReader(this.prisma, requestId);
     return quotes.map((q) => {
+      const context = read(q);
       const revision = q.flowRevisions[0];
       const member = revision?.members[0];
       const fields = revision?.fields;
@@ -1295,7 +1344,8 @@ export class VnIntakeService {
         sentToBuyer: q.optionProposals.length > 0,
         supplierKey: q.warehouseSupplierId,
         handoffRevision: revisionInfo(revision),
-        reviewFiles: revision ? materialList(q.offeredProduct, revision.files) : [],
+        approval: context?.view ?? null,
+        reviewFiles: context?.files ?? [],
         batch: member
           ? {
               id: member.batchId,
@@ -1343,13 +1393,55 @@ export class VnIntakeService {
       };
     });
   }
-
+  async approveOption(actor: AccessPayload, requestId: string, input: ApprovalInput) {
+    return this.prisma
+      .$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM sourcing_intake_sheets WHERE requestId=${requestId} FOR UPDATE`;
+        await this.authorizeTechnicalReview(actor, requestId, tx);
+        const sheet = await tx.sourcingIntakeSheet.findUniqueOrThrow({
+          where: { requestId },
+          select: {
+            status: true,
+            request: {
+              select: {
+                status: true,
+                quantity: true,
+                quantityUndetermined: true,
+                structuredSpecs: true,
+                dealRoom: { select: { id: true } },
+              },
+            },
+          },
+        });
+        if (
+          sheet.status !== 'CN_QUOTED' ||
+          sheet.request.dealRoom ||
+          !['OPEN', 'QUOTED'].includes(sheet.request.status)
+        )
+          staleWrite();
+        const quote = await tx.warehouseQuoteHistory.findFirst({
+          where: { id: input.option.quoteId, rfqId: requestId, ...currentQuote },
+          include: { warehouseSupplier: true },
+        });
+        if (!quote) throw new NotFoundException();
+        const { displayVnd } = validateOption(
+          input.option,
+          0,
+          supplierSecrets(quote),
+          sheet.request.quantityUndetermined ? null : sheet.request.quantity,
+          buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs),
+        );
+        return saveApproval(tx, requestId, actor.sub, quote, input, displayVnd);
+      })
+      .catch(mapWriteConflict);
+  }
   async publishOptions(actor: AccessPayload, requestId: string, input: PublishOptionsInput) {
     if (actor.role !== 'sales') throw new ForbiddenException();
     const ctx = await this.requireVnActorContext(actor);
 
     const deliver = await this.prisma
       .$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM sourcing_intake_sheets WHERE requestId=${requestId} FOR UPDATE`;
         const sheet = await tx.sourcingIntakeSheet.findUniqueOrThrow({
           where: { requestId },
           include: {
@@ -1405,63 +1497,18 @@ export class VnIntakeService {
         const specs = buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs);
         const members = [];
         const allSecrets = quotes.flatMap(supplierSecrets);
+        const read = await approvalReader(tx, requestId);
         for (const [index, option] of input.options.entries()) {
           const quote = quotes.find((q) => q.id === option.quoteId)!;
-          const privateField = Object.entries({
-            deliveryConditions: option.terms.deliveryConditions,
-            paymentTerms: option.terms.paymentTerms,
-            warrantyTerms: option.terms.warrantyTerms,
-            notes: option.notes,
-          }).find(([, value]) => value && !proposalText(value, allSecrets))?.[0];
-          if (privateField || option.specs.some((s) => !proposalText(s.offered, allSecrets)))
-            throw new UnprocessableEntityException({
-              code: 'PROPOSAL_PRIVATE_DATA',
-              details: { index, field: privateField ?? 'specs' },
-              message:
-                'Hãy bỏ tên NCC, thông tin liên hệ và dữ liệu nội bộ khỏi nội dung gửi khách.',
-            });
-          const price = new Prisma.Decimal(option.priceCny);
-          const rate = new Prisma.Decimal(option.exchangeRate);
-          const terms = option.terms;
-          const unit = vnUnitPrice(option.priceCny, option.exchangeRate);
-          if (!unit || (demand !== null && terms.moq > demand))
-            throw new UnprocessableEntityException({
-              code: 'INVALID_PROPOSAL_TERMS',
-              message: !unit
-                ? 'Đơn giá quy đổi ngoài phạm vi.'
-                : 'MOQ vượt số lượng khách yêu cầu.',
-              details: { index, field: !unit ? 'priceCny' : 'terms.moq' },
-            });
-          const displayVnd = new Prisma.Decimal(unit);
-          if (option.specs.length !== specs.length)
-            throw new UnprocessableEntityException('Review all requested specifications');
-          const rows = specs.map((spec) => {
-            const offered = option.specs.find((s) => s.key === spec.key)?.offered;
-            if (!offered) throw new UnprocessableEntityException('Missing offered specification');
-            return {
-              key: spec.key,
-              label: spec.labelVi,
-              requested: spec.valueVi,
-              unit: spec.unit ?? '',
-              offered,
-              matches: offered === spec.valueVi,
-            };
-          });
-          const mediaFileIds = [...new Set(option.mediaFileIds ?? [])];
-          if (mediaFileIds.length) {
-            const handoff = await tx.sourcingRevision.findFirst({
-              where: { requestId, quoteId: quote.id, kind: 'CN_HANDOFF', successors: { none: {} } },
-              select: { files: materialLinks },
-            });
-            const approved = materialList(quote.offeredProduct, handoff?.files ?? []).filter(
-              (m) => m.decision === 'SHARED',
-            );
-            if (
-              mediaFileIds.some((id) => !approved.some((m) => m.id === id)) ||
-              (await hasWarehouseEvidence(tx, mediaFileIds))
-            )
-              throw new UnprocessableEntityException('Invalid proposal attachment');
-          }
+          const { price, rate, terms, unit, displayVnd, rows } = validateOption(
+            option,
+            index,
+            allSecrets,
+            demand,
+            specs,
+          );
+          const mediaFileIds = option.mediaFileIds ?? [];
+          await checkApproval(tx, quote, option, read);
           const code = String(index + 1).padStart(2, '0');
           const proposal = await tx.sourcingOptionProposal.create({
             data: {

@@ -154,6 +154,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
     let promoted = false;
     let claimAttemptCount = 0;
     const published = vi.fn();
+    const approvals = new Map<string, unknown>();
     const logged = vi.fn();
     let currentChecklist = { ...EMPTY_INTAKE_CHECKLIST };
     let currentTargetTeam: string | null = null;
@@ -470,11 +471,22 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
           }
           return jsonResponse(buildDetailPayload());
         }
+        if (url.endsWith('/proposal-approvals') && method === 'POST') {
+          const { option, checks } = JSON.parse(String(init?.body));
+          expect(checks).toEqual({ company: true, product: true, pricing: true, security: true });
+          approvals.set(option.quoteId, option);
+          return jsonResponse({ version: 1 }, 201);
+        }
         if (url.endsWith('/file-reviews')) return jsonResponse([]);
         if (url.includes('/proposal-candidates'))
           return jsonResponse(
             ['a', 'b'].map((id) => ({
               id,
+              approval: {
+                approved: approvals.get(id) ?? null,
+                blocked: null,
+                token: id + String(approvals.has(id)),
+              },
               unitPriceCny: '11.9281',
               quantity: 500,
               unit: 'sets',
@@ -656,7 +668,9 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         await waitFor(() => expect(document.getElementById('rfq-options')).toBeInTheDocument());
         const pane = within(document.getElementById('rfq-options')!);
         const labels = viLocale.buyer.rfq;
-        for (const box of await pane.findAllByRole('checkbox')) await user.click(box);
+        const choices = await pane.findAllByRole('checkbox');
+        expect(choices[0]).toBeDisabled();
+        await user.click(pane.getAllByRole('button', { name: viLocale.vnCompare.open })[1]);
         expect(pane.getByText('internal-batch-a')).not.toBeVisible();
         expect(pane.getByText('internal-batch-b')).toBeVisible();
         await user.click(pane.getByRole('button', { name: viLocale.vnCompare.open }));
@@ -695,8 +709,20 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
           }))
             fireEvent.change(pane.getByTestId(id + '-' + field), { target: { value } });
         }
-        for (const box of pane.getAllByRole('checkbox', { name: viLocale.vnPrice.confirm }))
-          await user.click(box);
+        for (const index of [0, 1]) {
+          if (index) await user.click(pane.getByRole('button', { name: viLocale.vnCompare.open }));
+          const button = pane.getByRole('button', { name: viLocale.approval.save });
+          expect(button).toBeDisabled();
+          for (const check of within(button.closest('fieldset')!).getAllByRole('checkbox'))
+            fireEvent.click(check);
+          await user.click(button);
+          await waitFor(() => expect(choices[index]).toBeChecked());
+        }
+        expect(published).not.toHaveBeenCalled();
+        await user.click(choices[0]);
+        expect(choices[0]).not.toBeChecked();
+        expect(choices[1]).toBeChecked();
+        await user.click(choices[0]);
         const review = () => user.click(pane.getByRole('button', { name: labels.reviewOptions }));
         await review();
         const preview = await pane.findByRole('table');

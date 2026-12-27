@@ -1,6 +1,20 @@
 import type { TranslationShape } from './vi';
 
 export const zh: TranslationShape = {
+  approval: {
+    title: '审核方案',
+    company: '已核对公司资料',
+    product: '已核对产品和规格',
+    pricing: '已确认售价和条款',
+    security: '已核对文件和保密要求',
+    files: '请逐个决定分享或保留内部文件。',
+    issue: '等待此供应商补充信息。',
+    common: '等待补充需求单公共信息。',
+    specs: '请填写全部规格。',
+    save: '批准方案',
+    done: '已内部审核，尚未通知客户。',
+    ready: '已审核',
+  },
   material: {
     revoke: '撤销客户访问权限',
     confirm: '撤销此文件的访问权限，包括已发放的链接？',

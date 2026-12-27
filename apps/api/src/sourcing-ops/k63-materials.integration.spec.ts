@@ -73,6 +73,19 @@ describeSourcingDb('K6.3 materials', () => {
       await decide({ decision: 'PENDING', sequence: 2 }).expect(200);
       await decide({ ...share, sequence: 3, proof }).expect(403);
       await decide({ ...share, sequence: 3, proof: await f.inspect(path, 125) }).expect(200);
+      await f.approve(id, {
+        options: [
+          {
+            quoteId: row.id,
+            priceCny: '16',
+            exchangeRate: '3500',
+            terms: reviewedTerms,
+            notes: '',
+            specs: [],
+            mediaFileIds: [fileId],
+          },
+        ],
+      });
       await publish().expect(201);
       const buyer = '/api/v1/sourcing-requests/' + id + '/proposals';
       const list = async () => (await f.api.get(buyer).set(f.buyer.auth).expect(200)).body[0];

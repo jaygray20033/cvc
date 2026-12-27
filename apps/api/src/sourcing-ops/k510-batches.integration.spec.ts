@@ -138,20 +138,26 @@ describeSourcingDb('K5.10 CN batches', () => {
           await f.api
             .post(f.vnPath(id) + '/proposals')
             .set(f.vn.auth)
-            .send({
-              reviewed: true,
-              options: [
-                {
-                  quoteId: initial[0].id,
-                  priceCny: '15',
-                  exchangeRate: '3500',
-                  terms: reviewedTerms,
-                  notes: '',
-                  specs: [],
-                },
-              ],
-            })
+            .send(
+              await f.approve(id, {
+                reviewed: true,
+                options: [
+                  {
+                    quoteId: initial[0].id,
+                    priceCny: '15',
+                    exchangeRate: '3500',
+                    terms: reviewedTerms,
+                    notes: '',
+                    specs: [],
+                  },
+                ],
+              }),
+            )
             .expect(201);
+        const beforeAppend = (await vn()).body;
+        expect(beforeAppend.filter((q: { sentToBuyer: boolean }) => q.sentToBuyer)).toHaveLength(
+          published ? 1 : 0,
+        );
         const visible = (await buyer()).body;
         expect(visible).toHaveLength(published ? 1 : 0);
         expect(JSON.stringify(visible)).not.toContain('handoffNotes');
@@ -181,11 +187,7 @@ describeSourcingDb('K5.10 CN batches', () => {
         }
         const after = (await vn()).body;
         expect(after).toHaveLength(5);
-        expect(after).toEqual(
-          expect.arrayContaining(
-            initial.map((q: object, i: number) => ({ ...q, sentToBuyer: published && i === 0 })),
-          ),
-        );
+        expect(after).toEqual(expect.arrayContaining(beforeAppend));
         expect(after.filter((q: { batch: { id: string } }) => q.batch.id !== batch)).toHaveLength(
           2,
         );

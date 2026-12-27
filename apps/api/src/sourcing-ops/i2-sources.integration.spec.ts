@@ -187,17 +187,19 @@ describeSourcingDb('I2.1 internal supplier discovery', () => {
       await f.api
         .post(f.vnPath(id) + '/proposals')
         .set(f.vn.auth)
-        .send({
-          reviewed: true,
-          options: quotes.map((quote) => ({
-            quoteId: quote.id,
-            priceCny: '15',
-            exchangeRate: '3500',
-            terms: reviewedTerms,
-            notes: '',
-            specs: [],
-          })),
-        })
+        .send(
+          await f.approve(id, {
+            reviewed: true,
+            options: quotes.map((quote) => ({
+              quoteId: quote.id,
+              priceCny: '15',
+              exchangeRate: '3500',
+              terms: reviewedTerms,
+              notes: '',
+              specs: [],
+            })),
+          }),
+        )
         .expect(201);
       const buyerPath = '/api/v1/sourcing-requests/' + id;
       for (const path of [buyerPath, buyerPath + '/proposals', '/api/v1/notifications']) {

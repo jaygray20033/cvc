@@ -22,19 +22,21 @@ describeSourcingDb('H7 guest supplier session', () => {
         await f.api
           .post(f.vnPath(id) + '/proposals')
           .set(f.vn.auth)
-          .send({
-            reviewed: true,
-            options: [
-              {
-                quoteId: quote.id,
-                priceCny: '15',
-                exchangeRate: '3500',
-                terms: reviewedTerms,
-                notes: '',
-                specs: [],
-              },
-            ],
-          })
+          .send(
+            await f.approve(id, {
+              reviewed: true,
+              options: [
+                {
+                  quoteId: quote.id,
+                  priceCny: '15',
+                  exchangeRate: '3500',
+                  terms: reviewedTerms,
+                  notes: '',
+                  specs: [],
+                },
+              ],
+            }),
+          )
           .expect(201);
         const buyerPath = '/api/v1/sourcing-requests/' + id + '/proposals';
         const options = await f.api.get(buyerPath).set(f.buyer.auth).expect(200);

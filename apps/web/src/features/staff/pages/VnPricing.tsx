@@ -71,10 +71,12 @@ export const VnPricing = forwardRef<
     selected: boolean;
     active: boolean;
     readOnly: boolean;
+    onEdit?: () => void;
   }
->(function VnPricing({ quote: q, quantity, selected, active, readOnly }, ref) {
+>(function VnPricing({ quote: q, quantity, selected, active, readOnly, onEdit }, ref) {
   const { t, i18n } = useTranslation();
   const schema = reviewSchema(quantity);
+  const saved = q.approval?.approved;
   const {
     setError,
     register,
@@ -95,7 +97,17 @@ export const VnPricing = forwardRef<
       paymentTerms: '',
       warrantyTerms: q.warrantyTerms ?? '',
       notes: '',
-      confirmed: false,
+      confirmed: !!onEdit,
+      ...(saved
+        ? {
+            ...saved.terms,
+            priceCny: saved.priceCny,
+            exchangeRate: saved.exchangeRate,
+            notes: saved.notes,
+            moq: String(saved.terms.moq),
+            leadTimeDays: String(saved.terms.leadTimeDays),
+          }
+        : {}),
     },
   });
   useImperativeHandle(ref, () => ({
@@ -106,7 +118,8 @@ export const VnPricing = forwardRef<
         field === 'deliveryConditions' ||
         field === 'paymentTerms'
       ) {
-        setValue('confirmed', false);
+        if (onEdit) onEdit();
+        else setValue('confirmed', false);
         setError(field, { type: 'server', message: 'privateError' });
       }
     },
@@ -118,7 +131,7 @@ export const VnPricing = forwardRef<
       return result;
     },
   }));
-  const reset = () => setValue('confirmed', false);
+  const reset = () => (onEdit ? onEdit() : setValue('confirmed', false));
   const price = decimal(watch('priceCny')),
     rate = decimal(watch('exchangeRate'));
   const unit = vnUnitPrice(price, rate);
@@ -214,10 +227,12 @@ export const VnPricing = forwardRef<
               <textarea className={input} {...register('notes', { onChange: reset })} />
               {error('notes')}
             </label>
-            <label className="block font-semibold">
-              <input type="checkbox" {...register('confirmed')} /> {t('vnPrice.confirm')}
-              {error('confirmed')}
-            </label>
+            {!onEdit && (
+              <label className="block font-semibold">
+                <input type="checkbox" {...register('confirmed')} /> {t('vnPrice.confirm')}
+                {error('confirmed')}
+              </label>
+            )}
           </fieldset>
         )}
       </div>

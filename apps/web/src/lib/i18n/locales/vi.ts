@@ -1,4 +1,18 @@
 export const vi = {
+  approval: {
+    title: 'Duyệt phương án',
+    company: 'Đã kiểm tra hồ sơ công ty',
+    product: 'Đã kiểm tra sản phẩm và thông số',
+    pricing: 'Đã xác nhận giá bán và điều kiện',
+    security: 'Đã kiểm tra tài liệu và bảo mật',
+    files: 'Còn tệp chưa xử lý. Chọn chia sẻ hoặc giữ nội bộ cho từng tệp.',
+    issue: 'Đang chờ bổ sung cho nhà cung cấp này.',
+    common: 'Đang chờ bổ sung thông tin chung của phiếu.',
+    specs: 'Nhập đầy đủ thông số gửi khách.',
+    save: 'Duyệt phương án',
+    done: 'Đã duyệt nội bộ. Khách chưa nhận thông báo.',
+    ready: 'Đã duyệt',
+  },
   material: {
     revoke: 'Thu hồi quyền xem của khách',
     confirm: 'Thu hồi quyền xem tệp này, kể cả qua liên kết đã cấp?',

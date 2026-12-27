@@ -8123,6 +8123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/staff/vn-intake/{requestId}/proposal-approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Duyệt bốn mục của một phương án nội bộ, chưa gửi khách */
+        post: operations["VnIntakeController_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/staff/vn-intake/{requestId}/proposals": {
         parameters: {
             query?: never;
@@ -19974,6 +19991,25 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VnIntakeController_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

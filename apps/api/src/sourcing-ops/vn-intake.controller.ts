@@ -20,6 +20,8 @@ import { RfqTranslationService } from './rfq-translation.service';
 import {
   type AddCustomerContactLogInput,
   addCustomerContactLogSchema,
+  type ApprovalInput,
+  approvalSchema,
   type DispatchToCnInput,
   dispatchToCnSchema,
   promoteContactFileSchema,
@@ -115,6 +117,16 @@ export class VnIntakeController {
     return this.vnIntake.proposalCandidates(user, requestId);
   }
 
+  @RequireWarehouse('costs')
+  @Post(':requestId/proposal-approvals')
+  @ApiOperation({ summary: 'Duyệt bốn mục của một phương án nội bộ, chưa gửi khách' })
+  approve(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Body(new ZodValidationPipe(approvalSchema)) input: ApprovalInput,
+  ) {
+    return this.vnIntake.approveOption(user, requestId, input);
+  }
   @RequireWarehouse('costs')
   @Post(':requestId/proposals')
   @ApiOperation({

@@ -374,6 +374,47 @@ export async function createSourcingFixture(
     versions,
     version,
     vnPath,
+    async approve<T extends { options: { quoteId: string }[] }>(
+      id: string,
+      body: T,
+      reviewer = vn,
+    ) {
+      const path = vnPath(id);
+      const read = async (quoteId: string) => {
+        const rows: {
+          id: string;
+          approval: { token: string };
+          reviewFiles: { id: string; sequence: number; decision: string }[];
+        }[] = (
+          await api
+            .get(path + '/proposal-candidates')
+            .set(reviewer.auth)
+            .expect(200)
+        ).body;
+        return rows.find((r) => r.id === quoteId)!;
+      };
+      for (const option of body.options) {
+        const row = await read(option.quoteId);
+        for (const file of row.reviewFiles.filter((f) => f.decision === 'PENDING')) {
+          await api
+            .post(path + '/quotes/' + option.quoteId + '/materials/' + file.id + '/review')
+            .set(reviewer.auth)
+            .send({ decision: 'INTERNAL', sequence: file.sequence })
+            .expect(200);
+        }
+        const { approval } = await read(option.quoteId);
+        await api
+          .post(path + '/proposal-approvals')
+          .set(reviewer.auth)
+          .send({
+            token: approval.token,
+            option,
+            checks: { company: true, product: true, pricing: true, security: true },
+          })
+          .expect(201);
+      }
+      return body;
+    },
     cnPath,
     quote,
     company,
