@@ -76,7 +76,7 @@ export function CnProductPanel({
       ...(comparison.exact ? { specDiffNotes: '' } : {}),
     });
   }
-  const requested = rows.map((r) => r.valueZh || r.valueVi);
+  const requested = rows.map((r) => (zh && r.valueZh?.trim() ? r.valueZh : r.valueVi));
   return (
     <fieldset
       disabled={disabled}

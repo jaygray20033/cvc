@@ -7,6 +7,8 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 
 ## Bảng tiến độ
 
+[Rà soát trước phát hành](docs/k-phase-audit.md) · Đối chiếu K0–K9 với yêu cầu VN V3.1 và TQ V2.2. Sửa ngôn ngữ khi sao chép thông số và kiểm tra đường dẫn video ở K5.3, K5.8 và K8.4.
+
 | Nhóm      | Hạng mục                                    | Đã đạt / tổng |
 | --------- | ------------------------------------------- | ------------: |
 | [K0](#k0) | Đối chiếu và chốt phạm vi                   |           3/3 |

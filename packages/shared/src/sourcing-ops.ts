@@ -372,9 +372,19 @@ export function knownCnValue(raw: string) {
     )
   );
 }
+// The shared package targets ES2022 without DOM or Node ambient types.
+declare const URL: new (input: string) => { hostname: string; username: string; password: string };
 export function validCnProductLink(raw: string) {
   if (!raw.trim()) return true;
-  return /^https?:\/\/[^/@\s\\?#]+(?:[/?#][^\s\\]*)?$/iu.test(raw.trim());
+  const link = raw.trim();
+  if (link.length > 2048 || !/^https?:\/\/[^/@\s\\?#]+(?:[/?#][^\s\\]*)?$/iu.test(link))
+    return false;
+  try {
+    const url = new URL(link);
+    return !!url.hostname && !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }
 export function cnProductComparison(rows: NormalizedBilingualSpec[], values: string[]) {
   const states = rows.map((row, i) => {

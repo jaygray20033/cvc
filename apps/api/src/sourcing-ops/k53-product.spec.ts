@@ -37,6 +37,11 @@ describe('K5.3 product comparison', () => {
     expect(cnProductComparison(rows, values).complete).toBe(false);
     expect(cnProductComparison(rows, values.slice(1)).exact).toBe(false);
   });
+  it('rejects invalid video hosts and ports before reporting readiness', () => {
+    for (const url of ['https://:80', 'https://host:abc/v', 'https://host:65536', 'https://[abc'])
+      expect(validCnProductLink(url)).toBe(false);
+    expect(validCnProductLink('https://例子.中国/视频')).toBe(true);
+  });
   it('never treats missing or unknown requirements as matched', () => {
     expect(cnProductComparison([], []).exact).toBe(false);
     for (const v of ['', '—', ' ？', '未知', 'chưa rõ', 'CHƯA XÁC NHẬN', 'TBD', 'N/A'])

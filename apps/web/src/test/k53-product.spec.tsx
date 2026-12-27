@@ -2,7 +2,7 @@ import '@/lib/i18n';
 
 import { emptyCnProduct } from '@cvc/shared';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { type ComponentProps,useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { expect, it, vi } from 'vitest';
 
 import { CnProductPanel } from '@/features/staff/pages/CnProductPanel';
@@ -44,3 +44,44 @@ it('asks for actual details instead of confirming a match on drawing-only reques
   expect(confirm).not.toBeChecked();
   expect(confirm).toBeDisabled();
 });
+
+it.each(['vi', 'zh'] as const)(
+  'displays and copies the requested value in %s and blocks malformed video URLs',
+  (locale) => {
+    setActiveLocale(locale);
+    const change = vi.fn();
+    const expected = locale === 'vi' ? 'Nhựa' : '塑料';
+    const { unmount } = render(
+      <CnProductPanel
+        card={{
+          uid: 'card',
+          model: '',
+          productName: 'LED',
+          specDiffNotes: '',
+          specMatchStatus: 'EXACT_MATCH',
+          product: {
+            ...emptyCnProduct(),
+            values: ['Nhựa'],
+            link: 'https://video:99999/',
+            files: [{ id: 'img', name: 'a.png', group: 'photo' }],
+          },
+        }}
+        rows={[{ key: 'shell', labelVi: 'Vỏ', labelZh: '外壳', valueVi: 'Nhựa', valueZh: '塑料' }]}
+        disabled={false}
+        change={change}
+        upload={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(expected)).toBeVisible();
+    expect(screen.getByTestId('product-confirm')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('product-copy'));
+    fireEvent.click(screen.getByTestId('product-overwrite'));
+    expect(change).toHaveBeenCalledWith(
+      expect.objectContaining({
+        product: expect.objectContaining({ values: [expected], confirmed: false }),
+      }),
+    );
+    unmount();
+    setActiveLocale('vi');
+  },
+);
