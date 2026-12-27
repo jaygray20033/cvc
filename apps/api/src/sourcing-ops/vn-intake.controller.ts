@@ -22,6 +22,8 @@ import {
   addCustomerContactLogSchema,
   type ApprovalInput,
   approvalSchema,
+  type ApproveUpdateInput,
+  approveUpdateSchema,
   type DispatchToCnInput,
   dispatchToCnSchema,
   promoteContactFileSchema,
@@ -29,6 +31,8 @@ import {
   publishOptionsSchema,
   type ReassignVnIntakeInput,
   reassignVnIntakeSchema,
+  type SendUpdateInput,
+  sendUpdateSchema,
   type UpdateDraftInput,
   updateDraftSchema,
   type UpdateVnIntakeSheetInput,
@@ -119,6 +123,26 @@ export class VnIntakeController {
     return this.vnIntake.proposalCandidates(user, requestId);
   }
 
+  @RequireWarehouse('costs')
+  @Post(':requestId/proposal-update-approvals')
+  @ApiOperation({ summary: 'Duyệt riêng bản cập nhật của một NCC và giữ ở trạng thái chờ gửi' })
+  approveUpdate(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Body(new ZodValidationPipe(approveUpdateSchema)) input: ApproveUpdateInput,
+  ) {
+    return this.vnIntake.saveOfferReview(user, requestId, input);
+  }
+  @RequireWarehouse('costs')
+  @Post(':requestId/proposal-updates')
+  @ApiOperation({ summary: 'Xác nhận gửi đúng bản cập nhật đã duyệt của một NCC' })
+  sendUpdate(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Body(new ZodValidationPipe(sendUpdateSchema)) input: SendUpdateInput,
+  ) {
+    return this.vnIntake.publishOptions(user, requestId, input);
+  }
   @RequireWarehouse('costs')
   @Post(':requestId/proposal-update-drafts')
   @ApiOperation({ summary: 'Lưu nháp đối chiếu bản TQ mới với phương án đã gửi khách' })

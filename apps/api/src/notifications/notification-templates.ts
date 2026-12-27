@@ -432,7 +432,10 @@ export const NOTIFICATION_TEMPLATES: Record<string, NotificationTemplate> = {
     channels: ['in_app', 'email'],
     render: (data) => {
       const subject = `CVC — Phương án tìm nguồn cho ${String(data.requestNo)}`;
-      const body = `CVC đã gửi ${String(data.count)} phương án. Mở phiếu yêu cầu để so sánh giá và thông số.`;
+      const code = String(data.updatedOptionCode ?? '');
+      const body = /^(0[1-9]|10)$/.test(code)
+        ? 'CVC đã cập nhật phương án NCC ' + code + '. Mở phiếu yêu cầu để xem các thay đổi.'
+        : `CVC đã gửi ${String(data.count)} phương án. Mở phiếu yêu cầu để so sánh giá và thông số.`;
       return {
         title: subject,
         body,

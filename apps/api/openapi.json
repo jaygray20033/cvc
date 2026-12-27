@@ -11573,6 +11573,54 @@
         ]
       }
     },
+    "/staff/vn-intake/{requestId}/proposal-update-approvals": {
+      "post": {
+        "operationId": "VnIntakeController_approveUpdate",
+        "summary": "Duyệt riêng bản cập nhật của một NCC và giữ ở trạng thái chờ gửi",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
+    "/staff/vn-intake/{requestId}/proposal-updates": {
+      "post": {
+        "operationId": "VnIntakeController_sendUpdate",
+        "summary": "Xác nhận gửi đúng bản cập nhật đã duyệt của một NCC",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
     "/staff/vn-intake/{requestId}/proposal-update-drafts": {
       "post": {
         "operationId": "VnIntakeController_saveUpdateDraft",

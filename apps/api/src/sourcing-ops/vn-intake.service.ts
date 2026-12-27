@@ -57,7 +57,12 @@ import { mayDeliver, queueTeamNotices } from './sourcing-notice';
 import { editVersion, mapWriteConflict, recordBatch, staleWrite } from './sourcing-write';
 import { lockActiveTeam } from './team-registry';
 import { vnComparison } from './vn-comparison';
-import type { ApprovalInput, UpdateDraftInput } from './vn-intake.dto';
+import type {
+  ApprovalInput,
+  ApproveUpdateInput,
+  SendUpdateInput,
+  UpdateDraftInput,
+} from './vn-intake.dto';
 import type {
   AddCustomerContactLogInput,
   DispatchToCnInput,
@@ -1413,7 +1418,7 @@ export class VnIntakeService {
   async saveOfferReview(
     actor: AccessPayload,
     requestId: string,
-    input: ApprovalInput | UpdateDraftInput,
+    input: ApprovalInput | UpdateDraftInput | ApproveUpdateInput,
   ) {
     return this.prisma
       .$transaction(async (tx) => {
@@ -1460,7 +1465,15 @@ export class VnIntakeService {
             )
           )
             throw new UnprocessableEntityException('Thông số chứa dữ liệu nội bộ.');
-          return saveUpdateDraft(tx, requestId, actor.sub, quote, input, displayVnd);
+          return saveUpdateDraft(
+            tx,
+            requestId,
+            actor.sub,
+            quote,
+            input,
+            displayVnd,
+            (await warehouseRights(tx, actor)).contacts,
+          );
         }
         return saveApproval(
           tx,
@@ -1480,6 +1493,7 @@ export class VnIntakeService {
     input: PublishOptionsInput,
     demand: number | null,
     rawSpecs: unknown,
+    updateToken?: string,
   ) {
     const quotes = await tx.warehouseQuoteHistory.findMany({
       where: {
@@ -1505,7 +1519,17 @@ export class VnIntakeService {
         specs,
       );
       const mediaFileIds = option.mediaFileIds ?? [];
-      const context = await checkApproval(tx, quote, option, read);
+      const context = await checkApproval(tx, quote, option, read, undefined, !!updateToken);
+      const replacement = updateToken ? context.publication : undefined;
+      const extraSpecs = updateToken ? context.updateReview?.draft?.extraSpecs : undefined;
+      if (
+        updateToken &&
+        (!replacement?.proposalId ||
+          !context.updateReview?.ready ||
+          context.view.token !== updateToken ||
+          !extraSpecs)
+      )
+        staleWrite();
       const code = String(context.position + 1).padStart(2, '0');
 
       const fields = context.source.fields;
@@ -1523,6 +1547,17 @@ export class VnIntakeService {
         quote.warehouseSupplier,
         secrets,
       );
+      for (const spec of extraSpecs ?? []) {
+        if (!proposalText(spec.name, secrets) || !proposalText(spec.value, secrets)) staleWrite();
+        rows.push({
+          key: 'extra_' + spec.name,
+          label: spec.name,
+          requested: '',
+          offered: spec.value,
+          unit: '',
+          matches: false,
+        });
+      }
       const summary = buildAnonymizedSupplierSummary(quote.warehouseSupplier, secrets);
       const publicFields = {
         optionCode: code,
@@ -1554,7 +1589,16 @@ export class VnIntakeService {
           estimatedRate: rate.toString(),
         },
       };
-      result.push({ approvalToken: context.view.token, publicFields, quote, option, rate, unit });
+      result.push({
+        approvalToken: context.view.token,
+        publicFields,
+        quote,
+        option,
+        rate,
+        unit,
+        replacement,
+        extraSpecs,
+      });
     }
     return result.sort((a, b) => a.publicFields.sortOrder - b.publicFields.sortOrder);
   }
@@ -1617,7 +1661,11 @@ export class VnIntakeService {
     });
     return this.dataSeparation.listProposalsForBuyer(buyerId, requestId);
   }
-  async publishOptions(actor: AccessPayload, requestId: string, input: PublishOptionsInput) {
+  async publishOptions(
+    actor: AccessPayload,
+    requestId: string,
+    input: PublishOptionsInput | SendUpdateInput,
+  ) {
     if (actor.role !== 'sales') throw new ForbiddenException();
     const ctx = await this.requireVnActorContext(actor);
 
@@ -1671,21 +1719,63 @@ export class VnIntakeService {
         });
         if (!updated.count)
           throw new ConflictException('Request is no longer available for publication');
-        if (input.options.some((option) => option.mediaFileIds?.length))
+        let payload: PublishOptionsInput;
+        if ('confirmed' in input) {
+          if (!append || !sheet.proposalsPublishedAt) staleWrite();
+          const quote = await tx.warehouseQuoteHistory.findFirst({
+            where: { id: input.quoteId, rfqId: requestId, ...currentQuote },
+            include: { warehouseSupplier: true },
+          });
+          if (!quote) staleWrite();
+          const review = (await approvalReader(tx, requestId))(quote);
+          if (
+            !review?.updateReview?.ready ||
+            !review.view.approved ||
+            review.view.token !== input.token
+          )
+            staleWrite();
+          payload = { reviewed: true, options: [review.view.approved] };
+        } else payload = input;
+        if (payload.options.some((option) => option.mediaFileIds?.length))
           await this.authorizeTechnicalReview(actor, requestId, tx);
         const members = [];
         const prepared = await this.prepareOptions(
           tx,
           requestId,
-          input,
+          payload,
           demand,
           sheet.request.structuredSpecs,
+          'confirmed' in input ? input.token : undefined,
         );
         if (
+          'options' in input &&
           input.previewVersion !== proposalVersion(actor.sub, requestId, sheet.updatedAt, prepared)
         )
           staleWrite();
-        for (const { publicFields, quote, option, rate, unit } of prepared) {
+        for (const {
+          publicFields,
+          quote,
+          option,
+          rate,
+          unit,
+          replacement,
+          extraSpecs,
+        } of prepared) {
+          if (replacement?.proposalId) {
+            // Free the active code while preserving the old ID, price, files and revision for history.
+            const archived = await tx.sourcingOptionProposal.updateMany({
+              where: {
+                requestId,
+                id: replacement.proposalId,
+                status: 'PUBLISHED',
+                optionCode: publicFields.optionCode,
+                quoteHistoryId: replacement.quoteId,
+                sortOrder: publicFields.sortOrder,
+              },
+              data: { status: 'SUPERSEDED', optionCode: 'old-' + replacement.proposalId },
+            });
+            if (archived.count !== 1) staleWrite();
+          }
           const {
             mediaFileIds,
             displayUnitPriceCny: price,
@@ -1708,23 +1798,32 @@ export class VnIntakeService {
             quoteId: quote.id,
             proposalId: proposal.id,
             boardPosition: publicFields.sortOrder,
+            replaces: replacement?.id,
             fileIds: mediaFileIds,
             priceCny: price,
             exchangeRateVnd: rate,
             unitPriceVnd: displayVnd,
-            fields: { ...option, demand, totalVnd: quoteTotal(unit, demand, 2) },
+            fields: {
+              ...option,
+              ...(extraSpecs ? { extraSpecs } : {}),
+              demand,
+              totalVnd: quoteTotal(unit, demand, 2),
+            },
           });
         }
         await recordBatch(tx, requestId, actor.sub, 'BUYER', members);
         return this.notifications.stage(tx, 'sourcing.proposals_published', sheet.request.buyerId, {
           requestId,
           requestNo: sheet.request.requestNo,
-          count: input.options.length,
+          count: payload.options.length,
+          ...('confirmed' in input
+            ? { updatedOptionCode: prepared[0].publicFields.optionCode }
+            : {}),
         });
       })
       .catch(mapWriteConflict);
     await deliver();
-    return { count: input.options.length };
+    return { count: 'confirmed' in input ? 1 : input.options.length };
   }
 
   private assertCanMutateSheet(

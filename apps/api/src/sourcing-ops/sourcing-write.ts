@@ -32,6 +32,7 @@ type Item = {
   quoteId?: string;
   proposalId?: string;
   boardPosition?: number;
+  replaces?: string;
   fields: unknown;
   priceCny?: Prisma.Decimal;
   exchangeRateVnd?: Prisma.Decimal;
@@ -85,13 +86,25 @@ export async function recordBatch(
       where: { requestId, batch: { target: 'BUYER', boardVersion: flow.boardVersion - 1 } },
       select: { position: true, revisionId: true },
     });
-    if (!prior.length || prior.length + items.length > 10) staleWrite();
-    await tx.sourcingBatchMember.createMany({
-      data: prior.map((row) => ({ ...row, requestId, batchId: batch.id })),
-    });
+    const replacement = items[0]?.replaces;
+    if (
+      replacement &&
+      (items.length !== 1 ||
+        !prior.some(
+          (row) => row.position === items[0].boardPosition && row.revisionId === replacement,
+        ))
+    )
+      staleWrite();
+    const retained = prior.filter((row) => row.revisionId !== replacement);
+    if (!prior.length || retained.length + items.length > 10) staleWrite();
+    if (retained.length)
+      await tx.sourcingBatchMember.createMany({
+        data: retained.map((row) => ({ ...row, requestId, batchId: batch.id })),
+      });
   }
   for (const [position, item] of items.entries()) {
-    const { taskId, quoteId, proposalId, boardPosition, fields, fileIds, ...money } = item;
+    const { taskId, quoteId, proposalId, boardPosition, replaces, fields, fileIds, ...money } =
+      item;
     const source =
       buyer && quoteId
         ? await tx.sourcingRevision.findFirst({
@@ -119,6 +132,7 @@ export async function recordBatch(
       where: { requestId, kind, streamKey },
       orderBy: { version: 'desc' },
     });
+    if (replaces && (!buyer || last?.id !== replaces || flow.boardVersion < 2)) staleWrite();
     const revision = await tx.sourcingRevision.create({
       data: {
         requestId,

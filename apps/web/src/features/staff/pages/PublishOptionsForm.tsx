@@ -18,6 +18,7 @@ import { CnReviewSummary } from './CnVerification';
 import { HandoffRevision } from './HandoffRevision';
 import { type Approval, useOfferApproval } from './OfferApproval';
 import { QuoteSource } from './QuoteSource';
+import { ReadyUpdate } from './ReadyUpdate';
 import { RevisionReview, type UpdateReview } from './RevisionReview';
 import { SalesPreview, SentOptions } from './SalesPreview';
 import {
@@ -254,10 +255,19 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                   {q.sentToBuyer && q.handoffRevision?.pending && (
                     <span>{t('vnCompare.sent')}</span>
                   )}
-                  {q.updatedAfterPublication && !q.handoffRevision?.pending && (
-                    <strong className="rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-amber-900">
-                      {t('cnRevision.fresh')}
+                  {q.updateReview?.ready ? (
+                    <strong className="text-teal">
+                      {t('updateReview.pending', {
+                        code: String((q.position ?? index) + 1).padStart(2, '0'),
+                      })}
                     </strong>
+                  ) : (
+                    q.updatedAfterPublication &&
+                    !q.handoffRevision?.pending && (
+                      <strong className="rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-amber-900">
+                        {t('cnRevision.fresh')}
+                      </strong>
+                    )
                   )}
                 </div>
                 <button
@@ -376,7 +386,19 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                   <p>{[q.warrantyTerms, q.specDiffNotes].filter(Boolean).join(' · ')}</p>
                 </VnOfferComparison>
               </div>
-              {q.updateReview ? (
+              {q.updateReview?.ready && q.approval?.approved ? (
+                active === q.id && (
+                  <ReadyUpdate
+                    key={q.approval.token}
+                    q={q}
+                    base={base}
+                    quantity={quantity}
+                    review={q.updateReview}
+                    approved={q.approval.approved}
+                    labels={specs.map((s) => s.label || s.name || '')}
+                  />
+                )
+              ) : q.updateReview ? (
                 <RevisionReview
                   q={q}
                   base={base}

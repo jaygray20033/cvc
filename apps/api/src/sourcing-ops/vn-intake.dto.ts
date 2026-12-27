@@ -65,6 +65,14 @@ export const approvalSchema = z
   })
   .strict();
 export type ApprovalInput = z.infer<typeof approvalSchema>;
+export const approveUpdateSchema = updateDraftSchema.extend({
+  checks: approvalSchema.shape.checks,
+});
+export type ApproveUpdateInput = z.infer<typeof approveUpdateSchema>;
+export const sendUpdateSchema = z
+  .object({ confirmed: z.literal(true), quoteId: z.string().cuid(), token: z.string().length(64) })
+  .strict();
+export type SendUpdateInput = z.infer<typeof sendUpdateSchema>;
 export const publishOptionsSchema = z
   .object({
     reviewed: z.literal(true),

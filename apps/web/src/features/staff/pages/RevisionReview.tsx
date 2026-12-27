@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -15,6 +15,8 @@ import { type PricingEditor, VnPricing } from './VnPricing';
 type Option = Omit<Draft, 'mediaFileIds'>;
 export type UpdateReview = {
   sourceVersion: number;
+  ready?: boolean;
+  sentExtras?: { name: string; value: string }[];
   draftVersion?: number;
   sent: Draft;
   removed: string[];
@@ -50,6 +52,9 @@ export function RevisionReview({
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const initialVersion = useRef(review.draftVersion);
+  const fields = ['company', 'product', 'pricing', 'security'] as const;
+  const [reviewed, setReviewed] = useState<{ token?: string; checks: string[] }>({ checks: [] });
+  const checks = reviewed.token === q.approval?.token ? reviewed.checks : [];
   const editor = useRef<PricingEditor>(null);
   const busy = useIsMutating({ mutationKey: ['buyer-material'] }) > 0;
   const { sent, draft } = review;
@@ -64,23 +69,39 @@ export function RevisionReview({
     defaultValues: { specs: (draft?.option ?? sent).specs, extraSpecs },
   });
   const save = useMutation({
-    mutationFn: (option: Option & { extraSpecs: typeof extraSpecs }) => {
+    mutationFn: ({
+      approve,
+      ...option
+    }: Option & { extraSpecs: typeof extraSpecs; approve: boolean }) => {
       const { extraSpecs, ...rest } = option;
       if (initialVersion.current !== review.draftVersion) throw new Error(t('cnRevision.failed'));
-      return apiRequest<{ version: number }>(base + '/proposal-update-drafts', {
-        method: 'POST',
-        body: { token: q.approval?.token, option: rest, extraSpecs },
-      });
+      return apiRequest<{ version: number }>(
+        base + (approve ? '/proposal-update-approvals' : '/proposal-update-drafts'),
+        {
+          method: 'POST',
+          body: {
+            token: q.approval?.token,
+            option: rest,
+            extraSpecs,
+            ...(approve ? { checks: Object.fromEntries(checks.map((k) => [k, true])) } : {}),
+          },
+        },
+      );
     },
     onSuccess: (result) => {
       initialVersion.current = result.version;
     },
     onSettled: () => client.invalidateQueries({ queryKey: ['staff', 'proposal-candidates'] }),
   });
-  const submit = handleSubmit(async (values) => {
-    const pricing = await editor.current?.validate();
-    if (pricing) save.mutate({ ...pricing, quoteId: q.id, ...values });
-  });
+  const reset = () => {
+    save.reset();
+    setReviewed({ checks: [] });
+  };
+  const submit = (approve: boolean) =>
+    handleSubmit(async (values) => {
+      const pricing = await editor.current?.validate();
+      if (pricing) save.mutate({ ...pricing, quoteId: q.id, ...values, approve });
+    })();
   const display = (key: string, v: string) =>
     key === 'unitPriceCny' && v ? formatMoney(v, 'CNY', i18n.language, 4) : v || '—';
   return (
@@ -97,7 +118,7 @@ export function RevisionReview({
         selected={active}
         active={active}
         readOnly={false}
-        onEdit={() => save.reset()}
+        onEdit={reset}
         differences={
           <div className="space-y-2">
             {changes.map((h) => (
@@ -129,10 +150,7 @@ export function RevisionReview({
           </p>
           <label>
             {t('updateReview.received')} · {s.offered}
-            <input
-              className={input}
-              {...register(`specs.${i}.offered`, { onChange: () => save.reset() })}
-            />
+            <input className={input} {...register(`specs.${i}.offered`, { onChange: reset })} />
           </label>
         </div>
       ))}
@@ -143,10 +161,7 @@ export function RevisionReview({
           </p>
           <label>
             {s.name} · {t('updateReview.newSpec')}
-            <input
-              className={input}
-              {...register(`extraSpecs.${i}.value`, { onChange: () => save.reset() })}
-            />
+            <input className={input} {...register(`extraSpecs.${i}.value`, { onChange: reset })} />
           </label>
         </div>
       ))}
@@ -168,16 +183,49 @@ export function RevisionReview({
       {q.approval?.blocked && (
         <p className="text-amber-900">{t('approval.' + q.approval.blocked)}</p>
       )}
+      <div className="space-y-1">
+        {fields.map((k) => (
+          <label key={k} className="block">
+            <input
+              type="checkbox"
+              checked={checks.includes(k)}
+              disabled={busy || !!q.approval?.blocked}
+              onChange={(e) =>
+                setReviewed({
+                  token: q.approval?.token,
+                  checks: e.target.checked ? [...checks, k] : checks.filter((x) => x !== k),
+                })
+              }
+            />{' '}
+            {t('approval.' + k)}
+          </label>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="mr-2 rounded-md border border-teal px-3 py-2 disabled:opacity-50"
+        disabled={
+          busy ||
+          !q.approval ||
+          !!q.approval.blocked ||
+          checks.length !== fields.length ||
+          save.isPending ||
+          isSubmitting
+        }
+        onClick={() => void submit(true)}
+      >
+        {t('updateReview.approve')}
+      </button>
       <button
         type="button"
         disabled={busy || !q.approval || save.isPending || isSubmitting}
         className="rounded-md bg-teal px-4 py-2 text-white disabled:opacity-50"
-        onClick={() => void submit()}
+        onClick={() => void submit(false)}
       >
         {t('updateReview.save')}
       </button>
       {save.isError && <p role="alert">{t('cnRevision.failed')}</p>}
-      {save.isSuccess && <p role="status">{t('updateReview.saved')}</p>}
+      {save.isSuccess && !save.variables.approve && <p role="status">{t('updateReview.saved')}</p>}
     </fieldset>
   );
 }

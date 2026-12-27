@@ -6,10 +6,12 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
 import { materialLinks, materialList, safePublishedFile } from './buyer-materials';
+import { decide } from './rfq-file-review';
 import { buildAnonymizedSupplierSummary, hasWarehouseEvidence } from './sourcing-data-access';
 import { staleWrite } from './sourcing-write';
 import {
   type ApprovalInput,
+  type ApproveUpdateInput,
   salesOptionSchema,
   type UpdateDraftInput,
   updateDraftSchema,
@@ -61,6 +63,7 @@ export async function approvalReader(db: Db, requestId: string) {
               take: 1,
               select: {
                 id: true,
+                proposalId: true,
                 quoteId: true,
                 fields: true,
                 source: { select: { version: true, files: materialLinks } },
@@ -111,9 +114,10 @@ export async function approvalReader(db: Db, requestId: string) {
     const updating = publication && publication.quoteId !== quote.id;
     const sent = updating ? salesOptionSchema.safeParse(publication.fields).data : undefined;
     const saved =
-      previous?.sourceId === source.id && !previous.approvedById
+      previous?.sourceId === source.id
         ? updateDraftSchema
             .pick({ option: true, extraSpecs: true })
+            .extend({ option: salesOptionSchema })
             .strip()
             .safeParse(previous.fields).data
         : undefined;
@@ -146,6 +150,10 @@ export async function approvalReader(db: Db, requestId: string) {
       sent && publication
         ? {
             sourceVersion: publication.source?.version ?? 0,
+            sentExtras:
+              updateDraftSchema.shape.extraSpecs.safeParse(
+                (publication.fields as Prisma.JsonObject)?.extraSpecs,
+              ).data ?? [],
             sent: {
               ...sent,
               mediaFileIds:
@@ -189,7 +197,8 @@ export async function approvalReader(db: Db, requestId: string) {
         ? parsed.data.option
         : null;
     return {
-      updateReview,
+      updateReview: updateReview ? { ...updateReview, ready: !!(approved && saved) } : undefined,
+      publication,
       published: !!source.option?.revisions.length,
       updatedAfterPublication:
         !!source.option?.revisions.length && source.option.revisions[0]?.quoteId !== quote.id,
@@ -210,9 +219,11 @@ export async function checkApproval(
   option: ApprovalInput['option'],
   read: Awaited<ReturnType<typeof approvalReader>>,
   input?: ApprovalInput,
+  update = false,
 ) {
   const context = read(quote);
-  if (!context || context.published || context.position < 0) staleWrite();
+  if (!context || (update ? !context.updateReview : context.published) || context.position < 0)
+    staleWrite();
   const { files, view } = context;
   const ids = option.mediaFileIds ?? [];
   const allowed = files.filter((f) => f.decision === 'SHARED').map((f) => f.id);
@@ -245,6 +256,7 @@ export async function saveApproval(
   input: ApprovalInput,
   unit: Prisma.Decimal,
   companyReviewed: boolean,
+  extraSpecs?: UpdateDraftInput['extraSpecs'],
 ) {
   const { source, optionId, previous, stamp } = await checkApproval(
     db,
@@ -252,6 +264,7 @@ export async function saveApproval(
     input.option,
     await approvalReader(db, requestId),
     input,
+    extraSpecs !== undefined,
   );
   const { option } = input;
   const now = new Date();
@@ -272,7 +285,7 @@ export async function saveApproval(
       priceCny: new Prisma.Decimal(option.priceCny),
       exchangeRateVnd: new Prisma.Decimal(option.exchangeRate),
       unitPriceVnd: unit,
-      fields: { stamp, option, companyReviewed },
+      fields: { stamp, option, companyReviewed, ...(extraSpecs ? { extraSpecs } : {}) },
       checks: {
         create: required.map((item) => ({ item, actorId, confirmed: true, checkedAt: now })),
       },
@@ -286,8 +299,9 @@ export async function saveUpdateDraft(
   requestId: string,
   actorId: string,
   quote: Quote,
-  input: UpdateDraftInput,
+  input: UpdateDraftInput | ApproveUpdateInput,
   unit: Prisma.Decimal,
+  companyReviewed: boolean,
 ) {
   const context = (await approvalReader(db, requestId))(quote);
   if (!context?.updateReview || context.view.token !== input.token) staleWrite();
@@ -300,6 +314,41 @@ export async function saveUpdateDraft(
     throw new UnprocessableEntityException();
   const ids = files.filter((f) => f.decision === 'SHARED').map((f) => f.id);
   if (ids.length > 12 || (await hasWarehouseEvidence(db, ids))) staleWrite();
+  if ('checks' in input) {
+    if (context.updateReview.ready) staleWrite();
+    // Older handoffs can display a verified inherited decision before a local link exists.
+    // Persist that same review for binding to this revision, preserving its original time.
+    let token = input.token;
+    const inherited = files.filter((file) => file.sequence === 0 && file.decision === 'SHARED');
+    for (const file of inherited) {
+      const prior = context.publication?.source?.files.find((link) => link.fileId === file.id);
+      const grant = prior?.grants[0];
+      if (!prior || !grant || !safePublishedFile(prior.file, grant)) staleWrite();
+      await decide(
+        db,
+        { requestId, revisionId: source.id, fileId: file.id, target: 'BUYER' },
+        'MATERIAL',
+        'SHARED',
+        grant.actorId,
+        grant.decidedAt,
+      );
+    }
+    if (inherited.length) {
+      const refreshed = (await approvalReader(db, requestId))(quote);
+      if (!refreshed) staleWrite();
+      token = refreshed.view.token;
+    }
+    return saveApproval(
+      db,
+      requestId,
+      actorId,
+      quote,
+      { token, checks: input.checks, option: { ...option, mediaFileIds: ids } },
+      unit,
+      companyReviewed,
+      extraSpecs,
+    );
+  }
   return db.sourcingRevision.create({
     data: {
       requestId,
