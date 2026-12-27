@@ -18,10 +18,10 @@ Mốc đối chiếu mã nguồn `0a67283`. Dùng mã **K** cho đợt mới đ�
 | [K6](#k6) | Sales VN kiểm tra và duyệt từng NCC         |           5/5 |
 | [K7](#k7) | Gửi khách theo đợt và cập nhật V3.1         |           6/6 |
 | [K8](#k8) | Phía khách, thông báo và tương thích        |           4/4 |
-| [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           3/4 |
-| **Tổng**  | **10 nhóm**                                 |     **53/54** |
+| [K9](#k9) | Kiểm thử tích hợp và bàn giao               |           4/4 |
+| **Tổng**  | **10 nhóm**                                 |     **54/54** |
 
-**Đã hoàn thành K9.3. Tiếp theo là K9.4.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
+**Đã hoàn thành 54/54 nhiệm vụ Phase K. K9.4 đã diễn tập trên DB riêng, chưa triển khai production.** Đã lưu [bộ đối chứng K0.1](e2e/phase-k/k0-1/README.md). Đã chốt [8 quyết định K0.2](#chot). Mỗi dòng có một ô duy nhất ở phần chi tiết. Khi bắt đầu, thêm mã vào nhật ký cuối file. Khi hoàn thành, tick ô, cập nhật số ở bảng trên và gắn bằng chứng. Không tính một việc đã xong chỉ vì thấy giao diện tương tự trong demo.
 
 - **P0** — Phải có để luồng chính chạy đúng, bảo vệ dữ liệu và tránh gửi nhầm.
 - **P1** — Hoàn thiện công cụ, giao diện và vận hành. Vẫn thuộc phạm vi nghiệm thu.
@@ -174,7 +174,7 @@ Chủ dự án xác nhận 8/8 ngày 24/12/2026. Xem [bảng quyền, ngoại l�
 - [x] **K9.1 · P0 · Kiểm thử quy tắc và API trên DB riêng**. Chạy unit test trạng thái, kiểm tra dữ liệu, Decimal, tiến độ, SLA, khác biệt và quyền tệp. Chạy integration với MySQL, Redis và kho tệp Docker tách biệt. Kiểm tra dữ liệu cũ, chuyển đổi lặp, gửi đồng thời, mất kết nối sau khi lưu, lỗi giữa giao dịch. Kiểm tra cả kết quả API, quyền và số bản ghi sinh ra. [Biên bản kiểm thử](docs/k9-1-isolated-api.md).
 - [x] **K9.2 · P0 · Kiểm thử xuyên suốt bằng Playwright**. Cập nhật [J7.1](e2e/j71-sourcing.spec.ts) và [luồng Phase H](e2e/phase-h-full-sourcing-and-ui.spec.ts) từ checklist cũ, thêm kịch bản bên dưới. Dùng phiên khách, VN, TQ riêng biệt, thử đổi người và đội. Chạy đủ các dòng TQ tr. 24–26 và cả 7 tình huống VN, lưu ảnh/video đã che dữ liệu riêng và kết quả theo từng mã kiểm thử. [Biên bản kiểm thử](docs/k9-2-sourcing-e2e.md).
 - [x] **K9.3 · P1 · Nghiệm thu giao diện**. Chụp cặp ảnh trước và sau cho VN, TQ, khách trên desktop và mobile. Bao gồm lỗi, tệp, trạng thái chờ và cập nhật. Đối chiếu từng màn với mẫu, ghi sai khác và quyết định chấp nhận. Kiểm tra không có công cụ mô phỏng, dữ liệu mẫu hay phụ thuộc tải tài nguyên ngoài để mở trang TQ. [Đối chiếu giao diện](docs/k9-3-ui-acceptance.md).
-- [ ] **K9.4 · P0 · Chuẩn bị phát hành riêng CVC**. Tổng hợp kết quả lint, typecheck, test, build Docker, tài liệu API, migration, quyền và hướng dẫn vận hành hai đội. Diễn tập nâng cấp và quay lui trên bản sao riêng. Trước phát hành thực tế cần có bản sao lưu kiểm chứng được, kế hoạch giữ dữ liệu cũ và kiểm tra sau triển khai. Không dùng dữ liệu thật để chạy các kịch bản bên dưới.
+- [x] **K9.4 · P0 · Chuẩn bị phát hành riêng CVC**. Tổng hợp kết quả lint, typecheck, test, build Docker, tài liệu API, migration, quyền và hướng dẫn vận hành hai đội. Diễn tập nâng cấp và quay lui trên bản sao riêng. Trước phát hành thực tế cần có bản sao lưu kiểm chứng được, kế hoạch giữ dữ liệu cũ và kiểm tra sau triển khai. Không dùng dữ liệu thật để chạy các kịch bản bên dưới. [Biên bản và hướng dẫn phát hành](docs/k9-4-release.md).
 
 <a id="test"></a>
 
@@ -264,3 +264,4 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 27/12/2026 | K9.1 | Codex | Đạt | [174 ca API và nghiệp vụ, 90 ca web, MySQL, Redis và SeaweedFS riêng](docs/k9-1-isolated-api.md) | feat/k9-1-isolated-api · tiếp theo K9.2 |
 | 27/12/2026 | K9.2 | Codex | Đạt | [8/8 Playwright, AT01–AT16, MySQL riêng](docs/k9-2-sourcing-e2e.md) | feat/k9-2-sourcing-e2e · tiếp theo K9.3 |
 | 27/12/2026 | K9.3 | Codex | Đạt | [14 đối chiếu, 48 ảnh, 2 luồng Playwright trên DB riêng và 11 test giao diện](docs/k9-3-ui-acceptance.md) | feat/k9-3-ui-acceptance · tiếp theo K9.4 |
+| 27/12/2026 | K9.4 | Codex | Đạt | [115 ca API và nghiệp vụ, 90 ca web, build Docker, nâng cấp và quay lui trên DB riêng](docs/k9-4-release.md) | feat/k9-4-release-readiness · hoàn tất Phase K |

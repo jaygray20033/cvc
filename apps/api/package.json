@@ -2,6 +2,7 @@
   "name": "api",
   "version": "0.0.0",
   "private": true,
+  "files": ["dist", "dist-seed", "prisma/schema.prisma", "prisma/migrations", "prisma/seed-data"],
   "scripts": {
     "build": "pnpm --filter @cvc/shared build && prisma generate && nest build && tsc -p tsconfig.seed.json",
     "start": "node dist/main.js",

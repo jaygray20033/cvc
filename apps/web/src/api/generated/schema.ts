@@ -868,7 +868,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Lấy URL upload có hạn (presigned PUT) + fileId */
+        /** Lấy URL upload có hạn (presigned PUT) + fileId. Báo giá nội bộ cn_quote nhận PDF, Excel và ảnh. */
         post: operations["FilesController_presign"];
         delete?: never;
         options?: never;
@@ -8402,7 +8402,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 检索已入驻及外部供应商 / Tra cứu NCC trong kho theo id, q, province và account (linked hoặc external) */
+        /** 检索已入驻及外部供应商 / Tra cứu NCC theo id, q, province, account hoặc đối chiếu chính xác identityName, identityCode */
         get: operations["CnSourcingController_searchWarehouseSuppliers"];
         put?: never;
         post?: never;
@@ -8476,7 +8476,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** 保存已核查寻源渠道（6大渠道）与备注草稿 / Lưu tiến độ 6 kênh tìm nguồn & ghi chú nháp */
+        /** 保存草稿并核算各方案进度 / Lưu nháp và kiểm tra tiến độ A–D từng phương án */
         patch: operations["CnSourcingController_saveProgress"];
         trace?: never;
     };
@@ -8489,7 +8489,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 每个方案须选择已核查的渠道或直接回访 / Mỗi báo giá phải có nguồn đã tra cứu hoặc liên hệ lại trực tiếp NCC ngoài hệ thống. Nguồn và ghi chú chỉ dùng nội bộ. */
+        /** 提交企业资料、实际参数、产品图片、询价渠道、阶梯报价及交货和付款条件 / Gửi hồ sơ, sản phẩm đã xác nhận, ảnh, nguồn và báo giá CNY còn hạn, đủ MOQ, khớp bậc số lượng, kèm điều kiện giao, thanh toán sơ bộ, mẫu, đóng gói, chứng từ và sáu xác nhận nội bộ từng phương án. Chỉ gửi options đã chọn. remainingDraft giữ các thẻ chưa gửi để tiếp tục nhập. Nguồn và ghi chú chỉ dùng nội bộ. */
         post: operations["CnSourcingController_submitResultsToVn"];
         delete?: never;
         options?: never;
@@ -8786,6 +8786,23 @@ export interface paths {
         };
         /** Hồ sơ nội bộ và lịch sử báo giá của một nhà cung cấp */
         get: operations["SourcingWarehouseController_profile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/sourcing-warehouse/suppliers/{supplierId}/media/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Xem tệp gốc thuộc gian hàng, sản phẩm đã duyệt hoặc báo giá của NCC */
+        get: operations["SourcingWarehouseController_media"];
         put?: never;
         post?: never;
         delete?: never;
@@ -20895,6 +20912,23 @@ export interface operations {
         };
     };
     SourcingWarehouseController_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SourcingWarehouseController_media: {
         parameters: {
             query?: never;
             header?: never;
