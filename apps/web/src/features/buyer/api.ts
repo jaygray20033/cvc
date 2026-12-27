@@ -81,6 +81,7 @@ export interface SourcingRequestItem {
 }
 
 export interface PublishedSourcingOption {
+  publishedAt?: string | null;
   optionCode?: string;
   deliveryConditions?: string | null;
   paymentTerms?: string | null;

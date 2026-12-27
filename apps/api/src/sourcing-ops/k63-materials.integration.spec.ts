@@ -93,6 +93,29 @@ describeSourcingDb('K6.3 materials', () => {
         .expect(201);
       const buyer = '/api/v1/sourcing-requests/' + id + '/proposals';
       const list = async () => (await f.api.get(buyer).set(f.buyer.auth).expect(200)).body[0];
+      // A published flag alone cannot add an option to a versioned board.
+      await f.prisma.sourcingOptionProposal.create({
+        data: {
+          requestId: id,
+          optionCode: '99',
+          optionLabel: 'Outside board',
+          status: 'PUBLISHED',
+          publishedAt: new Date(),
+          displayUnitPriceVnd: '1',
+          anonymizedSupplierSummary: {},
+          mediaFileIds: [fileId],
+        },
+      });
+      await f.prisma.sourcingBatch.create({
+        data: {
+          requestId: id,
+          target: 'BUYER',
+          boardVersion: 2,
+          revision: 100,
+          createdById: f.vn.id,
+        },
+      });
+      expect((await f.api.get(buyer).set(f.buyer.auth).expect(200)).body).toHaveLength(1);
       const proposal = await list();
       expect(proposal.mediaFileIds).toEqual([fileId]);
       const download = buyer + '/' + proposal.id + '/files/' + fileId;

@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import type { AccessPayload } from '../common/decorators/current-user.decorator';
 import { ErrorCode } from '../common/errors/error-codes';
 import { PrismaService } from '../prisma/prisma.service';
+import { buyerBoard } from './buyer-board';
 import { safePublishedFile } from './buyer-materials';
 import { hasWarehouseEvidence } from './sourcing-data-access';
 import {
@@ -249,51 +250,55 @@ export class SourcingDataSeparationService {
    * phone / 1688 links / legal credit codes are never joined or returned.
    */
   async listProposalsForBuyer(buyerId: string, requestId: string) {
-    const ownsRequest = await this.prisma.sourcingRequest.findFirst({
-      where: { id: requestId, buyerId, deletedAt: null },
-      select: { id: true },
-    });
-    if (!ownsRequest) {
-      throw new NotFoundException('Yêu cầu tìm nguồn không tồn tại.');
-    }
+    return this.prisma.$transaction(async (tx) => {
+      const board = await buyerBoard(tx, buyerId, requestId);
+      const proposals = await tx.sourcingOptionProposal.findMany({
+        where: {
+          requestId,
+          status: { in: ['PUBLISHED', 'SELECTED'] },
+          publishedAt: { not: null },
+          flowRevisions: board
+            ? { some: { kind: 'PUBLICATION', id: { in: board } } }
+            : { none: { kind: 'PUBLICATION' } },
+        },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        select: BUYER_OPTION_PROPOSAL_SELECT,
+      });
 
-    const proposals = await this.prisma.sourcingOptionProposal.findMany({
-      where: {
-        requestId,
-        status: { in: ['PUBLISHED', 'SELECTED'] },
-      },
-      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-      select: BUYER_OPTION_PROPOSAL_SELECT,
-    });
-
-    for (const proposal of proposals) {
-      if (!Array.isArray(proposal.mediaFileIds) || !proposal.mediaFileIds.length) continue;
-      const rev = await this.prisma.sourcingRevision.findFirst({
-        where: { requestId, kind: 'PUBLICATION', proposalId: proposal.id },
-        orderBy: { version: 'desc' },
-        select: {
-          files: {
-            select: {
-              fileId: true,
-              file: true,
-              grants: { where: { target: 'BUYER' }, orderBy: { sequence: 'desc' }, take: 1 },
+      for (const proposal of proposals) {
+        if (!Array.isArray(proposal.mediaFileIds) || !proposal.mediaFileIds.length) continue;
+        const rev = await tx.sourcingRevision.findFirst({
+          where: {
+            requestId,
+            kind: 'PUBLICATION',
+            proposalId: proposal.id,
+            id: { in: board ?? [] },
+          },
+          orderBy: { version: 'desc' },
+          select: {
+            files: {
+              select: {
+                fileId: true,
+                file: true,
+                grants: { where: { target: 'BUYER' }, orderBy: { sequence: 'desc' }, take: 1 },
+              },
             },
           },
-        },
-      });
-      const visible: string[] = [];
-      for (const row of rev?.files ?? []) {
-        if (
-          proposal.mediaFileIds.includes(row.fileId) &&
-          safePublishedFile(row.file, row.grants[0]) &&
-          !(await hasWarehouseEvidence(this.prisma, [row.fileId]))
-        )
-          visible.push(row.fileId);
+        });
+        const visible: string[] = [];
+        for (const row of rev?.files ?? []) {
+          if (
+            proposal.mediaFileIds.includes(row.fileId) &&
+            safePublishedFile(row.file, row.grants[0]) &&
+            !(await hasWarehouseEvidence(tx, [row.fileId]))
+          )
+            visible.push(row.fileId);
+        }
+        proposal.mediaFileIds = proposal.mediaFileIds.filter(
+          (id) => typeof id === 'string' && visible.includes(id),
+        );
       }
-      proposal.mediaFileIds = proposal.mediaFileIds.filter(
-        (id) => typeof id === 'string' && visible.includes(id),
-      );
-    }
-    return assertNoSupplierSecretsInBuyerPayload(proposals);
+      return assertNoSupplierSecretsInBuyerPayload(proposals);
+    });
   }
 }

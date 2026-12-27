@@ -2,7 +2,7 @@ import { Currency } from '@cvc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import {
   AsyncStateView,
@@ -51,6 +51,7 @@ function formatTargetMoney(
 
 export default function BuyerRfqDetailPage() {
   const { t, i18n } = useTranslation();
+  const location = useLocation();
   const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -342,7 +343,11 @@ export default function BuyerRfqDetailPage() {
               ) : null}
             </Card>
 
-            <PublishedOptionsTable requestId={id} quantity={rfq.quantity} />
+            <PublishedOptionsTable
+              key={location.key}
+              requestId={id}
+              quantity={rfq.quantityUndetermined ? null : rfq.quantity}
+            />
 
             {/* F21 Quote Comparison Table */}
             <Card>

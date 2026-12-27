@@ -79,6 +79,17 @@ describeSourcingDb('K7.5 separate publication', () => {
             .expect(200)
         ).body;
       const visible = await customer();
+      // K8.1: both the list and ticket endpoint must follow the confirmed publication.
+      const endpoint = '/api/v1/sourcing-requests/' + id + '/proposals';
+      const ticketFor = (proposal: string, fileId: string, user = f.buyer) =>
+        f.api.get(endpoint + '/' + proposal + '/files/' + fileId).set(user.auth);
+      const stranger = await f.user('buyer');
+      await f.api.get(endpoint).set(stranger.auth).expect(404);
+      await ticketFor(visible[0].id, keep.id, stranger).expect(404);
+      await ticketFor(visible[1].id, keep.id).expect(404);
+      await ticketFor(visible[0].id, hidden.id).expect(404);
+      const ticket = (await ticketFor(visible[0].id, removed.id).expect(200)).body;
+      expect(ticket.expiresIn).toBeLessThanOrEqual(300);
       const file = { ...(await f.photo()), replaceId: removed.id };
       const post = (data: object) =>
         f.api
@@ -93,6 +104,8 @@ describeSourcingDb('K7.5 separate publication', () => {
         checked: ['specs', 'price'],
         additional: [{ field: 'unitPriceCny', value: '5' }],
       }).expect(201);
+      expect(await customer()).toEqual(visible);
+      await ticketFor(visible[0].id, file.id).expect(404);
       const q = await read();
       expect(q.updateReview).toMatchObject({
         sourceVersion: 1,
@@ -149,6 +162,7 @@ describeSourcingDb('K7.5 separate publication', () => {
         .send({ ...data, token: command.token })
         .expect(201);
       await send(command).expect(409);
+      expect(await customer()).toEqual(visible);
       const edited = await read();
       expect(edited.updateReview.ready).toBe(false);
       await approve(payload(edited)).expect(201);
@@ -157,6 +171,11 @@ describeSourcingDb('K7.5 separate publication', () => {
       const race = await Promise.all([send(final), send(final)]);
       expect(race.map((r) => r.status).sort()).toEqual([201, 409]);
       let updated = await customer();
+      await ticketFor(visible[0].id, removed.id).expect(404);
+      await f.api.get(ticket.url).set(f.buyer.auth).expect(404);
+      await ticketFor(updated[0].id, keep.id).expect(200);
+      await ticketFor(updated[0].id, file.id).expect(404);
+      await ticketFor(updated[0].id, removed.id).expect(404);
       expect(updated).toHaveLength(2);
       expect(updated[1]).toEqual(visible[1]);
       expect(updated[0].id).not.toBe(visible[0].id);
@@ -271,6 +290,7 @@ describeSourcingDb('K7.5 separate publication', () => {
         .set(f.buyer.auth)
         .expect(200);
       await send(final).expect(409);
+      expect((await customer()).map((row: { id: string }) => row.id)).toEqual([updated[0].id]);
     } finally {
       await f.close();
     }

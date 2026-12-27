@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { AsyncStateView, Button, Card, CardHeader, ConfirmDialog, Notice } from '@/components/ui';
 import { FilePreview } from '@/features/shared/FilePreview';
-import { formatMoney } from '@/lib/format';
+import { formatDateTime, formatMoney } from '@/lib/format';
 
 import { buyerApi, type PublishedSourcingOption } from '../api';
 
@@ -48,15 +48,20 @@ export function PublishedOptionsTable({
   });
   const query = useQuery({
     queryKey: ['buyer', 'published-options', requestId],
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    gcTime: 0,
     queryFn: ({ signal }) => buyerApi.listProposals(requestId, signal),
   });
   const options = query.data ?? [];
+  const current = options.find((o) => o.id === selected?.id);
+  const locked = options.some((o) => o.status === 'SELECTED');
   if (query.isSuccess && !options.length) return null;
   return (
     <Card>
       <CardHeader title={t('buyer.rfq.optionHeading')} />
       <AsyncStateView
-        isLoading={query.isLoading}
+        isLoading={query.isLoading || (!query.isFetchedAfterMount && query.isFetching)}
         error={query.error}
         onRetry={() => void query.refetch()}
       >
@@ -64,18 +69,24 @@ export function PublishedOptionsTable({
           requestId={requestId}
           options={options}
           quantity={quantity}
-          onSelect={setSelected}
+          onSelect={locked ? undefined : setSelected}
         />
         {select.error && <Notice variant="danger">{select.error.message}</Notice>}
         <ConfirmDialog
-          open={!!selected}
+          open={!!current && !locked}
           onClose={() => setSelected(null)}
-          loading={select.isPending}
+          loading={select.isPending || query.isFetching}
           title={t('buyer.rfq.openOption')}
-          description={selected?.optionLabel}
+          description={current?.optionLabel}
           confirmLabel={t('buyer.rfq.openOption')}
           onConfirm={() => {
-            if (selected) select.mutate(selected.id, { onError: () => setSelected(null) });
+            if (current && !locked && !query.isFetching)
+              select.mutate(current.id, {
+                onError: () => {
+                  setSelected(null);
+                  void query.refetch();
+                },
+              });
           }}
         />
       </AsyncStateView>
@@ -173,6 +184,11 @@ export function OptionsComparison({
             {options.map((o) => (
               <th key={o.id} scope="col" className="min-w-44 bg-surface-alt p-3">
                 {o.optionLabel}
+                {requestId && o.publishedAt && (
+                  <time className="block text-xs font-normal text-muted" dateTime={o.publishedAt}>
+                    {formatDateTime(o.publishedAt, i18n.language)}
+                  </time>
+                )}
               </th>
             ))}
           </tr>
@@ -226,7 +242,7 @@ export function OptionsComparison({
               <th
                 scope="row"
                 style={{ left: 0, zIndex: 1 }}
-                className="sticky border-b bg-white p-3"
+                className="sticky max-w-36 border-b bg-white p-3 [overflow-wrap:anywhere]"
               >
                 {label}
               </th>
@@ -238,7 +254,7 @@ export function OptionsComparison({
                       <span className={row.matches ? 'bg-green-100 p-1' : 'bg-yellow-100 p-1'}>
                         {t(row.matches ? 'buyer.rfq.specExact' : 'buyer.rfq.specDifferent')} ·{' '}
                         {row.offered} {row.unit}
-                        {!row.matches && ` (← ${row.requested} ${row.unit})`}
+                        {!row.matches && row.requested && ` (← ${row.requested} ${row.unit})`}
                       </span>
                     ) : (
                       '—'

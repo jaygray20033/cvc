@@ -520,6 +520,7 @@ describe('H5.1 — VN <-> CN Sourcing Data Model, 48h SLA, Checklist & Strict Da
       ]);
 
       const mockPrisma = {
+        $transaction: (run: (db: unknown) => unknown) => run(mockPrisma),
         sourcingRequest: {
           findFirst: jest.fn(({ where }: { where: { id: string; buyerId: string } }) =>
             Promise.resolve(
@@ -547,6 +548,8 @@ describe('H5.1 — VN <-> CN Sourcing Data Model, 48h SLA, Checklist & Strict Da
         expect.objectContaining({
           where: {
             requestId: 'rfq-buyer-1',
+            publishedAt: { not: null },
+            flowRevisions: { none: { kind: 'PUBLICATION' } },
             status: { in: ['PUBLISHED', 'SELECTED'] },
           },
           select: BUYER_OPTION_PROPOSAL_SELECT,

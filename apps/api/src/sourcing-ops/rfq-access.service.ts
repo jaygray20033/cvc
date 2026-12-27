@@ -8,6 +8,7 @@ import type { AccessPayload } from '../common/decorators/current-user.decorator'
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { buyerBoard } from './buyer-board';
 import { buyerMaterial } from './buyer-materials';
 import { CnSourcingService } from './cn-sourcing.service';
 import { assertRfqFile, attachment, cnScope, contactFile, latest } from './rfq-file-review';
@@ -63,6 +64,7 @@ export class RfqAccessService {
       if (buyer) kind = 'BUYER';
       if (buyer && user.role !== 'buyer') throw new ForbiddenException();
       if (!buyer) await this.vn.authorizeTechnicalReview(user, requestId);
+      const board = buyer ? await buyerBoard(this.db, user.sub, requestId) : null;
       const revision = await this.db.sourcingRevision.findFirst({
         where: {
           requestId,
@@ -70,8 +72,10 @@ export class RfqAccessService {
             ? {
                 kind: 'PUBLICATION',
                 proposalId: s.proposalId,
+                id: { in: board ?? [] },
                 proposal: {
                   status: { in: ['PUBLISHED', 'SELECTED'] },
+                  publishedAt: { not: null },
                   request: { buyerId: user.sub, deletedAt: null },
                   mediaFileIds: { array_contains: [fileId] },
                 },
