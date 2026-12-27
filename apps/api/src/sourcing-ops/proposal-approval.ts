@@ -5,10 +5,10 @@ import { ConflictException, UnprocessableEntityException } from '@nestjs/common'
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
-import { materialLinks, materialList } from './buyer-materials';
+import { materialLinks, materialList, safePublishedFile } from './buyer-materials';
 import { buildAnonymizedSupplierSummary, hasWarehouseEvidence } from './sourcing-data-access';
 import { staleWrite } from './sourcing-write';
-import { type ApprovalInput,salesOptionSchema } from './vn-intake.dto';
+import { type ApprovalInput, salesOptionSchema } from './vn-intake.dto';
 
 type Db = Prisma.TransactionClient;
 type Quote = {
@@ -17,14 +17,28 @@ type Quote = {
   warehouseSupplier: Prisma.WarehouseSupplierGetPayload<object>;
 };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const stored = z.object({ stamp: z.string(), option: salesOptionSchema });
+const stored = z.object({
+  companyReviewed: z.boolean().optional(),
+  stamp: z.string(),
+  option: salesOptionSchema,
+});
 const required = ['company', 'product', 'pricing', 'security'];
 
 export async function approvalReader(db: Db, requestId: string) {
-  const [sources, drafts, issues, request] = await Promise.all([
+  const [sources, drafts, issues, request, slots] = await Promise.all([
     db.sourcingRevision.findMany({
       where: { requestId, kind: 'CN_HANDOFF', successors: { none: {} } },
-      select: { id: true, quoteId: true, optionId: true, taskId: true, files: materialLinks },
+      select: {
+        id: true,
+        fields: true,
+        quoteId: true,
+        optionId: true,
+        taskId: true,
+        option: {
+          select: { revisions: { where: { kind: 'PUBLICATION' }, take: 1, select: { id: true } } },
+        },
+        files: materialLinks,
+      },
     }),
     db.sourcingRevision.findMany({
       where: { requestId, kind: 'SALES_DRAFT', successors: { none: {} } },
@@ -45,12 +59,18 @@ export async function approvalReader(db: Db, requestId: string) {
       where: { id: requestId },
       select: { quantity: true, quantityUndetermined: true, structuredSpecs: true },
     }),
+    db.sourcingBatchMember.findMany({
+      where: { requestId, revision: { kind: 'CN_HANDOFF', version: 1 } },
+      orderBy: [{ batch: { revision: 'asc' } }, { position: 'asc' }],
+      select: { revision: { select: { optionId: true } } },
+    }),
   ]);
   const common = issues.find((i) => !i.optionId);
   return (quote: Quote) => {
     const source = sources.find((row) => row.quoteId === quote.id);
     if (!source?.optionId) return null;
     const optionId = source.optionId;
+    const position = slots.findIndex((s) => s.revision.optionId === optionId);
     const previous = drafts.find((row) => row.optionId === optionId);
     const issue = issues.find((i) => i.optionId === optionId);
     const files = materialList(quote.offeredProduct, source.files);
@@ -82,7 +102,17 @@ export async function approvalReader(db: Db, requestId: string) {
       )
         ? parsed.data.option
         : null;
-    return { source, optionId, previous, files, stamp, view: { token, blocked, approved } };
+    return {
+      published: !!source.option?.revisions.length,
+      companyReviewed: parsed.success && parsed.data.companyReviewed === true,
+      source,
+      position,
+      optionId,
+      previous,
+      files,
+      stamp,
+      view: { token, blocked, approved },
+    };
   };
 }
 export async function checkApproval(
@@ -93,14 +123,20 @@ export async function checkApproval(
   input?: ApprovalInput,
 ) {
   const context = read(quote);
-  if (!context) staleWrite();
+  if (!context || context.published || context.position < 0) staleWrite();
   const { files, view } = context;
   const ids = option.mediaFileIds ?? [];
   const allowed = files.filter((f) => f.decision === 'SHARED').map((f) => f.id);
   if (
     ids.length !== allowed.length ||
     new Set(ids).size !== ids.length ||
-    ids.some((id) => !allowed.includes(id)) ||
+    ids.some(
+      (id) =>
+        !allowed.includes(id) ||
+        !context.source.files.some(
+          (row) => row.fileId === id && safePublishedFile(row.file, row.grants[0]),
+        ),
+    ) ||
     (await hasWarehouseEvidence(db, ids))
   )
     throw new UnprocessableEntityException('Danh sách tài liệu đã thay đổi.');
@@ -119,6 +155,7 @@ export async function saveApproval(
   quote: Quote,
   input: ApprovalInput,
   unit: Prisma.Decimal,
+  companyReviewed: boolean,
 ) {
   const { source, optionId, previous, stamp } = await checkApproval(
     db,
@@ -146,7 +183,7 @@ export async function saveApproval(
       priceCny: new Prisma.Decimal(option.priceCny),
       exchangeRateVnd: new Prisma.Decimal(option.exchangeRate),
       unitPriceVnd: unit,
-      fields: { stamp, option },
+      fields: { stamp, option, companyReviewed },
       checks: {
         create: required.map((item) => ({ item, actorId, confirmed: true, checkedAt: now })),
       },

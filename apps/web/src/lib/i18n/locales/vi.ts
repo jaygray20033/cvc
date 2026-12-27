@@ -3400,6 +3400,16 @@ export const vi = {
     confirmError: 'Cần duyệt lại giá và điều kiện trước khi gửi.',
     rangeError: 'Đơn giá VND phải từ 0,01 và dưới 10 triệu tỷ.',
   },
+  salesPreview: {
+    tracking: 'Theo dõi nội bộ',
+    excluded: 'Đã duyệt, chưa chọn',
+    ready: 'Sẵn sàng gửi',
+    customer: 'Nội dung khách sẽ nhận',
+    sent: 'Nội dung khách đang xem',
+    reopen: 'Xem lại bảng đã gửi',
+    close: 'Đóng bảng đã gửi',
+    rate: 'Tỷ giá dự kiến (VND/CNY)',
+  },
   vnCompare: {
     received: 'Đã nhận {{offers}} phương án từ {{count}} NCC',
     checking: 'Chờ kiểm tra',

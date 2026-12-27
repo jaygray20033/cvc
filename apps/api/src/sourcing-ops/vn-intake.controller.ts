@@ -128,6 +128,23 @@ export class VnIntakeController {
     return this.vnIntake.approveOption(user, requestId, input);
   }
   @RequireWarehouse('costs')
+  @Post(':requestId/proposal-preview')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Xem trước các phương án đã duyệt theo vị trí bàn giao' })
+  preview(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Body(new ZodValidationPipe(publishOptionsSchema)) input: PublishOptionsInput,
+  ) {
+    return this.vnIntake.previewOptions(user, requestId, input);
+  }
+  @RequireWarehouse('costs')
+  @Get(':requestId/proposals')
+  @ApiOperation({ summary: 'Xem lại bảng khách đang được phép xem' })
+  sent(@CurrentUser() user: AccessPayload, @Param('requestId') requestId: string) {
+    return this.vnIntake.sentOptions(user, requestId);
+  }
+  @RequireWarehouse('costs')
   @Post(':requestId/proposals')
   @ApiOperation({
     summary: 'Gửi phương án đã duyệt cho chủ phiếu (reviewed và terms.confirmed phải là true)',

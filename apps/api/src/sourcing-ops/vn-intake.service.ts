@@ -36,6 +36,7 @@ import { assertContactFile, contactFile, dispatchFiles, reviewedFiles } from './
 import { checkTechnicalFields, RfqTranslationService } from './rfq-translation.service';
 import {
   assertNoCustomerPiiInCnPayload,
+  assertNoSupplierSecretsInBuyerPayload,
   assertPiiFreeNotesForCn,
   buildAnonymizedSupplierSummary,
   CN_SOURCING_TASK_SELECT,
@@ -60,6 +61,7 @@ import type {
   VnIntakeQueueQueryInput,
   VnReplyClarificationInput,
 } from './vn-intake.dto';
+import { warehouseRights } from './warehouse-access';
 
 const POST_SLA_STATUSES = new Set<string>(['PROPOSALS_PUBLISHED', 'DEAL_ROOM_OPENED']);
 
@@ -77,6 +79,7 @@ function supplierSecrets(quote: ReviewQuote) {
     s.websiteUrl,
     s.source1688Url,
     quote.sourceNote,
+    quote.sourceChannel,
     s.internalNotes,
   ].filter((value) => value && value.trim().length >= 2);
 }
@@ -1322,76 +1325,79 @@ export class VnIntakeService {
       },
     });
     const read = await approvalReader(this.prisma, requestId);
-    return quotes.map((q) => {
-      const context = read(q);
-      const revision = q.flowRevisions[0];
-      const member = revision?.members[0];
-      const fields = revision?.fields;
-      const notes =
-        fields &&
-        typeof fields === 'object' &&
-        !Array.isArray(fields) &&
-        typeof fields.handoffNotes === 'string'
-          ? fields.handoffNotes
-          : null;
-      const secrets = supplierSecrets(q);
-      return {
-        comparison: vnComparison(fields, q.offeredProduct, q.warehouseSupplier, [
-          ...secrets,
-          q.sourceChannel,
-          notes,
-        ]),
-        sentToBuyer: q.optionProposals.length > 0,
-        supplierKey: q.warehouseSupplierId,
-        handoffRevision: revisionInfo(revision),
-        approval: context?.view ?? null,
-        reviewFiles: context?.files ?? [],
-        batch: member
-          ? {
-              id: member.batchId,
-              revision: member.batch.revision,
-              position: member.position,
-              handoffNotes: notes,
-            }
-          : null,
-        model: q.supplierModel,
-        id: q.id,
-        unitPriceCny: q.unitPriceCny,
-        exchangeRateVnd: q.exchangeRateVnd,
-        quantity: q.quantity,
-        unit: q.unit,
-        moq: q.moq,
-        incoterms: q.incoterms,
-        deliveryPlace: q.deliveryPlace,
-        preliminaryPayment: q.preliminaryPayment,
-        fulfillment: q.fulfillment,
-        manualReview: q.manualReview,
-        leadTimeDays: q.leadTimeDays,
-        warrantyTerms: proposalText(q.warrantyTerms, secrets),
-        specMatchStatus: q.specMatchStatus,
-        actualDetails:
-          q.specMatchStatus === 'NEEDS_REVIEW' &&
-          q.offeredProduct &&
-          typeof q.offeredProduct === 'object' &&
-          !Array.isArray(q.offeredProduct) &&
-          typeof q.offeredProduct.details === 'string'
-            ? q.offeredProduct.details
+    return quotes
+      .map((q) => {
+        const context = read(q);
+        const revision = q.flowRevisions[0];
+        const member = revision?.members[0];
+        const fields = revision?.fields;
+        const notes =
+          fields &&
+          typeof fields === 'object' &&
+          !Array.isArray(fields) &&
+          typeof fields.handoffNotes === 'string'
+            ? fields.handoffNotes
+            : null;
+        const secrets = supplierSecrets(q);
+        return {
+          position: context?.position,
+          comparison: vnComparison(fields, q.offeredProduct, q.warehouseSupplier, [
+            ...secrets,
+            q.sourceChannel,
+            notes,
+          ]),
+          sentToBuyer: !!context?.published || q.optionProposals.length > 0,
+          supplierKey: q.warehouseSupplierId,
+          handoffRevision: revisionInfo(revision),
+          approval: context?.view ?? null,
+          reviewFiles: context?.files ?? [],
+          batch: member
+            ? {
+                id: member.batchId,
+                revision: member.batch.revision,
+                position: member.position,
+                handoffNotes: notes,
+              }
             : null,
-        specDiffNotes: q.specDiffNotes,
-        sourceChannel: q.sourceChannel,
-        validUntil: q.validUntil,
-        currency: q.currency,
-        sourceNote: q.sourceNote,
-        quotedAt: q.quotedAt,
-        quotedByUserId: q.quotedByUserId,
-        cnTaskId: q.cnTaskId,
-        quoteAttachmentFileIds: q.quoteAttachmentFileIds,
-        quotedByUser: q.quotedByUser,
-        warehouseSupplier: { legalNameZh: q.warehouseSupplier.legalNameZh },
-        identityReviewRequired: q.warehouseSupplier.identityReviewRequired,
-        anonymizedSupplierSummary: buildAnonymizedSupplierSummary(q.warehouseSupplier, secrets),
-      };
-    });
+          model: q.supplierModel,
+          id: q.id,
+          unitPriceCny: q.unitPriceCny,
+          exchangeRateVnd: q.exchangeRateVnd,
+          quantity: q.quantity,
+          unit: q.unit,
+          moq: q.moq,
+          incoterms: q.incoterms,
+          deliveryPlace: q.deliveryPlace,
+          preliminaryPayment: q.preliminaryPayment,
+          fulfillment: q.fulfillment,
+          manualReview: q.manualReview,
+          leadTimeDays: q.leadTimeDays,
+          warrantyTerms: proposalText(q.warrantyTerms, secrets),
+          specMatchStatus: q.specMatchStatus,
+          actualDetails:
+            q.specMatchStatus === 'NEEDS_REVIEW' &&
+            q.offeredProduct &&
+            typeof q.offeredProduct === 'object' &&
+            !Array.isArray(q.offeredProduct) &&
+            typeof q.offeredProduct.details === 'string'
+              ? q.offeredProduct.details
+              : null,
+          specDiffNotes: q.specDiffNotes,
+          sourceChannel: q.sourceChannel,
+          validUntil: q.validUntil,
+          currency: q.currency,
+          sourceNote: q.sourceNote,
+          quotedAt: q.quotedAt,
+          quotedByUserId: q.quotedByUserId,
+          cnTaskId: q.cnTaskId,
+          quoteAttachmentFileIds: q.quoteAttachmentFileIds,
+          quotedByUser: q.quotedByUser,
+          warehouseSupplier: { legalNameZh: q.warehouseSupplier.legalNameZh },
+          identityReviewRequired: q.warehouseSupplier.identityReviewRequired,
+          anonymizedSupplierSummary: buildAnonymizedSupplierSummary(q.warehouseSupplier, secrets),
+        };
+      })
+      .sort((a, b) => (a.position ?? 99) - (b.position ?? 99));
   }
   async approveOption(actor: AccessPayload, requestId: string, input: ApprovalInput) {
     return this.prisma
@@ -1414,7 +1420,7 @@ export class VnIntakeService {
           },
         });
         if (
-          sheet.status !== 'CN_QUOTED' ||
+          !['CN_QUOTED', 'PROPOSALS_PUBLISHED'].includes(sheet.status) ||
           sheet.request.dealRoom ||
           !['OPEN', 'QUOTED'].includes(sheet.request.status)
         )
@@ -1431,9 +1437,151 @@ export class VnIntakeService {
           sheet.request.quantityUndetermined ? null : sheet.request.quantity,
           buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs),
         );
-        return saveApproval(tx, requestId, actor.sub, quote, input, displayVnd);
+        return saveApproval(
+          tx,
+          requestId,
+          actor.sub,
+          quote,
+          input,
+          displayVnd,
+          (await warehouseRights(tx, actor)).contacts,
+        );
       })
       .catch(mapWriteConflict);
+  }
+  private async prepareOptions(
+    tx: Prisma.TransactionClient,
+    requestId: string,
+    input: PublishOptionsInput,
+    demand: number | null,
+    rawSpecs: unknown,
+  ) {
+    const quotes = await tx.warehouseQuoteHistory.findMany({
+      where: {
+        rfqId: requestId,
+        ...currentQuote,
+        id: { in: input.options.map((o) => o.quoteId) },
+      },
+      include: { warehouseSupplier: true },
+    });
+    if (quotes.length !== input.options.length)
+      throw new UnprocessableEntityException('Invalid quotes for request');
+    const specs = buildInitialSpecsFromCustomerStructuredSpecs(rawSpecs);
+    const result = [];
+    const allSecrets = quotes.flatMap(supplierSecrets);
+    const read = await approvalReader(tx, requestId);
+    for (const [index, option] of input.options.entries()) {
+      const quote = quotes.find((q) => q.id === option.quoteId)!;
+      const { price, rate, terms, unit, displayVnd, rows } = validateOption(
+        option,
+        index,
+        allSecrets,
+        demand,
+        specs,
+      );
+      const mediaFileIds = option.mediaFileIds ?? [];
+      const context = await checkApproval(tx, quote, option, read);
+      const code = String(context.position + 1).padStart(2, '0');
+
+      const fields = context.source.fields;
+      const notes =
+        fields &&
+        typeof fields === 'object' &&
+        !Array.isArray(fields) &&
+        typeof fields.handoffNotes === 'string'
+          ? fields.handoffNotes
+          : null;
+      const secrets = [...allSecrets, notes];
+      const { preview } = vnComparison(
+        fields,
+        quote.offeredProduct,
+        quote.warehouseSupplier,
+        secrets,
+      );
+      const summary = buildAnonymizedSupplierSummary(quote.warehouseSupplier, secrets);
+      const publicFields = {
+        optionCode: code,
+        optionLabel: 'Phương án NCC ' + code,
+        displayUnitPriceCny: price,
+        displayUnitPriceVnd: displayVnd,
+        moq: terms.moq,
+        incoterms: terms.incoterms,
+        taxIncluded: quote.taxIncluded,
+        leadTimeDays: terms.leadTimeDays,
+        warrantyTerms: terms.warrantyTerms,
+        deliveryConditions: terms.deliveryConditions,
+        paymentTerms: terms.paymentTerms,
+        specMatchStatus: quote.specMatchStatus,
+        specComparisonRows: rows,
+        mediaFileIds,
+        cvcAdvisorNotes: option.notes,
+        sortOrder: context.position,
+        anonymizedSupplierSummary: {
+          ...summary,
+          name: context.companyReviewed ? preview.name : null,
+          companyAddress: context.companyReviewed ? preview.companyAddress : null,
+          certificationsSummary: preview.certificationsSummary,
+          factoryScale: preview.factoryScale,
+          establishedYear: preview.establishedYear,
+          productNameVi: preview.productNameVi,
+          categoryVi: preview.categoryVi,
+          unit: proposalText(quote.unit, secrets),
+          estimatedRate: rate.toString(),
+        },
+      };
+      result.push({ publicFields, quote, option, rate, unit });
+    }
+    return result.sort((a, b) => a.publicFields.sortOrder - b.publicFields.sortOrder);
+  }
+  async previewOptions(actor: AccessPayload, requestId: string, input: PublishOptionsInput) {
+    const drafts = await this.prisma.$transaction(async (tx) => {
+      await this.authorizeTechnicalReview(actor, requestId, tx);
+      const sheet = await tx.sourcingIntakeSheet.findUniqueOrThrow({
+        where: { requestId },
+        select: {
+          status: true,
+          request: {
+            select: {
+              quantity: true,
+              quantityUndetermined: true,
+              structuredSpecs: true,
+              status: true,
+            },
+          },
+        },
+      });
+      if (
+        !['CN_QUOTED', 'PROPOSALS_PUBLISHED'].includes(sheet.status) ||
+        !['OPEN', 'QUOTED'].includes(sheet.request.status)
+      )
+        staleWrite();
+      const { quantity, quantityUndetermined, structuredSpecs } = sheet.request;
+      const prepared = await this.prepareOptions(
+        tx,
+        requestId,
+        input,
+        quantityUndetermined ? null : quantity,
+        structuredSpecs,
+      );
+      return assertNoSupplierSecretsInBuyerPayload(
+        prepared.map(({ publicFields }) => ({
+          ...publicFields,
+          id: publicFields.optionCode,
+          status: 'DRAFT',
+        })),
+      );
+    });
+    const sent = await this.sentOptions(actor, requestId);
+    if (sent.some((row) => drafts.some((d) => d.optionCode === row.optionCode))) staleWrite();
+    return [...sent, ...drafts].sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+  async sentOptions(actor: AccessPayload, requestId: string) {
+    await this.authorizeTechnicalReview(actor, requestId);
+    const { buyerId } = await this.prisma.sourcingRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      select: { buyerId: true },
+    });
+    return this.dataSeparation.listProposalsForBuyer(buyerId, requestId);
   }
   async publishOptions(actor: AccessPayload, requestId: string, input: PublishOptionsInput) {
     if (actor.role !== 'sales') throw new ForbiddenException();
@@ -1484,60 +1632,30 @@ export class VnIntakeService {
           throw new ConflictException('Request is no longer available for publication');
         if (input.options.some((option) => option.mediaFileIds?.length))
           await this.authorizeTechnicalReview(actor, requestId, tx);
-        const quotes = await tx.warehouseQuoteHistory.findMany({
-          where: {
-            rfqId: requestId,
-            ...currentQuote,
-            id: { in: input.options.map((o) => o.quoteId) },
-          },
-          include: { warehouseSupplier: true },
-        });
-        if (quotes.length !== input.options.length)
-          throw new UnprocessableEntityException('Invalid quotes for request');
-        const specs = buildInitialSpecsFromCustomerStructuredSpecs(sheet.request.structuredSpecs);
         const members = [];
-        const allSecrets = quotes.flatMap(supplierSecrets);
-        const read = await approvalReader(tx, requestId);
-        for (const [index, option] of input.options.entries()) {
-          const quote = quotes.find((q) => q.id === option.quoteId)!;
-          const { price, rate, terms, unit, displayVnd, rows } = validateOption(
-            option,
-            index,
-            allSecrets,
-            demand,
-            specs,
-          );
-          const mediaFileIds = option.mediaFileIds ?? [];
-          await checkApproval(tx, quote, option, read);
-          const code = String(index + 1).padStart(2, '0');
+        const prepared = await this.prepareOptions(
+          tx,
+          requestId,
+          input,
+          demand,
+          sheet.request.structuredSpecs,
+        );
+        for (const { publicFields, quote, option, rate, unit } of prepared) {
+          const {
+            mediaFileIds,
+            displayUnitPriceCny: price,
+            displayUnitPriceVnd: displayVnd,
+          } = publicFields;
           const proposal = await tx.sourcingOptionProposal.create({
             data: {
               requestId,
               quoteHistoryId: quote.id,
               warehouseSupplierId: quote.warehouseSupplierId,
-              optionCode: code,
-              optionLabel: `Phương án NCC ${code}`,
-              displayUnitPriceCny: price,
-              displayUnitPriceVnd: displayVnd,
+              ...publicFields,
               exchangeRateUsed: rate,
-              moq: terms.moq,
-              incoterms: terms.incoterms,
-              taxIncluded: quote.taxIncluded,
-              leadTimeDays: terms.leadTimeDays,
-              warrantyTerms: terms.warrantyTerms,
-              deliveryConditions: terms.deliveryConditions,
-              paymentTerms: terms.paymentTerms,
-              specMatchStatus: quote.specMatchStatus,
-              specComparisonRows: rows,
-              mediaFileIds,
-              anonymizedSupplierSummary: {
-                ...buildAnonymizedSupplierSummary(quote.warehouseSupplier, allSecrets),
-              },
-              cvcAdvisorNotes: option.notes,
               publishedAt,
               publishedByUserId: actor.sub,
               status: 'PUBLISHED',
-              sortOrder: index,
             },
           });
           members.push({

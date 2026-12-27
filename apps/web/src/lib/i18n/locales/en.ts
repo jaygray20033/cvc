@@ -3409,6 +3409,16 @@ export const en: TranslationShape = {
     confirmError: 'Review the price and terms again before sending.',
     rangeError: 'Converted unit price is out of range.',
   },
+  salesPreview: {
+    tracking: 'Internal tracking',
+    excluded: 'Approved, not selected',
+    ready: 'Ready to send',
+    customer: 'What the buyer will receive',
+    sent: 'What the buyer can see',
+    reopen: 'Review sent offers',
+    close: 'Close sent offers',
+    rate: 'Estimated rate (VND/CNY)',
+  },
   vnCompare: {
     received: 'Received {{offers}} offers from {{count}} suppliers',
     checking: 'Awaiting review',

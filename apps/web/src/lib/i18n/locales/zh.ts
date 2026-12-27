@@ -3221,6 +3221,16 @@ export const zh: TranslationShape = {
     confirmError: '发送前请重新审核价格和条款。',
     rangeError: '换算后的越南盾单价超出范围。',
   },
+  salesPreview: {
+    tracking: '内部跟踪',
+    excluded: '已审批，未选择',
+    ready: '待发送',
+    customer: '客户将收到的内容',
+    sent: '客户当前可见内容',
+    reopen: '查看已发送的方案',
+    close: '关闭已发送的方案',
+    rate: '预计汇率 (VND/CNY)',
+  },
   vnCompare: {
     received: '已收到 {{count}} 家供应商的 {{offers}} 个方案',
     checking: '待核查',

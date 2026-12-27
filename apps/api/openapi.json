@@ -11596,7 +11596,53 @@
         ]
       }
     },
+    "/staff/vn-intake/{requestId}/proposal-preview": {
+      "post": {
+        "operationId": "VnIntakeController_preview",
+        "summary": "Xem trước các phương án đã duyệt theo vị trí bàn giao",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      }
+    },
     "/staff/vn-intake/{requestId}/proposals": {
+      "get": {
+        "operationId": "VnIntakeController_sent",
+        "summary": "Xem lại bảng khách đang được phép xem",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "staff-vn-intake"
+        ]
+      },
       "post": {
         "operationId": "VnIntakeController_publish",
         "summary": "Gửi phương án đã duyệt cho chủ phiếu (reviewed và terms.confirmed phải là true)",

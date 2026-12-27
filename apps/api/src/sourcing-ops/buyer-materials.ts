@@ -28,7 +28,19 @@ export const materialLinks = {
   where: { purpose: 'MATERIAL' },
   select: {
     fileId: true,
-    file: { select: { declaredMime: true, updatedAt: true } },
+    file: {
+      select: {
+        declaredMime: true,
+        updatedAt: true,
+        ownerType: true,
+        isPublic: true,
+        sizeBytes: true,
+        purpose: true,
+        status: true,
+        scanStatus: true,
+        detectedMime: true,
+      },
+    },
     grants: { where: { target: 'BUYER' }, orderBy: { sequence: 'desc' }, take: 1 },
   },
 } as const;

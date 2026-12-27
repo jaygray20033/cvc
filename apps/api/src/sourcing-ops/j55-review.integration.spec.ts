@@ -158,6 +158,13 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
       const readSla = async () =>
         (await get(f.vnPath(id), f.vn.auth).expect(200)).body.intakeSheet.sla;
       expect((await readSla()).completedAt).toBeNull();
+      const proposed = await f.api
+        .post(f.vnPath(id) + '/proposal-preview')
+        .set(f.vn.auth)
+        .send({ reviewed: true, options })
+        .expect(200);
+      expect(proposed.body[0].mediaFileIds).toEqual([catalogue]);
+      expect(proposed.text).not.toContain(internal);
       await publish({ reviewed: true, options }).expect(201);
       const first = await readSla();
       expect(first.completedAt).toBeTruthy();
@@ -243,6 +250,8 @@ describeSourcingDb('J5.5 reviewed options to Deal Room', () => {
         .send({ target: 'BUYER', confirmed: true })
         .expect(200);
       await get(link.body.url).expect(404);
+      const reopened = await get(f.vnPath(id) + '/proposals', f.vn.auth).expect(200);
+      expect(reopened.body[0].mediaFileIds).toEqual([]);
       await get(download + catalogue).expect(404);
       const blocked = versions.find((x) => x.proposalId === b.id)!;
       const question = await db.sourcingMessage.create({

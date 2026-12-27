@@ -99,11 +99,23 @@ export function OptionsComparison({
   const { t, i18n } = useTranslation();
   const rows: [string, (option: PublishedSourcingOption) => string | number | null | undefined][] =
     [
+      [t('vnCompare.name'), (o) => o.anonymizedSupplierSummary?.name],
+      [t('vnCompare.companyAddress'), (o) => o.anonymizedSupplierSummary?.companyAddress],
+      [t('vnCompare.category'), (o) => o.anonymizedSupplierSummary?.categoryVi],
+      [t('vnCompare.product'), (o) => o.anonymizedSupplierSummary?.productNameVi],
+      [t('vnCompare.quantity'), () => quantity],
+      [t('vnCompare.unit'), (o) => o.anonymizedSupplierSummary?.unit],
       [
         t('buyer.rfq.colUnitPrice'),
         (o) =>
           o.displayUnitPriceCny &&
           formatMoney(o.displayUnitPriceCny, Currency.CNY, i18n.language, 4),
+      ],
+      [
+        t('salesPreview.rate'),
+        (o) =>
+          o.anonymizedSupplierSummary?.estimatedRate &&
+          formatMoney(o.anonymizedSupplierSummary.estimatedRate, Currency.VND, i18n.language, 2, 2),
       ],
       [
         t('buyer.rfq.estimatedVnd'),
@@ -148,7 +160,7 @@ export function OptionsComparison({
     ),
   );
   return (
-    <div className="overflow-x-auto">
+    <div className="min-w-0 max-w-full overflow-x-auto">
       <table
         style={{ minWidth: '100%', width: 'max-content' }}
         className="border-separate border-spacing-0 text-left text-sm"
@@ -171,7 +183,7 @@ export function OptionsComparison({
               {t('buyer.rfq.proposalMedia')}
             </th>
             {options.map((o) => (
-              <td className="p-3" key={o.id}>
+              <td className="max-w-72 p-3 [overflow-wrap:anywhere]" key={o.id}>
                 {!requestId
                   ? fileNames?.[o.id]?.join(', ') || '—'
                   : o.mediaFileIds?.length
@@ -200,7 +212,10 @@ export function OptionsComparison({
                 {label}
               </th>
               {options.map((o) => (
-                <td key={o.id} className="border-b border-line p-3">
+                <td
+                  key={o.id}
+                  className="max-w-72 whitespace-pre-wrap border-b border-line p-3 [overflow-wrap:anywhere]"
+                >
                   {value(o) ?? '—'}
                 </td>
               ))}

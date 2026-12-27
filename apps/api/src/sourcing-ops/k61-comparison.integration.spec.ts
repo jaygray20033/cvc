@@ -92,7 +92,13 @@ describeSourcingDb('K6.1 VN comparison', () => {
         )
         .expect(201);
       expect((await get().expect(200)).body[0].sentToBuyer).toBe(true);
-      const visible = JSON.stringify((await buyer()).body);
+      const sent = (await buyer()).body;
+      expect(sent[0].anonymizedSupplierSummary).toMatchObject({
+        name: 'Nhà máy đèn',
+        companyAddress: f.company().companyAddress,
+        factoryScale: '300 người',
+      });
+      const visible = JSON.stringify(sent);
       for (const secret of [
         'supplierKey',
         'comparison',
@@ -100,8 +106,7 @@ describeSourcingDb('K6.1 VN comparison', () => {
         'handoff-private',
         f.supplierName,
         f.company().contactWechat,
-        'Nhà máy đèn',
-        '古镇 12',
+        'changed',
       ])
         expect(visible).not.toContain(secret);
       await f.prisma.warehouseAccess.create({

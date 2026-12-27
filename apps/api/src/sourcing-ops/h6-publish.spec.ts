@@ -1,4 +1,7 @@
-jest.mock('./proposal-approval', () => ({ checkApproval: jest.fn(), approvalReader: jest.fn() }));
+jest.mock('./proposal-approval', () => ({
+  checkApproval: jest.fn().mockResolvedValue({ position: 0, source: { fields: {} } }),
+  approvalReader: jest.fn(),
+}));
 jest.mock('./sourcing-write', () => ({
   ...jest.requireActual('./sourcing-write'),
   recordBatch: jest.fn(),

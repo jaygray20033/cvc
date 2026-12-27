@@ -8140,7 +8140,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/staff/vn-intake/{requestId}/proposals": {
+    "/staff/vn-intake/{requestId}/proposal-preview": {
         parameters: {
             query?: never;
             header?: never;
@@ -8149,7 +8149,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Gửi các phương án đã duyệt cho chủ phiếu (reviewed phải là true) */
+        /** Xem trước các phương án đã duyệt theo vị trí bàn giao */
+        post: operations["VnIntakeController_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/vn-intake/{requestId}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Xem lại bảng khách đang được phép xem */
+        get: operations["VnIntakeController_sent"];
+        put?: never;
+        /** Gửi phương án đã duyệt cho chủ phiếu (reviewed và terms.confirmed phải là true) */
         post: operations["VnIntakeController_publish"];
         delete?: never;
         options?: never;
@@ -20010,6 +20028,44 @@ export interface operations {
         requestBody?: never;
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VnIntakeController_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VnIntakeController_sent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -81,6 +81,7 @@ export interface SourcingRequestItem {
 }
 
 export interface PublishedSourcingOption {
+  optionCode?: string;
   deliveryConditions?: string | null;
   paymentTerms?: string | null;
   mediaFileIds?: string[] | null;
@@ -103,6 +104,12 @@ export interface PublishedSourcingOption {
     matches: boolean;
   }> | null;
   anonymizedSupplierSummary: {
+    name?: string | null;
+    companyAddress?: string | null;
+    productNameVi?: string | null;
+    categoryVi?: string | null;
+    unit?: string | null;
+    estimatedRate?: string | null;
     province?: string | null;
     establishedYear?: number | null;
     factoryScale?: string | null;

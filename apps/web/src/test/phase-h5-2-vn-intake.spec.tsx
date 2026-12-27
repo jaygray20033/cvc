@@ -536,6 +536,22 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
               },
             })),
           );
+        if (url.endsWith('/proposal-preview') && method === 'POST') {
+          const { options } = JSON.parse(String(init?.body)) as {
+            options: import('@/features/staff/pages/PublishOptionsForm').Draft[];
+          };
+          return jsonResponse(
+            options.map((o) => ({
+              id: o.quoteId,
+              optionCode: o.quoteId === 'a' ? '01' : '02',
+              optionLabel: o.quoteId,
+              ...o.terms,
+              displayUnitPriceVnd: '56000',
+              displayUnitPriceCny: o.priceCny,
+              anonymizedSupplierSummary: { province: '广东' },
+            })),
+          );
+        }
         if (url.endsWith('/proposals') && method === 'POST') {
           published(JSON.parse(String(init?.body)));
           return jsonResponse({ count: 2 }, 201);
@@ -738,7 +754,7 @@ describe('Phase H5.2 — Vietnam Intake Portal (/app/staff/vn-intake), 48h SLA &
         expect(prices[0]).toHaveValue('16');
         await review();
         expect(published).not.toHaveBeenCalled();
-        await user.click(pane.getByRole('button', { name: labels.publishOptions }));
+        await user.click(await pane.findByRole('button', { name: labels.publishOptions }));
         await waitFor(() =>
           expect(published).toHaveBeenCalledWith(
             expect.objectContaining({

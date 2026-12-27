@@ -174,6 +174,7 @@ type HistoryRow = {
   };
 };
 export function SharedMaterials({ base, userId }: { base: string; userId: string }) {
+  const client = useQueryClient();
   const { t } = useTranslation();
   const history = useQuery({
     queryKey: ['publication-files', base, userId],
@@ -192,7 +193,10 @@ export function SharedMaterials({ base, userId }: { base: string; userId: string
         { method: 'POST', body: { target: 'BUYER', confirmed: true } },
       ),
     onSuccess: async () => {
-      await history.refetch();
+      await Promise.all([
+        history.refetch(),
+        client.invalidateQueries({ queryKey: ['staff', 'sent-options', base, userId] }),
+      ]);
     },
   });
   if (history.isLoading) return <p>{t('reviewFiles.loading')}</p>;

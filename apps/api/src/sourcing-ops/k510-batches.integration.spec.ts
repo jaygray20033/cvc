@@ -196,6 +196,28 @@ describeSourcingDb('K5.10 CN batches', () => {
         );
         const final = (await f.api.get(taskPath).set(f.cn.auth).expect(200)).body.task;
         expect((await buyer()).body).toEqual(visible);
+        if (published) {
+          const more = await f.approve(id, {
+            reviewed: true,
+            options: [
+              {
+                quoteId: after[4].id,
+                priceCny: '16',
+                exchangeRate: '3500',
+                terms: reviewedTerms,
+                notes: '',
+                specs: [],
+              },
+            ],
+          });
+          const preview = await f.api
+            .post(f.vnPath(id) + '/proposal-preview')
+            .set(f.vn.auth)
+            .send(more)
+            .expect(200);
+          expect(preview.body).toMatchObject([visible[0], { optionCode: '05', status: 'DRAFT' }]);
+          expect((await buyer()).body).toEqual(visible);
+        }
         expect(final.intakeStatus).toBe(published ? 'PROPOSALS_PUBLISHED' : 'CN_QUOTED');
         expect(final.completedAt).toBeTruthy();
         expect(final.draft).toBeNull();
