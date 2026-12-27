@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   createSourcingFixture,
   describeSourcingDb,
@@ -75,6 +76,37 @@ describeSourcingDb('K7.2 publication', () => {
         expect(three.map((r: { optionCode: string }) => r.optionCode)).toEqual(['01', '03', '05']);
         await send(old).expect(409);
         const second = await approve(1);
+        if (!concurrent) {
+          // Fail after the publication and its batch were written, before commit.
+          const stage = jest
+            .spyOn(f.app.get(NotificationsService), 'stage')
+            .mockRejectedValueOnce(new Error('K9.1 publication rollback'));
+          try {
+            await send(second).expect(500);
+            expect(stage).toHaveBeenCalledWith(
+              expect.anything(),
+              'sourcing.proposals_published',
+              f.buyer.id,
+              expect.objectContaining({ requestId: id }),
+            );
+          } finally {
+            stage.mockRestore();
+          }
+          expect(await buyer()).toEqual(three);
+          expect((await sheet()).proposalsPublishedAt).toEqual(time);
+          expect(await db.sourcingOptionProposal.count({ where: { requestId: id } })).toBe(3);
+          expect(
+            await db.sourcingRevision.count({ where: { requestId: id, kind: 'PUBLICATION' } }),
+          ).toBe(3);
+          expect(await db.sourcingBatch.count({ where: { requestId: id, target: 'BUYER' } })).toBe(
+            1,
+          );
+          expect(
+            await db.notification.count({
+              where: { userId: f.buyer.id, event: 'sourcing.proposals_published' },
+            }),
+          ).toBe(1);
+        }
         await send(second).expect(201);
         const four = await buyer();
         expect(four).toHaveLength(4);

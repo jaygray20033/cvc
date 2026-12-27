@@ -353,6 +353,20 @@ export async function createSourcingFixture(
     user,
     registeredSupplier,
     createRequest,
+    async createLegacyRequest() {
+      const row = await prisma.sourcingRequest.create({
+        data: {
+          requestNo: 'K91-' + key,
+          title: productName,
+          buyerId: buyer.id,
+          categoryId: category.id,
+          quantity: 200,
+          quantityUnit: 'kg',
+        },
+      });
+      requestIds.push(row.id);
+      return row;
+    },
     async inspect(path: string, size: number, taskId = 'original') {
       const existing = jest.isMockFunction(app.get(InspectionStorage).getObjectStream);
       const mock = jest

@@ -174,11 +174,8 @@ dbTest(
   'K1.1 MySQL JSON round trip keeps published history separate from a price-only draft',
   async () => {
     const url = new URL(process.env.DATABASE_URL ?? '');
-    expect([process.env.NODE_ENV, url.hostname, url.pathname]).toEqual([
-      'development',
-      'mysql',
-      '/cvc_j22',
-    ]);
+    expect(process.env.NODE_ENV).toBe('development');
+    expect(['mysql/cvc_j22', 'k91-db/k91']).toContain(url.hostname + url.pathname);
     const db = new PrismaClient();
     try {
       await db.$transaction(async (tx) => {

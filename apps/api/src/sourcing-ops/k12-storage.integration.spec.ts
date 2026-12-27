@@ -10,7 +10,9 @@ suite('K1.2 scoped sourcing storage', () => {
   beforeAll(() => {
     const url = new URL(process.env.DATABASE_URL ?? '');
     expect(process.env.NODE_ENV).toBe('development');
-    expect(url.hostname + url.pathname).toMatch(/^(mysql\/cvc_j22|cvc-k12-fresh\/cvc_k12)$/);
+    expect(url.hostname + url.pathname).toMatch(
+      /^(mysql\/cvc_j22|cvc-k12-fresh\/cvc_k12|k91-db\/k91)$/,
+    );
   });
   afterAll(async () => db.$disconnect());
 
