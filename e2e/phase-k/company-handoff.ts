@@ -129,6 +129,7 @@ export async function companyHandoff(
     });
     const figures = buyer.locator('table figure').filter({ visible: true });
     await expect(figures).toHaveCount(2);
+    const issued: { ticket: string; endpoint: string; auth: string; index: number }[] = [];
     for (const name of ['factory-efc6.png', 'profile.pdf']) {
       const picture = name.endsWith('png');
       const figure = picture
@@ -150,11 +151,84 @@ export async function companyHandoff(
           r.headers()['content-type']?.startsWith(picture ? 'image/' : 'application/pdf'),
         { timeout: 60000 },
       );
+      const grant = buyer.waitForResponse(
+        (r) => r.url().includes('/proposals/') && r.url().includes('/files/'),
+      );
       await figure.getByText('Mở tệp gốc').click();
       const res = await response;
       expect(res.status()).toBe(200);
       expect(await res.finished()).toBeNull();
+      const index = await figure.evaluate(
+        (el) => Array.from(el.closest('td')!.querySelectorAll('figure')).indexOf(el) + 1,
+      );
+      issued.push({
+        ticket: res.url(),
+        endpoint: (await grant).url(),
+        auth: res.request().headers().authorization,
+        index,
+      });
     }
+    const revoke = sales.getByRole('button', { name: 'Thu hồi quyền xem của khách', exact: true });
+    await expect(revoke).toHaveCount(2);
+    const denied = async (item: (typeof issued)[number]) => {
+      for (const url of [item.ticket, item.endpoint]) {
+        const result = await buyer.request.get(url, {
+          headers: { Authorization: item.auth },
+          maxRedirects: 0,
+        });
+        expect([403, 404]).toContain(result.status());
+        expect(result.headers()['content-type']).toContain('application/json');
+        await result.dispose();
+      }
+    };
+    let downloads = 0;
+    buyer.on('download', () => {
+      downloads++;
+    });
+    for (const [i, item] of issued.entries()) {
+      const before = await buyer.request.get(item.endpoint, {
+        headers: { Authorization: item.auth },
+      });
+      expect(before.status()).toBe(200);
+      const unused = new URL((await before.json()).url, buyer.url()).href;
+      const row = revoke
+        .filter({ visible: true })
+        .locator('..')
+        .filter({ hasText: 'Tệp ' + item.index });
+      sales.once('dialog', (dialog) => dialog.accept());
+      const revoked = sales.waitForResponse(
+        (r) => r.url().endsWith('/files/' + item.endpoint.split('/').at(-1) + '/revoke'),
+        { timeout: 10000 },
+      );
+      await row.getByRole('button').click();
+      expect((await revoked).status()).toBe(200);
+      await expect(revoke).toHaveCount(1 - i);
+      await denied(item);
+      const result = await buyer.request.get(unused, { headers: { Authorization: item.auth } });
+      expect([403, 404]).toContain(result.status());
+      const stale = figures.first();
+      if (i === 1 && (await stale.getByText('Mở tệp gốc').isVisible())) {
+        const blocked = buyer.waitForResponse((r) => r.url() === item.endpoint);
+        await stale.getByRole('button', { name: 'Tải xuống' }).click();
+        expect([403, 404]).toContain((await blocked).status());
+      }
+      await expect(figures).toHaveCount(1 - i, { timeout: 25000 });
+      if (i === 0) {
+        await expect(figures.locator('img')).toHaveCount(0);
+        await expect(figures.getByRole('button', { name: 'Tải xuống' })).toBeEnabled();
+        const remaining = await buyer.request.get(issued[1].endpoint, {
+          headers: { Authorization: issued[1].auth },
+        });
+        expect(remaining.status()).toBe(200);
+      }
+    }
+    expect(downloads).toBe(0);
+    const refreshed = buyer.waitForResponse((r) => r.url().endsWith('/proposals'));
+    await buyer.reload();
+    expect((await refreshed).status()).toBe(200);
+    await expect(buyer.locator('table').filter({ visible: true }).first()).toBeVisible();
+    await expect(figures).toHaveCount(0);
+    for (const item of issued) await denied(item);
     return;
   }
   for (const name of ['factory-efc6.png', 'profile.pdf']) {

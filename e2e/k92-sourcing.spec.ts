@@ -46,7 +46,7 @@ async function visit(page: Page, path: string) {
   await page.goto(site + '/app' + path, { waitUntil: 'domcontentloaded' });
 }
 const title = shareCompany
-  ? 'F12 review, publish and download supplier documents'
+  ? 'F12/F13 review, publish, download and revoke supplier documents'
   : handoffOnly
     ? 'F11 company files from CN draft to VN Sales'
     : 'K9.2 buyer, assigned VN and CN, reassignment and successive boards';

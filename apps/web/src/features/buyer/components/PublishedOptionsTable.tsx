@@ -51,10 +51,13 @@ export function PublishedOptionsTable({
       navigate('/app/buyer/orders/' + encodeURIComponent(result.orderId));
     },
   });
-  const query = useQuery({
+  const query = useQuery<PublishedSourcingOption[]>({
     queryKey: ['buyer', 'published-options', requestId],
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
+    // Reconcile revoked previews on visible boards without polling each file.
+    refetchInterval: ({ state }) =>
+      state.data?.some((option) => option.mediaFileIds?.length) ? 15000 : false,
     gcTime: 0,
     queryFn: ({ signal }) => buyerApi.listProposals(requestId, signal),
   });
