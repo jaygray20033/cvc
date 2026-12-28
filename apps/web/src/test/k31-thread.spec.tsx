@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 
 import { resolveNotificationTargetPath } from '@/features/shared/inbox-api';
+import { CnProgressLinks } from '@/features/staff/pages/CnProgress';
 import { StaffThread } from '@/features/staff/StaffThread';
 import { apiRequest } from '@/lib/api-client';
 
@@ -123,6 +124,8 @@ it('keeps incomplete requests distinct from unread messages and opens the reques
     </MemoryRouter>,
   );
   await screen.findByText('Còn 3 yêu cầu');
+  expect(screen.getByRole('button', { name: 'Gửi bản đã lưu · REQ-03' })).toBeDisabled();
+  expect(screen.getAllByText(/Chưa có bản bàn giao/)).toHaveLength(3);
   expect(screen.getByRole('combobox', { name: 'Chọn tệp mới đã duyệt' })).toBeVisible();
   expect(screen.getAllByText(/^0\/2/)).toHaveLength(2);
   expect(screen.getByText(/^1\/2/)).toBeVisible();
@@ -205,6 +208,77 @@ it('K3.4 shows current and previous values without marking unchanged rows', asyn
     'Đui · E27',
   ]);
   expect(view.container.querySelector('details:not([open])')).not.toHaveTextContent('E27');
+  view.unmount();
+  client.clear();
+});
+
+it('distinguishes complete cards waiting for VN from missing B and D checks', () => {
+  const progress = { uid: '1', ready: true, percent: 100, missing: { A: [], B: [], C: [], D: [] } };
+  const view = render(<CnProgressLinks progress={progress} rows={[]} blocked />);
+  expect(screen.getByText(/Chờ VN xử lý/)).toBeVisible();
+  expect(screen.queryByText('Rà lại B và D')).toBeNull();
+  view.rerender(
+    <CnProgressLinks
+      progress={{
+        ...progress,
+        ready: false,
+        percent: 50,
+        missing: { A: [], B: ['reviewB'], C: [], D: ['reviewD'] },
+      }}
+      rows={[]}
+      blocked={false}
+      jump={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole('button', { name: /Đã đối chiếu sản phẩm/ })).toBeVisible();
+  expect(screen.getByRole('button', { name: /Đã xác nhận lại thông số/ })).toBeVisible();
+});
+
+it('sends only the saved version for the linked requirement after a reply', async () => {
+  const api = vi.mocked(apiRequest);
+  api.mockReset();
+  const issue = { group: 'specs', code: 'REQ-01', replied: true, corrected: false };
+  const msg = {
+    id: 'm9',
+    speaker: 'CN',
+    threadName: 'Li',
+    threadTeam: 'CN01',
+    occurredAt: '2026-12-26T03:30:00Z',
+    body: '灯头',
+    attachments: [],
+    seenAt: '2026-12-26T03:33:00Z',
+  };
+  const url = '/api/v1/staff/sourcing-thread/t9';
+  let sent = false;
+  api.mockImplementation(async (path) => {
+    if (path === url + '/m9/correction') {
+      sent = true;
+      return { id: 'm9' };
+    }
+    return {
+      side: 'VN',
+      canSend: true,
+      files: [],
+      baseRevision: 'v1',
+      messages: [{ ...msg, issue: { ...issue, corrected: sent } }],
+    };
+  });
+  const client = new QueryClient();
+  const view = render(
+    <MemoryRouter initialEntries={['/?thread=t9&messageId=m9']}>
+      <QueryClientProvider client={client}>
+        <StaffThread task="t9" request="r9" version="saved" onEdit={vi.fn()} />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  const button = await screen.findByRole('button', { name: 'Gửi bản đã lưu · REQ-01' });
+  expect(sent).toBe(false);
+  fireEvent.click(button);
+  await screen.findByText(/^2\/2/);
+  expect(api).toHaveBeenCalledWith(url + '/m9/correction', {
+    method: 'POST',
+    body: { expectedVersion: 'saved', baseRevision: 'v1' },
+  });
   view.unmount();
   client.clear();
 });

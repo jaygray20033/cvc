@@ -166,7 +166,7 @@ export async function supplierMediaAllowed(db: PrismaClient, id: string, fileId:
     return (
       file.ownerType === 'user' &&
       !!file.ownerId &&
-      file.purpose === 'general' &&
+      (file.purpose === 'general' || file.purpose === 'cn_company') &&
       !!(await db.warehouseQuoteHistory.findFirst({
         where: {
           warehouseSupplierId: id,

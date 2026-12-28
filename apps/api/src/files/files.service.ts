@@ -20,7 +20,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
 import { warehouseRights } from '../sourcing-ops/warehouse-access';
-import { isImageMime, type PresignFileInput } from './files.dto';
+import { companyLimitMb, isImageMime, type PresignFileInput } from './files.dto';
 import { detectMime } from './magic-bytes';
 import {
   inspectAndCompressProofImage,
@@ -79,7 +79,8 @@ export class FilesService {
 
   // POST /files/presign
   async presign(user: AccessPayload, input: PresignFileInput) {
-    if (input.purpose === 'cn_quote') await this.requireQuoteRights(user);
+    if (input.purpose === 'cn_quote' || input.purpose === 'cn_company')
+      await this.requireQuoteRights(user);
     const limitMb = await this.maxSizeMbFor(input.purpose, input.mime);
     const limit = limitMb * 1024 * 1024;
     if (input.sizeBytes > limit) {
@@ -501,7 +502,8 @@ export class FilesService {
     if (!rights.contacts || !rights.costs) throw new ForbiddenException();
   }
   private async checkWarehouseFile(user: AccessPayload, file: FileObject) {
-    if (file.purpose === 'cn_quote') return this.requireQuoteRights(user);
+    if (file.purpose === 'cn_quote' || file.purpose === 'cn_company')
+      return this.requireQuoteRights(user);
     if (file.purpose !== 'general') return;
     const rights = await warehouseRights(this.prisma, user);
     if (
@@ -790,6 +792,7 @@ export class FilesService {
   }
 
   private async maxSizeMbFor(purpose: string | null | undefined, mime: string): Promise<number> {
+    if (purpose === 'cn_company') return companyLimitMb(mime);
     if (purpose === 'cn_quote') {
       const cap = cnQuoteFileLimit(mime) / 1024 / 1024;
       if (CN_EXCEL_MIMES.some((m) => m === mime)) return cap;

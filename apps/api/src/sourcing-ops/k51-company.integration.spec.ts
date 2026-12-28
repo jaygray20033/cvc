@@ -1,3 +1,6 @@
+import sharp from 'sharp';
+
+import { FilesService } from '../files/files.service';
 import { hasWarehouseEvidence } from './sourcing-data-access';
 import { createSourcingFixture, describeSourcingDb } from './sourcing-integration-fixture';
 describeSourcingDb('K5.1 company details', () => {
@@ -47,7 +50,8 @@ describeSourcingDb('K5.1 company details', () => {
           data: {
             ownerId,
             ownerType: 'user',
-            purpose: 'general',
+            purpose: group === 'license' ? 'general' : 'cn_company',
+            detectedMime: declaredMime,
             status: 'READY',
             scanStatus: 'CLEAN',
             declaredMime,
@@ -58,11 +62,75 @@ describeSourcingDb('K5.1 company details', () => {
         });
         return { group, id: row.id, name: group };
       }
+      const uploaded = new Map<string, string>();
+      for (const [mime, max] of [
+        ['application/pdf', 25],
+        ['image/png', 15],
+      ] as const) {
+        const presign = (bytes: number) =>
+          f.api
+            .post('/api/v1/files/presign')
+            .set(f.cn.auth)
+            .send({ purpose: 'cn_company', mime, sizeBytes: bytes });
+        await presign(max * 1024 * 1024 + 1).expect(400);
+        const result = await presign(max * 1024 * 1024);
+        expect([200, 201]).toContain(result.status);
+        expect(result.body.isPublic).toBe(false);
+        if (process.env.RUN_COMPANY_STORAGE === '1') {
+          const { uploadUrl, fileId } = result.body;
+          expect(new URL(uploadUrl).origin).toBe('http://k92-s3:8333');
+          const bytes = Buffer.alloc(max * 1024 * 1024, 32);
+          if (mime === 'image/png') {
+            const png = await sharp({
+              create: { width: 400, height: 80, channels: 3, background: 'white' },
+            })
+              .composite([
+                {
+                  input: Buffer.from(
+                    '<svg width="400" height="80"><text x="15" y="40">Hai Chau Textile Factory</text></svg>',
+                  ),
+                },
+              ])
+              .png()
+              .toBuffer();
+            png.copy(bytes);
+          } else {
+            bytes.write('%PDF-1.4\n% QA company profile\n');
+            bytes.write('%%EOF', bytes.length - 5);
+          }
+          const put = await fetch(uploadUrl, {
+            method: 'PUT',
+            body: bytes,
+            headers: { 'Content-Type': mime },
+          });
+          expect(put.status).toBe(200);
+          await f.api
+            .post('/api/v1/files/' + fileId + '/confirm')
+            .set(f.cn.auth)
+            .expect(200);
+          await f.app.get(FilesService).postProcessById(fileId);
+          const saved = await f.prisma.fileObject.findUniqueOrThrow({ where: { id: fileId } });
+          expect(saved).toMatchObject({
+            scanStatus: 'CLEAN',
+            status: 'READY',
+            isPublic: false,
+            detectedMime: mime,
+          });
+          uploaded.set(mime, fileId);
+        }
+      }
       const files = [
         await file('license'),
         await file('card'),
-        await file('profile', f.cn.id, 'application/pdf'),
-        await file('factory'),
+        uploaded.has('application/pdf')
+          ? { group: 'profile', name: 'Factory.pdf', id: uploaded.get('application/pdf')! }
+          : await file('profile', f.cn.id, 'application/pdf', 25 * 1024 * 1024),
+        {
+          ...(uploaded.has('image/png')
+            ? { group: 'factory', id: uploaded.get('image/png')! }
+            : await file('factory', f.cn.id, 'image/png', 15 * 1024 * 1024)),
+          name: 'Hải Châu Textile 海洲工厂.png',
+        },
       ];
       await submit({ companyFiles: [{ ...files[3], group: 'profile' }] }).expect(422);
       await submit({ companyFiles: [{ ...files[2], group: 'factory' }] }).expect(422);

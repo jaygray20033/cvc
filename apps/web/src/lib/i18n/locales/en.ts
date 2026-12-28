@@ -3136,6 +3136,14 @@ export const en: TranslationShape = {
     correct: 'Send saved revision',
     newFile: 'Select a newly approved file',
     needReply: 'Reply needed',
+    toCorrection: 'Open to send saved changes to China',
+    waitVn: 'Complete · Waiting for Vietnam to handle the request',
+    waitBoth: 'Waiting for a reply and revision from Vietnam',
+    waitCorrection: 'Waiting for a revision from Vietnam',
+    waitAnswer: 'Waiting for a reply from Vietnam',
+    noBase: 'No approved handoff to compare. Contact the Vietnam team lead.',
+    unchanged:
+      'No changes in the requested section. Edit and save that section or choose a newly approved file.',
     needChange: 'Revision needed',
     notSent: 'Could not send. Check the version, group changes and file approval, then retry.',
     kind: 'Message type',
@@ -3904,7 +3912,8 @@ export const en: TranslationShape = {
     profile: 'Company profile PDF',
     factory: 'Factory photos',
     remove: 'Remove file',
-    limit: 'Up to 10 files per group and 15 MB per file. Check the file format.',
+    limit:
+      'Up to 10 files per group. PDF profiles up to 25 MB each. Factory photos (JPG, PNG, WebP) up to 15 MB each.',
     required: 'Complete the required company profile fields.',
   },
   cnFulfillment: {

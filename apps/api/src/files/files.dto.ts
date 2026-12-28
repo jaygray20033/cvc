@@ -17,6 +17,7 @@ export const FILE_PURPOSES = [
   'store_doc',
   'general',
   'cn_quote',
+  'cn_company',
 ] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
@@ -50,6 +51,13 @@ export function isImageMime(mime: string): boolean {
   return mime.startsWith('image/');
 }
 
+export const companyLimitMb = (mime: string) =>
+  mime === 'application/pdf'
+    ? 25
+    : ['image/jpeg', 'image/png', 'image/webp'].includes(mime)
+      ? 15
+      : 0;
+
 export const presignFileSchema = z
   .object({
     purpose: z.enum(FILE_PURPOSES).default('general'),
@@ -60,6 +68,14 @@ export const presignFileSchema = z
       .positive()
       .max(50 * 1024 * 1024),
   })
+  .refine(
+    ({ purpose, mime, sizeBytes }) =>
+      purpose !== 'cn_company' || sizeBytes <= companyLimitMb(mime) * 1024 * 1024,
+    {
+      path: ['sizeBytes'],
+      message: 'Hồ sơ NCC chỉ nhận PDF tối đa 25 MB hoặc ảnh JPEG, PNG, WebP tối đa 15 MB.',
+    },
+  )
   .refine(
     ({ purpose, mime, sizeBytes }) =>
       purpose === 'cn_quote'

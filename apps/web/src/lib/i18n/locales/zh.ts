@@ -2956,6 +2956,13 @@ export const zh: TranslationShape = {
     correct: '发送已保存的修订版',
     newFile: '选择已审核的新文件',
     needReply: '待回复',
+    toCorrection: '打开并发送已保存的修订版',
+    waitVn: '填写完整 · 等待越方处理补充要求',
+    waitBoth: '等待越方回复并发送修订版',
+    waitCorrection: '等待越方发送修订版',
+    waitAnswer: '等待越方回复',
+    noBase: '缺少已批准的交接版本，请联系越方主管。',
+    unchanged: '所要求的分组尚未变更，请修改并保存该组或选择新批准的文件。',
     needChange: '待发送修订版',
     notSent: '发送失败。请检查版本、对应组的修改和文件授权后重试。',
     kind: '消息类型',
@@ -3700,7 +3707,8 @@ export const zh: TranslationShape = {
     profile: '公司简介 PDF',
     factory: '工厂照片',
     remove: '移除文件',
-    limit: '每组最多10个文件，每个文件不超过15 MB。请检查文件格式。',
+    limit:
+      '每组最多10个文件。企业资料 PDF 每份不超过25 MB。工厂照片 JPG、PNG、WebP 每张不超过15 MB。',
     required: '请补全企业资料的必填项。',
   },
   cnFulfillment: {

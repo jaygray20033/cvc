@@ -1119,7 +1119,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           file.size > cnQuoteFileLimit(file.type))
       )
         throw new Error(t('cnFulfillment.invalidFile'));
-      const uploaded = await uploadPlatformFile(file, quote ? 'cn_quote' : 'general');
+      const uploaded = await uploadPlatformFile(file, quote ? 'cn_quote' : 'cn_company');
       onUploaded(uploaded.fileId, uploaded.name);
       pushToast(t('cnSourcing.fileUploadedToast'), 'info');
     } catch (err) {
@@ -1348,7 +1348,36 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           />
         </section>
       ))}
-      {unresolved > 0 && <p className="text-warning">{t('thread.open', { count: unresolved })}</p>}
+      {unresolved > 0 && (
+        <div className="grid gap-2 text-warning">
+          <strong>{t('thread.open', { count: unresolved })}</strong>
+          {openIssues(thread.data).map(
+            ({ id, issue }) =>
+              issue && (
+                <button
+                  key={id}
+                  type="button"
+                  className="rounded-md border border-current p-2 text-left"
+                  onClick={() =>
+                    navigate({
+                      search: new URLSearchParams({ thread: taskId, messageId: id }).toString(),
+                    })
+                  }
+                >
+                  {issue.code} · {t('thread.' + issue.group)} ·{' '}
+                  {t(
+                    !issue.replied && !issue.corrected
+                      ? 'thread.waitBoth'
+                      : issue.replied
+                        ? 'thread.waitCorrection'
+                        : 'thread.waitAnswer',
+                  )}{' '}
+                  →
+                </button>
+              ),
+          )}
+        </div>
+      )}
     </div>
   );
   const safeLinks =
@@ -2839,6 +2868,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                     </div>
                     {/* Business License (营业执照), Business Card & Legal Verification */}
                     <div className="grid grid-cols-1 gap-3 rounded-md border border-line bg-surface p-3 sm:grid-cols-2">
+                      <p className="text-xs text-muted sm:col-span-2">{t('cnCompany.limit')}</p>
                       {CN_COMPANY_GROUPS.map((group) => {
                         const files = opt.companyFiles.filter((f) => f.group === group);
                         const allowed = cnCompanyMime(group);
@@ -2851,14 +2881,14 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                 type="file"
                                 data-testid={'company-file-' + group}
                                 accept={allowed.join(',')}
-                                disabled={lockSupplier || files.length >= 10}
+                                disabled={lockSupplier || !!uploadingKey || files.length >= 10}
                                 onChange={(e) => {
                                   const f = e.target.files?.[0];
                                   if (!f) return;
                                   if (
                                     !allowed.includes(f.type) ||
                                     !f.size ||
-                                    f.size > 15 * 1024 * 1024
+                                    f.size > (f.type === 'application/pdf' ? 25 : 15) * 1024 * 1024
                                   ) {
                                     e.target.value = '';
                                     pushToast(t('cnCompany.limit'), 'error');

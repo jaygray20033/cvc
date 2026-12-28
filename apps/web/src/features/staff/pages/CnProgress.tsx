@@ -95,7 +95,9 @@ export function CnProgressLinks({
         ))}
       </div>
       {progress.ready ? (
-        <strong className="text-teal">{blocked ? t('thread.review') : t('desk.ready')}</strong>
+        <strong className={blocked ? 'text-warning' : 'text-teal'}>
+          {blocked ? t('thread.waitVn') : t('desk.ready')}
+        </strong>
       ) : (
         <span className="w-full text-muted">{t('desk.missing')}</span>
       )}

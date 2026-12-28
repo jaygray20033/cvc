@@ -43,7 +43,7 @@ import { uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { formatSpec } from '@/lib/spec-unit';
 
-import { StaffThread, ThreadCount } from '../StaffThread';
+import { openIssues,StaffThread, ThreadCount, useThread } from '../StaffThread';
 import {
   type BilingualHandoffSheetView,
   type SourcingContactChannelCode,
@@ -1261,6 +1261,9 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
   const targetClarification = useNoticeTarget('clarification', tab === 'discussionTab');
   const activeTask =
     sheet?.cnTasks.find((task) => task.id === threadParams.get('thread')) ?? sheet?.cnTasks[0];
+  const currentThread = useThread(activeTask?.id);
+  const pendingIssues =
+    currentThread.data?.canSend && !currentThread.error ? openIssues(currentThread.data) : [];
   const messages = (sheet?.cnTasks ?? [])
     .flatMap((task) => task.clarifications.map((msg) => ({ ...msg, teamCode: task.teamCode })))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -2520,6 +2523,31 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
                   <span className="sm:hidden">{t('vnIntake.saveShort')}</span>
                 </Button>
 
+                {canEdit &&
+                  pendingIssues.map(
+                    ({ id, issue }) =>
+                      issue && (
+                        <Button
+                          key={id}
+                          size="sm"
+                          disabled={!!draft || busy}
+                          onClick={() =>
+                            navigate(
+                              {
+                                search: new URLSearchParams({
+                                  thread: activeTask!.id,
+                                  messageId: id,
+                                }).toString(),
+                              },
+                              { state: threadLocation.state },
+                            )
+                          }
+                        >
+                          {issue.code} · {t('thread.' + issue.group)} ·{' '}
+                          {t(issue.corrected ? 'thread.reply' : 'thread.toCorrection')}
+                        </Button>
+                      ),
+                  )}
                 {sheet.status === 'SENT_TO_CN' ||
                 sheet.status === 'CN_ACCEPTED' ||
                 sheet.status === 'CN_QUOTED' ? (

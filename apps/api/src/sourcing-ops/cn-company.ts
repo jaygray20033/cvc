@@ -3,6 +3,8 @@ import { UnprocessableEntityException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
+import { companyLimitMb } from '../files/files.dto';
+
 export const companyFilesSchema = z
   .array(
     z
@@ -40,14 +42,23 @@ export async function checkCompanyFiles(
       isPublic: false,
       ownerType: 'user',
       ownerId: userId,
-      purpose: 'general',
+      purpose: { in: ['general', 'cn_company'] },
       status: 'READY',
       scanStatus: 'CLEAN',
-      sizeBytes: { gt: 0, lte: 15 * 1024 * 1024 },
+      sizeBytes: { gt: 0, lte: 25 * 1024 * 1024 },
     },
-    select: { id: true, declaredMime: true },
+    select: { id: true, declaredMime: true, detectedMime: true, sizeBytes: true, purpose: true },
   });
-  const mimes = new Map(rows.map((row) => [row.id, row.declaredMime]));
+  const mimes = new Map(
+    rows
+      .filter((row) =>
+        row.purpose === 'cn_company'
+          ? row.detectedMime === row.declaredMime &&
+            row.sizeBytes <= companyLimitMb(row.declaredMime) * 1024 * 1024
+          : row.sizeBytes <= 15 * 1024 * 1024,
+      )
+      .map((row) => [row.id, row.declaredMime]),
+  );
   if (
     files.some(
       (f) => quotes.has(f.id) || !cnCompanyMime(f.group).includes(mimes.get(f.id) ?? ''),

@@ -3126,6 +3126,14 @@ export const vi = {
     correct: 'Gửi bản đã lưu',
     newFile: 'Chọn tệp mới đã duyệt',
     needReply: 'Cần trả lời',
+    toCorrection: 'Mở để gửi bản đã lưu sang TQ',
+    waitVn: 'Đã điền đủ · Chờ VN xử lý yêu cầu bổ sung',
+    waitBoth: 'Chờ VN trả lời và gửi bản sửa',
+    waitCorrection: 'Chờ VN gửi bản sửa',
+    waitAnswer: 'Chờ VN trả lời',
+    noBase: 'Chưa có bản bàn giao đã duyệt để đối chiếu. Vui lòng báo trưởng nhóm VN.',
+    unchanged:
+      'Chưa có thay đổi trong nhóm được yêu cầu. Hãy sửa và lưu đúng nhóm hoặc chọn tệp mới đã duyệt.',
     needChange: 'Cần gửi bản sửa',
     notSent:
       'Chưa gửi được. Kiểm tra phiên bản, thay đổi đúng nhóm và quyền chia sẻ tệp rồi thử lại.',
@@ -3891,7 +3899,8 @@ export const vi = {
     profile: 'Hồ sơ năng lực PDF',
     factory: 'Ảnh nhà xưởng',
     remove: 'Bỏ tệp',
-    limit: 'Tối đa 10 tệp mỗi nhóm, 15 MB/tệp. Kiểm tra định dạng tệp.',
+    limit:
+      'Tối đa 10 tệp mỗi nhóm. Hồ sơ PDF tối đa 25 MB/tệp. Ảnh nhà xưởng JPG, PNG, WebP tối đa 15 MB/tệp.',
     required: 'Hãy điền các mục bắt buộc của hồ sơ doanh nghiệp.',
   },
   cnFulfillment: {

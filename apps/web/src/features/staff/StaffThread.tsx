@@ -162,12 +162,21 @@ function IssueActions({
             }
             onClick={() => action.mutate('correct')}
           >
-            {t('thread.correct')}
+            {t('thread.correct')} · {issue.code}
           </button>
         </div>
       )}
+      {!issue.corrected && !baseRevision && <p role="alert">{t('thread.noBase')}</p>}
       {action.error && (
-        <p role="alert">{t(action.variables === 'correct' ? 'thread.notSent' : 'thread.failed')}</p>
+        <p role="alert">
+          {t(
+            action.error instanceof ApiClientError && action.error.code === 'SUPPLEMENT_UNCHANGED'
+              ? 'thread.unchanged'
+              : action.variables === 'correct'
+                ? 'thread.notSent'
+                : 'thread.failed',
+          )}
+        </p>
       )}
     </fieldset>
   );
@@ -363,7 +372,7 @@ export function StaffThread({
     const el = document.getElementById('msg-' + id);
     if (el) {
       el.focus();
-      el.scrollIntoView?.({ block: 'center' });
+      (el.querySelector('fieldset') ?? el).scrollIntoView?.({ block: 'center' });
       moved.current = location.key;
     }
   }, [active, data, target, location.key]);
