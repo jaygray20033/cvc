@@ -3899,6 +3899,7 @@ export const en: TranslationShape = {
     searched: 'Channels searched',
   },
   cnCompany: {
+    internalFiles: 'Supplier documents · Internal only',
     title: 'Company profile',
     type: 'Business type',
     MANUFACTURER: 'Manufacturer',

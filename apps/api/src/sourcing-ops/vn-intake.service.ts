@@ -1362,6 +1362,7 @@ export class VnIntakeService {
           updatedAfterPublication: context?.updatedAfterPublication,
           sentToBuyer: !!context?.published || q.optionProposals.length > 0,
           supplierKey: q.warehouseSupplierId,
+          companyFiles: q.companyFiles,
           handoffRevision: revisionInfo(revision),
           approval: context?.view ?? null,
           reviewFiles: context?.files ?? [],

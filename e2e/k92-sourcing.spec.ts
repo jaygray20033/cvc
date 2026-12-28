@@ -5,6 +5,7 @@ import { chromium, expect, type Locator, type Page, test } from '@playwright/tes
 import { createJourney } from '../apps/api/test/j71-fixture';
 import { makeUniquePngBuffer } from './helpers';
 import { acceptance, capturePair, checkWebBuild, guardChina } from './phase-k/acceptance';
+import { companyHandoff } from './phase-k/company-handoff';
 import { approve, client, endpoint, localK92 } from './phase-k/journey';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
@@ -20,6 +21,7 @@ type Detail = {
   };
 };
 const site = 'http://127.0.0.1:5192';
+const handoffOnly = process.env.RUN_F11 === '1';
 const mobile = process.env.K92_MOBILE === '1';
 const full = {
   hasClearProductAndCategory: true,
@@ -42,7 +44,10 @@ async function shot(area: Locator, label: string) {
 async function visit(page: Page, path: string) {
   await page.goto(site + '/app' + path, { waitUntil: 'domcontentloaded' });
 }
-test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async () => {
+const title = handoffOnly
+  ? 'F11 company files from CN draft to VN Sales'
+  : 'K9.2 buyer, assigned VN and CN, reassignment and successive boards';
+test(title, async () => {
   test.setTimeout(360000);
   await checkWebBuild();
   const qa = await createJourney(true);
@@ -75,7 +80,12 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
         if (!sessionStorage.getItem('cvc.session.refresh'))
           sessionStorage.setItem('cvc.session.refresh', refresh);
       }, auth.refreshToken);
-      return { page, api: client(context, auth.accessToken), id: user.id, token: auth.accessToken };
+      return {
+        page,
+        api: client(context, auth.accessToken),
+        id: user.id,
+        token: auth.accessToken,
+      };
     };
     const buyer = await login(qa.buyer),
       a = await login(qa.sales),
@@ -565,7 +575,7 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
       sourcingChannelsUsed: ['1688', 'ALIBABA', 'INTERNAL_DB'],
       cnResultNotes: 'QA 3500 K',
     };
-    const draft = { cards: [0, 1, 2, 3, 4].map(card), active: 'opt-1' };
+    const draft = { cards: (handoffOnly ? [0] : [0, 1, 2, 3, 4]).map(card), active: 'opt-1' };
     await cn.api(
       task + '/progress',
       { expectedVersion: (await taskRead()).version, ...channels, draft },
@@ -575,6 +585,11 @@ test('K9.2 buyer, assigned VN and CN, reassignment and successive boards', async
     const back = await login(qa.cn);
     const verifyReturn = await guardChina(back.page, site);
     await visit(back.page, task);
+    if (handoffOnly) {
+      await companyHandoff(back.page, vn.page, cn.api, path);
+      verifyReturn();
+      return;
+    }
     expect(
       (await back.api<{ task: { draft: { cards: unknown[] } } }>(task)).task.draft.cards,
     ).toHaveLength(5);

@@ -170,6 +170,16 @@ describeSourcingDb('K5.1 company details', () => {
       const detail = async () => (await f.api.get(path).set(f.cn.auth).expect(200)).body;
       expect((await detail()).quotes[0].companyFiles).toEqual(files);
       const url = path + '/media/' + files[2].id;
+      const proposals = '/api/v1/staff/vn-intake/' + id + '/proposal-candidates';
+      const candidates = async () => (await f.api.get(proposals).set(f.vn.auth).expect(200)).body;
+      expect((await candidates())[0].companyFiles).toEqual(files);
+      await f.api.get(url).set(f.vn.auth).expect(200);
+      await f.api.get(proposals).set(f.buyer.auth).expect(403);
+      await f.prisma.warehouseAccess.create({
+        data: { userId: f.vn.id, contacts: false, costs: true, exportExcel: false },
+      });
+      expect((await candidates())[0].companyFiles).toBeNull();
+      await f.api.get(url).set(f.vn.auth).expect(403);
       await f.api.get(url).set(f.cn.auth).expect(200);
       await f.api.get(url).set(f.buyer.auth).expect(403);
       await f.prisma.warehouseAccess.create({

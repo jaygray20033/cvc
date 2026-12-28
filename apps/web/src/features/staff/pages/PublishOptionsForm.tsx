@@ -1,4 +1,4 @@
-﻿import type { CnManualReview } from '@cvc/shared';
+﻿import type { CnCompanyFile, CnManualReview } from '@cvc/shared';
 import type { CnFulfillment } from '@cvc/shared';
 import { type CnPreliminaryPayment } from '@cvc/shared';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,6 +8,7 @@ import { useLocation } from 'react-router-dom';
 
 import { AsyncStateView, Button, Card, CardHeader, Notice, useToast } from '@/components/ui';
 import type { PublishedSourcingOption } from '@/features/buyer/api';
+import { FilePreview } from '@/features/shared/FilePreview';
 import { ApiClientError, apiDownloadBlob, apiRequest } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 
@@ -34,6 +35,7 @@ export interface Candidate {
   approval?: Approval | null;
   reviewFiles?: Material[];
   supplierKey?: string;
+  companyFiles?: CnCompanyFile[] | null;
   sentToBuyer?: boolean;
   updatedAfterPublication?: boolean;
   updateReview?: UpdateReview;
@@ -101,6 +103,20 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
     queryFn: ({ signal }) => apiRequest<Candidate[]>(base + '/proposal-candidates', { signal }),
   });
   const readOnly = hasPublication && !candidates.data?.some((q) => !q.sentToBuyer);
+  const downloadCompany = useMutation({
+    mutationFn: async ({ endpoint, name }: { endpoint: string; name: string }) => {
+      const { url } = await apiRequest<{ url: string }>(endpoint);
+      const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+      if (!response.ok) throw new Error();
+      const href = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = name;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 60000);
+    },
+    onError: () => pushToast(t('reviewFiles.unavailable'), 'error'),
+  });
   const downloadQuote = useMutation({
     mutationFn: async (path: string) => {
       const { url, mime } = await apiRequest<{ url: string; mime: string }>(base + path);
@@ -303,6 +319,40 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                 {q.comparison?.preview.name} · {q.quantity} {q.unit} · MOQ {q.moq} · {q.incoterms}
               </label>
               <div hidden={active !== q.id} id={'offer-' + q.id} className="min-w-0 space-y-3">
+                {active === q.id && q.supplierKey && !!q.companyFiles?.length && (
+                  <section
+                    data-testid="vn-company-files"
+                    className="rounded border border-line p-3"
+                  >
+                    <h3 className="font-semibold">{t('cnCompany.internalFiles')}</h3>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {q.companyFiles.map(({ id, group, name }) => {
+                        const endpoint =
+                          '/api/v1/staff/sourcing-warehouse/suppliers/' +
+                          encodeURIComponent(q.supplierKey!) +
+                          '/media/' +
+                          encodeURIComponent(id);
+                        return (
+                          <div key={group + id} className="min-w-0 [overflow-wrap:anywhere]">
+                            <FilePreview
+                              endpoint={endpoint}
+                              label={t('cnCompany.' + group) + ' · ' + name}
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={downloadCompany.isPending}
+                              onClick={() => downloadCompany.mutate({ endpoint, name })}
+                            >
+                              {t('common.download')} · {name}
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
                 <VnOfferComparison detail={detail} q={q}>
                   {q.handoffRevision && (
                     <HandoffRevision
