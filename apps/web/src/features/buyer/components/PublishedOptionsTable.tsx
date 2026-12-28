@@ -25,6 +25,7 @@ function ProposalFile({
 }) {
   return (
     <FilePreview
+      downloadable
       label={label}
       endpoint={`/api/v1/sourcing-requests/${encodeURIComponent(requestId)}/proposals/${encodeURIComponent(optionId)}/files/${encodeURIComponent(fileId)}`}
     />

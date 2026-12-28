@@ -3899,6 +3899,7 @@ export const en: TranslationShape = {
     searched: 'Channels searched',
   },
   cnCompany: {
+    stage: 'Review for buyer sharing',
     internalFiles: 'Supplier documents · Internal only',
     title: 'Company profile',
     type: 'Business type',

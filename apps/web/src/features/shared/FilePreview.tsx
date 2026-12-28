@@ -11,11 +11,13 @@ export function FilePreview({
   endpoint,
   review,
   onInspection,
+  downloadable = false,
   expandMedia = false,
 }: {
   label: string;
   endpoint: string;
   onInspection?: (value: string | undefined) => void;
+  downloadable?: boolean;
   expandMedia?: boolean;
   review?: {
     onDecision?: (version: { previous: string; current: string }) => void;
@@ -120,7 +122,9 @@ export function FilePreview({
     ? { ...file.data!, url: preview?.ticket === ticket ? preview.url : '#' }
     : file.data;
   const open = async (
-    event: MouseEvent<HTMLAnchorElement> | React.SyntheticEvent<HTMLVideoElement>,
+    event:
+      MouseEvent<HTMLAnchorElement | HTMLButtonElement> | React.SyntheticEvent<HTMLVideoElement>,
+    download = false,
   ) => {
     if (!ticket) {
       if (file.data && Date.now() - file.dataUpdatedAt >= (file.data.expiresIn - 10) * 1000) {
@@ -156,7 +160,9 @@ export function FilePreview({
       link.href = url;
       link.rel = 'noopener noreferrer';
       link.target = '_blank';
-      if (!/^(image\/|video\/|application\/pdf$)/.test(current.mime)) link.download = label;
+      if (download)
+        link.download = label.replace(/[^\p{L}\d -]/gu, '_') + '.' + current.mime.split('/')[1];
+      else if (!/^(image\/|video\/|application\/pdf$)/.test(current.mime)) link.download = label;
       link.click();
       if (review || onInspection) setProof(receipt);
       setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -225,6 +231,16 @@ export function FilePreview({
           >
             {t('reviewFiles.open')}
           </a>
+          {ticket && downloadable && (
+            <button
+              type="button"
+              disabled={opening}
+              className="ml-3 font-semibold text-teal underline disabled:opacity-50"
+              onClick={(event) => void open(event, true)}
+            >
+              {t('common.download')}
+            </button>
+          )}
         </>
       )}
       {large && (

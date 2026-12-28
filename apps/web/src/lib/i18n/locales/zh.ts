@@ -3693,6 +3693,7 @@ export const zh: TranslationShape = {
     searched: '已查渠道',
   },
   cnCompany: {
+    stage: '提交客户分享审核',
     internalFiles: '供应商资料 · 仅供内部使用',
     title: '企业资料',
     type: '供应商类型',

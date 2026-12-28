@@ -21,7 +21,8 @@ type Detail = {
   };
 };
 const site = 'http://127.0.0.1:5192';
-const handoffOnly = process.env.RUN_F11 === '1';
+const shareCompany = process.env.RUN_F12 === '1';
+const handoffOnly = shareCompany || process.env.RUN_F11 === '1';
 const mobile = process.env.K92_MOBILE === '1';
 const full = {
   hasClearProductAndCategory: true,
@@ -44,9 +45,11 @@ async function shot(area: Locator, label: string) {
 async function visit(page: Page, path: string) {
   await page.goto(site + '/app' + path, { waitUntil: 'domcontentloaded' });
 }
-const title = handoffOnly
-  ? 'F11 company files from CN draft to VN Sales'
-  : 'K9.2 buyer, assigned VN and CN, reassignment and successive boards';
+const title = shareCompany
+  ? 'F12 review, publish and download supplier documents'
+  : handoffOnly
+    ? 'F11 company files from CN draft to VN Sales'
+    : 'K9.2 buyer, assigned VN and CN, reassignment and successive boards';
 test(title, async () => {
   test.setTimeout(360000);
   await checkWebBuild();
@@ -586,7 +589,7 @@ test(title, async () => {
     const verifyReturn = await guardChina(back.page, site);
     await visit(back.page, task);
     if (handoffOnly) {
-      await companyHandoff(back.page, vn.page, cn.api, path);
+      await companyHandoff(back.page, vn.page, cn.api, path, shareCompany ? buyer.page : undefined);
       verifyReturn();
       return;
     }

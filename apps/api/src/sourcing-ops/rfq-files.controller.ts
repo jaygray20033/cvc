@@ -21,9 +21,11 @@ import { z } from 'zod';
 import { type AccessPayload, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { S3Service } from '../common/storage/s3.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ActiveSourcingGuard } from './active-sourcing.guard';
 import { buyerMaterial, materialDecision } from './buyer-materials';
+import { companyFilesSchema } from './cn-company';
 import { CnSourcingService } from './cn-sourcing.service';
 import { attachment, RfqAccessService, type Variant } from './rfq-access.service';
 import { assertRfqFile, contactFile, decide, reviewRevision } from './rfq-file-review';
@@ -54,10 +56,125 @@ const revoke = z
 export class RfqFilesController {
   constructor(
     private db: PrismaService,
+    private storage: S3Service,
     private access: RfqAccessService,
     private vn: VnIntakeService,
     private cn: CnSourcingService,
   ) {}
+  @Post('vn-intake/:requestId/quotes/:quoteId/materials/:fileId/prepare-company')
+  @HttpCode(200)
+  prepareCompany(
+    @CurrentUser() user: AccessPayload,
+    @Param('requestId') requestId: string,
+    @Param('quoteId') quoteId: string,
+    @Param('fileId') fileId: string,
+  ) {
+    return this.db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM sourcing_intake_sheets WHERE requestId=${requestId} FOR UPDATE`;
+        await this.vn.authorizeTechnicalReview(user, requestId, tx);
+        const rights = await warehouseRights(tx, user);
+        if (!rights.costs || !rights.contacts) throw new ForbiddenException();
+        const source = await tx.sourcingRevision.findFirst({
+          where: {
+            requestId,
+            quoteId,
+            kind: 'CN_HANDOFF',
+            successors: { none: {} },
+            quote: { rfqId: requestId, optionProposals: { none: { publishedAt: { not: null } } } },
+          },
+          select: { id: true, quote: { select: { companyFiles: true, quotedByUserId: true } } },
+        });
+        if (!source?.quote) throw new NotFoundException();
+        const files = companyFilesSchema.safeParse(source.quote.companyFiles);
+        const item = files.success && files.data.find((f) => f.id === fileId);
+        if (!item || (item.group !== 'factory' && item.group !== 'profile'))
+          throw new NotFoundException();
+        const original = await tx.fileObject.findUnique({ where: { id: fileId } });
+        if (
+          !original ||
+          original.bucket !== this.storage.privateBucket ||
+          original.ownerId !== source.quote.quotedByUserId ||
+          !['cn_company', 'general'].includes(original.purpose ?? '') ||
+          original.detectedMime !== original.declaredMime ||
+          !(item.group === 'profile'
+            ? original.declaredMime === 'application/pdf'
+            : /^image\/(jpeg|png|webp)$/.test(original.declaredMime))
+        )
+          throw new ForbiddenException();
+        assertRfqFile({ ...original, purpose: 'general' }, 'BUYER');
+        // A document reused as private evidence can never be staged for publication.
+        if (
+          (await tx.warehouseSupplier.findFirst({
+            where: { OR: [{ businessCardFileId: fileId }, { businessLicenseFileId: fileId }] },
+            select: { id: true },
+          })) ||
+          (await tx.warehouseQuoteHistory.findFirst({
+            where: {
+              OR: [
+                { quoteAttachmentFileIds: { array_contains: [fileId] } },
+                ...['license', 'card'].map((group) => ({
+                  companyFiles: { array_contains: [{ id: fileId, group }] },
+                })),
+              ],
+            },
+            select: { id: true },
+          }))
+        )
+          throw new ForbiddenException();
+        const key =
+          'files/company-review/' +
+          source.id +
+          '/' +
+          original.id +
+          '/' +
+          original.updatedAt.getTime();
+        const prior = await tx.fileObject.findFirst({
+          where: {
+            bucket: original.bucket,
+            s3Key: key,
+            flowRevisions: { some: { revisionId: source.id, purpose: 'MATERIAL' } },
+          },
+          select: { id: true },
+        });
+        if (prior) return prior;
+        const { bucket, declaredMime, detectedMime, sizeBytes, scanAt, sha256, width, height } =
+          original;
+        const pending = await tx.fileObject.create({
+          data: {
+            ownerType: 'user',
+            ownerId: user.sub,
+            bucket,
+            s3Key: key,
+            declaredMime,
+            detectedMime,
+            sizeBytes,
+            scanAt,
+            sha256,
+            width,
+            height,
+            purpose: 'general',
+            isPublic: false,
+            status: 'READY',
+            scanStatus: 'CLEAN',
+            sseAlgorithm: this.storage.sseEnabled ? 'AES256' : null,
+          },
+          select: { id: true },
+        });
+        await buyerMaterial(tx, requestId, quoteId, pending.id, user.sub);
+        await this.storage.copyPrivate(original.s3Key, key);
+        await decide(
+          tx,
+          { requestId, revisionId: source.id, fileId: pending.id, target: 'BUYER' },
+          'MATERIAL',
+          'PENDING',
+          user.sub,
+        );
+        return pending;
+      },
+      { timeout: 30000 },
+    );
+  }
   @Get('vn-intake/:requestId/quotes/:quoteId/materials/:fileId/download')
   material(
     @CurrentUser() user: AccessPayload,

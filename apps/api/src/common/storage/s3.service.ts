@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -192,6 +193,17 @@ export class S3Service implements OnModuleInit {
   }
 
   // Server-side upload (thumbnails, responsive avif/webp variants, backup restores).
+  async copyPrivate(source: string, key: string): Promise<void> {
+    await this.client.send(
+      new CopyObjectCommand({
+        Bucket: this.privateBucket,
+        Key: key,
+        CopySource: this.privateBucket + '/' + source.split('/').map(encodeURIComponent).join('/'),
+        ...(this.sseDefault ? { ServerSideEncryption: 'AES256' } : {}),
+      }),
+    );
+  }
+
   async uploadObject(
     bucket: string,
     key: string,

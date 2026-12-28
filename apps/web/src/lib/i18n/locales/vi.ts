@@ -3886,6 +3886,7 @@ export const vi = {
     searched: 'Kênh đã tra',
   },
   cnCompany: {
+    stage: 'Đưa vào duyệt gửi khách',
     internalFiles: 'Hồ sơ nhà cung cấp · Chỉ dùng nội bộ',
     title: 'Hồ sơ doanh nghiệp',
     type: 'Loại hình',

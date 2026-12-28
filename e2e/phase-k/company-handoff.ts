@@ -18,6 +18,7 @@ export async function companyHandoff(
   sales: Page,
   api: ReturnType<typeof client>,
   path: string,
+  buyer?: Page,
 ) {
   const sharp = createRequire(resolve('apps/api/package.json'))('sharp') as (path: string) => {
     ensureAlpha(): { raw(): { toBuffer(): Promise<Buffer> } };
@@ -77,6 +78,85 @@ export async function companyHandoff(
   await expect
     .poll(() => panel.locator('img').evaluate((el) => (el as HTMLImageElement).naturalWidth))
     .toBe(2200);
+  if (buyer) {
+    const button = (name: string) => sales.getByRole('button', { name, exact: true });
+    const pending = sales.locator('[id^="review-material-"]');
+    await pending.first().getByRole('button', { name: 'Giữ nội bộ' }).click();
+    await expect(pending.first().getByRole('button', { name: 'Giữ nội bộ' })).toHaveCount(0);
+    for (const group of ['factory', 'profile']) {
+      const result = sales.waitForResponse((r) => r.url().endsWith('/prepare-company'));
+      await panel.getByTestId('stage-' + group).click();
+      const staged = await result;
+      expect(staged.status()).toBe(200);
+      const card = sales.locator('#review-material-' + (await staged.json()).id);
+      const checks = card.getByRole('checkbox');
+      const share = card.getByRole('button', { name: 'Chia sẻ với khách' });
+      await expect(checks.first()).toBeDisabled();
+      await card.getByText('Mở tệp gốc').click();
+      if (group === 'factory') await sales.getByRole('dialog').getByRole('button').last().click();
+      await expect(checks.first()).toBeEnabled({ timeout: 90000 });
+      await expect(checks).toHaveCount(5);
+      for (let i = 0; i < 5; i++) {
+        await expect(share).toBeDisabled();
+        await checks.nth(i).check();
+      }
+      await share.click();
+      await expect(card.getByText(/Đã duyệt gửi khách/)).toBeVisible();
+    }
+    const price = sales.getByTestId('sales-price').filter({ visible: true });
+    for (const [key, value] of Object.entries({
+      priceCny: '5',
+      exchangeRate: '3980',
+      deliveryConditions: 'Giao tại cảng',
+      paymentTerms: 'Thanh toán khi nhận hàng',
+    })) {
+      await price.locator('[data-testid$="-' + key + '"]').fill(value);
+    }
+    const checks = sales
+      .locator('legend')
+      .filter({ hasText: 'Duyệt phương án' })
+      .locator('..')
+      .getByRole('checkbox');
+    await expect(checks).toHaveCount(4);
+    for (const box of await checks.all()) await box.check();
+    await button('Duyệt phương án').click();
+    await button('Duyệt hồ sơ và bảng phương án').click();
+    await button('Gửi bảng phương án cho khách hàng').click();
+    const rfq = path.split('/').at(-1);
+    await expect(button('Gửi bảng phương án cho khách hàng')).toHaveCount(0);
+    await buyer.goto('http://127.0.0.1:5192/app/buyer/rfqs/' + rfq, {
+      waitUntil: 'domcontentloaded',
+    });
+    const figures = buyer.locator('table figure').filter({ visible: true });
+    await expect(figures).toHaveCount(2);
+    for (const name of ['factory-efc6.png', 'profile.pdf']) {
+      const picture = name.endsWith('png');
+      const figure = picture
+        ? figures.filter({ has: buyer.locator('img') })
+        : figures.filter({ hasNot: buyer.locator('img') });
+      if (picture)
+        await expect
+          .poll(() => figure.locator('img').evaluate((el) => (el as HTMLImageElement).naturalWidth))
+          .toBe(2200);
+      const download = buyer.waitForEvent('download', { timeout: 90000 });
+      await figure.getByRole('button', { name: 'Tải xuống' }).click();
+      const target = test.info().outputPath('buyer-' + name);
+      await (await download).saveAs(target);
+      const fingerprint = picture ? pixels : digest;
+      expect(await fingerprint(target)).toBe(await fingerprint('/tmp/' + name));
+      const response = buyer.waitForResponse(
+        (r) =>
+          r.url().includes('/staff/rfq-content/') &&
+          r.headers()['content-type']?.startsWith(picture ? 'image/' : 'application/pdf'),
+        { timeout: 60000 },
+      );
+      await figure.getByText('Mở tệp gốc').click();
+      const res = await response;
+      expect(res.status()).toBe(200);
+      expect(await res.finished()).toBeNull();
+    }
+    return;
+  }
   for (const name of ['factory-efc6.png', 'profile.pdf']) {
     const pending = sales.waitForEvent('download', { timeout: 90000 });
     await panel.getByRole('button', { name: new RegExp(name) }).click();

@@ -175,9 +175,47 @@ describeSourcingDb('K5.1 company details', () => {
       expect((await candidates())[0].companyFiles).toEqual(files);
       await f.api.get(url).set(f.vn.auth).expect(200);
       await f.api.get(proposals).set(f.buyer.auth).expect(403);
+      const stage = (index: number) =>
+        f.api.post(
+          '/api/v1/staff/vn-intake/' +
+            id +
+            '/quotes/' +
+            q.id +
+            '/materials/' +
+            files[index].id +
+            '/prepare-company',
+        );
+      for (const index of [0, 1]) await stage(index).set(f.vn.auth).expect(404);
+      await stage(2).set(f.buyer.auth).expect(403);
+      if (process.env.RUN_COMPANY_STORAGE === '1') {
+        const copy = (await stage(2).set(f.vn.auth).expect(200)).body;
+        expect(copy.id).not.toBe(files[2].id);
+        expect((await stage(2).set(f.vn.auth).expect(200)).body).toEqual(copy);
+        expect((await candidates())[0].reviewFiles).toContainEqual(
+          expect.objectContaining({ id: copy.id, decision: 'PENDING' }),
+        );
+        await f.api
+          .post(
+            '/api/v1/staff/vn-intake/' +
+              id +
+              '/quotes/' +
+              q.id +
+              '/materials/' +
+              copy.id +
+              '/review',
+          )
+          .set(f.vn.auth)
+          .send({
+            sequence: 1,
+            decision: 'SHARED',
+            checks: { contact: true, cost: true, source: true, identity: true, internal: true },
+          })
+          .expect(403);
+      }
       await f.prisma.warehouseAccess.create({
         data: { userId: f.vn.id, contacts: false, costs: true, exportExcel: false },
       });
+      await stage(3).set(f.vn.auth).expect(403);
       expect((await candidates())[0].companyFiles).toBeNull();
       await f.api.get(url).set(f.vn.auth).expect(403);
       await f.api.get(url).set(f.cn.auth).expect(200);

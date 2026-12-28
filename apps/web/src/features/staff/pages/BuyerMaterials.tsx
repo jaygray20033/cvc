@@ -116,7 +116,7 @@ function Review({
   const [proof, setProof] = useState<string>();
   const [checks, setChecks] = useState<Record<string, boolean>>({});
   return (
-    <div className="space-y-2 rounded-md border border-line p-3">
+    <div id={'review-material-' + file.id} className="space-y-2 rounded-md border border-line p-3">
       {changed && (
         <strong className="text-teal">
           {t('cnRevision.changedFile')} · {label}

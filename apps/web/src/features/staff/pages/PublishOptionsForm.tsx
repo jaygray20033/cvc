@@ -103,6 +103,26 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
     queryFn: ({ signal }) => apiRequest<Candidate[]>(base + '/proposal-candidates', { signal }),
   });
   const readOnly = hasPublication && !candidates.data?.some((q) => !q.sentToBuyer);
+  const prepareCompany = useMutation({
+    mutationKey: ['buyer-material'],
+    mutationFn: async ({ quote, file }: { quote: string; file: string }) =>
+      apiRequest<{ id: string }>(
+        base +
+          '/quotes/' +
+          encodeURIComponent(quote) +
+          '/materials/' +
+          encodeURIComponent(file) +
+          '/prepare-company',
+        { method: 'POST' },
+      ),
+    onSuccess: async ({ id }) => {
+      await candidates.refetch();
+      window.requestAnimationFrame(() =>
+        document.getElementById('review-material-' + id)?.scrollIntoView({ block: 'center' }),
+      );
+    },
+    onError: () => pushToast(t('reviewFiles.decisionFailed'), 'error'),
+  });
   const downloadCompany = useMutation({
     mutationFn: async ({ endpoint, name }: { endpoint: string; name: string }) => {
       const { url } = await apiRequest<{ url: string }>(endpoint);
@@ -347,6 +367,20 @@ export function PublishOptionsForm({ detail }: { detail: VnIntakeDetailResponse 
                             >
                               {t('common.download')} · {name}
                             </Button>
+                            {!readOnly &&
+                              !q.sentToBuyer &&
+                              q.handoffRevision &&
+                              (group === 'factory' || group === 'profile') && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={saving || prepareCompany.isPending}
+                                  data-testid={'stage-' + group}
+                                  onClick={() => prepareCompany.mutate({ quote: q.id, file: id })}
+                                >
+                                  {t('cnCompany.stage')}
+                                </Button>
+                              )}
                           </div>
                         );
                       })}
