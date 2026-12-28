@@ -5,7 +5,7 @@ import { chromium, expect, type Locator, type Page, test } from '@playwright/tes
 import { createJourney } from '../apps/api/test/j71-fixture';
 import { makeUniquePngBuffer } from './helpers';
 import { acceptance, capturePair, checkWebBuild, guardChina } from './phase-k/acceptance';
-import { companyHandoff } from './phase-k/company-handoff';
+import { companyHandoff, concurrentDownloads } from './phase-k/company-handoff';
 import { approve, client, endpoint, localK92 } from './phase-k/journey';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
@@ -23,7 +23,7 @@ type Detail = {
 const site = 'http://127.0.0.1:5192';
 const shareCompany = process.env.RUN_F12 === '1';
 const handoffOnly = shareCompany || process.env.RUN_F11 === '1';
-const mobile = process.env.K92_MOBILE === '1';
+const concurrent = shareCompany && process.env.RUN_F14 === '1';
 const full = {
   hasClearProductAndCategory: true,
   hasSufficientSpecsOrSample: true,
@@ -50,11 +50,27 @@ const title = shareCompany
   : handoffOnly
     ? 'F11 company files from CN draft to VN Sales'
     : 'K9.2 buyer, assigned VN and CN, reassignment and successive boards';
-test(title, async () => {
-  test.setTimeout(360000);
+test(concurrent ? 'F14 simultaneous desktop and mobile buyer downloads' : title, async () => {
+  test.setTimeout(concurrent ? 960000 : 360000);
   await checkWebBuild();
+  const buyers: Page[] = [];
+  const cleanup: (() => Promise<void>)[] = [];
+  try {
+    for (let i = 0; i < (concurrent ? 4 : 1); i++) {
+      await journey(concurrent ? i % 2 === 1 : process.env.K92_MOBILE === '1', buyers, cleanup);
+    }
+    if (concurrent) await concurrentDownloads(buyers);
+  } finally {
+    await Promise.all(cleanup.map((close) => close()));
+  }
+});
+
+async function journey(mobile: boolean, buyers: Page[], cleanup: (() => Promise<void>)[]) {
   const qa = await createJourney(true);
+  cleanup.push(qa.close);
   const browser = await chromium.connect(endpoint);
+  cleanup.push(() => browser.close());
+  let retained: Page | undefined;
   try {
     const login = async (user: typeof qa.buyer) => {
       const context = await browser.newContext({
@@ -589,7 +605,18 @@ test(title, async () => {
     const verifyReturn = await guardChina(back.page, site);
     await visit(back.page, task);
     if (handoffOnly) {
-      await companyHandoff(back.page, vn.page, cn.api, path, shareCompany ? buyer.page : undefined);
+      await companyHandoff(
+        back.page,
+        vn.page,
+        cn.api,
+        path,
+        shareCompany ? buyer.page : undefined,
+        concurrent,
+      );
+      if (concurrent) {
+        retained = buyer.page;
+        buyers.push(retained);
+      }
       verifyReturn();
       return;
     }
@@ -1074,7 +1101,8 @@ test(title, async () => {
       }
     }
   } finally {
-    await browser.close();
-    await qa.close();
+    if (retained) {
+      for (const ctx of browser.contexts()) if (ctx !== retained.context()) await ctx.close();
+    }
   }
-});
+}

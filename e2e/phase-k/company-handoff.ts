@@ -12,6 +12,14 @@ async function digest(path: string) {
   for await (const chunk of createReadStream(path)) hash.update(chunk);
   return hash.digest('hex');
 }
+async function pixels(file: string) {
+  const sharp = createRequire(resolve('apps/api/package.json'))('sharp') as (path: string) => {
+    ensureAlpha(): { raw(): { toBuffer(): Promise<Buffer> } };
+  };
+  return createHash('sha256')
+    .update(await sharp(file).ensureAlpha().raw().toBuffer())
+    .digest('hex');
+}
 // Isolated K9.2 fixture only. Keep the source files outside Git.
 export async function companyHandoff(
   page: Page,
@@ -19,14 +27,8 @@ export async function companyHandoff(
   api: ReturnType<typeof client>,
   path: string,
   buyer?: Page,
+  concurrent = false,
 ) {
-  const sharp = createRequire(resolve('apps/api/package.json'))('sharp') as (path: string) => {
-    ensureAlpha(): { raw(): { toBuffer(): Promise<Buffer> } };
-  };
-  const pixels = async (file: string) =>
-    createHash('sha256')
-      .update(await sharp(file).ensureAlpha().raw().toBuffer())
-      .digest('hex');
   expect(statSync('/tmp/profile.pdf').size).toBe(150 * 1024 * 1024);
   const cardUI = page.getByTestId('cn-supplier-option-card-1');
   await expect(cardUI).toBeVisible();
@@ -129,6 +131,7 @@ export async function companyHandoff(
     });
     const figures = buyer.locator('table figure').filter({ visible: true });
     await expect(figures).toHaveCount(2);
+    if (concurrent) return;
     const issued: { ticket: string; endpoint: string; auth: string; index: number }[] = [];
     for (const name of ['factory-efc6.png', 'profile.pdf']) {
       const picture = name.endsWith('png');
@@ -159,7 +162,7 @@ export async function companyHandoff(
       expect(res.status()).toBe(200);
       expect(await res.finished()).toBeNull();
       const index = await figure.evaluate(
-        (el) => Array.from(el.closest('td')!.querySelectorAll('figure')).indexOf(el) + 1,
+        (el) => Array.from(el.closest('td')!.querySelectorAll<Element>('figure')).indexOf(el) + 1,
       );
       issued.push({
         ticket: res.url(),
@@ -245,14 +248,60 @@ export async function companyHandoff(
 
   const pdfLink = panel.locator('figure').filter({ hasText: 'profile.pdf' }).locator('a');
   await expect(pdfLink).toBeVisible();
-  const preview = sales
-    .context()
-    .waitForEvent(
-      'response',
-      (r) =>
-        r.url().startsWith('http://k92-s3:') && r.headers()['content-type'] === 'application/pdf',
-      { timeout: 25000 },
-    );
+  const preview = sales.context().waitForEvent('response', {
+    predicate: (r) =>
+      r.url().startsWith('http://k92-s3:') && r.headers()['content-type'] === 'application/pdf',
+    timeout: 25000,
+  });
   await pdfLink.click();
   expect([200, 206]).toContain((await preview).status());
+}
+
+export async function concurrentDownloads(buyers: Page[]) {
+  expect(buyers).toHaveLength(4);
+  const errors: number[] = [];
+  for (const page of buyers)
+    page.on('response', (r) => {
+      if (r.status() >= 400 && r.url().includes('/api/')) errors.push(r.status());
+    });
+  for (const round of ['image', 'mixed', 'pdf', 'pdf']) {
+    const started = Date.now();
+    const times: number[] = [];
+    const files = await Promise.all(
+      buyers.map(async (page, i) => {
+        const name =
+          round === 'image' || (round === 'mixed' && i % 3 === 0)
+            ? 'factory-efc6.png'
+            : 'profile.pdf';
+        const figures = page.locator('table figure').filter({ visible: true });
+        const figure = name.endsWith('png')
+          ? figures.filter({ has: page.locator('img') })
+          : figures.filter({ hasNot: page.locator('img') });
+        const [download, response] = await Promise.all([
+          page.waitForEvent('download', { timeout: 90000 }),
+          page.waitForResponse(
+            (r) =>
+              r.url().includes('/staff/rfq-content/') &&
+              r
+                .headers()
+                ['content-type']?.startsWith(name.endsWith('png') ? 'image/' : 'application/pdf'),
+            { timeout: 90000 },
+          ),
+          figure.getByRole('button', { name: 'Tải xuống' }).click(),
+        ]);
+        expect(response.status()).toBe(200);
+        expect(await download.failure()).toBeNull();
+        times[i] = Date.now() - started;
+        const path = test.info().outputPath('f14-' + started + '-' + i + '-' + name);
+        await download.saveAs(path);
+        return { path, name };
+      }),
+    );
+    process.stdout.write(round + ' desktop/mobile/desktop/mobile ms ' + times.join(',') + '\n');
+    for (const { path, name } of files) {
+      const fingerprint = name.endsWith('png') ? pixels : digest;
+      expect(await fingerprint(path)).toBe(await fingerprint('/tmp/' + name));
+    }
+    expect(errors).toEqual([]);
+  }
 }
