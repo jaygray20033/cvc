@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 
 import {
@@ -216,6 +217,19 @@ export class S3Service implements OnModuleInit {
     const result = await this.client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     if (!(result.Body instanceof Readable)) throw new Error('Missing object stream');
     return result.Body;
+  }
+
+  async hashStoredObject(bucket: string, key: string, expected: number) {
+    const stream = await this.getObjectStream(bucket, key);
+    const hash = createHash('sha256');
+    let count = 0;
+    for await (const chunk of stream) {
+      count += chunk.length;
+      if (count > expected) throw new Error('Object length changed');
+      hash.update(chunk);
+    }
+    if (count !== expected) throw new Error('Incomplete object');
+    return hash.digest('hex');
   }
 
   async getObjectBuffer(bucket: string, key: string): Promise<Buffer> {

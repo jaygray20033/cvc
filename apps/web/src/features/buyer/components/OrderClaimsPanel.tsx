@@ -449,7 +449,6 @@ export function OrderClaimsPanel({ orderId }: { orderId: string }) {
         <FileUpload
           label={t('buyer.claims.evidenceLabel')}
           accept="image/jpeg,image/png,image/webp,application/pdf,video/mp4,video/webm"
-          maxSizeBytes={25 * 1024 * 1024}
           progress={uploadProgress}
           onSelectFile={(file) => void handleUploadEvidence(file)}
         />

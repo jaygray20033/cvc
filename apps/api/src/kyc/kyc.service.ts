@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { uploadLimitBytes } from '@cvc/shared';
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { KycStatus } from '@prisma/client';
@@ -9,12 +10,7 @@ import type { AccessPayload } from '../common/decorators/current-user.decorator'
 import { ErrorCode } from '../common/errors/error-codes';
 import { assertOwned } from '../common/policies/ownership';
 import { S3Service } from '../common/storage/s3.service';
-import {
-  decryptCccdNumber,
-  encryptCccdNumber,
-  hashCccdNumber,
-  hashImageBytes,
-} from '../common/utils/validators';
+import { decryptCccdNumber, encryptCccdNumber, hashCccdNumber } from '../common/utils/validators';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
@@ -96,7 +92,7 @@ export class KycService {
     }
 
     // Object must actually exist in S3 (client finished the PUT).
-    const exists = await this.s3.exists(document.bucket, document.s3Key);
+    const { exists, contentLength } = await this.s3.headObject(document.bucket, document.s3Key);
     if (!exists) {
       throw new BadRequestException({
         code: ErrorCode.BadRequest,
@@ -104,13 +100,21 @@ export class KycService {
       });
     }
 
+    if (contentLength <= 0 || contentLength > uploadLimitBytes(document.mime))
+      throw new BadRequestException({
+        code: 'FILE_TOO_LARGE',
+        message: 'Tệp KYC phải có nội dung và không vượt quá 25 MB/ảnh hoặc 150 MB/PDF.',
+      });
     // Hash the stored bytes (P2.14) and flag a duplicate image reused by a
     // different account.
-    const bytes = await this.s3.getObjectBuffer(document.bucket, document.s3Key);
-    const imageHash = hashImageBytes(bytes);
+    const imageHash = await this.s3.hashStoredObject(
+      document.bucket,
+      document.s3Key,
+      contentLength,
+    );
     await this.prisma.kycDocument.update({
       where: { id: document.id },
-      data: { uploadStatus: 'READY', imageHash },
+      data: { uploadStatus: 'READY', imageHash, sizeBytes: contentLength },
     });
     await this.addEvent(
       document.submissionId,

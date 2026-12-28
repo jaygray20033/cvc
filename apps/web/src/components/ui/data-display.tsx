@@ -1,3 +1,4 @@
+import { uploadLimitBytes } from '@cvc/shared';
 import {
   type ChangeEvent,
   type DragEvent,
@@ -300,7 +301,7 @@ export interface FileUploadProps {
 export function FileUpload({
   label,
   accept = 'image/jpeg,image/png,image/webp,application/pdf',
-  maxSizeBytes = 5 * 1024 * 1024,
+  maxSizeBytes = 150 * 1024 * 1024,
   capture,
   progress = null,
   disabled = false,
@@ -320,8 +321,9 @@ export function FileUpload({
       setError(`MIME (${file.type || 'unknown'})`);
       return;
     }
-    if (file.size > maxSizeBytes) {
-      setError(`> ${Math.round(maxSizeBytes / (1024 * 1024))}MB`);
+    const limit = Math.min(maxSizeBytes, uploadLimitBytes(file.type));
+    if (file.size > limit) {
+      setError(`> ${Math.round(limit / (1024 * 1024))}MB`);
       return;
     }
     setFileName(file.name);

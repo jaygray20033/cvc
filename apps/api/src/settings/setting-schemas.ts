@@ -16,13 +16,13 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     description: 'SLA duyệt KYC (giờ) hiển thị cho người dùng và cron sweep.',
   },
   'files.maxImageMb': {
-    schema: z.number().int().min(1).max(100),
-    defaultValue: 5,
+    schema: z.number().int().min(1).max(25),
+    defaultValue: 25,
     description: 'Dung lượng tối đa (MB) cho tệp ảnh.',
   },
   'files.maxPdfMb': {
-    schema: z.number().int().min(1).max(100),
-    defaultValue: 10,
+    schema: z.number().int().min(1).max(150),
+    defaultValue: 150,
     description: 'Dung lượng tối đa (MB) cho tệp PDF.',
   },
   // P5.23: lifecycle cleanup window for abandoned UPLOADING file rows/objects.
@@ -103,13 +103,13 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
     description: 'Chiều cao tối thiểu (px) của ảnh minh chứng thanh toán để đọc rõ chữ.',
   },
   'payments.proofMaxImageMb': {
-    schema: z.number().int().min(1).max(50),
-    defaultValue: 5,
+    schema: z.number().int().min(1).max(25),
+    defaultValue: 25,
     description: 'Dung lượng tối đa (MB) cho mỗi ảnh minh chứng thanh toán.',
   },
   'payments.proofMaxPdfMb': {
-    schema: z.number().int().min(1).max(50),
-    defaultValue: 10,
+    schema: z.number().int().min(1).max(150),
+    defaultValue: 150,
     description: 'Dung lượng tối đa (MB) cho tệp PDF minh chứng thanh toán.',
   },
   'payments.proofMaxFilesPerSubmission': {
@@ -269,14 +269,14 @@ export const SETTING_DEFINITIONS: Record<string, SettingDefinition> = {
       'Số đơn vị chênh lệch tuyệt đối từ mức này trở lên thì mở điều tra và tạo điều chỉnh tồn chờ duyệt (P4.46).',
   },
   'inspection.maxPhotoMb': {
-    schema: z.number().min(0.1).max(50),
-    defaultValue: 3,
+    schema: z.number().min(0.1).max(25),
+    defaultValue: 25,
     description:
       'Dung lượng tối đa cho ảnh kiểm tra thực địa sau khi nén ở máy khách (MB) (P4.46).',
   },
   'qc.maxMediaMb': {
-    schema: z.number().min(0.1).max(200),
-    defaultValue: 20,
+    schema: z.number().min(0.1).max(150),
+    defaultValue: 150,
     description: 'Dung lượng tối đa cho ảnh/video bằng chứng QC lô hàng (MB) (P4.47).',
   },
   'sourcing.horizon_days': {

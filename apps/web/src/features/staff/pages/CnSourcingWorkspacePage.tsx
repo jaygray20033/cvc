@@ -7,6 +7,7 @@ import {
   cnQuoteToday,
   normalizeCnCode,
   normalizeFulfillment,
+  uploadLimitBytes,
   validCnCode,
 } from '@cvc/shared';
 import {
@@ -1119,7 +1120,10 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
           file.size > cnQuoteFileLimit(file.type))
       )
         throw new Error(t('cnFulfillment.invalidFile'));
-      const uploaded = await uploadPlatformFile(file, quote ? 'cn_quote' : 'cn_company');
+      const uploaded = await uploadPlatformFile(
+        file,
+        quote ? 'cn_quote' : key.startsWith('company-') ? 'cn_company' : 'general',
+      );
       onUploaded(uploaded.fileId, uploaded.name);
       pushToast(t('cnSourcing.fileUploadedToast'), 'info');
     } catch (err) {
@@ -2888,16 +2892,19 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
                                   if (
                                     !allowed.includes(f.type) ||
                                     !f.size ||
-                                    f.size > (f.type === 'application/pdf' ? 25 : 15) * 1024 * 1024
+                                    f.size > uploadLimitBytes(f.type)
                                   ) {
                                     e.target.value = '';
                                     pushToast(t('cnCompany.limit'), 'error');
                                     return;
                                   }
-                                  void handleFileUpload(e, group + opt.uid, (id, name) =>
-                                    updateOption(idx, {
-                                      companyFiles: [...opt.companyFiles, { group, id, name }],
-                                    }),
+                                  void handleFileUpload(
+                                    e,
+                                    'company-' + group + opt.uid,
+                                    (id, name) =>
+                                      updateOption(idx, {
+                                        companyFiles: [...opt.companyFiles, { group, id, name }],
+                                      }),
                                   );
                                 }}
                               />

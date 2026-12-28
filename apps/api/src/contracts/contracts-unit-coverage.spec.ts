@@ -1268,7 +1268,7 @@ describe('T3 / T11 — Contracts & Wallet Statement Unit Coverage', () => {
       h.prismaMock.fileObject.findUnique.mockResolvedValueOnce({
         id: 'f-huge',
         status: 'READY',
-        sizeBytes: 11 * 1024 * 1024,
+        sizeBytes: 151 * 1024 * 1024,
       });
       await expect(
         h.svc.attachDocument(adminActor, 'con-1', { autoStart: false, documentFileId: 'f-huge' }),

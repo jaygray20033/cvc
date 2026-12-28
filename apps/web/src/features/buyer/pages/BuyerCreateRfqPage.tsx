@@ -878,7 +878,6 @@ export default function BuyerCreateRfqPage() {
               <FileUpload
                 label={t('buyer.rfq.form4.specDocUploadLabel')}
                 accept={SPEC_DOC_ACCEPT}
-                maxSizeBytes={20 * 1024 * 1024}
                 progress={specUploadProgress}
                 onSelectFile={(file) => void uploadFile(file, 'spec', setSpecUploadProgress)}
               />
@@ -998,7 +997,6 @@ export default function BuyerCreateRfqPage() {
               <FileUpload
                 label={t('buyer.rfq.form4.mediaUploadLabel')}
                 accept={MEDIA_ACCEPT}
-                maxSizeBytes={50 * 1024 * 1024}
                 progress={mediaUploadProgress}
                 onSelectFile={(file) => void uploadFile(file, 'media', setMediaUploadProgress)}
               />

@@ -1,4 +1,5 @@
 import { apiRequest, uploadToPresignedUrl } from '@/lib/api-client';
+import { normalizeUploadImage } from '@/lib/files-upload';
 
 export type OrgType = 'PERSONAL' | 'BUSINESS_HOUSEHOLD' | 'COMPANY';
 
@@ -145,6 +146,7 @@ export const accountApi = {
     file: File,
     onProgress?: (pct: number) => void,
   ): Promise<{ documentId: string; submissionId: string }> {
+    file = await normalizeUploadImage(file);
     const presign = await apiRequest<{
       documentId: string;
       submissionId: string;

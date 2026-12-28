@@ -1,4 +1,4 @@
-import { CN_EXCEL_MIMES, CN_QUOTE_MIMES, cnQuoteFileLimit } from '@cvc/shared';
+import { CN_EXCEL_MIMES, CN_QUOTE_MIMES, cnQuoteFileLimit, uploadLimitBytes } from '@cvc/shared';
 import { z } from 'zod';
 
 // Purposes gate which file types are allowed (extend as modules land).
@@ -34,17 +34,9 @@ export const FILE_MIME_TYPES = [
 
 // Size limits per type (P2.17 defaults; overridden at runtime by the
 // settings keys files.maxImageMb / files.maxPdfMb since P2.22).
-export const SIZE_LIMITS: Record<string, number> = {
-  'image/jpeg': 5 * 1024 * 1024,
-  'image/png': 5 * 1024 * 1024,
-  'image/webp': 5 * 1024 * 1024,
-  'application/pdf': 10 * 1024 * 1024,
-  [CN_EXCEL_MIMES[0]]: 15 * 1024 * 1024,
-  [CN_EXCEL_MIMES[1]]: 15 * 1024 * 1024,
-  'application/xml': 5 * 1024 * 1024,
-  'video/mp4': 25 * 1024 * 1024,
-  'video/webm': 25 * 1024 * 1024,
-};
+export const SIZE_LIMITS: Record<string, number> = Object.fromEntries(
+  FILE_MIME_TYPES.map((mime) => [mime, uploadLimitBytes(mime)]),
+);
 
 // True when the declared MIME is an image kind (drives the MB setting).
 export function isImageMime(mime: string): boolean {
@@ -52,11 +44,9 @@ export function isImageMime(mime: string): boolean {
 }
 
 export const companyLimitMb = (mime: string) =>
-  mime === 'application/pdf'
-    ? 25
-    : ['image/jpeg', 'image/png', 'image/webp'].includes(mime)
-      ? 15
-      : 0;
+  ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(mime)
+    ? uploadLimitBytes(mime) / 1024 / 1024
+    : 0;
 
 export const presignFileSchema = z
   .object({
@@ -66,14 +56,14 @@ export const presignFileSchema = z
       .number()
       .int()
       .positive()
-      .max(50 * 1024 * 1024),
+      .max(150 * 1024 * 1024),
   })
   .refine(
     ({ purpose, mime, sizeBytes }) =>
       purpose !== 'cn_company' || sizeBytes <= companyLimitMb(mime) * 1024 * 1024,
     {
       path: ['sizeBytes'],
-      message: 'Hồ sơ NCC chỉ nhận PDF tối đa 25 MB hoặc ảnh JPEG, PNG, WebP tối đa 15 MB.',
+      message: 'Hồ sơ NCC chỉ nhận PDF tối đa 150 MB hoặc ảnh JPEG, PNG, WebP tối đa 25 MB.',
     },
   )
   .refine(

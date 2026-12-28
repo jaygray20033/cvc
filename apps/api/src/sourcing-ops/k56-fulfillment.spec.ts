@@ -45,8 +45,7 @@ describe('K5.6 per-requirement exceptions', () => {
       'image/jpeg',
       'image/webp',
     ]) {
-      const sizeBytes =
-        (mime.startsWith('image/') ? 5 : mime === 'application/pdf' ? 10 : 15) * 1024 * 1024;
+      const sizeBytes = (mime.startsWith('image/') ? 25 : 150) * 1024 * 1024;
       expect(presignFileSchema.safeParse({ purpose: 'cn_quote', mime, sizeBytes }).success).toBe(
         true,
       );

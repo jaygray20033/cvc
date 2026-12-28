@@ -1,3 +1,4 @@
+import { uploadLimitBytes } from '@cvc/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -9,7 +10,7 @@ import { Badge, Button, Card, Input, Notice } from '@/components/ui';
 import { buyerApi, type DealRoomMessageItem } from '@/features/buyer/api';
 import { useVisibleMessages } from '@/features/shared/use-visible-messages';
 import { ApiClientError, apiRequest, uploadToPresignedUrl } from '@/lib/api-client';
-import { uploadPlatformFile } from '@/lib/files-upload';
+import { normalizeUploadImage, uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime } from '@/lib/format';
 
 import { downloadGuestFile } from './guest-download';
@@ -124,8 +125,10 @@ export function RoomConversation({
   const [failedFile, setFailedFile] = useState<File | null>(null);
   const upload = useMutation({
     mutationFn: async (file: File) => {
-      if (!file.size || file.size > 25 * 1024 * 1024) throw new Error('Invalid file size');
+      if (!file.size || file.size > uploadLimitBytes(file.type))
+        throw new Error('Invalid file size');
       if (!guestToken) return uploadPlatformFile(file, 'general');
+      file = await normalizeUploadImage(file);
       const slot = await post<{ fileId: string; uploadUrl: string }>('/files', {
         purpose: 'general',
         mime: file.type,

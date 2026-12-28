@@ -44,7 +44,8 @@ export const vi = {
     confirm: 'Thu hồi quyền xem tệp này, kể cả qua liên kết đã cấp?',
     title: 'Tài liệu gửi khách · {{count}}/12',
     file: 'Tệp {{index}}',
-    limits: 'Thêm bản đã che thông tin. Mỗi nhóm tối đa 10 tệp. Ảnh 5 MB, PDF 10 MB, video 15 MB.',
+    limits:
+      'Thêm bản đã che thông tin. Mỗi nhóm tối đa 10 tệp. Ảnh 25 MB, PDF 150 MB, video 150 MB.',
     inspect: 'Mở bản gốc và xác nhận đã loại bỏ các thông tin sau trước khi chia sẻ.',
     contact: 'Liên hệ, mã QR',
     cost: 'Giá vốn',
@@ -140,7 +141,7 @@ export const vi = {
     translateFailed: 'Chưa dịch được tin nhắn này.',
     removeFile: 'Bỏ tệp',
     dealDetails: 'Giao dịch',
-    fileHint: 'Chọn ảnh, video hoặc PDF (tối đa 25 MB)',
+    fileHint: 'Chọn ảnh, video hoặc PDF. Ảnh tối đa 25 MB, tệp khác tối đa 150 MB.',
     attachment: 'Đính kèm',
     forbidden: 'Không có quyền xem phòng này.',
     loading: 'Đang tải hội thoại…',
@@ -477,7 +478,7 @@ export const vi = {
     cccdLabel: 'Số Căn cước công dân (12 số)',
     cccdSave: 'Lưu số CCCD',
     cccdSaved: 'Đã lưu số CCCD mã hóa an toàn.',
-    docsSection: 'Bước 2 — Tải ảnh giấy tờ rõ nét (tối đa 5MB, JPG/PNG/WebP/PDF)',
+    docsSection: 'Bước 2 — Tải ảnh giấy tờ rõ nét. Ảnh tối đa 25 MB, tệp khác tối đa 150 MB.',
     portraitGuideTitle: 'Hướng dẫn chụp ảnh chân dung cầm CCCD đạt duyệt ngay lần đầu',
     portraitGuide1: 'Cầm CCCD ngang ngực, không che khuất khuôn mặt hoặc 12 chữ số trên thẻ.',
     portraitGuide2: 'Chụp nơi đủ sáng tự nhiên, tránh lóa đèn flash làm mờ chữ và quốc huy.',
@@ -3304,7 +3305,8 @@ export const vi = {
     contactSummaryLabel: 'Nội dung trao đổi / thông tin khách bổ sung',
     contactSummaryPlaceholder:
       'Ví dụ: Đã gọi Zalo xác nhận công suất đèn 100W, vỏ nhôm đúc IP66, khách hẹn gửi thêm ảnh mẫu...',
-    logFiles: 'Tệp nhật ký nội bộ · tối đa 10 ảnh JPG/PNG/WebP, video MP4 hoặc PDF, 15 MB/tệp',
+    logFiles:
+      'Tệp nhật ký nội bộ · tối đa 10 ảnh JPG/PNG/WebP, video MP4 hoặc PDF. Ảnh tối đa 25 MB, tệp khác tối đa 150 MB.',
     clearFiles: 'Bỏ chọn tệp',
     recordCustomer: 'Ghi phản hồi khách',
     customerSaid: 'Khách hàng',
@@ -3858,7 +3860,7 @@ export const vi = {
     photo: 'Ảnh sản phẩm *',
     catalog: 'Catalogue / kỹ thuật',
     video: 'Video',
-    fileError: 'Kiểm tra loại tệp và dung lượng. Ảnh tối đa 5 MB, PDF 10 MB, video 15 MB.',
+    fileError: 'Kiểm tra loại tệp và dung lượng. Ảnh tối đa 25 MB, PDF 150 MB, video 150 MB.',
     remove: 'Bỏ tệp',
     link: 'Liên kết sản phẩm hoặc video',
     invalid: 'Cần URL HTTP hoặc HTTPS hợp lệ.',
@@ -3900,7 +3902,7 @@ export const vi = {
     factory: 'Ảnh nhà xưởng',
     remove: 'Bỏ tệp',
     limit:
-      'Tối đa 10 tệp mỗi nhóm. Hồ sơ PDF tối đa 25 MB/tệp. Ảnh nhà xưởng JPG, PNG, WebP tối đa 15 MB/tệp.',
+      'Tối đa 10 tệp mỗi nhóm. Hồ sơ PDF tối đa 150 MB/tệp. Ảnh nhà xưởng JPG, PNG, WebP tối đa 25 MB/tệp.',
     required: 'Hãy điền các mục bắt buộc của hồ sơ doanh nghiệp.',
   },
   cnFulfillment: {
@@ -3922,7 +3924,8 @@ export const vi = {
     oem: 'OEM',
     required:
       'Kiểm tra mẫu, đóng gói, chứng từ và phí mẫu. Mỗi mục không đáp ứng cần lý do và phương án thay thế.',
-    invalidFile: 'Chọn PDF tối đa 10 MB, Excel tối đa 15 MB hoặc ảnh JPEG, PNG, WebP tối đa 5 MB.',
+    invalidFile:
+      'Chọn PDF tối đa 150 MB, Excel tối đa 150 MB hoặc ảnh JPEG, PNG, WebP tối đa 25 MB.',
     remove: 'Bỏ tệp',
     download: 'Tải báo giá nội bộ',
     downloadError: 'Không tải được báo giá. Vui lòng thử lại.',

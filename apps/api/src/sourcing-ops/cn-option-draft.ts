@@ -181,7 +181,7 @@ export async function storeDraft(
         purpose: 'general',
         status: 'READY',
         scanStatus: 'CLEAN',
-        sizeBytes: { gt: 0, lte: 15 * 1024 * 1024 },
+        sizeBytes: { gt: 0, lte: 150 * 1024 * 1024 },
         declaredMime: { in: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
       },
     })) !== files.length

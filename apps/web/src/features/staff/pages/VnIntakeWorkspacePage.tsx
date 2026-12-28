@@ -1,3 +1,4 @@
+import { uploadLimitBytes } from '@cvc/shared';
 import {
   type CnTeamCode,
   EMPTY_INTAKE_CHECKLIST,
@@ -43,7 +44,7 @@ import { uploadPlatformFile } from '@/lib/files-upload';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { formatSpec } from '@/lib/spec-unit';
 
-import { openIssues,StaffThread, ThreadCount, useThread } from '../StaffThread';
+import { openIssues, StaffThread, ThreadCount, useThread } from '../StaffThread';
 import {
   type BilingualHandoffSheetView,
   type SourcingContactChannelCode,
@@ -1377,7 +1378,7 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               chosen.some(
                 (f) =>
                   !f.size ||
-                  f.size > 15 * 1024 * 1024 ||
+                  f.size > uploadLimitBytes(f.type) ||
                   ![
                     'image/png',
                     'image/jpeg',

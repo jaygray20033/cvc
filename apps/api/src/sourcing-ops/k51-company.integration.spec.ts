@@ -64,8 +64,8 @@ describeSourcingDb('K5.1 company details', () => {
       }
       const uploaded = new Map<string, string>();
       for (const [mime, max] of [
-        ['application/pdf', 25],
-        ['image/png', 15],
+        ['application/pdf', 150],
+        ['image/png', 25],
       ] as const) {
         const presign = (bytes: number) =>
           f.api
@@ -136,7 +136,7 @@ describeSourcingDb('K5.1 company details', () => {
       await submit({ companyFiles: [{ ...files[2], group: 'factory' }] }).expect(422);
       await submit({ companyFiles: [await file('license', f.vn.id)] }).expect(422);
       await submit({
-        companyFiles: [await file('factory', f.cn.id, 'image/png', 16 * 1024 * 1024)],
+        companyFiles: [await file('factory', f.cn.id, 'image/png', 26 * 1024 * 1024)],
       }).expect(422);
       await submit({ companyFiles: files, quoteAttachmentFileIds: [files[2].id] }).expect(422);
       await submit({
@@ -180,5 +180,5 @@ describeSourcingDb('K5.1 company details', () => {
     } finally {
       await f.close();
     }
-  }, 90000);
+  }, 180000);
 });

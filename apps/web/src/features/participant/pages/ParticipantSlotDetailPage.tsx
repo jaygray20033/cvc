@@ -361,7 +361,6 @@ export default function ParticipantSlotDetailPage() {
                       <FileUpload
                         label={t('participant.join.uploadSignedPdfLabel')}
                         accept="application/pdf"
-                        maxSizeBytes={10 * 1024 * 1024}
                         progress={contractUploadPct}
                         onSelectFile={(file) => void handleUploadSignedPdf(activeContractId, file)}
                       />
@@ -484,7 +483,6 @@ export default function ParticipantSlotDetailPage() {
                           label={t('participant.join.proofImageLabel')}
                           accept="image/jpeg,image/png,image/webp,application/pdf"
                           capture="environment"
-                          maxSizeBytes={10 * 1024 * 1024}
                           progress={proofUploadPct}
                           onSelectFile={(file) => void handleSelectProofFile(file)}
                         />

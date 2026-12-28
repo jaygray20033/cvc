@@ -1,4 +1,6 @@
 import { connect, Socket } from 'node:net';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -20,6 +22,60 @@ export class VirusScanService {
   constructor(config: ConfigService) {
     this.host = config.get<string>('clamav.host', '');
     this.port = config.get<number>('clamav.port', 3310);
+  }
+
+  // Scan the entire large object without accumulating it in the worker.
+  async scanStream(source: Readable, expected: number): Promise<ScanResult> {
+    let count = 0;
+    let socket: Socket | undefined;
+    try {
+      if (!this.host) {
+        let tail = Buffer.alloc(0);
+        for await (const part of source) {
+          const chunk = Buffer.concat([tail, part]);
+          count += part.length;
+          if (count > expected) return { status: 'ERROR' };
+          const verdict = this.localSignatures(chunk);
+          if (verdict.status === 'INFECTED') return verdict;
+          tail = Buffer.from(chunk.subarray(1 - EICAR.length));
+        }
+        return { status: count === expected ? 'CLEAN' : 'ERROR' };
+      }
+      async function* frames() {
+        yield Buffer.from('zINSTREAM\0');
+        for await (const part of source) {
+          count += part.length;
+          if (count > expected) throw Error('Invalid file length');
+          if (!part.length) continue;
+          const header = Buffer.alloc(4);
+          header.writeUInt32BE(part.length);
+          yield header;
+          yield part;
+        }
+        if (count !== expected) throw Error('Incomplete file');
+        yield Buffer.alloc(4);
+      }
+      const client = connect({ host: this.host, port: this.port });
+      socket = client;
+      client.setTimeout(120000, () => client.destroy(new Error('Scan timeout')));
+      await pipeline(frames(), client, { end: false });
+      let reply = '';
+      for await (const chunk of client) {
+        reply += chunk.toString();
+        if (reply.length > 4096) break;
+        if (reply.includes('\0')) {
+          if (reply === 'stream: OK\0') return { status: 'CLEAN' };
+          if (reply.endsWith(' FOUND\0')) return { status: 'INFECTED' };
+          break;
+        }
+      }
+    } catch {
+      this.logger.error('Large file scan failed');
+    } finally {
+      socket?.destroy();
+      source.destroy();
+    }
+    return { status: 'ERROR' };
   }
 
   async scan(bytes: Buffer): Promise<ScanResult> {

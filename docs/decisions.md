@@ -18,3 +18,9 @@ Chủ dự án chốt hoàn qua chuyển khoản ngân hàng. Mỗi lần thực
 Chủ dự án duyệt ngoại lệ Q6 riêng cho nhóm giấy phép, danh thiếp, hồ sơ và ảnh nhà xưởng. PDF tối đa 25 MiB, ảnh JPEG/PNG/WebP tối đa 15 MiB mỗi tệp, tối đa 10 tệp mỗi nhóm, giữ loại tệp phù hợp từng nhóm. POST /api/v1/files/presign dùng purpose cn_company, cần quyền kho liên hệ và giá vốn. Tệp mới lưu riêng, kiểm tra loại thực, chủ sở hữu và kết quả quét. Tệp cũ giữ nguyên. Quy định tệp báo giá, chứng từ và nội dung được chia sẻ cho khách giữ nguyên.
 
 Trả lời yêu cầu bổ sung và gửi bản sửa là hai bước riêng. Khi đã lưu nhóm, Sales bấm lối tắt theo mã REQ trên phiếu để mở đúng tin rồi gửi bản đã lưu. Khi phương án đủ thông tin nhưng còn yêu cầu, TQ bấm mã REQ để xem bước chờ VN. Rà soát B và D khi có bản sửa mới.
+
+### F10 · 28/12/2026 · Dung lượng tệp CVC
+
+Chủ dự án chốt lại Q6 và F9 cho toàn CVC, gồm KYC, thanh toán, ảnh công khai và hồ sơ nội bộ. Tối đa 25 MB mỗi ảnh và 150 MB mỗi tệp khác (1 MB = 1.048.576 byte). Giữ định dạng, số lượng từng nhóm, quyền đọc và duyệt tệp. Dịch vụ ký VContract vẫn có giới hạn riêng 10 MB khi gửi đi ký.
+
+Web nhận diện JPEG, PNG và WebP trước khi ký URL. Máy chủ đối chiếu định dạng thật khi xác nhận qua FilesService. Worker đọc hết tệp lớn theo luồng. Proxy chỉ tăng giới hạn tại đường dẫn lưu trữ ký sẵn. Khi triển khai kiểm tra các cấu hình dung lượng đã ghi trong SystemSetting và giới hạn INSTREAM nếu có ClamAV.

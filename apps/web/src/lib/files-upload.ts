@@ -25,6 +25,37 @@ export interface UploadedFileResult {
   isPublic: boolean;
 }
 
+// Browsers infer MIME from the extension. Match the three supported raster
+// signatures before signing. The API still checks the uploaded bytes.
+export async function normalizeUploadImage(file: File): Promise<File> {
+  if (!['image/webp', 'image/jpeg', 'image/png'].includes(file.type)) return file;
+  const header = file.slice(0, 12);
+  const bytes = new Uint8Array(
+    await (typeof header.arrayBuffer === 'function'
+      ? header.arrayBuffer()
+      : new Promise<ArrayBuffer>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as ArrayBuffer);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsArrayBuffer(header);
+        })),
+  );
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const actual = hex.startsWith('ffd8ff')
+    ? 'image/jpeg'
+    : hex.startsWith('89504e470d0a1a0a')
+      ? 'image/png'
+      : /^52494646.{8}57454250/.test(hex)
+        ? 'image/webp'
+        : null;
+  if (!actual || actual === file.type) return file;
+  const ext = actual === 'image/jpeg' ? 'jpg' : actual.slice(6);
+  return new File([file], file.name.replace(/\.[^.]+$/, '') + '.' + ext, {
+    type: actual,
+    lastModified: file.lastModified,
+  });
+}
+
 /**
  * Shared 3-step presigned S3 upload flow (`POST /files/presign` -> `PUT` -> `POST /files/:id/confirm`).
  * Never routes raw file bytes through JSON payloads.
@@ -34,6 +65,7 @@ export async function uploadPlatformFile(
   purpose: UploadFilePurpose = 'general',
   onProgress?: (pct: number) => void,
 ): Promise<UploadedFileResult> {
+  file = await normalizeUploadImage(file);
   const presigned = await apiRequest<{
     fileId: string;
     bucket: string;

@@ -375,18 +375,18 @@ describeDb('Payment references, server-side VietQR & 1..N proof submission (P5.1
   }, 60_000);
 
   it('P5.11: rejects wrong format, too-small image, and oversized upload at presign and confirm', async () => {
-    // 1. Oversized image at presign (> 5MB) -> 400 FILE_TOO_LARGE.
+    // 1. Oversized image at presign (> 25MB) -> 400 FILE_TOO_LARGE.
     const bigPresign = await api()
       .post('/api/v1/files/presign')
       .set(auth(buyer))
-      .send({ purpose: 'payment_proof', mime: 'image/jpeg', sizeBytes: 6 * 1024 * 1024 });
+      .send({ purpose: 'payment_proof', mime: 'image/jpeg', sizeBytes: 26 * 1024 * 1024 });
     expect(bigPresign.status).toBe(400);
     expect(bigPresign.body.code).toBe('FILE_TOO_LARGE');
 
-    // 2. Client lies at presign (declares 100 bytes) but actually PUTs > 5MB -> confirm rejects FILE_TOO_LARGE.
+    // 2. Client lies at presign (declares 100 bytes) but actually PUTs > 25MB -> confirm rejects FILE_TOO_LARGE.
     const oversizeBuf = Buffer.concat([
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-      Buffer.alloc(5 * 1024 * 1024 + 1024, 0x42),
+      Buffer.alloc(25 * 1024 * 1024 + 1024, 0x42),
     ]);
     const liedUpload = await uploadProofFile(buyer, 'image/png', oversizeBuf, 100);
     expect(liedUpload.presign.status).toBe(200);

@@ -430,7 +430,6 @@ export function OrderContractTab({
                 <FileUpload
                   label={t('buyer.contracts.uploadSignedPdfLabel')}
                   accept="application/pdf"
-                  maxSizeBytes={10 * 1024 * 1024}
                   progress={uploadProgress}
                   onSelectFile={(file) => void handleUploadSignedPdf(contract.id, file)}
                 />

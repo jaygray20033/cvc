@@ -46,7 +46,7 @@ export const en: TranslationShape = {
     confirm: 'Revoke access to this file, including existing links?',
     title: 'Buyer materials · {{count}}/12',
     file: 'File {{index}}',
-    limits: 'Add a redacted copy. Up to 10 per group. Images 5 MB, PDFs 10 MB, videos 15 MB.',
+    limits: 'Add a redacted copy. Up to 10 per group. Images 25 MB, PDFs 150 MB, videos 150 MB.',
     inspect: 'Open the original and confirm removal of each item before sharing.',
     contact: 'Contacts and QR codes',
     cost: 'Cost prices',
@@ -143,7 +143,7 @@ export const en: TranslationShape = {
     translateFailed: 'Unable to translate this message.',
     removeFile: 'Remove file',
     dealDetails: 'Deal details',
-    fileHint: 'Choose an image, video or PDF (up to 25 MB)',
+    fileHint: 'Choose an image, video or PDF. Images up to 25 MB, other files up to 150 MB.',
     attachment: 'Attachment',
     forbidden: 'You do not have access to this room.',
     loading: 'Loading messages…',
@@ -485,7 +485,8 @@ export const en: TranslationShape = {
     cccdLabel: 'Citizen ID number (12 digits)',
     cccdSave: 'Save ID number',
     cccdSaved: 'Encrypted Citizen ID number saved.',
-    docsSection: 'Step 2 — Upload clear document photos (max 5MB, JPG/PNG/WebP/PDF)',
+    docsSection:
+      'Step 2 — Upload clear document photos. Images up to 25 MB, other files up to 150 MB.',
     portraitGuideTitle: 'Photo guide for holding your ID card',
     portraitGuide1: 'Hold your ID card at chest level without covering your face or the 12 digits.',
     portraitGuide2: 'Use bright natural lighting and avoid flash glare on text.',
@@ -3312,7 +3313,8 @@ export const en: TranslationShape = {
     contactSummaryLabel: 'Call / chat summary & clarified details',
     contactSummaryPlaceholder:
       'e.g., Confirmed via Zalo: 100W die-cast aluminum IP66 floodlight; customer sending sample photo...',
-    logFiles: 'Internal files · up to 10 JPG/PNG/WebP, MP4 or PDF files, 15 MB each',
+    logFiles:
+      'Internal files · up to 10 JPG/PNG/WebP, MP4 or PDF files. Images up to 25 MB, other files up to 150 MB.',
     clearFiles: 'Clear selection',
     recordCustomer: 'Record customer reply',
     customerSaid: 'Customer',
@@ -3871,7 +3873,7 @@ export const en: TranslationShape = {
     photo: 'Product photo *',
     catalog: 'Catalogue / technical files',
     video: 'Video',
-    fileError: 'Check file type and size. Images up to 5 MB, PDF 10 MB, video 15 MB.',
+    fileError: 'Check file type and size. Images up to 25 MB, PDF 150 MB, video 150 MB.',
     remove: 'Remove',
     link: 'Product or video link',
     invalid: 'Enter a valid HTTP or HTTPS URL.',
@@ -3913,7 +3915,7 @@ export const en: TranslationShape = {
     factory: 'Factory photos',
     remove: 'Remove file',
     limit:
-      'Up to 10 files per group. PDF profiles up to 25 MB each. Factory photos (JPG, PNG, WebP) up to 15 MB each.',
+      'Up to 10 files per group. PDF profiles up to 150 MB each. Factory photos (JPG, PNG, WebP) up to 25 MB each.',
     required: 'Complete the required company profile fields.',
   },
   cnFulfillment: {
@@ -3935,7 +3937,7 @@ export const en: TranslationShape = {
     oem: 'OEM',
     required:
       'Check samples, packaging, documents and sample fee. Explain each exception and propose an alternative.',
-    invalidFile: 'Choose a PDF up to 10 MB, Excel up to 15 MB or JPEG, PNG or WebP up to 5 MB.',
+    invalidFile: 'Choose a PDF up to 150 MB, Excel up to 150 MB or JPEG, PNG or WebP up to 25 MB.',
     remove: 'Remove file',
     download: 'Download internal quote',
     downloadError: 'Could not download the quote. Try again.',

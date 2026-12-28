@@ -343,9 +343,7 @@ export const cnProductMime = (group: CnProductGroup) =>
     : group === 'video'
       ? ['video/mp4', 'video/webm']
       : ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
-export function cnProductLimit(mime: string) {
-  return (mime.startsWith('video/') ? 15 : mime === 'application/pdf' ? 10 : 5) * 1024 * 1024;
-}
+export { uploadLimitBytes as cnProductLimit } from './cn-fulfillment';
 export interface CnProduct {
   details?: string;
   brand: string;

@@ -151,6 +151,9 @@ describe('Phase H4.2 — 4-part sourcing-request form', () => {
             }),
           );
         }
+        if (url.endsWith('/api/v1/sourcing-requests/rfq-h4-1/proposals')) {
+          return jsonResponse([]);
+        }
         if (url.endsWith('/api/v1/sourcing-requests/rfq-h4-1/quotes')) {
           return jsonResponse({ items: [] });
         }
@@ -251,6 +254,9 @@ describe('Phase H4.2 — 4-part sourcing-request form', () => {
         }
         if (url.endsWith('/api/v1/sourcing-requests/rfq-h4-2')) {
           return jsonResponse(buildCreatedRfq({ id: 'rfq-h4-2', requestNo: 'RFQ-2026-902' }));
+        }
+        if (url.endsWith('/api/v1/sourcing-requests/rfq-h4-2/proposals')) {
+          return jsonResponse([]);
         }
         if (url.endsWith('/api/v1/sourcing-requests/rfq-h4-2/quotes')) {
           return jsonResponse({ items: [] });

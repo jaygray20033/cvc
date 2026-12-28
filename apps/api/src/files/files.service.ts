@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { CN_EXCEL_MIMES, cnQuoteFileLimit } from '@cvc/shared';
+import { CN_EXCEL_MIMES, uploadLimitBytes } from '@cvc/shared';
 import {
   BadRequestException,
   ForbiddenException,
@@ -193,7 +193,9 @@ export class FilesService {
     let height: number | null = null;
     let compressed = false;
 
-    if (isProofPurpose(file.purpose)) {
+    if (isProofPurpose(file.purpose) && !isImageMime(detected)) {
+      sha256 = await this.s3.hashStoredObject(file.bucket, file.s3Key, headInfo.contentLength);
+    } else if (isProofPurpose(file.purpose)) {
       // P5.11/P5.13: hash the FULL original upload before compression so reusing the
       // same picture is always caught regardless of file size or re-encoding.
       const fullBytes = await this.s3.getObjectBuffer(file.bucket, file.s3Key);
@@ -644,8 +646,16 @@ export class FilesService {
     if (!file) return;
     if (file.scanStatus === 'CLEAN' || file.scanStatus === 'INFECTED') return;
     try {
-      const bytes = await this.s3.getObjectBytes(file.bucket, file.s3Key, 32 * 1024 * 1024);
-      const scan = await this.scanner.scan(bytes);
+      const bytes =
+        file.sizeBytes > 32 * 1024 * 1024
+          ? undefined
+          : await this.s3.getObjectBytes(file.bucket, file.s3Key, 32 * 1024 * 1024);
+      const scan = bytes
+        ? await this.scanner.scan(bytes)
+        : await this.scanner.scanStream(
+            await this.s3.getObjectStream(file.bucket, file.s3Key),
+            file.sizeBytes,
+          );
       if (scan.status === 'INFECTED') {
         await this.s3.deleteObject(file.bucket, file.s3Key);
         await this.prisma.fileObject.update({
@@ -793,23 +803,16 @@ export class FilesService {
 
   private async maxSizeMbFor(purpose: string | null | undefined, mime: string): Promise<number> {
     if (purpose === 'cn_company') return companyLimitMb(mime);
-    if (purpose === 'cn_quote') {
-      const cap = cnQuoteFileLimit(mime) / 1024 / 1024;
-      if (CN_EXCEL_MIMES.some((m) => m === mime)) return cap;
-      return Math.min(
-        cap,
-        await this.settings.get<number>(isImageMime(mime) ? 'files.maxImageMb' : 'files.maxPdfMb'),
-      );
-    }
-    if (mime.startsWith('video/')) {
-      return 25;
-    }
-    if (isProofPurpose(purpose)) {
-      return this.settings.get<number>(
-        isImageMime(mime) ? 'payments.proofMaxImageMb' : 'payments.proofMaxPdfMb',
-      );
-    }
-    return this.settings.get<number>(isImageMime(mime) ? 'files.maxImageMb' : 'files.maxPdfMb');
+    const cap = uploadLimitBytes(mime) / 1024 / 1024;
+    if (purpose === 'cn_quote' || (mime !== 'application/pdf' && !isImageMime(mime))) return cap;
+    const key = isProofPurpose(purpose)
+      ? isImageMime(mime)
+        ? 'payments.proofMaxImageMb'
+        : 'payments.proofMaxPdfMb'
+      : isImageMime(mime)
+        ? 'files.maxImageMb'
+        : 'files.maxPdfMb';
+    return Math.min(cap, await this.settings.get<number>(key));
   }
 }
 

@@ -642,7 +642,7 @@ export class SourcingRequestsService {
         id: { in: fileObjectIds },
         ownerType: 'user',
         isPublic: false,
-        sizeBytes: { gt: 0, lte: 15 * 1024 * 1024 },
+        sizeBytes: { gt: 0, lte: 150 * 1024 * 1024 },
         ownerId,
         OR: [{ purpose: 'general' }, { purpose: null }],
       },

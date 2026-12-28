@@ -275,3 +275,4 @@ Một mã K cho một thay đổi độc lập. Ghi dòng mới khi bắt đầu
 | 28/12/2026 | F7 | Codex | Đạt | [x] [48 ca Playwright theo vai trò gồm chạy lại, 18 ca thành phần. Sửa hóa đơn trả hàng, ký hồ sơ và ảnh mẫu riêng.](docs/f7-role-writes.md) | fix/k-phase-audit |
 | 28/12/2026 | F8 | Codex | Đạt | [x] [14/14 Playwright desktop và mobile, 18/18 ca web, 28/28 ca API. Duyệt chi, hoàn 45 ngày, khiếu nại, đối soát.](docs/f8-finance-writes.md) | fix/k-phase-audit |
 | 28/12/2026 | F9 | Codex | Đạt | [x] REQ theo đúng nhóm VN ↔ TQ, báo bước chờ riêng với tiến độ A–D. Hồ sơ NCC PDF 25 MB, ảnh 15 MB. 23 ca web, 4 ca tích hợp MySQL và chạy lại K5.1 với kho S3 thử. | fix/k-phase-audit |
+| 28/12/2026 | F10 | Codex | Đạt | [x] Toàn CVC 25 MB/ảnh, 150 MB/tệp khác. Nhận diện JPEG gắn nhầm đuôi WebP, phân nhóm tệp phương án TQ và đọc hết tệp lớn. Docker riêng đạt 58/58 API, 45/45 web, lint, typecheck và build. VContract vẫn giới hạn 10 MB khi ký. |

@@ -1,3 +1,4 @@
+import { uploadLimitBytes } from '@cvc/shared';
 import { ApiProperty } from '@nestjs/swagger';
 import { z } from 'zod';
 
@@ -13,19 +14,24 @@ export const KYC_DOC_TYPES = [
 ] as const;
 export type KycDocTypeValue = (typeof KYC_DOC_TYPES)[number];
 
-// Allowed file types for KYC documents. Images or signed PDF, max 5MB.
+// Allowed file types for KYC documents. Images or signed PDF, 25 MB / 150 MB.
 export const KYC_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
-export const KYC_MAX_SIZE_BYTES = 5 * 1024 * 1024;
+export const KYC_MAX_SIZE_BYTES = 150 * 1024 * 1024;
 
 export const KYC_STATUSES = ['PENDING', 'NEED_MORE', 'APPROVED', 'REJECTED'] as const;
 export type KycStatusValue = (typeof KYC_STATUSES)[number];
 
 // POST /me/kyc/documents/presign
-export const presignUploadSchema = z.object({
-  type: z.enum(KYC_DOC_TYPES),
-  mime: z.enum(KYC_MIME_TYPES),
-  sizeBytes: z.number().int().positive().max(KYC_MAX_SIZE_BYTES, 'Tệp tối đa 5MB'),
-});
+export const presignUploadSchema = z
+  .object({
+    type: z.enum(KYC_DOC_TYPES),
+    mime: z.enum(KYC_MIME_TYPES),
+    sizeBytes: z.number().int().positive().max(KYC_MAX_SIZE_BYTES, 'Tệp tối đa 150 MB'),
+  })
+  .refine((v) => v.sizeBytes <= uploadLimitBytes(v.mime), {
+    path: ['sizeBytes'],
+    message: 'Ảnh tối đa 25 MB',
+  });
 export type PresignUploadInput = z.infer<typeof presignUploadSchema>;
 
 export class PresignUploadDto {

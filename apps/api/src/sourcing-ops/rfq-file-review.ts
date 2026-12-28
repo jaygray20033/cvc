@@ -5,7 +5,7 @@ import type { Prisma, SourcingAudience, SourcingGrantDecision } from '@prisma/cl
 type Db = Prisma.TransactionClient;
 type Link = { id: string; fileObjectId: string | null };
 type Scope = { requestId: string; revisionId: string; fileId: string; target: SourcingAudience };
-export const RFQ_MAX_BYTES = 15 * 1024 * 1024;
+export const RFQ_MAX_BYTES = 150 * 1024 * 1024;
 const pictures = ['image/jpeg', 'image/png', 'image/webp'];
 const documents = [
   'application/pdf',
@@ -80,10 +80,9 @@ export function assertRfqFile(
     file.ownerType !== 'user' ||
     file.isPublic ||
     file.sizeBytes <= 0 ||
-    file.sizeBytes > RFQ_MAX_BYTES ||
+    file.sizeBytes > cnProductLimit(file.declaredMime) ||
     (kind === 'BUYER' &&
-      (file.sizeBytes > cnProductLimit(file.declaredMime) ||
-        file.purpose !== 'general' ||
+      (file.purpose !== 'general' ||
         (file.detectedMime != null && file.detectedMime !== file.declaredMime))) ||
     (file.purpose &&
       file.purpose !== 'general' &&

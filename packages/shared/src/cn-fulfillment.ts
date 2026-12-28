@@ -59,6 +59,7 @@ export const CN_QUOTE_MIMES: readonly string[] = [
   'application/pdf',
   ...CN_EXCEL_MIMES,
 ];
-export function cnQuoteFileLimit(mime: string) {
-  return (mime.startsWith('image/') ? 5 : mime === 'application/pdf' ? 10 : 15) * 1024 * 1024;
+export function uploadLimitBytes(mime: string) {
+  return (mime.startsWith('image/') ? 25 : 150) * 1024 * 1024;
 }
+export const cnQuoteFileLimit = uploadLimitBytes;

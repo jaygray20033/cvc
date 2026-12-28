@@ -422,7 +422,7 @@ describeDb('Profile + KYC API (integration: P2.11–P2.13)', () => {
       const tooBig = await request(app.getHttpServer())
         .post('/api/v1/me/kyc/documents/presign')
         .set(auth(accessToken))
-        .send({ type: 'CCCD_FRONT', mime: 'image/jpeg', sizeBytes: 6 * 1024 * 1024 });
+        .send({ type: 'CCCD_FRONT', mime: 'image/jpeg', sizeBytes: 26 * 1024 * 1024 });
       expect(tooBig.status).toBe(400);
     });
 

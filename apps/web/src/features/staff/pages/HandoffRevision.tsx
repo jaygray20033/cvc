@@ -90,7 +90,7 @@ export function HandoffRevision({
       )
         throw new Error();
       const result = await uploadPlatformFile(file, 'general');
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 160; i++) {
         const status = await apiRequest<{ scanStatus: string }>(
           '/api/v1/files/' + encodeURIComponent(result.fileId),
         );

@@ -642,7 +642,10 @@ export class ContractsService {
         throw this.badRequest('CONTRACT_DOCUMENT_MISSING', 'Không đọc được file PDF hợp đồng.');
       }
       if (pdf.length > 10 * 1024 * 1024) {
-        throw this.badRequest('CONTRACT_FILE_TOO_LARGE', 'File hợp đồng vượt quá 10MB.');
+        throw this.badRequest(
+          'CONTRACT_FILE_TOO_LARGE',
+          'Dịch vụ ký VContract chỉ nhận PDF tối đa 10 MB.',
+        );
       }
       const mapping = await this.buildProviderMapping(contract);
       await this.persistPartyMapping(mapping.partyUpdates);
@@ -2748,8 +2751,8 @@ export class ContractsService {
           'File PDF không tồn tại hoặc chưa sẵn sàng.',
         );
       }
-      if (file.sizeBytes > 10 * 1024 * 1024) {
-        throw this.badRequest('CONTRACT_FILE_TOO_LARGE', 'File hợp đồng vượt quá 10MB.');
+      if (file.sizeBytes > 150 * 1024 * 1024) {
+        throw this.badRequest('CONTRACT_FILE_TOO_LARGE', 'File hợp đồng vượt quá 150 MB.');
       }
       buffer = await this.s3.getObjectBuffer(file.bucket, file.s3Key);
     } else {
@@ -2758,8 +2761,8 @@ export class ContractsService {
     if (buffer.length === 0 || buffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
       throw this.badRequest('CONTRACT_FILE_INVALID', 'File gửi lên không phải PDF hợp lệ.');
     }
-    if (buffer.length > 10 * 1024 * 1024) {
-      throw this.badRequest('CONTRACT_FILE_TOO_LARGE', 'File hợp đồng vượt quá 10MB.');
+    if (buffer.length > 150 * 1024 * 1024) {
+      throw this.badRequest('CONTRACT_FILE_TOO_LARGE', 'File hợp đồng vượt quá 150 MB.');
     }
     const key = `contracts/${randomBytes(8).toString('hex')}.pdf`;
     await this.s3.uploadObject(this.s3.privateBucket, key, buffer, 'application/pdf');

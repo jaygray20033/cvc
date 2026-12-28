@@ -124,12 +124,12 @@ describeDb('Files API (integration: P2.17)', () => {
     const res = await request(app.getHttpServer())
       .post('/api/v1/files/presign')
       .set(auth(token))
-      .send({ mime: 'image/jpeg', sizeBytes: 6 * 1024 * 1024 });
+      .send({ mime: 'image/jpeg', sizeBytes: 26 * 1024 * 1024 });
     expect(res.status).toBe(400);
     const pdf = await request(app.getHttpServer())
       .post('/api/v1/files/presign')
       .set(auth(token))
-      .send({ mime: 'application/pdf', sizeBytes: 11 * 1024 * 1024 });
+      .send({ mime: 'application/pdf', sizeBytes: 151 * 1024 * 1024 });
     expect(pdf.status).toBe(400);
   });
 

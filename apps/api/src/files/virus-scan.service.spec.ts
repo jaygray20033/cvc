@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+
 import { ConfigService } from '@nestjs/config';
 
 import { VirusScanService } from './virus-scan.service';
@@ -14,6 +16,17 @@ function makeService(host = ''): VirusScanService {
 describe('VirusScanService (local fallback)', () => {
   it('marks the EICAR test file INFECTED', async () => {
     const eicar = 'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
+    const chunks = [
+      Buffer.alloc(65536),
+      Buffer.from(eicar.slice(0, 17)),
+      Buffer.from(eicar.slice(17)),
+    ];
+    expect(
+      (await makeService().scanStream(Readable.from(chunks), 65536 + eicar.length)).status,
+    ).toBe('INFECTED');
+    expect((await makeService().scanStream(Readable.from([Buffer.alloc(1)]), 2)).status).toBe(
+      'ERROR',
+    );
     const res = await makeService().scan(Buffer.from(eicar, 'utf8'));
     expect(res.status).toBe('INFECTED');
     expect(res.signature).toContain('EICAR');
