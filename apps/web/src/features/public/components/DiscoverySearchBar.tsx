@@ -124,7 +124,7 @@ export function DiscoverySearchBar({
       {showSticky ? (
         <div
           data-testid="discovery-sticky-search"
-          className="fixed inset-x-0 top-[108px] z-20 border-b border-line bg-surface/95 px-4 py-2 shadow-card backdrop-blur lg:top-[68px]"
+          className="fixed inset-x-0 top-[108px] z-20 border-b border-line bg-surface/95 px-4 py-2 shadow-card backdrop-blur lg:top-[68px] [@media(max-height:480px)]:hidden"
         >
           <div className="mx-auto max-w-[1120px]">{form(true)}</div>
         </div>

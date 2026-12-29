@@ -1,5 +1,6 @@
+import { Role } from '@cvc/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { type FocusEvent, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
@@ -30,6 +31,26 @@ import {
 } from './role-nav';
 import { RoleSwitcher } from './RoleSwitcher';
 import { ThemeAndLocaleControls } from './ThemeAndLocaleControls';
+
+function revealFocusedControl(event: FocusEvent<HTMLElement>) {
+  const field = event.target;
+  if (
+    field === event.currentTarget ||
+    !event.currentTarget.contains(field) ||
+    !field.matches(':focus-visible') ||
+    field.closest('[role="dialog"]')
+  )
+    return;
+
+  const shell = event.currentTarget.closest('[data-app-shell]');
+  const top = shell?.querySelector(':scope > header')?.getBoundingClientRect().bottom ?? 0;
+  const bottom =
+    shell?.querySelector('[data-mobile-nav]')?.getBoundingClientRect().top || innerHeight;
+  const bounds = field.getBoundingClientRect();
+  if (bounds.top < top || bounds.bottom > bottom) {
+    field.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  }
+}
 
 export function AppLayout() {
   const { t } = useTranslation();
@@ -153,7 +174,7 @@ export function AppLayout() {
   );
 
   return (
-    <div className="min-h-screen bg-bg text-ink">
+    <div data-app-shell="" className="min-h-screen bg-bg text-ink">
       <a href="#main-content" className="skip-link">
         {t('common.skipToContent')}
       </a>
@@ -262,6 +283,11 @@ export function AppLayout() {
 
         <main
           id="main-content"
+          onFocusCapture={
+            activeRole === Role.Buyer || activeRole === Role.Supplier
+              ? revealFocusedControl
+              : undefined
+          }
           tabIndex={-1}
           className="min-w-0 px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:pb-12"
         >
