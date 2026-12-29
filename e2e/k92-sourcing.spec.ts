@@ -690,6 +690,20 @@ async function journey(mobile: boolean, buyers: Page[], cleanup: (() => Promise<
     await shot(compare, 'AT08-compare');
     await capturePair(back.page, '12-cn-compare', compare);
     await back.page.keyboard.press('Escape');
+    // F17: the sticky comparison panel must leave the whole submit button clickable.
+    const handoffButton = back.page.locator('footer:has([data-testid="cn-preview"]) button').last();
+    await handoffButton.scrollIntoViewIfNeeded();
+    await handoffButton.click({ trial: true });
+    await expect
+      .poll(() =>
+        handoffButton.evaluate((button) => {
+          const { left, top, width, height } = button.getBoundingClientRect();
+          return [0.05, 0.5, 0.95].every((x) =>
+            button.contains(document.elementFromPoint(left + width * x, top + height / 2)),
+          );
+        }),
+      )
+      .toBe(true);
     await back.page.getByTestId('cn-preview').click();
     await expect(compare).toContainText('BD-5E');
     await shot(compare, 'TQ22-preview');

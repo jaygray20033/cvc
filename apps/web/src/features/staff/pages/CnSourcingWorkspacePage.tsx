@@ -3346,7 +3346,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
             </div>
             <aside
               data-testid="cn-comparison"
-              className="min-w-0 space-y-2 xl:sticky xl:top-40 xl:max-h-[calc(100vh-11rem)] xl:overflow-y-auto"
+              className="min-w-0 space-y-2 xl:col-start-2 xl:row-start-1 xl:row-span-2 xl:sticky xl:top-40 xl:max-h-[calc(100dvh-11rem)] xl:overflow-y-auto"
             >
               {active && (
                 <div
@@ -3391,7 +3391,7 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
               )}
               {progressList}
             </aside>
-            <footer className="space-y-3 rounded-xl border border-line bg-surface p-3 shadow-card xl:col-span-full">
+            <footer className="space-y-3 rounded-xl border border-line bg-surface p-3 shadow-card xl:col-start-1 xl:row-start-2">
               {canEdit ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 ">
                   <Button
