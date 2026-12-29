@@ -281,6 +281,7 @@ export function AppLayout() {
 
       {/* F5 — One-handed mobile bottom bar with safe-area padding. */}
       <nav
+        data-mobile-nav="true"
         aria-label={t('nav.mobileAria')}
         className="pb-safe fixed inset-x-0 bottom-0 z-30 flex gap-1 border-t border-line bg-surface px-2 pt-2 lg:hidden"
       >

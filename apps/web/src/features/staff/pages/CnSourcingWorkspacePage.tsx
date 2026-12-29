@@ -1405,7 +1405,27 @@ function CnSourcingTaskDetailWorkspace({ taskId }: { taskId: string }) {
       onRetry={() => void detailQuery.refetch()}
     >
       {detail && task && req && toolkit ? (
-        <div className="space-y-5">
+        <div
+          className="space-y-5"
+          onFocusCapture={(event) => {
+            const field = event.target;
+            if (
+              !field.matches(':focus-visible') ||
+              field.closest('nav.sticky, [role="dialog"]') ||
+              !event.currentTarget.contains(field)
+            )
+              return;
+            const bounds = field.getBoundingClientRect();
+            const tools = event.currentTarget.querySelector('nav');
+            const top = tools && tools.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING
+              ? tools.getBoundingClientRect().bottom
+              : 68;
+            const bar = document.querySelector('[data-mobile-nav]');
+            const bottom = bar?.getBoundingClientRect().top || window.innerHeight;
+            if (bounds.top < top || bounds.bottom > bottom)
+              field.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
+          }}
+        >
           {/* Top Action Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-4 shadow-card">
             <div className="space-y-1">

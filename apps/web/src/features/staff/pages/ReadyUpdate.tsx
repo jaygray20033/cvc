@@ -112,12 +112,12 @@ export function ReadyUpdate({
       className="min-w-0 space-y-3 rounded-lg border border-teal p-3 text-sm [overflow-wrap:anywhere]"
     >
       <legend className="font-semibold text-teal">{t('updateReview.pending', { code })}</legend>
-      <table className="w-full table-fixed text-left">
+      <table className="w-full table-fixed text-left max-sm:block max-sm:[&_thead]:block max-sm:[&_tbody]:block max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-2 max-sm:[&_tbody_th]:col-span-2 max-sm:[&_td]:p-1 max-sm:[&_td]:text-xs max-sm:[&_tr]:border-b max-sm:[&_tr]:border-line">
         <thead>
           <tr>
-            <th>{t('cnRevision.field')}</th>
-            <th>{t('updateReview.received')}</th>
-            <th>{t('updateReview.next')}</th>
+            <th className="max-sm:sr-only">{t('cnRevision.field')}</th>
+            <th className="p-1">{t('updateReview.received')}</th>
+            <th className="p-1">{t('updateReview.next')}</th>
           </tr>
         </thead>
         <tbody>

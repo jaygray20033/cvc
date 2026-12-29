@@ -417,6 +417,21 @@ async function journey(mobile: boolean, buyers: Page[], cleanup: (() => Promise<
     await shot(cn.page.getByTestId('cn-summary'), 'AT04-E27');
     await expect(cn.page.getByTestId('cn-summary')).toContainText('3500 K');
     const cnInput = cn.page.getByTestId('cn-supplier-option-card-1').getByTestId('cn-productName');
+    // F18: reproduce tabbing into a field hidden under the mobile navigation.
+    if (mobile) {
+      const visible = await cnInput.evaluate((field) => {
+        const bar = document.querySelector('[data-mobile-nav]')!.getBoundingClientRect();
+        const { top, height } = field.getBoundingClientRect();
+        window.scrollBy({ top: top + height / 2 - bar.top - 24, behavior: 'instant' });
+        field.focus();
+        const box = field.getBoundingClientRect();
+        return (
+          box.bottom <= bar.top &&
+          field.contains(document.elementFromPoint(box.left + box.width / 2, box.top + height / 2))
+        );
+      });
+      expect(visible).toBe(true);
+    }
     await cnInput.fill('LED 10W');
     await expect(cn.page.getByLabel(/人民币单价 CNY/).first()).toHaveValue('');
     const dialog = cn.page.getByRole('dialog');

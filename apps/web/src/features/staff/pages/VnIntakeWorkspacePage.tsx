@@ -1505,9 +1505,9 @@ function VnIntakeDetailWorkspace({ requestId }: { requestId: string }) {
               e.currentTarget.querySelector('footer')?.getBoundingClientRect().top ??
               window.innerHeight;
             if (bounds.bottom > top - 10 || bounds.top < 80)
-              field.scrollIntoView?.({ block: 'center' });
+              field.scrollIntoView?.({ block: 'center', behavior: 'instant' });
           }}
-          className="space-y-4 [overflow-wrap:anywhere] [&_input]:scroll-mb-64 [&_textarea]:scroll-mb-64 [&_select]:scroll-mb-64 [&_button]:scroll-mb-64 [&_input]:scroll-mt-28 [&_textarea]:scroll-mt-28"
+          className="space-y-4 [overflow-wrap:anywhere] [&_:is(input,textarea,select,button)]:scroll-mb-[min(16rem,40dvh)] [&_:is(input,textarea,select,button)]:scroll-mt-28"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-4 shadow-card">
             <div className="space-y-1">
